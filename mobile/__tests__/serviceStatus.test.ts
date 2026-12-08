@@ -41,9 +41,24 @@ const TWO = [
 describe('parseCabinets', () => {
   test('два кабинета: номер, активный, статус, адреса, счётчик и пауза', () => {
     expect(parseCabinets(TWO)).toEqual([
-      {server: 1, label: 'основной', active: false, state: 'on', ips: ['198.51.100.4'], used: 9, limit: 10, note: 'смена IP на паузе до 27.11 03:00 МСК'},
-      {server: 2, label: 'запасной', active: true, state: 'on', ips: ['203.0.113.7', '203.0.113.8'], used: 2, limit: 10, note: ''},
+      {provider: 'Timeweb', server: 1, label: 'основной', active: false, state: 'on', ips: ['198.51.100.4'], used: 9, limit: 10, note: 'смена IP на паузе до 27.11 03:00 МСК'},
+      {provider: 'Timeweb', server: 2, label: 'запасной', active: true, state: 'on', ips: ['203.0.113.7', '203.0.113.8'], used: 2, limit: 10, note: ''},
     ]);
+  });
+
+  test('хостинг берётся из строки: другой провайдер разбирается так же', () => {
+    const rows = parseCabinets(
+      ['Selectel (основной, активный): статус on, IPv4 203.0.113.7 , новых IP за сутки 1 из 5', 'Hetzner (запасной): статус off, IPv4 , новых IP за сутки 0 из 5'].join('\n'),
+    );
+    expect(rows.map(r => [r.provider, r.server, r.active, r.state, r.limit])).toEqual([
+      ['Selectel', 1, true, 'on', 5],
+      ['Hetzner', 2, false, 'off', 5],
+    ]);
+  });
+
+  test('чужие строки с круглыми скобками кабинетами не считаются', () => {
+    expect(parseCabinets('туннель (основной): статус on, IPv4 1.2.3.4')).toEqual([]);
+    expect(parseCabinets('Timeweb (резервный): статус on, IPv4 1.2.3.4 , новых IP за сутки 1 из 10')).toEqual([]);
   });
 
   test('сервер выключен и без адресов', () => {

@@ -58,10 +58,12 @@ export function Body({
   weight,
   style,
   selectable,
+  testID,
 }: {
   children: ReactNode;
   muted?: boolean;
   mono?: boolean;
+  testID?: string;
   /** Жирность: 600 или 700. Задаётся здесь, а не через fontWeight в style (см. fontStyle в theme.ts). */
   weight?: Exclude<FontWeight, '400'>;
   style?: object;
@@ -70,6 +72,7 @@ export function Body({
   const t = useTheme();
   return (
     <Text
+      testID={testID}
       selectable={selectable}
       style={[{color: muted ? t.muted : t.text, ...fontStyle(t, mono ? 'mono' : 'sans', weight), fontSize: mono ? 13 : 14, lineHeight: mono ? 19 : 22}, style]}>
       {children}

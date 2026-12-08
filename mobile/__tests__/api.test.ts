@@ -215,3 +215,56 @@ describe('связь с сервером', () => {
     expect(error.message).toBe(TIMEOUT_MESSAGE);
   });
 });
+
+describe('действия суперадмина над ячейками', () => {
+  async function run(call: (api: ApiClient) => Promise<unknown>) {
+    const commands: string[] = [];
+    const f = fakeFetch(() => ({body: {ok: true, text: 'ok', users: [], dry: true}}));
+    const api = new ApiClient({
+      baseUrl: 'https://api.example.com',
+      getToken: () => 'tok',
+      fetchImpl: f.impl,
+      onTrace: e => {
+        if (e.phase === 'start') {
+          commands.push(e.command);
+        }
+      },
+    });
+    await call(api);
+    return {call: f.calls[0], command: commands[0]};
+  }
+  const path = (c: {url: string}) => c.url.replace('https://api.example.com', '');
+
+  test.each([
+    ['status', (a: ApiClient) => a.adminCellStatus(3), 'GET', '/v1/admin/cells/3/status', undefined, 'VAMPN_CELL=3 vampn status'],
+    ['rotate', (a: ApiClient) => a.adminCellRotate(3, false), 'POST', '/v1/admin/cells/3/rotate', {force: false}, 'VAMPN_CELL=3 vampn rotate'],
+    ['rotate force', (a: ApiClient) => a.adminCellRotate(3, true), 'POST', '/v1/admin/cells/3/rotate', {force: true}, 'VAMPN_CELL=3 vampn rotate --force'],
+    ['reboot', (a: ApiClient) => a.adminCellReboot(2, false), 'POST', '/v1/admin/cells/2/reboot', {hard: false}, 'VAMPN_CELL=2 vampn reboot'],
+    ['reboot hard', (a: ApiClient) => a.adminCellReboot(2, true), 'POST', '/v1/admin/cells/2/reboot', {hard: true}, 'VAMPN_CELL=2 vampn reboot hard'],
+    ['users', (a: ApiClient) => a.adminCellUsers(2), 'POST', '/v1/admin/cells/2/users', undefined, 'VAMPN_CELL=2 vampn users'],
+    ['users all', (a: ApiClient) => a.adminCellUsers(0), 'POST', '/v1/admin/cells/0/users', undefined, 'vampn users'],
+    ['mirror', (a: ApiClient) => a.adminCellMirror(2), 'POST', '/v1/admin/cells/2/mirror', undefined, 'VAMPN_CELL=2 vampn mirror'],
+    ['mirror all', (a: ApiClient) => a.adminCellMirror(0), 'POST', '/v1/admin/cells/0/mirror', undefined, 'vampn mirror'],
+    ['sync', (a: ApiClient) => a.adminCellSync(2), 'POST', '/v1/admin/cells/2/sync', undefined, 'VAMPN_CELL=2 vampn sync'],
+    ['resendall', (a: ApiClient) => a.adminCellResendAll(2), 'POST', '/v1/admin/cells/2/resendall', undefined, 'VAMPN_CELL=2 vampn resendall'],
+    ['mailkey', (a: ApiClient) => a.adminCellMailKey(4), 'POST', '/v1/admin/cells/4/mailkey', undefined, 'vampn mailkey 4'],
+    ['swap abort', (a: ApiClient) => a.adminCellSwapAbort(1), 'POST', '/v1/admin/cells/1/swap/abort', undefined, 'vampn cellswapabort 1'],
+    ['resume', (a: ApiClient) => a.adminCellResume(5), 'POST', '/v1/admin/cells/5/resume', undefined, 'vampn spawnresume 5'],
+    ['list', (a: ApiClient) => a.adminCellUsersList(), 'GET', '/v1/admin/cells/users', undefined, 'vampn list'],
+    ['move', (a: ApiClient) => a.adminMoveUsers(['ivan', 'anna'], 3), 'POST', '/v1/admin/cells/move', {names: ['ivan', 'anna'], cell: 3, confirm: true}, 'vampn move ivan anna 3'],
+    ['rescue dry', (a: ApiClient) => a.adminRescue(2, {dry: true}), 'POST', '/v1/admin/cells/rescue', {cell: 2, dry: true, confirm: false}, 'vampn rescue 2 --dry'],
+    ['rescue hours', (a: ApiClient) => a.adminRescue(2, {hours: 6, dry: false}), 'POST', '/v1/admin/cells/rescue', {cell: 2, hours: 6, dry: false, confirm: true}, 'vampn rescue 2 --hours 6'],
+    ['adopt', (a: ApiClient) => a.adminAdopt('8.8.8.8', {rescue: true}), 'POST', '/v1/admin/cells/adopt', {ip: '8.8.8.8', rescue: true, confirm: true}, 'vampn adopt 8.8.8.8'],
+    ['adopt hours', (a: ApiClient) => a.adminAdopt('8.8.8.8', {rescue: true, hours: 3}), 'POST', '/v1/admin/cells/adopt', {ip: '8.8.8.8', rescue: true, hours: 3, confirm: true}, 'vampn adopt 8.8.8.8 --hours 3'],
+    ['adopt alone', (a: ApiClient) => a.adminAdopt('8.8.8.8', {rescue: false, hours: 3}), 'POST', '/v1/admin/cells/adopt', {ip: '8.8.8.8', rescue: false, hours: 3, confirm: true}, 'vampn adopt 8.8.8.8 --no-rescue'],
+    ['deploy', (a: ApiClient) => a.adminDeploy(), 'POST', '/v1/admin/deploy', undefined, 'vampn deploy'],
+    ['snapshot', (a: ApiClient) => a.adminSnapshot(), 'GET', '/v1/admin/snapshot', undefined, 'vampn snapshot'],
+    ['celldel', (a: ApiClient) => a.adminDeleteCell(3), 'POST', '/v1/admin/cells/3/delete', {confirm: true}, 'vampn celldel 3'],
+  ] as const)('%s: путь, тело и команда в журнале', async (_name, call, method, url, body, command) => {
+    const r = await run(call);
+    expect(r.call.init.method).toBe(method);
+    expect(path(r.call)).toBe(url);
+    expect(r.call.init.body).toBe(body === undefined ? undefined : JSON.stringify(body));
+    expect(r.command).toBe(command);
+  });
+});

@@ -1,4 +1,26 @@
-import {cellFree, cellTone, spawnBusy, spawnTitle, validAccountName, validTimewebToken} from '../src/servers';
+import {
+  adoptWarning,
+  botsCanMove,
+  botsWarning,
+  cellActive,
+  cellCanMailKey,
+  cellCanResume,
+  cellFree,
+  cellTone,
+  HOURS_MAX,
+  moveCandidates,
+  moveWarning,
+  MOVE_LIST_MAX,
+  parseHours,
+  PROVIDERS,
+  providerName,
+  spawnBusy,
+  spawnTitle,
+  swapWarning,
+  validAccountName,
+  validPublicIp,
+  validTimewebToken,
+} from '../src/servers';
 
 test('имя кабинета: как проверяет сервер', () => {
   for (const ok of ['second', 'acc-2_x', '1', 'a'.repeat(24)]) {
@@ -31,4 +53,97 @@ test('состояние аренды и ячеек', () => {
   expect(spawnTitle({state: 'none', detail: '', log: []})).toBe('');
   expect(spawnTitle({state: 'running', detail: 'ждём IP', log: []})).toBe('Идёт развёртывание: ждём IP');
   expect(spawnTitle({state: 'failed', detail: 'шаг: причина', log: []})).toBe('Не удалось: шаг: причина');
+});
+
+test('боты: переводить можно на готовую ячейку, где их ещё нет', () => {
+  expect(botsCanMove({state: 'активна', bots: false})).toBe(true);
+  expect(botsCanMove({state: 'активна', bots: true})).toBe(false);
+  expect(botsCanMove({state: 'ошибка', bots: false})).toBe(false);
+  expect(botsCanMove({state: 'создаётся', bots: false})).toBe(false);
+  expect(botsWarning({name: 'vampn_2', ip: '198.51.100.9'})).toContain('«vampn_2» (198.51.100.9)');
+  expect(botsWarning({name: 'vampn_2', ip: null})).not.toContain('()');
+});
+
+test('замена сервера: предупреждение называет платность, новые ключи, число людей и старый адрес', () => {
+  const text = swapWarning({name: 'vampn', ip: '203.0.113.7', users: 18});
+  for (const part of ['платно', 'новые ключи', 'сейчас 18', '203.0.113.7', 'останется старый']) {
+    expect(text).toContain(part);
+  }
+  expect(swapWarning({name: 'vampn', ip: null, users: 0})).not.toContain('null');
+});
+
+test('хостинги: пока один, Timeweb; кабинет без поля provider считается Timeweb', () => {
+  expect(PROVIDERS.map(p => p.id)).toEqual(['timeweb']);
+  expect(PROVIDERS[0].validToken('eyJ0b2tlbiI6InNlY3JldC10aW1ld2ViIn0.abc-DEF_123456')).toBe(true);
+  expect(PROVIDERS[0].validToken('короткий')).toBe(false);
+  expect(PROVIDERS[0].tokensUrl).toMatch(/^https:\/\//);
+  expect(providerName({})).toBe('Timeweb');
+  expect(providerName({provider: 'Selectel'})).toBe('Selectel');
+});
+
+test('ячейка: готова, можно продолжить развёртывание, нужен ключ почты', () => {
+  expect(cellActive({state: 'активна'})).toBe(true);
+  expect(cellActive({state: 'ошибка'})).toBe(false);
+  expect(cellCanResume({cell: 2, state: 'ошибка'})).toBe(true);
+  expect(cellCanResume({cell: 3, state: 'создаётся'})).toBe(true);
+  expect(cellCanResume({cell: 2, state: 'активна'})).toBe(false);
+  expect(cellCanResume({cell: 1, state: 'ошибка'})).toBe(false);
+  expect(cellCanMailKey({cell: 1})).toBe(false);
+  expect(cellCanMailKey({cell: 2})).toBe(true);
+});
+
+test('IP для усыновления: публичный IPv4 в обычной записи', () => {
+  for (const ok of ['8.8.8.8', ' 203.0.113.9 ', '93.184.216.34', '172.15.0.1', '172.32.0.1', '100.63.0.1', '100.128.0.1']) {
+    expect(validPublicIp(ok)).toBe(true);
+  }
+  for (const bad of [
+    '', 'x', '1.2.3', '1.2.3.4.5', '256.1.1.1', '01.2.3.4', '1.2.3.04', '8.8.8.8/32', '8.8.8.8 --force', '8.8.8.8;id', 'example.com', '::1',
+    '10.0.0.1', '127.0.0.1', '0.0.0.0', '192.168.1.1', '172.16.0.1', '172.31.255.1', '169.254.1.1', '100.64.0.1', '224.0.0.1', '255.255.255.255',
+  ]) {
+    expect(validPublicIp(bad)).toBe(false);
+  }
+});
+
+test('порог в часах: пусто - по умолчанию, число от 1 до 720, остальное ошибка', () => {
+  expect(parseHours('')).toEqual({ok: true});
+  expect(parseHours('  ')).toEqual({ok: true});
+  expect(parseHours('1')).toEqual({ok: true, hours: 1});
+  expect(parseHours(' 24 ')).toEqual({ok: true, hours: 24});
+  expect(parseHours(String(HOURS_MAX))).toEqual({ok: true, hours: HOURS_MAX});
+  for (const bad of ['0', '721', '-1', '1.5', 'x', '1 2', '1000', '٣']) {
+    expect(parseHours(bad)).toEqual({ok: false});
+  }
+});
+
+test('список для переноса: без ячейки назначения, поиск по имени и почте, не больше предела', () => {
+  const users = [
+    {name: 'ivan', cell: 1, ip: null, email: 'Ivan@example.com', last: null},
+    {name: 'anna', cell: 2, ip: null, email: 'anna@example.com', last: null},
+    {name: 'petr', cell: 1, ip: null, email: 'p@example.com', last: null},
+  ];
+  expect(moveCandidates(users, '', 2).shown.map(u => u.name)).toEqual(['ivan', 'petr']);
+  expect(moveCandidates(users, '', null).total).toBe(3);
+  expect(moveCandidates(users, 'IVAN', null).shown.map(u => u.name)).toEqual(['ivan']);
+  expect(moveCandidates(users, 'p@exa', null).shown.map(u => u.name)).toEqual(['petr']);
+  expect(moveCandidates(users, 'нет такого', null)).toEqual({shown: [], total: 0});
+  const many = Array.from({length: MOVE_LIST_MAX + 10}, (_, i) => ({name: 'u' + i, cell: 1, ip: null, email: 'u' + i + '@e.ru', last: null}));
+  const r = moveCandidates(many, '', 2);
+  expect(r.shown).toHaveLength(MOVE_LIST_MAX);
+  expect(r.total).toBe(MOVE_LIST_MAX + 10);
+});
+
+test('предупреждения о переносе и усыновлении называют, кто и куда, и что будет с ключами', () => {
+  const one = moveWarning(['ivan'], {name: 'vampn_2', cell: 2});
+  expect(one).toContain('ivan');
+  expect(one).toContain('«vampn_2»');
+  expect(one).toContain('Новый ключ уйдёт на почту');
+  expect(one).toContain('старый перестанет работать');
+  const many = moveWarning(['a', 'b', 'c', 'd', 'e', 'f', 'g'], {name: 'vampn_2', cell: 2});
+  expect(many).toContain('(7)');
+  expect(many).toContain('и другие');
+  expect(many).not.toContain('g,');
+  expect(adoptWarning('8.8.8.8', true, 3)).toContain('больше 3 ч');
+  expect(adoptWarning('8.8.8.8', true)).toContain('больше 1 ч');
+  expect(adoptWarning('8.8.8.8', false)).toContain('никто не переносит');
+  expect(adoptWarning('8.8.8.8', true)).toContain('vampn init');
 });

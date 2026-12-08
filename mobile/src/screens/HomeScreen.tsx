@@ -57,7 +57,7 @@ export function HomeScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [mode, setMode] = useState<'rotate' | 'force'>('rotate');
-  // На каком кабинете Timeweb действовать: на активном (как раньше), на основном или на запасном. Выбор только у суперадмина.
+  // На каком кабинете хостинга действовать: на активном (как раньше), на основном или на запасном. Выбор только у суперадмина.
   const [target, setTarget] = useState<'auto' | '1' | '2'>('auto');
 
   const load = useCallback(async () => {
@@ -185,7 +185,7 @@ export function HomeScreen() {
 
       {multi ? (
         <Card style={{gap: 14}}>
-          <Label>кабинеты Timeweb</Label>
+          <Label>кабинеты хостинга</Label>
           {cabinets.map((c, index) => {
             const st = cabinetState(c.state);
             return (
@@ -198,6 +198,7 @@ export function HomeScreen() {
                   <View style={{flexDirection: 'row', gap: 6}}>
                     {c.active ? <Pill text="активный" tone="signal" /> : null}
                     <Pill text={st.text} tone={st.tone} />
+                    <Pill text={c.provider} tone="muted" />
                   </View>
                 </View>
                 <Body mono muted style={{fontSize: 13, lineHeight: 19}}>

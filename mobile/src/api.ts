@@ -68,16 +68,30 @@ export type Cell = {
   limit: number;
   handshake: string | null;
   state: string;
+  /** Через эту ячейку боты (Telegram) homeserv выходят в Telegram. */
+  bots: boolean;
 };
 
-/** Кабинет Timeweb. Токен в приложение не возвращается никогда. */
-export type TimewebAccount = {
+/** Кабинет хостинга (сейчас Timeweb). Токен в приложение не возвращается никогда. */
+export type HostingAccount = {
   name: string;
+  /** Хостинг кабинета; сервер пока его не присылает (кабинеты только Timeweb), тогда считаем Timeweb. */
+  provider?: string;
   status: 'ok' | 'denied' | 'none' | string;
   balance: number | null;
   currency: string | null;
   default: boolean;
   message: string | null;
+};
+
+/** Пользователь и ячейка, в которой он живёт (vampn list на homeserv). */
+export type CellUser = {
+  name: string;
+  cell: number;
+  ip: string | null;
+  email: string;
+  /** Последнее подключение как его написал vampn или причина, почему его нет. */
+  last: string | null;
 };
 
 export type SpawnState = 'queued' | 'running' | 'done' | 'failed' | 'none';
@@ -219,6 +233,7 @@ const TRACE_MAX_RESPONSE = 4000;
 
 const DEFAULT_TIMEOUT_MS = 20000;
 const CONTROL_TIMEOUT_MS = 440000; // сервер ждёт команду до 420 с
+const CELL_TIMEOUT_MS = 330000; // действия над ячейками: сервер ждёт их до 300 с
 
 export class ApiClient {
   private baseUrl: string;
@@ -375,7 +390,7 @@ export class ApiClient {
     return this.request<{text: string}>('GET', '/v1/server', {command: 'vampn server'});
   }
 
-  /** server: кабинет Timeweb (1 основной, 2 запасной), только суперадмин; без него меняется IP на активном. */
+  /** server: кабинет хостинга (1 основной, 2 запасной), только суперадмин; без него меняется IP на активном. */
   rotate(force: boolean, server?: 1 | 2) {
     return this.request<{text: string}>('POST', '/v1/control/rotate', {
       body: server ? {force, server} : {force},
@@ -384,7 +399,7 @@ export class ApiClient {
     });
   }
 
-  /** Перевести туннель на кабинет Timeweb (1 основной, 2 запасной), IP не меняется, ключи не рассылаются. Только суперадмин. */
+  /** Перевести туннель на кабинет хостинга (1 основной, 2 запасной), IP не меняется, ключи не рассылаются. Только суперадмин. */
   useServer(server: 1 | 2) {
     return this.request<{text: string}>('POST', '/v1/control/use', {
       body: {server},
@@ -505,20 +520,20 @@ export class ApiClient {
   }
 
   adminAccounts() {
-    return this.request<{accounts: TimewebAccount[]}>('GET', '/v1/admin/timeweb/accounts', {timeoutMs: 100000});
+    return this.request<{accounts: HostingAccount[]}>('GET', '/v1/admin/hosting/accounts', {timeoutMs: 100000});
   }
 
   /** Токен уходит только в тело этого запроса: без `command`, поэтому в журнал на экране не попадает. */
   adminAddAccount(name: string, token: string) {
-    return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/timeweb/accounts', {body: {name, token}, timeoutMs: 60000});
+    return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/hosting/accounts', {body: {name, token}, timeoutMs: 60000});
   }
 
   adminDefaultAccount(name: string) {
-    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/timeweb/accounts/${encodeURIComponent(name)}/default`);
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/hosting/accounts/${encodeURIComponent(name)}/default`);
   }
 
   adminDeleteAccount(name: string) {
-    return this.request<{ok: boolean; text: string}>('DELETE', `/v1/admin/timeweb/accounts/${encodeURIComponent(name)}`);
+    return this.request<{ok: boolean; text: string}>('DELETE', `/v1/admin/hosting/accounts/${encodeURIComponent(name)}`);
   }
 
   /** Арендует платный сервер (Амстердам, самый дешёвый тариф, Debian) и разворачивает ячейку. Возвращается сразу: идёт в фоне. */
@@ -534,11 +549,163 @@ export class ApiClient {
     return this.request<SpawnStatus>('GET', '/v1/admin/spawn', {timeoutMs: 30000});
   }
 
+  /** Боты (Telegram) homeserv начинают ходить через сервер ячейки n; при сбое связи vampn возвращает прежний выход (ответ - ошибка). */
+  adminSetBots(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/bots', {
+      body: {cell: n},
+      timeoutMs: 120000,
+      command: `vampn bots ${n}`,
+    });
+  }
+
+  /** Заменить сервер ячейки n на новый (платно; пользователям уйдут новые ключи; старый сервер удаляется после успеха). Идёт в фоне. */
+  adminSwapCell(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/swap`, {
+      body: {confirm: true},
+      timeoutMs: 90000,
+      command: `vampn cellswap ${n}`,
+    });
+  }
+
   adminDeleteCell(n: number) {
     return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/delete`, {
       body: {confirm: true},
       timeoutMs: 90000,
-      command: `vampn cell-del ${n}`,
+      command: `vampn celldel ${n}`,
+    });
+  }
+
+  // ---- суперадмин: одна ячейка, перенос людей, спасение, усыновление ----
+
+  /** Состояние сервера одной ячейки (vampn status для неё). */
+  adminCellStatus(n: number) {
+    return this.request<{text: string}>('GET', `/v1/admin/cells/${n}/status`, {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: `VAMPN_CELL=${n} vampn status`,
+    });
+  }
+
+  /** Сменить IP сервера ячейки n (в ячейке 1 лучше кнопка на главном экране: там можно выбрать кабинет). */
+  adminCellRotate(n: number, force: boolean) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/rotate`, {
+      body: {force},
+      timeoutMs: CONTROL_TIMEOUT_MS,
+      command: `VAMPN_CELL=${n} vampn rotate${force ? ' --force' : ''}`,
+    });
+  }
+
+  adminCellReboot(n: number, hard: boolean) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/reboot`, {
+      body: {hard},
+      timeoutMs: CONTROL_TIMEOUT_MS,
+      command: `VAMPN_CELL=${n} vampn reboot${hard ? ' hard' : ''}`,
+    });
+  }
+
+  /** Применить на сервере список пользователей из users.conf сейчас. n = 0 - во всех ячейках. */
+  adminCellUsers(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/users`, {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: n ? `VAMPN_CELL=${n} vampn users` : 'vampn users',
+    });
+  }
+
+  /** Обновить на homeserv копию ключей с сервера ячейки. n = 0 - всех ячеек. */
+  adminCellMirror(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/mirror`, {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: n ? `VAMPN_CELL=${n} vampn mirror` : 'vampn mirror',
+    });
+  }
+
+  /** Сверить адрес туннеля с адресом сервера ячейки. */
+  adminCellSync(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/sync`, {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: `VAMPN_CELL=${n} vampn sync`,
+    });
+  }
+
+  /** Повторно разослать ключи пользователям одной ячейки. */
+  adminCellResendAll(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/resendall`, {
+      timeoutMs: CONTROL_TIMEOUT_MS,
+      command: `VAMPN_CELL=${n} vampn resendall`,
+    });
+  }
+
+  /** Прописать на homeserv ключ почты сервера ячейки n (n от 2): лечит «relay failed ... Permission denied». */
+  adminCellMailKey(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/mailkey`, {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: `vampn mailkey ${n}`,
+    });
+  }
+
+  /** Остановить идущую замену сервера ячейки n и вернуть прежний сервер. */
+  adminCellSwapAbort(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/swap/abort`, {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: `vampn cellswapabort ${n}`,
+    });
+  }
+
+  /** Продолжить развёртывание ячейки n (от 2), если аренда упала, а сервер остался. Идёт в фоне, ход - adminSpawnStatus. */
+  adminCellResume(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/resume`, {
+      timeoutMs: 60000,
+      command: `vampn spawnresume ${n}`,
+    });
+  }
+
+  /** Кто в какой ячейке. */
+  adminCellUsersList() {
+    return this.request<{users: CellUser[]; text: string}>('GET', '/v1/admin/cells/users', {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: 'vampn list',
+    });
+  }
+
+  /** Перенести людей в ячейку: им уйдут новые ключи, старые перестанут работать. */
+  adminMoveUsers(names: string[], cell: number) {
+    return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/cells/move', {
+      body: {names, cell, confirm: true},
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: `vampn move ${names.join(' ')} ${cell}`,
+    });
+  }
+
+  /** Спасение отвалившихся: dry - только показать, кого перенесли бы; без него перенос по-настоящему. */
+  adminRescue(cell: number, options: {hours?: number; dry: boolean}) {
+    return this.request<{ok: boolean; dry: boolean; text: string}>('POST', '/v1/admin/cells/rescue', {
+      body: {cell, ...(options.hours ? {hours: options.hours} : {}), dry: options.dry, confirm: !options.dry},
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: `vampn rescue ${cell}${options.hours ? ` --hours ${options.hours}` : ''}${options.dry ? ' --dry' : ''}`,
+    });
+  }
+
+  /** Сервер, поднятый командой vampn init, становится ячейкой. Идёт в фоне, ход - adminSpawnStatus. */
+  adminAdopt(ip: string, options: {rescue: boolean; hours?: number}) {
+    return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/cells/adopt', {
+      body: {ip, rescue: options.rescue, ...(options.hours ? {hours: options.hours} : {}), confirm: true},
+      timeoutMs: 150000,
+      command: `vampn adopt ${ip}${!options.rescue ? ' --no-rescue' : options.hours ? ` --hours ${options.hours}` : ''}`,
+    });
+  }
+
+  /** Свежий скрипт vampn уходит на аварийный и активный VPN-серверы. */
+  adminDeploy() {
+    return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/deploy', {
+      timeoutMs: CELL_TIMEOUT_MS,
+      command: 'vampn deploy',
+    });
+  }
+
+  /** Настройки VPN-сервера без ключей (только чтение). */
+  adminSnapshot() {
+    return this.request<{text: string}>('GET', '/v1/admin/snapshot', {
+      timeoutMs: 90000,
+      command: 'vampn snapshot',
     });
   }
 }

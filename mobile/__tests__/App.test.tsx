@@ -112,7 +112,7 @@ function mockServer(role: 'admin' | 'user') {
     'POST /v1/control/emergency': {body: {text: 'off'}},
     'GET /v1/notifications': {body: {notifications: []}},
     'GET /v1/admin/users': {body: {users: []}},
-    'GET /v1/admin/cells': {body: {cells: [{cell: 1, name: 'vampn', ip: '203.0.113.7', users: 18, limit: 1000, handshake: '40s', state: 'активна'}]}},
+    'GET /v1/admin/cells': {body: {cells: [{cell: 1, name: 'vampn', ip: '203.0.113.7', users: 18, limit: 1000, handshake: '40s', state: 'активна', bots: true}]}},
     'GET /v1/admin/spawn': {body: {state: 'none', detail: '', log: []}},
     'GET /v1/stats': {body: {metric: 'users_online', points: []}},
     'GET /v1/stats/keys': {body: statsKeys},
@@ -399,7 +399,8 @@ test('суперадмин выбирает кабинет: смена IP и п�
   let tree = textOf(renderer.toJSON());
   expect(hasTestId(renderer, 'cabinet-1')).toBe(true);
   expect(hasTestId(renderer, 'cabinet-2')).toBe(true);
-  expect(tree).toContain('кабинеты Timeweb');
+  expect(tree).toContain('кабинеты хостинга');
+  expect(tree).not.toContain('кабинеты Timeweb');
   expect(tree).toContain('9 из 10');
   expect(tree).toContain('смена IP на паузе до 27.11 03:00 МСК');
   expect(tree).toContain('Сменить IP-адрес');
@@ -449,7 +450,7 @@ test('обычному пользователю кабинеты и выбор �
   const renderer = await mount();
   await signIn(renderer);
   expect(hasTestId(renderer, 'cabinet-1')).toBe(false);
-  expect(textOf(renderer.toJSON())).not.toContain('кабинеты Timeweb');
+  expect(textOf(renderer.toJSON())).not.toContain('кабинеты хостинга');
   await act(async () => {
     byTestId(renderer, 'rotate', 'onPress').props.onPress();
   });
@@ -622,8 +623,8 @@ test('смена IP: внизу сразу видны запрос, команд
 // ---------- серверы (ячейки), аренда и кабинеты Timeweb: только суперадмин ----------
 const TWO_CELLS = {
   cells: [
-    {cell: 1, name: 'vampn', ip: '203.0.113.7', users: 18, limit: 1000, handshake: '40s', state: 'активна'},
-    {cell: 2, name: 'vampn_2', ip: '198.51.100.9', users: 0, limit: 1000, handshake: '12s', state: 'активна'},
+    {cell: 1, name: 'vampn', ip: '203.0.113.7', users: 18, limit: 1000, handshake: '40s', state: 'активна', bots: true},
+    {cell: 2, name: 'vampn_2', ip: '198.51.100.9', users: 0, limit: 1000, handshake: '12s', state: 'активна', bots: false},
   ],
 };
 const SECRET_TOKEN = 'eyJ0b2tlbiI6InNlY3JldC10aW1ld2ViIn0.abc-DEF_123456';
@@ -644,10 +645,10 @@ function withServers(extra: Record<string, unknown> = {}) {
     if (path === '/v1/admin/spawn' && method === 'GET') {
       return reply(state.spawn);
     }
-    if (path === '/v1/admin/timeweb/accounts' && method === 'GET') {
+    if (path === '/v1/admin/hosting/accounts' && method === 'GET') {
       return reply({accounts: [{name: 'main', status: 'ok', balance: 5081.8, currency: 'RUB', default: true, message: null}]});
     }
-    if (/^\/v1\/admin\/(spawn|cells\/\d+\/delete|timeweb\/accounts.*)$/.test(path)) {
+    if (/^\/v1\/admin\/(spawn|bots|cells\/\d+\/(delete|swap)|hosting\/accounts.*)$/.test(path)) {
       sent.push({method, path, body: init?.body === undefined ? undefined : String(init.body)});
       return reply((extra[`${method} ${path}`] as object) ?? {ok: true, text: 'принято'});
     }
@@ -746,10 +747,10 @@ test('удаление ячейки: только вторая и дальше, 
   const renderer = await mount();
   await signIn(renderer);
 
-  expect(renderer.root.findAll(node => node.props.testID === 'cell-1' && typeof node.props.onPress === 'function')).toHaveLength(0); // ячейку 1 удалить нельзя
+  expect(hasTestId(renderer, 'del-1')).toBe(false); // ячейку 1 удалить нельзя
   expect(hasTestId(renderer, 'cell-1')).toBe(true);
   await act(async () => {
-    byTestId(renderer, 'cell-2', 'onPress').props.onPress();
+    byTestId(renderer, 'del-2', 'onPress').props.onPress();
   });
   expect(alert.mock.calls[0][0]).toContain('vampn_2');
   expect(alert.mock.calls[0][1]).toContain('нельзя отменить');
@@ -763,7 +764,100 @@ test('удаление ячейки: только вторая и дальше, 
   await act(async () => renderer.unmount());
 });
 
-test('кабинеты Timeweb: токен уходит только в запросе добавления, на экране и в журнале его нет', async () => {
+test('боты: ячейка 1 помечена, кнопка «боты сюда» только у другой; без подтверждения ничего не уходит, потом уходит номер ячейки', async () => {
+  mockServer('admin');
+  const {sent, state} = withServers({'POST /v1/admin/bots': {ok: true, text: 'боты (tg) переведены на ячейку 2 (vampn_2): Telegram отвечает через туннель (6 из 6 проб)'}});
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+
+  expect(hasTestId(renderer, 'bots-1')).toBe(false); // боты уже там
+  expect(hasTestId(renderer, 'bots-2')).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'bots-2', 'onPress').props.onPress();
+  });
+  expect(alert.mock.calls[0][0]).toContain('vampn_2');
+  expect(alert.mock.calls[0][1]).toContain('Telegram');
+  expect(alert.mock.calls[0][1]).toContain('вернётся как было');
+  expect(sent).toEqual([]);
+
+  state.cells = {cells: [{...TWO_CELLS.cells[0], bots: false}, {...TWO_CELLS.cells[1], bots: true}]};
+  await act(async () => {
+    alert.mock.calls[0][2]?.find(button => button.text === 'Перевести')?.onPress?.();
+  });
+  await flush();
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/bots', body: JSON.stringify({cell: 2})}]);
+  expect(textOf(renderer.toJSON())).toContain('Telegram отвечает через туннель');
+  expect(hasTestId(renderer, 'bots-1')).toBe(true); // теперь боты на ячейке 2
+  expect(hasTestId(renderer, 'bots-2')).toBe(false);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('боты: ячейка не готова - кнопки «боты сюда» нет', async () => {
+  mockServer('admin');
+  const {state} = withServers();
+  state.cells = {cells: [TWO_CELLS.cells[0], {...TWO_CELLS.cells[1], state: 'ошибка'}]};
+  const renderer = await mount();
+  await signIn(renderer);
+  expect(hasTestId(renderer, 'bots-2')).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('замена сервера: у каждой ячейки (и у первой), с предупреждением о расходах и новых ключах, потом уходит запрос', async () => {
+  mockServer('admin');
+  const {sent} = withServers();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+
+  expect(hasTestId(renderer, 'swap-1')).toBe(true);
+  expect(hasTestId(renderer, 'swap-2')).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'swap-1', 'onPress').props.onPress();
+  });
+  expect(alert.mock.calls[0][0]).toContain('Заменить сервер ячейки');
+  expect(alert.mock.calls[0][1]).toContain('платно');
+  expect(alert.mock.calls[0][1]).toContain('новые ключи');
+  expect(alert.mock.calls[0][1]).toContain('203.0.113.7');
+  expect(alert.mock.calls[0][1]).toContain('старый');
+  expect(sent).toEqual([]);
+  await act(async () => {
+    alert.mock.calls[0][2]?.find(button => button.text === 'Заменить')?.onPress?.();
+  });
+  await flush();
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/1/swap', body: JSON.stringify({confirm: true})}]);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('замена сервера: отказ vampn (например, пользователи не из users.conf) показан с причиной', async () => {
+  mockServer('admin');
+  const fetchMock = (globalThis as unknown as {fetch: jest.Mock}).fetch;
+  withServers();
+  const wrapped = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith('/v1/admin/cells/2/swap')) {
+      return {ok: false, status: 502, text: async () => JSON.stringify({error: 'command_failed', message: 'на сервере ячейки 2 есть пользователи, которых нет в users.conf: zed'}), headers: {get: () => null}};
+    }
+    return wrapped(url, init);
+  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'swap-2', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    alert.mock.calls[0][2]?.find(button => button.text === 'Заменить')?.onPress?.();
+  });
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('есть пользователи, которых нет в users.conf');
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('кабинеты хостинга: токен уходит только в запросе добавления, на экране и в журнале его нет', async () => {
   mockServer('admin');
   const {sent} = withServers();
   const renderer = await mount();
@@ -775,6 +869,9 @@ test('кабинеты Timeweb: токен уходит только в запр
   await flush();
   expect(textOf(renderer.toJSON())).toContain('токен принят');
   expect(textOf(renderer.toJSON())).toContain('Логин и пароль Timeweb приложению не нужны');
+  expect(textOf(renderer.toJSON())).toContain('Кабинеты хостинга');
+  expect(textOf(renderer.toJSON())).toContain('Хостинг: Timeweb'); // выбор хостинга появится, когда их станет больше одного
+  expect(hasTestId(renderer, 'open-tokens')).toBe(true);
   expect(byTestId(renderer, 'acct-token', 'onChangeText').props.secureTextEntry).toBe(true);
 
   // плохое имя и мусор вместо токена не уходят
@@ -803,7 +900,7 @@ test('кабинеты Timeweb: токен уходит только в запр
     byTestId(renderer, 'acct-add', 'onPress').props.onPress();
   });
   await flush();
-  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/timeweb/accounts', body: JSON.stringify({name: 'second', token: SECRET_TOKEN})}]);
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/hosting/accounts', body: JSON.stringify({name: 'second', token: SECRET_TOKEN})}]);
   expect(textOf(renderer.toJSON())).not.toContain(SECRET_TOKEN); // ни в ответе, ни в журнале внизу экрана
   expect(byTestId(renderer, 'acct-token', 'onChangeText').props.value).toBe(''); // поле очищено
   await act(async () => renderer.unmount());
@@ -825,4 +922,347 @@ test('токен не попадает в журнал обмена с серв�
       expect(JSON.stringify(events)).not.toContain(SECRET_TOKEN);
     });
   });
+});
+
+// ---------- управление ячейками, перенос и спасение людей, усыновление сервера: только суперадмин ----------
+const CELL_USERS = [
+  {name: 'ivan', cell: 1, ip: '10.77.0.2', email: 'ivan@example.com', last: '2026-12-08 07:20:11'},
+  {name: 'anna', cell: 1, ip: '10.77.0.3', email: 'anna@example.com', last: null},
+  {name: 'petr', cell: 2, ip: null, email: 'petr@example.com', last: 'ещё не создан на сервере'},
+];
+const FAILED_CELL = {cell: 3, name: 'vampn_3', ip: null, users: 0, limit: 1000, handshake: null, state: 'ошибка', bots: false};
+
+/** Подменяет точки управления ячейками, отвечает заготовками и записывает всё, что ушло (поверх withServers). */
+function withTools(overrides: Record<string, {status?: number; body: unknown}> = {}) {
+  const fetchMock = (globalThis as unknown as {fetch: jest.Mock}).fetch;
+  const wrapped = fetchMock.getMockImplementation()!;
+  const sent: {method: string; path: string; body?: string}[] = [];
+  const reply = (body: unknown, status = 200) => ({ok: status < 300, status, text: async () => JSON.stringify(body), headers: {get: () => null}});
+  const mine = /^\/v1\/admin\/(cells\/(\d+\/(status|rotate|reboot|users|mirror|sync|resendall|mailkey|resume|swap\/abort)|users|move|rescue|adopt)|deploy|snapshot)$/;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const path = String(url).replace('https://vamp.new.litewms.ru', '');
+    const method = init?.method ?? 'GET';
+    if (!mine.test(path)) {
+      return wrapped(url, init);
+    }
+    sent.push({method, path, body: init?.body === undefined ? undefined : String(init.body)});
+    const o = overrides[`${method} ${path}`];
+    if (o) {
+      return reply(o.body, o.status ?? 200);
+    }
+    if (path === '/v1/admin/cells/users') {
+      return reply({users: CELL_USERS, text: ''});
+    }
+    if (path.endsWith('/status')) {
+      return reply({text: 'туннель      : рукопожатие 5 с назад'});
+    }
+    if (path === '/v1/admin/snapshot') {
+      return reply({text: 'настройки: AmneziaWG порт 51820'});
+    }
+    return reply({ok: true, dry: true, text: 'готово'});
+  });
+  return sent;
+}
+
+const press = (renderer: ReactTestRenderer.ReactTestRenderer, id: string) =>
+  act(async () => {
+    byTestId(renderer, id, 'onPress').props.onPress();
+  });
+
+const typeInto = (renderer: ReactTestRenderer.ReactTestRenderer, id: string, text: string) =>
+  act(async () => {
+    byTestId(renderer, id, 'onChangeText').props.onChangeText(text);
+  });
+
+/** Нажимает кнопку подтверждения в последнем окне предупреждения. */
+const confirmLast = async (alert: jest.SpyInstance, label: string) => {
+  const call = alert.mock.calls[alert.mock.calls.length - 1];
+  await act(async () => {
+    call[2]?.find((button: {text?: string}) => button.text === label)?.onPress?.();
+  });
+  await flush();
+};
+
+const lastAlert = (alert: jest.SpyInstance) => alert.mock.calls[alert.mock.calls.length - 1];
+
+test('управление ячейкой: действия уходят с номером ячейки, опасные - только после подтверждения', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withTools();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+
+  expect(hasTestId(renderer, 'manage-1')).toBe(true);
+  expect(hasTestId(renderer, 'manage-2')).toBe(true);
+  await press(renderer, 'manage-2');
+  expect(textOf(renderer.toJSON())).toContain('Ячейка «vampn_2»');
+  expect(hasTestId(renderer, 'cell-mailkey')).toBe(true);
+  expect(hasTestId(renderer, 'cell-resume')).toBe(false); // ячейка готова: продолжать нечего
+
+  await press(renderer, 'cell-status');
+  await flush();
+  expect(sent).toEqual([{method: 'GET', path: '/v1/admin/cells/2/status'}]);
+  expect(textOf(renderer.toJSON())).toContain('рукопожатие 5 с назад');
+
+  // сменить IP: пока не подтвердили, ничего не уходит
+  await press(renderer, 'cell-rotate');
+  expect(lastAlert(alert)[0]).toContain('Сменить IP сервера');
+  expect(sent).toHaveLength(1);
+  await confirmLast(alert, 'Сменить');
+  await press(renderer, 'cell-rotate-force');
+  expect(lastAlert(alert)[1]).toContain('даже если он не заблокирован');
+  await confirmLast(alert, 'Сменить');
+  await press(renderer, 'cell-reboot');
+  await confirmLast(alert, 'Перезагрузить');
+  await press(renderer, 'cell-reboot-hard');
+  expect(lastAlert(alert)[0]).toContain('Жёстко');
+  await confirmLast(alert, 'Перезагрузить');
+
+  // без подтверждения: список, копия ключей, адрес туннеля, ключ почты
+  for (const id of ['cell-users', 'cell-mirror', 'cell-sync', 'cell-mailkey']) {
+    await press(renderer, id);
+    await flush();
+  }
+  await press(renderer, 'cell-resendall');
+  await confirmLast(alert, 'Разослать');
+  await press(renderer, 'cell-swap-abort');
+  expect(lastAlert(alert)[0]).toContain('Остановить замену');
+  await confirmLast(alert, 'Остановить');
+
+  expect(sent.slice(1)).toEqual([
+    {method: 'POST', path: '/v1/admin/cells/2/rotate', body: JSON.stringify({force: false})},
+    {method: 'POST', path: '/v1/admin/cells/2/rotate', body: JSON.stringify({force: true})},
+    {method: 'POST', path: '/v1/admin/cells/2/reboot', body: JSON.stringify({hard: false})},
+    {method: 'POST', path: '/v1/admin/cells/2/reboot', body: JSON.stringify({hard: true})},
+    {method: 'POST', path: '/v1/admin/cells/2/users'},
+    {method: 'POST', path: '/v1/admin/cells/2/mirror'},
+    {method: 'POST', path: '/v1/admin/cells/2/sync'},
+    {method: 'POST', path: '/v1/admin/cells/2/mailkey'},
+    {method: 'POST', path: '/v1/admin/cells/2/resendall'},
+    {method: 'POST', path: '/v1/admin/cells/2/swap/abort'},
+  ]);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('управление ячейкой: у первой нет ключа почты и продолжения, у ячейки с ошибкой продолжение есть', async () => {
+  mockServer('admin');
+  const {state} = withServers();
+  state.cells = {cells: [...TWO_CELLS.cells, FAILED_CELL]} as unknown as typeof TWO_CELLS;
+  const sent = withTools();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+
+  await press(renderer, 'manage-1');
+  expect(hasTestId(renderer, 'cell-mailkey')).toBe(false);
+  expect(hasTestId(renderer, 'cell-resume')).toBe(false);
+  expect(textOf(renderer.toJSON())).toContain('на главном экране');
+
+  await press(renderer, 'manage-3');
+  expect(textOf(renderer.toJSON())).toContain('Ячейка «vampn_3»');
+  expect(hasTestId(renderer, 'cell-resume')).toBe(true);
+  await press(renderer, 'cell-resume');
+  expect(sent).toEqual([]);
+  await confirmLast(alert, 'Продолжить');
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/3/resume'}]);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('управление ячейкой: отказ vampn показан с причиной, ответ vampn виден как есть', async () => {
+  mockServer('admin');
+  withServers();
+  withTools({
+    'POST /v1/admin/cells/2/mailkey': {status: 502, body: {error: 'command_failed', message: 'не достучался до сервера ячейки 2 (ни по туннелю, ни по IP)'}},
+    'POST /v1/admin/cells/2/sync': {body: {ok: true, text: 'сервер: 198.51.100.9:51820'}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'manage-2');
+  await press(renderer, 'cell-mailkey');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('не достучался до сервера ячейки 2');
+  await press(renderer, 'cell-sync');
+  await flush();
+  const tree = textOf(renderer.toJSON());
+  expect(tree).toContain('сервер: 198.51.100.9:51820');
+  expect(tree).not.toContain('не достучался до сервера ячейки 2'); // новая команда сбросила прежнюю ошибку
+  await act(async () => renderer.unmount());
+});
+
+test('обычному пользователю управление серверами не показывается', async () => {
+  const log = mockServer('user');
+  withServers();
+  const renderer = await mount();
+  await signIn(renderer);
+  expect(hasTestId(renderer, 'tools')).toBe(false);
+  expect(hasTestId(renderer, 'manage-1')).toBe(false);
+  expect(log.some(call => call.path.startsWith('/v1/admin'))).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('перенос людей: список по ячейкам, выбор, поиск, подтверждение, потом запрос', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withTools();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+
+  await press(renderer, 'tools');
+  await press(renderer, 'tool-move');
+  await flush();
+  expect(sent).toEqual([{method: 'GET', path: '/v1/admin/cells/users'}]);
+  // по умолчанию куда переносят - первая ячейка: её людей в списке нет
+  let tree = textOf(renderer.toJSON());
+  expect(tree).toContain('petr');
+  expect(tree).not.toContain('ivan');
+
+  await pickSegment(renderer, 'vampn_2');
+  tree = textOf(renderer.toJSON());
+  expect(tree).toContain('ivan');
+  expect(tree).toContain('anna');
+  expect(tree).not.toContain('petr');
+  expect(stateOf(renderer, 'move-run').disabled).toBe(true); // никто не выбран
+
+  await press(renderer, 'move-user-ivan');
+  await press(renderer, 'move-user-anna');
+  expect(textOf(renderer.toJSON())).toContain('Перенести: 2');
+  await typeInto(renderer, 'move-search', 'ANNA@');
+  tree = textOf(renderer.toJSON());
+  expect(tree).toContain('anna');
+  expect(tree).not.toContain('ivan');
+
+  await press(renderer, 'move-run');
+  expect(lastAlert(alert)[0]).toContain('Перенести в «vampn_2»');
+  expect(lastAlert(alert)[1]).toContain('ivan, anna');
+  expect(lastAlert(alert)[1]).toContain('старый перестанет работать');
+  expect(sent).toHaveLength(1); // без подтверждения запроса нет
+  await confirmLast(alert, 'Перенести');
+  expect(sent[1]).toEqual({method: 'POST', path: '/v1/admin/cells/move', body: JSON.stringify({names: ['ivan', 'anna'], cell: 2, confirm: true})});
+  expect(sent[2]).toEqual({method: 'GET', path: '/v1/admin/cells/users'}); // список перечитан
+  expect(textOf(renderer.toJSON())).toContain('Перенести'); // выбор сброшен
+  expect(stateOf(renderer, 'move-run').disabled).toBe(true);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('спасение отвалившихся: сначала показать, кого перенесут; перенос по-настоящему только после этого и с подтверждением', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withTools({
+    'POST /v1/admin/cells/rescue': {body: {ok: true, dry: true, text: 'ПОЛЬЗОВАТЕЛЬ ЯЧЕЙКА ПРИЧИНА\nivan 2 ни разу не подключался\nотвалившихся: 1 (порог 3 ч)'}},
+  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'tools');
+  await press(renderer, 'tool-rescue');
+
+  expect(hasTestId(renderer, 'rescue-run')).toBe(false); // пока не смотрели, переноса нет
+  await typeInto(renderer, 'rescue-hours', 'abc');
+  expect(textOf(renderer.toJSON())).toContain('целое число часов от 1 до 720');
+  expect(stateOf(renderer, 'rescue-dry').disabled).toBe(true);
+  await typeInto(renderer, 'rescue-hours', '3');
+  await press(renderer, 'rescue-dry');
+  await flush();
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/rescue', body: JSON.stringify({cell: 1, hours: 3, dry: true, confirm: false})}]);
+  expect(textOf(renderer.toJSON())).toContain('ivan 2 ни разу не подключался');
+  expect(hasTestId(renderer, 'rescue-run')).toBe(true);
+
+  // изменили порог - пробный запуск устарел, переноса снова нет
+  await typeInto(renderer, 'rescue-hours', '4');
+  expect(hasTestId(renderer, 'rescue-run')).toBe(false);
+  await typeInto(renderer, 'rescue-hours', '3');
+  await press(renderer, 'rescue-dry');
+  await flush();
+  expect(hasTestId(renderer, 'rescue-run')).toBe(true);
+
+  await press(renderer, 'rescue-run');
+  expect(lastAlert(alert)[0]).toContain('Перенести отвалившихся');
+  expect(lastAlert(alert)[1]).toContain('новый ключ');
+  expect(sent).toHaveLength(2);
+  await confirmLast(alert, 'Перенести');
+  expect(sent[2]).toEqual({method: 'POST', path: '/v1/admin/cells/rescue', body: JSON.stringify({cell: 1, hours: 3, dry: false, confirm: true})});
+  expect(hasTestId(renderer, 'rescue-run')).toBe(false); // повторить перенос вслепую нельзя
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('усыновление сервера: плохой IP и порог не уходят, остальное - после подтверждения', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withTools();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'tools');
+  await press(renderer, 'tool-adopt');
+
+  await typeInto(renderer, 'adopt-ip', '10.0.0.5');
+  await press(renderer, 'adopt-run');
+  expect(textOf(renderer.toJSON())).toContain('Нужен IPv4 сервера из интернета');
+  await typeInto(renderer, 'adopt-ip', '8.8.8.8');
+  await typeInto(renderer, 'adopt-hours', '0');
+  await press(renderer, 'adopt-run');
+  expect(textOf(renderer.toJSON())).toContain('Порог: целое число часов');
+  expect(alert).not.toHaveBeenCalled();
+  expect(sent).toEqual([]);
+
+  await typeInto(renderer, 'adopt-hours', '');
+  await press(renderer, 'adopt-run');
+  expect(lastAlert(alert)[0]).toContain('Принять сервер как ячейку');
+  expect(lastAlert(alert)[1]).toContain('8.8.8.8');
+  expect(lastAlert(alert)[1]).toContain('vampn init');
+  expect(sent).toEqual([]);
+  await confirmLast(alert, 'Принять');
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/adopt', body: JSON.stringify({ip: '8.8.8.8', rescue: true, confirm: true})}]);
+
+  await pickSegment(renderer, 'никого не переносить');
+  expect(hasTestId(renderer, 'adopt-hours')).toBe(false);
+  await press(renderer, 'adopt-run');
+  expect(lastAlert(alert)[1]).toContain('никто не переносит');
+  await confirmLast(alert, 'Принять');
+  expect(sent[1]).toEqual({method: 'POST', path: '/v1/admin/cells/adopt', body: JSON.stringify({ip: '8.8.8.8', rescue: false, confirm: true})});
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('общие действия: списки и копии везде, скрипт на серверы с подтверждением, настройки сервера', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withTools();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'tools');
+  expect(textOf(renderer.toJSON())).toContain('Управление серверами');
+
+  await press(renderer, 'tool-users-all');
+  await flush();
+  await press(renderer, 'tool-mirror-all');
+  await flush();
+  expect(sent).toEqual([
+    {method: 'POST', path: '/v1/admin/cells/0/users'},
+    {method: 'POST', path: '/v1/admin/cells/0/mirror'},
+  ]);
+
+  await press(renderer, 'tool-deploy');
+  expect(lastAlert(alert)[0]).toContain('Разослать скрипт');
+  expect(sent).toHaveLength(2);
+  await confirmLast(alert, 'Разослать');
+  expect(sent[2]).toEqual({method: 'POST', path: '/v1/admin/deploy'});
+
+  await press(renderer, 'tool-snapshot');
+  expect(textOf(renderer.toJSON())).toContain('Настройки VPN-сервера');
+  await press(renderer, 'snapshot-run');
+  await flush();
+  expect(sent[3]).toEqual({method: 'GET', path: '/v1/admin/snapshot'});
+  expect(textOf(renderer.toJSON())).toContain('AmneziaWG порт 51820');
+  await press(renderer, 'tools-back');
+  expect(textOf(renderer.toJSON())).toContain('Управление серверами');
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
 });

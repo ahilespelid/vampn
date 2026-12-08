@@ -1,26 +1,20 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Alert, Linking, Pressable, Text, View} from 'react-native';
+import {Alert, Linking, Text, View} from 'react-native';
 
-import {ApiError} from './api';
-import type {Cell, SpawnStatus, TimewebAccount} from './api';
+import {adminError} from './adminError';
+import type {Cell, HostingAccount, SpawnStatus} from './api';
 import {useAuth} from './auth';
-import {describeError} from './format';
-import {cellFree, cellTone, spawnBusy, spawnTitle, SPAWN_POLL_MS, TIMEWEB_TOKENS_URL, validAccountName, validTimewebToken} from './servers';
+import {CellSheet, ToolsSheet} from './CellTools';
+import {botsCanMove, botsWarning, cellFree, cellTone, PROVIDERS, providerName, spawnBusy, swapWarning, spawnTitle, SPAWN_POLL_MS, validAccountName} from './servers';
 import {fontStyle, useTheme} from './theme';
-import {Body, Btn, Card, Field, IconBadge, Label, Notice, Pill, Sheet} from './ui';
+import {Body, Btn, Card, Field, IconBadge, Label, Notice, Pill, Segmented, Sheet} from './ui';
 import {useReconnect} from './useReconnect';
-
-/** Текст ошибки для админских действий: причину, которую назвал сервер (vampn), показываем как есть, она без секретов. */
-function adminError(err: unknown): string {
-  if (err instanceof ApiError && err.code === 'command_failed' && err.message) {
-    return err.message;
-  }
-  return describeError(err);
-}
 
 function AccountsSheet({visible, onClose, onChanged}: {visible: boolean; onClose: () => void; onChanged: () => void}) {
   const {api} = useAuth();
-  const [accounts, setAccounts] = useState<TimewebAccount[]>([]);
+  const [accounts, setAccounts] = useState<HostingAccount[]>([]);
+  const [providerId, setProviderId] = useState(PROVIDERS[0].id);
+  const provider = PROVIDERS.find(p => p.id === providerId) ?? PROVIDERS[0];
   const [loading, setLoading] = useState(false);
   const [name, setName] = useState('');
   const [token, setToken] = useState('');
@@ -72,8 +66,8 @@ function AccountsSheet({visible, onClose, onChanged}: {visible: boolean; onClose
       setError('Имя кабинета: латиница в нижнем регистре, цифры, _ и -, до 24 знаков. main и spare заняты.');
       return;
     }
-    if (!validTimewebToken(token)) {
-      setError('Это не похоже на токен Timeweb: он длинный, из букв, цифр и точек. Скопируйте его целиком.');
+    if (!provider.validToken(token)) {
+      setError(`Это не похоже на токен ${provider.title}: он длинный, из букв, цифр и точек. Скопируйте его целиком.`);
       return;
     }
     run('add', () => api.adminAddAccount(cleanName, token.trim()), () => {
@@ -82,14 +76,14 @@ function AccountsSheet({visible, onClose, onChanged}: {visible: boolean; onClose
     });
   };
 
-  const remove = (a: TimewebAccount) =>
-    Alert.alert(`Убрать кабинет «${a.name}»?`, 'Токен будет удалён с сервера. Серверы в Timeweb останутся. Если кабинетом пользуется ячейка, сервер откажет.', [
+  const remove = (a: HostingAccount) =>
+    Alert.alert(`Убрать кабинет «${a.name}»?`, 'Токен будет удалён с сервера. Серверы у хостинга останутся. Если кабинетом пользуется ячейка, сервер откажет.', [
       {text: 'Отмена', style: 'cancel'},
       {text: 'Убрать', style: 'destructive', onPress: () => run('del-' + a.name, () => api.adminDeleteAccount(a.name))},
     ]);
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="Кабинеты Timeweb">
+    <Sheet visible={visible} onClose={onClose} title="Кабинеты хостинга">
       <View style={{gap: 14}}>
         {error ? <Notice kind="error" text={error} /> : null}
         {note ? <Notice kind="info" text={note} /> : null}
@@ -101,6 +95,7 @@ function AccountsSheet({visible, onClose, onChanged}: {visible: boolean; onClose
                 {a.name}
               </Body>
               <View style={{flexDirection: 'row', gap: 6}}>
+                <Pill text={providerName(a)} tone="muted" />
                 {a.default ? <Pill text="по умолчанию" tone="signal" /> : null}
                 <Pill text={a.status === 'ok' ? 'токен принят' : a.status === 'denied' ? 'токен отклонён' : 'нет токена'} tone={a.status === 'ok' ? 'ok' : 'signal'} />
               </View>
@@ -123,19 +118,22 @@ function AccountsSheet({visible, onClose, onChanged}: {visible: boolean; onClose
         ))}
 
         <Label>добавить кабинет</Label>
-        <Body muted>
-          В Timeweb откройте «API и Terraform», создайте токен (права на серверы и ключи ssh; чтобы приложение могло и удалять серверы, отметьте право на удаление), скопируйте его и вставьте ниже. Логин и пароль Timeweb приложению не нужны: их оно не спрашивает и нигде не хранит.
-        </Body>
-        <Btn small kind="ghost" arrow title="открыть страницу токенов Timeweb" testID="open-timeweb" onPress={() => Linking.openURL(TIMEWEB_TOKENS_URL)} />
+        {PROVIDERS.length > 1 ? (
+          <Segmented value={providerId} onChange={setProviderId} options={PROVIDERS.map(p => ({value: p.id, label: p.title}))} />
+        ) : (
+          <Body muted>{`Хостинг: ${provider.title}`}</Body>
+        )}
+        <Body muted>{provider.tokenHelp}</Body>
+        <Btn small kind="ghost" arrow title={`открыть страницу токенов ${provider.title}`} testID="open-tokens" onPress={() => Linking.openURL(provider.tokensUrl)} />
         <Field testID="acct-name" label="Имя кабинета (для себя)" value={name} onChangeText={setName} placeholder="например second" />
-        <Field testID="acct-token" label="Токен API Timeweb" value={token} onChangeText={setToken} secureTextEntry placeholder="вставьте токен" />
+        <Field testID="acct-token" label={`Токен API ${provider.title}`} value={token} onChangeText={setToken} secureTextEntry placeholder="вставьте токен" />
         <Btn testID="acct-add" title="добавить кабинет" onPress={add} busy={busy === 'add'} disabled={!!busy} />
       </View>
     </Sheet>
   );
 }
 
-/** Суперадмин: серверы (ячейки), кнопка «развернуть новый сервер» и кабинеты Timeweb. */
+/** Суперадмин: серверы (ячейки) со всеми действиями над ними, кнопка «развернуть новый сервер» и кабинеты хостинга. */
 export function ServersCard() {
   const t = useTheme();
   const {api} = useAuth();
@@ -143,7 +141,10 @@ export function ServersCard() {
   const [spawn, setSpawn] = useState<SpawnStatus | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const [accountsOpen, setAccountsOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [manage, setManage] = useState<Cell | null>(null);
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -184,7 +185,7 @@ export function ServersCard() {
   const deploy = () =>
     Alert.alert(
       'Развернуть новый сервер?',
-      'В Timeweb будет арендован новый сервер (Амстердам, самый дешёвый тариф, Debian) с именем vampn_N, и на нём развернётся VPN. Это платно, ограничения по сумме нет. Займёт несколько минут. Ваши текущие ключи не меняются.',
+      'У хостинга (кабинет по умолчанию) будет арендован новый сервер (Амстердам, самый дешёвый тариф, Debian) с именем vampn_N, и на нём развернётся VPN. Это платно, ограничения по сумме нет. Займёт несколько минут. Ваши текущие ключи не меняются.',
       [
         {text: 'Отмена', style: 'cancel'},
         {
@@ -206,10 +207,55 @@ export function ServersCard() {
       ],
     );
 
+  const moveBots = (cell: Cell) =>
+    Alert.alert(`Боты через ячейку «${cell.name}»?`, botsWarning(cell), [
+      {text: 'Отмена', style: 'cancel'},
+      {
+        text: 'Перевести',
+        onPress: async () => {
+          setBusy('bots-' + cell.cell);
+          setError('');
+          setNote('');
+          try {
+            const out = await api.adminSetBots(cell.cell);
+            setNote(out.text.trim());
+            await load();
+          } catch (err) {
+            setError(adminError(err));
+            await load();
+          } finally {
+            setBusy('');
+          }
+        },
+      },
+    ]);
+
+  const swapCell = (cell: Cell) =>
+    Alert.alert(`Заменить сервер ячейки «${cell.name}»?`, swapWarning(cell), [
+      {text: 'Отмена', style: 'cancel'},
+      {
+        text: 'Заменить',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy('swap-' + cell.cell);
+          setError('');
+          setNote('');
+          try {
+            await api.adminSwapCell(cell.cell);
+            await load();
+          } catch (err) {
+            setError(adminError(err));
+          } finally {
+            setBusy('');
+          }
+        },
+      },
+    ]);
+
   const removeCell = (cell: Cell) =>
     Alert.alert(
       `Удалить ячейку «${cell.name}»?`,
-      `Сервер ${cell.ip ?? ''} в Timeweb будет удалён вместе с ячейкой, это нельзя отменить. Пока в ячейке есть пользователи (сейчас ${cell.users}), сервер откажет.`,
+      `Сервер ${cell.ip ?? ''} у хостинга будет удалён вместе с ячейкой, это нельзя отменить. Пока в ячейке есть пользователи (сейчас ${cell.users}), сервер откажет.`,
       [
         {text: 'Отмена', style: 'cancel'},
         {
@@ -245,18 +291,20 @@ export function ServersCard() {
       </View>
 
       {error ? <Notice kind="error" text={error} /> : null}
+      {note ? <Notice kind="info" text={note} /> : null}
 
       {cells.map((c, index) => (
-        <Pressable
+        <View
           key={c.cell}
           testID={`cell-${c.cell}`}
-          accessibilityRole="button"
           accessibilityLabel={`ячейка ${c.name}`}
-          onPress={c.cell >= 2 ? () => removeCell(c) : undefined}
           style={{gap: 4, paddingTop: index ? 14 : 0, borderTopWidth: index ? 1 : 0, borderTopColor: t.border}}>
           <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
             <Body weight="700">{c.name}</Body>
-            <Pill text={c.state} tone={cellTone(c.state)} />
+            <View style={{flexDirection: 'row', gap: 6}}>
+              {c.bots ? <Pill text="боты" tone="signal" /> : null}
+              <Pill text={c.state} tone={cellTone(c.state)} />
+            </View>
           </View>
           <Body mono muted style={{fontSize: 13, lineHeight: 19}}>
             {c.ip ?? 'IP ещё нет'} · людей {c.users} из {c.limit}
@@ -267,12 +315,17 @@ export function ServersCard() {
               ячейка заполнена
             </Body>
           ) : null}
-          {c.cell >= 2 ? (
-            <Body muted style={{fontSize: 12, lineHeight: 18}}>
-              нажмите, чтобы удалить ячейку
-            </Body>
-          ) : null}
-        </Pressable>
+          <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap', paddingTop: 6}}>
+            {botsCanMove(c) ? (
+              <Btn small kind="ghost" title="боты сюда" testID={`bots-${c.cell}`} onPress={() => moveBots(c)} busy={busy === 'bots-' + c.cell} disabled={!!busy || running} />
+            ) : null}
+            <Btn small kind="ghost" title="управление" testID={`manage-${c.cell}`} onPress={() => setManage(c)} disabled={!!busy} />
+            <Btn small kind="ghost" title="заменить сервер" testID={`swap-${c.cell}`} onPress={() => swapCell(c)} busy={busy === 'swap-' + c.cell} disabled={!!busy || running} />
+            {c.cell >= 2 ? (
+              <Btn small kind="ghost" title="удалить" testID={`del-${c.cell}`} onPress={() => removeCell(c)} busy={busy === 'cell-' + c.cell} disabled={!!busy || running} />
+            ) : null}
+          </View>
+        </View>
       ))}
 
       {title ? (
@@ -296,10 +349,13 @@ export function ServersCard() {
         busy={running || busy === 'spawn'}
         disabled={!!busy || running}
       />
-      <Btn testID="accounts" kind="ghost" arrow title="кабинеты Timeweb" onPress={() => setAccountsOpen(true)} />
-      <Body muted>Новому серверу нужен кабинет Timeweb с токеном. Сервер арендуется в Амстердаме по самому дешёвому тарифу.</Body>
+      <Btn testID="tools" kind="ghost" arrow title="управление серверами" onPress={() => setToolsOpen(true)} />
+      <Btn testID="accounts" kind="ghost" arrow title="кабинеты хостинга" onPress={() => setAccountsOpen(true)} />
+      <Body muted>Новому серверу нужен кабинет хостинга с токеном. Сервер арендуется в Амстердаме по самому дешёвому тарифу.</Body>
 
       <AccountsSheet visible={accountsOpen} onClose={() => setAccountsOpen(false)} onChanged={load} />
+      <ToolsSheet visible={toolsOpen} cells={cells} onClose={() => setToolsOpen(false)} onChanged={load} />
+      <CellSheet cell={manage} onClose={() => setManage(null)} onChanged={load} />
     </Card>
   );
 }

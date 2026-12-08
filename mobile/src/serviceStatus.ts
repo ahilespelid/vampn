@@ -62,14 +62,16 @@ export function parseEmergency(text: string): EmergencyState {
   return 'unknown';
 }
 
-/** Кабинет Timeweb: на нём стоит один из двух одинаковых VPN-серверов (основной и запасной). */
+/** Кабинет хостинга: на нём стоит один из двух одинаковых VPN-серверов (основной и запасной). */
 export type Cabinet = {
+  /** Хостинг, как его назвал vampn в строке статуса (сейчас Timeweb; другие появятся, когда vampn их научится подключать). */
+  provider: string;
   /** Номер для команд сервера: 1 основной, 2 запасной. */
   server: 1 | 2;
   label: 'основной' | 'запасной';
   /** На него сейчас смотрит туннель. */
   active: boolean;
-  /** Статус сервера в Timeweb как он пришёл: on, off, rebooting, unknown и так далее. */
+  /** Статус сервера у хостинга как он пришёл: on, off, rebooting, unknown и так далее. */
   state: string;
   ips: string[];
   /** Сколько новых IP создано за сутки и сколько можно. */
@@ -80,7 +82,8 @@ export type Cabinet = {
 };
 
 // «Timeweb (запасной, активный): статус on, IPv4 203.0.113.7 , новых IP за сутки 2 из 10; смена IP на паузе до 27.11 03:00 МСК»
-const CABINET_LINE = /^Timeweb \((основной|запасной)(, активный)?\):\s*статус\s+(\S+?),\s*IPv4\s*(.*?)\s*,\s*новых IP за сутки\s+(\d+)\s+из\s+(\d+)\s*(?:;\s*(.*))?$/;
+// Первое слово - хостинг: так vampn подпишет кабинет и у другого провайдера.
+const CABINET_LINE = /^(\S+) \((основной|запасной)(, активный)?\):\s*статус\s+(\S+?),\s*IPv4\s*(.*?)\s*,\s*новых IP за сутки\s+(\d+)\s+из\s+(\d+)\s*(?:;\s*(.*))?$/;
 
 /** Кабинеты из вывода `vampn status`: по строке на каждый; нет строк (старый формат, мусор) - пустой список. */
 export function parseCabinets(text: string): Cabinet[] {
@@ -90,16 +93,17 @@ export function parseCabinets(text: string): Cabinet[] {
     if (!m) {
       continue;
     }
-    const label = m[1] as Cabinet['label'];
+    const label = m[2] as Cabinet['label'];
     out.push({
+      provider: m[1],
       server: label === 'основной' ? 1 : 2,
       label,
-      active: !!m[2],
-      state: m[3],
-      ips: m[4].split(/\s+/).filter(Boolean),
-      used: Number(m[5]),
-      limit: Number(m[6]),
-      note: (m[7] ?? '').trim(),
+      active: !!m[3],
+      state: m[4],
+      ips: m[5].split(/\s+/).filter(Boolean),
+      used: Number(m[6]),
+      limit: Number(m[7]),
+      note: (m[8] ?? '').trim(),
     });
   }
   return out;
