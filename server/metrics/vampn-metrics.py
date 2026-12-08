@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vampn-metrics: раз в минуту кладёт метрики VPN в таблицу metrics (Percona), из неё берёт статистику приложение.
+"""vampn metrics: раз в минуту кладёт метрики VPN в таблицу metrics (Percona), из неё берёт статистику приложение.
 
 Читает только вывод `vampn list` и `vampn status` (оба ничего не меняют). Запускается от root таймером systemd.
   users_online   сколько пользователей подключались за последние 3 минуты (сам homeserv не считается)
@@ -478,7 +478,7 @@ def main():
         return selftest()
     dry = args == ["--dry-run"]
     if args and not dry:
-        print("использование: vampn-metrics [--selftest | --dry-run]")
+        print("использование: vampn metrics [--selftest | --dry-run]")
         return 2
     now = datetime.now()
     with_status = now.minute % 5 == 0 or dry

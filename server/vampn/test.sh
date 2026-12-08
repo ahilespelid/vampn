@@ -899,6 +899,16 @@ ok "init: команда vampn init есть в справке и отдаёт i
 echo "== 18. ячейки и spawn: кабинеты, выбор тарифа, развёртывание на заглушках (в Timeweb и на серверы не ходит)"
 INSTALL_FILE=$(dirname "$(readlink -f "$FILE")")/install.sh
 ok "встроенный в vampn install.sh совпадает с install.sh (если нет - bash embed.sh)" '[[ $(install_sh | sha256sum) == $(sha256sum < "$INSTALL_FILE") ]]'
+METRICS_FILE=$(dirname "$(readlink -f "$FILE")")/../metrics/vampn-metrics.py
+USERSYNC_FILE=$(dirname "$(readlink -f "$FILE")")/../users-sync/vampn-users-sync.py
+ok "встроенный в vampn сборщик метрик совпадает с server/metrics/vampn-metrics.py (если нет - bash embed.sh)" '[[ $(metrics_py | sha256sum) == $(sha256sum < "$METRICS_FILE") ]]'
+ok "встроенная синхронизация пользователей совпадает с server/users-sync/vampn-users-sync.py (если нет - bash embed.sh)" '[[ $(usersync_py | sha256sum) == $(sha256sum < "$USERSYNC_FILE") ]]'
+ok "vampn metrics --selftest проходит из встроенного кода" 'out=$(metrics_main --selftest 2>&1); rc=$?; [[ $rc == 0 ]] && grep -q "все проверки пройдены" <<<"$out"'
+ok "vampn metrics с лишним параметром печатает использование под новым именем" 'out=$(metrics_main --nope 2>&1); [[ $? == 2 ]] && grep -q "использование: vampn metrics" <<<"$out"'
+ok "vampn users sync --selftest проходит из встроенного кода" 'out=$(usersync_main --selftest 2>&1); rc=$?; [[ $rc == 0 ]]'
+ok "vampn users sync без параметров печатает использование под новым именем" 'out=$(usersync_main 2>&1); grep -q "usage: vampn users sync" <<<"$out"'
+ok "в справке vampn есть users sync и metrics" 'grep -q "^#   vampn users sync" "$FILE" && grep -q "^#   vampn metrics" "$FILE"'
+ok "homeserv: users sync и metrics разобраны диспетчером (users sync не рассылает по ячейкам)" 'grep -q "if \[\[ \${2:-} == sync \]\]; then shift 2; usersync_main" "$FILE" && grep -q "metrics)    shift; metrics_main" "$FILE"'
 S=$T/sp; rm -rf "$S"; mkdir -p "$S/etc" "$S/awg" "$S/units" "$S/spawn"
 ETC_DIR=$S/etc CELLS_DIR=$S/etc/cells ACCT_DIR=$S/etc/accounts SPAWN_DIR=$S/spawn AWG_DIR=$S/awg HOME_AK=$S/ak VAMPN_KEYRING=$S/gpg VAMPN_UNITS=$S/units VAMPN_USERS=$S/users.conf
 : > "$S/ak"; echo gpgdata > "$S/gpg"; echo "ssh-ed25519 AAAAUSERS users" > "$S/etc/users.key.pub"; echo "ssh-ed25519 AAAAMIRROR mirror" > "$S/etc/mirror.key.pub"
@@ -1197,8 +1207,192 @@ ok "move: старая ячейка не ответила - перенос со�
 ok "home_remote: resend и reissue при успехе дают код 0, при ошибке сервера - ошибку; mirror после reissue" '[[ $(cat $MC/hr) == "0 0 1 1" ]]'
 rm -f "$CELLS_DIR"/[234].env
 
+# ====================================================================================================
+echo "== 19. выход ботов (tg) в Telegram: vampn bots и ключ выхода на сервере ячейки (на заглушках)"
+BT=$T/bt; rm -rf "$BT"; mkdir -p "$BT"
+TGKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+TG_ENV=$BT/vampn.env; TG_KEY_PUB=$BT/vampn.key.pub; echo "$TGKEY homeserv-tg" > "$TG_KEY_PUB"
+tg_env_reset() { printf '# x\nTG_EXIT_HOST=10.77.0.1\nTG_EXIT_PORT=22\nTG_EXIT_USER=tgtunnel\n' > "$TG_ENV"; }
+tg() { echo "tg $*" >> "$BT/calls"
+  case ${1:-} in
+    -ip) local h="" u=root p=22; shift
+         while (( $# )); do case $1 in -u) u=$2; shift 2 ;; -p) p=$2; shift 2 ;; --same-key|--no-wait) shift ;; *) h=$1; shift ;; esac; done
+         printf 'TG_EXIT_HOST=%s\nTG_EXIT_PORT=%s\nTG_EXIT_USER=%s\n' "$h" "$p" "$u" > "$TG_ENV" ;;
+    -t)  if [[ ${TG_PROBE:-tunnel} == flaky ]]; then local k=$(( $(cat "$BT/k" 2>/dev/null || echo 0) + 1 )); echo $k > "$BT/k"; (( k % 3 == 0 )) && echo "Telegram: OK, ответ 0.19 с (HTTP 302), путь: туннель" || echo "Telegram: OK, ответ 0.2 с (HTTP 302), путь: напрямую, туннель не ответил (TimeoutError)"
+         elif [[ ${TG_PROBE:-tunnel} == tunnel ]]; then echo "Telegram: OK, ответ 0.19 с (HTTP 302), путь: туннель"
+         else echo "Telegram: OK, ответ 5.2 с (HTTP 302), путь: напрямую, туннель не ответил (TimeoutError)"; fi ;;
+  esac; return 0; }
+printf '#!/bin/bash\necho "cell=${VAMPN_CELL:-} $*" >> %s/calls\n[[ -n ${BOTSPREP_FAIL:-} ]] && { echo "vampn: команда не разрешена: tgexit" >&2; exit 1; }\nexit 0\n' "$BT" > "$BT/fakeself"; chmod +x "$BT/fakeself"
+printf 'CELL_NAME=vampn_2\nCELL_NET=10.77.4\nCELL_LIMIT=1000\nCELL_IP=203.0.113.9\nCELL_STATE=активна\n' > "$CELLS_DIR/2.env"
+printf 'a a@x.ru\nb b@x.ru 2\n' > "$S/users.conf"
+
+tg_env_reset
+ok "bots_cell: выход 10.77.0.1 - ячейка 1, 10.77.4.1 - ячейка 2, посторонний адрес - пусто" '[[ $(bots_cell) == 1 ]] && sed -i s/10.77.0.1/10.77.4.1/ $TG_ENV && [[ $(bots_cell) == 2 ]] && sed -i s/10.77.4.1/8.8.8.1/ $TG_ENV && [[ -z $(bots_cell) ]]'
+tg_env_reset
+ok "cells: столбец БОТЫ - 1 у ячейки, через которую ходят боты, у остальных 0" 't=$(cells_main); head -1 <<<"$t" | grep -q "БОТЫ$" && grep -qP "^1\tvampn\t.*\t1$" <<<"$t" && grep -qP "^2\tvampn_2\t.*\t0$" <<<"$t"'
+b_out=$(bots_main 2>&1)
+ok "bots без номера: показывает текущий выход и ячейку" '[[ $b_out == *"tgtunnel@10.77.0.1"* && $b_out == *"ячейка 1"* ]]'
+: > "$BT/calls"; b_out=$(SELF=$BT/fakeself bots_main 2 2>&1); b_rc=$?
+ok "bots 2: ключ выхода tg отправлен на сервер ячейки 2 (команда botsprep в ячейке 2)" '[[ $b_rc == 0 ]] && grep -qx "cell=2 botsprep $TGKEY" $BT/calls'
+ok "bots 2: tg переключён на 10.77.4.1, пользователь tgtunnel, прежний ключ" 'grep -qx "tg -ip 10.77.4.1 -u tgtunnel -p 22 --same-key --no-wait" $BT/calls && [[ $(bots_cell) == 2 ]] && grep -qx TG_EXIT_USER=tgtunnel $TG_ENV'
+ok "bots 2: итог сообщён и уведомление ушло в Telegram" '[[ $b_out == *"переведены на ячейку 2"* ]] && grep -q "^tg notify alerts" $BT/calls'
+: > "$BT/calls"; b_out=$(SELF=$BT/fakeself bots_main 2 2>&1); b_rc=$?
+ok "bots 2 повторно: боты уже там - ничего не трогается" '[[ $b_rc == 0 && $b_out == *"уже ходят"* ]] && ! grep -q "^tg -ip" $BT/calls && ! grep -q botsprep $BT/calls'
+ok "bots_probe снимает паузу tunnel_down у tg перед пробой (иначе одна неудача портила бы остальные пробы)" 'mkdir -p $BT/st; touch $BT/st/tunnel_down; TG_STATE=$BT/st bots_probe; [[ ! -e $BT/st/tunnel_down ]]'
+tg_env_reset; : > "$BT/calls"; rm -f "$BT/k"; TG_PROBE=flaky; b_out=$(SELF=$BT/fakeself bots_main 2 2>&1); b_rc=$?; unset TG_PROBE
+ok "bots: туннель отвечает редко (2 из 6) - выход переведён, с предупреждением о нестабильности, назад не откатывается" '[[ $b_rc == 0 && $b_out == *"2 из 6"* && $b_out == *"ВНИМАНИЕ"* && $(bots_cell) == 2 && $(grep -c "^tg -ip" $BT/calls) == 1 ]]'
+tg_env_reset; : > "$BT/calls"; TG_PROBE=direct; b_out=$(SELF=$BT/fakeself bots_main 2 2>&1); b_rc=$?; unset TG_PROBE
+ok "bots: через новую ячейку Telegram не отвечает - выход возвращён на прежний, команда с ошибкой" '[[ $b_rc != 0 && $b_out == *"возвращён"* && $(grep -c "^tg -ip" $BT/calls) == 2 ]] && grep -qx TG_EXIT_HOST=10.77.0.1 $TG_ENV && grep -qx TG_EXIT_USER=tgtunnel $TG_ENV'
+tg_env_reset; : > "$BT/calls"; b_out=$(BOTSPREP_FAIL=1 SELF=$BT/fakeself bots_main 2 2>&1); b_rc=$?
+ok "bots: сервер ячейки не принял ключ (на нём старый vampn) - tg не трогается, понятная ошибка" '[[ $b_rc != 0 && $b_out == *"не принял ключ выхода"* && $b_out == *"vampn deploy"* ]] && ! grep -q "^tg -ip" $BT/calls && grep -qx TG_EXIT_HOST=10.77.0.1 $TG_ENV'
+sed -i 's/^CELL_STATE=.*/CELL_STATE=ошибка/' "$CELLS_DIR/2.env"; : > "$BT/calls"
+ok "bots: ячейка не активна, несуществующая, плохой номер, не из главного режима - отказ, tg не трогается" '! (SELF=$BT/fakeself bots_main 2) >/dev/null 2>&1 && ! (SELF=$BT/fakeself bots_main 9) >/dev/null 2>&1 && ! (SELF=$BT/fakeself bots_main x) >/dev/null 2>&1 && ! (SELF=$BT/fakeself bots_main "2 3") >/dev/null 2>&1 && ! grep -q "^tg -ip" $BT/calls'
+sed -i 's/^CELL_STATE=.*/CELL_STATE=активна/' "$CELLS_DIR/2.env"
+ok "bots: запуск с VAMPN_CELL (ячейка не 1) отклоняется" '! (CELL=2 SELF=$BT/fakeself bots_main 2) >/dev/null 2>&1'
+mv "$TG_KEY_PUB" "$TG_KEY_PUB.x"; tg_env_reset
+ok "bots: нет ключа выхода tg - отказ с подсказкой tg -k" 'b=$(SELF=$BT/fakeself bots_main 2 2>&1); r=$?; [[ $r != 0 && $b == *"tg -k"* ]]'
+mv "$TG_KEY_PUB.x" "$TG_KEY_PUB"
+
+# -- сервер ячейки: tgexit заводит пользователя tgtunnel (без оболочки и пароля), ключ ограничен пробросом на api.telegram.org:443
+( eval "$(sed -n '/^srv_tgexit()/,/^}/p' "$FILE")"
+  H=$BT/home; mkdir -p "$H"; STATE=$BT/st; mkdir -p "$STATE"
+  srv_log() { :; }; id() { [[ -f $BT/user_exists ]]; }
+  useradd() { echo "useradd $*" >> "$BT/ua"; touch "$BT/user_exists"; }
+  getent() { echo "tgtunnel:x:998:998::$H:/usr/sbin/nologin"; }
+  install() { mkdir -p "${@: -1}"; }; chown() { :; }
+  srv_tgexit ssh-ed25519 "${TGKEY#* }" > "$BT/o1" 2>&1; echo $? > "$BT/rc1"
+  cp "$H/.ssh/authorized_keys" "$BT/ak1"
+  srv_tgexit ssh-ed25519 "${TGKEY#* }" > "$BT/o2" 2>&1; echo $? > "$BT/rc2"
+  ( srv_tgexit ssh-rsa "${TGKEY#* }" ) >/dev/null 2>&1; echo $? > "$BT/rc3"
+  ( srv_tgexit ssh-ed25519 'AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9;touch' ) >/dev/null 2>&1; echo $? > "$BT/rc4"
+  ( srv_tgexit ssh-ed25519 AAAA ) >/dev/null 2>&1; echo $? > "$BT/rc5"
+  ( srv_tgexit ) >/dev/null 2>&1; echo $? > "$BT/rc6" )
+ok "tgexit: пользователь tgtunnel заводится без оболочки и пароля, один раз" '[[ $(cat $BT/rc1) == 0 && $(cat $BT/rc2) == 0 && $(grep -c useradd $BT/ua) == 1 ]] && grep -Fqx "useradd -m -s /usr/sbin/nologin -p * tgtunnel" $BT/ua && grep -q "^ok tgtunnel" $BT/o1'
+ok "tgexit: ключ записан одной строкой: restrict, только проброс на api.telegram.org:443, права 600; повтор ничего не дублирует" '[[ $(cat $BT/ak1) == "restrict,port-forwarding,permitopen=\"api.telegram.org:443\" $TGKEY homeserv-tg" ]] && [[ $(wc -l < $BT/home/.ssh/authorized_keys) == 1 && $(stat -c %a $BT/home/.ssh/authorized_keys) == 600 ]]'
+ok "tgexit: чужой тип ключа, мусор в ключе, короткий ключ и пустой вызов отклоняются" '[[ $(cat $BT/rc3) != 0 && $(cat $BT/rc4) != 0 && $(cat $BT/rc5) != 0 && $(cat $BT/rc6) != 0 ]] && [[ $(cat $BT/ak1) == "$(cat $BT/home/.ssh/authorized_keys)" ]] && [[ ! -e touch ]]'
+# -- принудительная команда ключа homeserv: tgexit в списке разрешённых, остальное по-прежнему нет
+( eval "$(sed -n '/^server_main()/,/^}/p' "$FILE")"
+  data_init() { :; }; printf '#!/bin/bash\necho "$*"\n' > "$BT/fs2"; chmod +x "$BT/fs2"; SELF=$BT/fs2
+  ( SSH_ORIGINAL_COMMAND="tgexit ssh-ed25519 AAAAB comment" server_main remote ) > "$BT/d1" 2>&1
+  ( SSH_ORIGINAL_COMMAND="bash -c id" server_main remote ) > "$BT/d2" 2>&1
+  ( SSH_ORIGINAL_COMMAND="tgexit x; touch $BT/pwned" server_main remote ) > "$BT/d3" 2>&1 )
+ok "remote: tgexit с ключом передаётся скрипту как два аргумента; посторонние команды не разрешены; подстановка в ключе ничего не выполняет" '[[ $(cat $BT/d1) == "tgexit ssh-ed25519 AAAAB" ]] && grep -q "команда не разрешена: bash" $BT/d2 && [[ ! -e $BT/pwned ]]'
+# -- ячейка без пользователей: пустой users.conf на сервере не должен ронять синхронизацию («want: unbound variable» каждую минуту)
+: > "$BT/empty.conf"
+( eval "$(sed -n '/^sync_users()/,/^}/p' "$FILE" | sed "s#/etc/vampn/users.conf#$BT/empty.conf#")"
+  CL=$BT/cl; mkdir -p "$CL"; set -u; sync_users > "$BT/su" 2>&1; echo $? > "$BT/su_rc" )
+ok "sync_users: пустой список (в ячейке нет пользователей) - код 0, «пуст - никого не удаляю», без unbound variable" '[[ $(cat $BT/su_rc) == 0 ]] && grep -q "пуст - никого не удаляю" $BT/su && ! grep -q "unbound" $BT/su'
+ok "все declare -A в скрипте с начальным значением =() (пустой массив при set -u иначе падает)" '! grep -E "^[[:space:]]*(local|declare) -A " "$FILE" | grep -v -- "=()"'
+# -- 20. замена сервера ячейки: тот же слот, новый сервер; неудача возвращает всё как было
+echo "== 20. замена сервера ячейки (vampn cellswap): новая аренда в том же слоте, откат при неудаче (на заглушках)"
+SW=$T/sw; rm -rf "$SW"; mkdir -p "$SW/state"; VAMPN_CELLS_STATE=$SW/state; SWAP_DIR=$SW/swap
+swap_prep2() { # прежняя ячейка 2: сервер 555, адрес 198.51.100.5
+  rm -rf "$SW/swap" "$SPAWN_DIR"; mkdir -p "$SPAWN_DIR"; : > "$CALLS"; : > "$BT/calls"; : > "$TWLOG"; rm -f "$S/ip_given"
+  printf 'CELL_NAME=vampn_2\nCELL_NET=10.77.4\nCELL_LIMIT=1000\nCELL_ACCOUNT=main\nCELL_SERVER_ID=555\nCELL_IP=198.51.100.5\nCELL_STATE=активна\n' > "$CELLS_DIR/2.env"
+  printf 'TIMEWEB_TOKEN=tok-main-0000000000000000\nTIMEWEB_SERVER_ID=555\n' > "$CELLS_DIR/2.timeweb.env"
+  printf '[Interface]\nPrivateKey = OLD\n\n[Peer]\nEndpoint = 198.51.100.5:41234\n' > "$AWG_DIR/vampn2.conf"
+  echo "10.77.4.1 ssh-ed25519 AAAAOLDHOST" > "$CELLS_DIR/2.known_hosts"
+  printf 'ssh-ed25519 AAAAOTHER other\nrestrict,from="10.77.4.1",command="/usr/local/sbin/vampn mail" ssh-ed25519 AAAAOLDRELAY vampn-mailrelay-2\n' > "$HOME_AK"
+  TW_SERVERS='{"servers":[{"id":555,"name":"vampn_2"}]}'; tg_env_reset; printf 'a a@x.ru\nb b@x.ru 2\n' > "$S/users.conf"
+}
+swap_prep1() { # прежняя ячейка 1 (старый вид файлов): сервер 1, адрес 198.51.100.1
+  rm -rf "$SW/swap" "$SPAWN_DIR"; mkdir -p "$SPAWN_DIR"; : > "$CALLS"; : > "$BT/calls"; : > "$TWLOG"; rm -f "$S/ip_given" "$CELLS_DIR"/1.* "$CELLS_DIR"/2.*
+  printf 'TIMEWEB_TOKEN=tok-main-0000000000000000\nTIMEWEB_SERVER_ID=1\n' > "$ETC_DIR/timeweb.env"
+  printf '[Interface]\nPrivateKey = OLD\n\n[Peer]\nEndpoint = 198.51.100.1:41234\n' > "$AWG_DIR/vampn.conf"
+  echo "10.77.0.1 ssh-ed25519 AAAAOLD1" > "$ETC_DIR/known_hosts_1"; : > "$HOME_AK"
+  TW_SERVERS='{"servers":[{"id":1,"name":"vampn"}]}'; tg_env_reset; printf 'a a@x.ru\n' > "$S/users.conf"
+}
+swap_prep2; SPAWN_RETRY_WAIT=0
+( SELF=$T/fakeself2 swap_run 2 main ) >/dev/null 2>&1
+ok "cellswap 2: готово, состояние done" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]]'
+ok "cellswap 2: новый сервер в том же слоте - сеть 10.77.4, имя vampn_2_2 (vampn_2 занято), старая ячейка не плодит новую" 'b=$(grep "^POST /servers " "$TWLOG" | sed "s/^POST \/servers //"); [[ $(jq -r .name <<<"$b") == vampn_2_2 ]] && [[ ! -f $CELLS_DIR/3.env ]] && ( . "$CELLS_DIR/2.env"; [[ $CELL_NET == 10.77.4 && $CELL_STATE == активна ]] )'
+ok "cellswap 2: ячейка указывает на новый сервер (777, 203.0.113.9), туннель и отпечаток новые" '( . "$CELLS_DIR/2.env"; [[ $CELL_SERVER_ID == 777 && $CELL_IP == 203.0.113.9 ]] ) && grep -q "^TIMEWEB_SERVER_ID=777$" $CELLS_DIR/2.timeweb.env && grep -q "^Endpoint = 203.0.113.9:41234$" $AWG_DIR/vampn2.conf && grep -q AAAAHOSTKEY $CELLS_DIR/2.known_hosts && ! grep -q AAAAOLDHOST $CELLS_DIR/2.known_hosts'
+ok "cellswap 2: прежний сервер 555 удалён в Timeweb, новый (777) цел" 'grep -q "^DELETE /servers/555" "$TWLOG" && ! grep -q "^DELETE /servers/777" "$TWLOG"'
+ok "cellswap 2: ключ почты - одна строка и новая (старая убрана), чужие ключи на месте" '[[ $(grep -c "vampn-mailrelay-2$" $HOME_AK) == 1 ]] && grep -q "AAAARELAY vampn-mailrelay-2$" $HOME_AK && ! grep -q AAAAOLDRELAY $HOME_AK && grep -q AAAAOTHER $HOME_AK'
+ok "cellswap 2: пользователям отправлены новые ключи (users, mirror), сторож ячейки включён, тайник убран, уведомление ушло" 'grep -q "^self users" $CALLS && grep -q "enable --now vampn-cell@2.timer" $CALLS && [[ ! -e $SWAP_DIR/2 ]] && grep -q "^tg notify alerts.*ячейка 2: сервер заменён" $BT/calls'
+ok "cellswap 2: прежний сервер остановлен до замены (туннель и сторож), счёт пользователей прежний" 'grep -q "disable --now vampn-cell@2.timer" $CALLS && grep -q "stop awg-quick@vampn2" $CALLS && [[ $(cell_users 2) == 1 ]]'
+
+# -- неудача: новый сервер не заработал - прежняя ячейка и её сервер возвращены, лишний сервер удалён
+swap_prep2; INSTALL_FAIL=1; SPAWN_TRIES=2
+( SELF=$T/fakeself2 swap_run 2 main ) >/dev/null 2>&1; unset INSTALL_FAIL SPAWN_TRIES
+ok "cellswap 2, неудача: состояние failed, прежний сервер 555 не удалялся, оба новых (по 777) удалены" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "^DELETE /servers/555" "$TWLOG" && [[ $(grep -c "^DELETE /servers/777" "$TWLOG") == 2 ]]'
+ok "cellswap 2, неудача: файлы ячейки как были (сервер 555, адрес 198.51.100.5, прежний отпечаток, ключ почты)" '( . "$CELLS_DIR/2.env"; [[ $CELL_SERVER_ID == 555 && $CELL_IP == 198.51.100.5 && $CELL_STATE == активна ]] ) && grep -q "^TIMEWEB_SERVER_ID=555$" $CELLS_DIR/2.timeweb.env && grep -q "^Endpoint = 198.51.100.5:41234$" $AWG_DIR/vampn2.conf && grep -q AAAAOLDHOST $CELLS_DIR/2.known_hosts && grep -q "AAAAOLDRELAY vampn-mailrelay-2$" $HOME_AK && [[ $(grep -c "vampn-mailrelay-2$" $HOME_AK) == 1 ]] && grep -q AAAAOTHER $HOME_AK'
+ok "cellswap 2, неудача: прежний туннель и сторож запущены обратно, об этом тревога" 'grep -q "start awg-quick@vampn2" $CALLS && grep -q "enable --now vampn-cell@2.timer" $CALLS && grep -q "^tg notify alerts.*замена сервера ячейки 2 не удалась" $BT/calls'
+
+# -- боты шли через заменяемую ячейку: сначала уходят на другую
+swap_prep2; printf '# x\nTG_EXIT_HOST=10.77.4.1\nTG_EXIT_PORT=22\nTG_EXIT_USER=tgtunnel\n' > "$TG_ENV"
+( SELF=$T/fakeself2 swap_run 2 main ) >/dev/null 2>&1
+ok "cellswap 2: боты ходили через эту ячейку - переведены на ячейку 1 до замены и там остались" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done && $(bots_cell) == 1 ]] && grep -q "переведены на ячейку 1" "$SPAWN_DIR/job.log" && grep -q "^tg -ip 10.77.0.1 " $BT/calls && grep -q "^self botsprep" $CALLS && grep -q "^tg notify alerts.*ячейка 2: сервер заменён.*вернуть: vampn bots 2" $BT/calls'
+swap_prep2; printf '# x\nTG_EXIT_HOST=10.77.4.1\nTG_EXIT_PORT=22\nTG_EXIT_USER=tgtunnel\n' > "$TG_ENV"; TG_PROBE=direct
+( SELF=$T/fakeself2 swap_run 2 main ) >/dev/null 2>&1; unset TG_PROBE
+ok "cellswap 2: боты на другую ячейку не перешли - замена всё равно идёт, боты остаются на ней, выход заводится на новом сервере" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done && $(bots_cell) == 2 && $(grep -c "^self botsprep" $CALLS) == 2 ]] && grep -q "не перешли" "$SPAWN_DIR/job.log" && grep -q "заведён на новом сервере" "$SPAWN_DIR/job.log" && ( . "$CELLS_DIR/2.env"; [[ $CELL_SERVER_ID == 777 ]] )'
+
+# -- ячейка 1 (старый вид файлов: timeweb.env, known_hosts_1, туннель vampn, vampn.timer)
+swap_prep1
+( SELF=$T/fakeself2 swap_run 1 main ) >/dev/null 2>&1
+ok "cellswap 1: готово, сервер vampn_1 в сети 10.77.0 (имя vampn занято не нашим именем - берётся vampn_1)" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && b=$(grep "^POST /servers " "$TWLOG" | sed "s/^POST \/servers //") && [[ $(jq -r .name <<<"$b") == vampn_1 ]]'
+ok "cellswap 1: прежние файлы ячейки 1 обновлены (timeweb.env на сервер 777, токен тот же, отпечаток known_hosts_1, туннель vampn)" 'grep -q "^TIMEWEB_SERVER_ID=777$" $ETC_DIR/timeweb.env && grep -q "^TIMEWEB_TOKEN=tok-main-0000000000000000$" $ETC_DIR/timeweb.env && grep -q AAAAHOSTKEY $ETC_DIR/known_hosts_1 && ! grep -q AAAAOLD1 $ETC_DIR/known_hosts_1 && grep -q "^Endpoint = 203.0.113.9:41234$" $AWG_DIR/vampn.conf'
+ok "cellswap 1: служебных файлов ячейки 2+ (1.env, 1.timeweb.env, vampn-cell@1) не осталось, сторож vampn.timer запущен, туннель vampn" '[[ ! -e $CELLS_DIR/1.env && ! -e $CELLS_DIR/1.timeweb.env && ! -e $CELLS_DIR/1.known_hosts ]] && ! grep -q "vampn-cell@1" $CALLS && grep -q "start vampn.timer" $CALLS && grep -q "stop vampn.timer" $CALLS && grep -q "stop awg-quick@vampn$" $CALLS'
+ok "cellswap 1: прежний сервер 1 удалён, новый цел" 'grep -q "^DELETE /servers/1 " "$TWLOG" && ! grep -q "^DELETE /servers/777" "$TWLOG"'
+swap_prep1; INSTALL_FAIL=1; SPAWN_TRIES=2
+( SELF=$T/fakeself2 swap_run 1 main ) >/dev/null 2>&1; unset INSTALL_FAIL SPAWN_TRIES
+ok "cellswap 1, неудача: timeweb.env (сервер 1), known_hosts_1 и туннель vampn как были, ячейка 1 не превратилась в «1.env»" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && grep -q "^TIMEWEB_SERVER_ID=1$" $ETC_DIR/timeweb.env && grep -q AAAAOLD1 $ETC_DIR/known_hosts_1 && grep -q "^Endpoint = 198.51.100.1:41234$" $AWG_DIR/vampn.conf && [[ ! -e $CELLS_DIR/1.env && ! -e $CELLS_DIR/1.timeweb.env ]] && ! grep -q "^DELETE /servers/1 " "$TWLOG" && grep -q "start vampn.timer" $CALLS && [[ $(grep -c "^DELETE /servers/777" "$TWLOG") == 2 ]]'
+
+# -- запуск: подтверждение, проверки, пользователи, не заведённые в users.conf
+swap_prep2; printf '#!/bin/bash\necho "$*" >> %s/swapcalls\n' "$SW" > "$SW/fs"; chmod +x "$SW/fs"; : > "$SW/swapcalls"
+mkdir -p "$SW/state/2/mirror/clients"; : > "$SW/state/2/mirror/clients/b.env"; : > "$SW/state/2/mirror/clients/homeserv.env"
+ok "cellswap без --yes: отказ с объяснением про платный сервер и новые ключи, ничего не запускается" 'o=$(VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 2 2>&1); r=$?; [[ $r != 0 && $o == *"--yes"* && $o == *"платный"* && ! -s $SW/swapcalls ]]'
+ok "cellswap: плохой и несуществующий номер, лишний параметр - отказ" '! (VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main x --yes) >/dev/null 2>&1 && ! (VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 9 --yes) >/dev/null 2>&1 && ! (VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 2 --yes --zzz) >/dev/null 2>&1 && ! (VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main) >/dev/null 2>&1 && [[ ! -s $SW/swapcalls ]]'
+ok "cellswap: нет кабинета ячейки - отказ" 'sed -i "s/^CELL_ACCOUNT=.*/CELL_ACCOUNT=nosuch/" $CELLS_DIR/2.env; ! (VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 2 --yes) >/dev/null 2>&1; sed -i "s/^CELL_ACCOUNT=.*/CELL_ACCOUNT=main/" $CELLS_DIR/2.env; [[ ! -s $SW/swapcalls ]]'
+: > "$SW/state/2/mirror/clients/zed.env"
+ok "cellswap: на сервере есть пользователь, которого нет в users.conf (zed) - отказ с его именем, без --force не запускается" 'o=$(VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 2 --yes 2>&1); r=$?; [[ $r != 0 && $o == *zed* && $o == *"--force"* && $o != *" b "* && ! -s $SW/swapcalls ]]'
+ok "cellswap: пользователь homeserv и записанные в users.conf (b) не считаются потерянными" '[[ $(swap_local_users 2) == zed ]]'
+VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 2 --yes --force > "$SW/o" 2>&1; r=$?
+for i in $(seq 50); do [[ -s $SW/swapcalls ]] && break; command sleep 0.1; done
+ok "cellswap --yes --force: уходит в фон командой cellswaprun N КАБИНЕТ, пишет как смотреть ход" '[[ $r == 0 && $(cat $SW/swapcalls) == "cellswaprun 2 main" ]] && grep -q "spawnstatus" $SW/o && [[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == queued ]]'
+rm -f "$SW/state/2/mirror/clients/zed.env"; : > "$SW/swapcalls"
+ok "cellswap: аренда или замена уже идёт - отказ, второй раз не запускается" '( exec 7>"$SPAWN_DIR/lock"; flock -n 7; VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 2 --yes >/dev/null 2>&1 ); r=$?; [[ $r != 0 && ! -s $SW/swapcalls ]]'
+ok "cellswap: запуск с VAMPN_CELL (ячейка не 1) отклоняется; команды cellswap и cellswaprun есть в диспетчере и справке" '! (CELL=2 VAMPN_NO_SYSTEMD=1 SELF=$SW/fs swap_main 2 --yes) >/dev/null 2>&1 && grep -q "cellswaprun) swap_run" "$FILE" && grep -q "cellswap)  shift; swap_main" "$FILE" && grep -q "vampn cellswap N --yes" "$FILE"'
+ok "cellswap: без второго запуска swap_run при занятой замене (swap.lock)" 'swap_prep2; ( flock -n "$SPAWN_DIR/swap.lock" sleep 4 ) & lk=$!; for i in $(seq 30); do [[ -e $SPAWN_DIR/swap.lock ]] && break; command sleep 0.1; done; command sleep 0.3; ( SELF=$T/fakeself2 swap_run 2 main >/dev/null 2>&1 ); kill $lk 2>/dev/null; wait $lk 2>/dev/null; [[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "^POST /servers" "$TWLOG"'
+rm -rf "$SW" "$CELLS_DIR"/1.* ; unset -f swap_prep1 swap_prep2; unset VAMPN_CELLS_STATE; printf 'TIMEWEB_TOKEN=tok-main-0000000000000000\nTIMEWEB_SERVER_ID=1\n' > "$ETC_DIR/timeweb.env"
+
+rm -f "$CELLS_DIR"/2.env; unset -f tg; printf 'a a@x.ru\n' > "$S/users.conf"
+
 unset -f twa ssh awg systemctl ssh-keyscan curl ssh-keygen
 
+echo "== 21. одинаковые команды на homeserv и на сервере ячейки: add / del / conf / qr (на заглушках)"
+A=$T/ad; rm -rf "$A"; mkdir -p "$A/cells" "$A/bk"
+CELLS_DIR=$A/cells; VAMPN_USERS=$A/users.conf; VAMPN_BACKUP_DIR=$A/bk
+eval "$(grep -E '^valid_name\(\)' "$FILE")"
+printf 'CELL_STATE=активна\nCELL_LIMIT=1000\n' > "$A/cells/2.env"
+printf 'CELL_STATE=строится\n' > "$A/cells/3.env"
+printf '# список\nanna a@x.ru\nboris b@x.ru 2\nclara c@x.ru 2' > "$VAMPN_USERS"
+printf '#!/bin/bash\necho "$VAMPN_CELL $*" >> %s/self.log\n[[ ${1:-} == keyconf ]] && echo "[Interface] key-$2"\nexit 0\n' "$A" > "$A/self"; chmod +x "$A/self"; SELF=$A/self
+hadd() { ( home_add "$@" ) 2>&1; }
+ok "add: без номера - в самую свободную готовую ячейку (в 1 одна запись, во 2 две - идёт в 1)" 'out=$(hadd dima d@x.ru); grep -q "^dima d@x.ru 1$" "$VAMPN_USERS" && grep -q "в ячейку 1" <<<"$out"'
+ok "add: users.conf без перевода строки в конце не склеивает строки" 'grep -q "^clara c@x.ru 2$" "$VAMPN_USERS" && grep -q "^dima d@x.ru 1$" "$VAMPN_USERS"'
+ok "add: после записи ячейка применяет список (VAMPN_CELL=N vampn users)" 'grep -q "^1 users$" "$A/self.log"'
+ok "add: прежний users.conf сохранён рядом с копиями" '[[ -s $A/bk/users.conf.prev ]] && ! grep -q dima "$A/bk/users.conf.prev"'
+ok "add: ячейка 3 не готова - не выбирается и не принимается явно" '! hadd eva e@x.ru 3 >/dev/null && ! grep -q "^eva " "$VAMPN_USERS"'
+ok "add: явный номер готовой ячейки" 'hadd eva e@x.ru 2 >/dev/null; grep -q "^eva e@x.ru 2$" "$VAMPN_USERS"'
+ok "add: уже есть такой пользователь - отказ, файл не меняется" 'b=$(md5sum < "$VAMPN_USERS"); ! hadd anna z@x.ru >/dev/null && [[ $(md5sum < "$VAMPN_USERS") == $b ]]'
+ok "add: плохая почта и плохое имя - отказ" '! hadd fred fred >/dev/null && ! hadd "bad name" f@x.ru >/dev/null && ! grep -q "^fred" "$VAMPN_USERS"'
+ok "add: лимит ячейки исчерпан - берётся другая" 'printf "CELL_STATE=активна\nCELL_LIMIT=1\n" > "$A/cells/2.env"; hadd gus g@x.ru >/dev/null; grep -q "^gus g@x.ru 1$" "$VAMPN_USERS"'
+ok "add: нет ячейки со свободным местом - отказ, файл не меняется" 'printf "CELL_STATE=активна\nCELL_LIMIT=0\n" > "$A/cells/2.env"; sed -i "/^gus /d" "$VAMPN_USERS"; printf "gus g@x.ru 2\n" >> "$VAMPN_USERS"; b=$(md5sum < "$VAMPN_USERS"); printf "x" > /dev/null; lim1=$(cell_field 1 CELL_LIMIT); [[ $lim1 == 1000 ]] && ! (CELL_FORCE_FULL=1; cells_active() { echo 2; }; home_add hana h@x.ru) >/dev/null 2>&1 && [[ $(md5sum < "$VAMPN_USERS") == $b ]]'
+printf 'CELL_STATE=активна\nCELL_LIMIT=1000\n' > "$A/cells/2.env"
+: > "$A/self.log"
+ok "del: убирает строку пользователя, комментарии и остальных не трогает, применяет в его ячейке" 'hadd_out=$( (home_del boris) 2>&1 ); ! grep -q "^boris " "$VAMPN_USERS" && grep -q "^# список$" "$VAMPN_USERS" && grep -q "^anna a@x.ru$" "$VAMPN_USERS" && grep -q "^2 users$" "$A/self.log" && grep -q "ячейка 2" <<<"$hadd_out"'
+ok "del: нет такого пользователя - отказ" '! (home_del nobody) >/dev/null 2>&1'
+ok "del: имя без пробелов совпадает точно (ann не трогает anna)" '! (home_del ann) >/dev/null 2>&1 && grep -q "^anna " "$VAMPN_USERS"'
+ok "conf: на homeserv берёт ключ у ячейки пользователя (keyconf)" 'out=$( (home_conf conf anna) 2>&1 ); [[ $out == "[Interface] key-anna" ]]'
+ok "qr: без qrencode - понятный отказ, с ним - вывод" 'if command -v qrencode >/dev/null; then (home_conf qr anna) 2>&1 | grep -q .; else ! (home_conf qr anna) >/dev/null 2>&1; fi'
+ok "диспетчер: home_main принимает add и del, conf и qr идут через home_conf на homeserv" 'grep -q "add)        shift; home_add" "$FILE" && grep -q "del)        shift; home_del" "$FILE" && grep -q "conf|qr) home_conf" "$FILE"'
+ok "сервер ячейки: служебные команды homeserv получают подсказку, а не «неизвестная команда»" 'grep -q "работает на homeserv" "$FILE" && grep -q "cellswaprun cellswapabort deploy" "$FILE"'
+unset VAMPN_BACKUP_DIR; unset -f hadd
+
+ok "ожидание ssh нового сервера считается по часам (SPAWN_SSH_WAIT, 5 минут), а не числом попыток" 'grep -q "SECONDS - t0 < \${SPAWN_SSH_WAIT:-300}" "$FILE" && ! grep -q "i < 120" "$FILE"'
+ok "cellswapabort: есть в диспетчере и в списке служебных команд, без тайника отказ" 'grep -q "cellswapabort) swap_abort" "$FILE" && grep -q "cellswaprun cellswapabort deploy" "$FILE" && ! (SWAP_DIR=$T/nosuch; swap_abort 1) >/dev/null 2>&1'
+ok "cellswapabort работает и когда замена убрала конфиг туннеля (роль определяется без него)" 'grep -q "== cellswapabort \]\]; *then ROLE=home" "$FILE"'
 echo; echo "итого: $pass прошло, $failn не прошло"
 rm -rf "$T"
 [[ $failn == 0 ]]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vampn-users-sync: двусторонняя синхронизация /etc/vampn/users.conf <-> база vampn (таблица users).
+"""vampn users sync: двусторонняя синхронизация /etc/vampn/users.conf <-> база vampn (таблица users).
 
 Режимы:
   --selftest   проверка логики на сценариях в памяти (без файла и базы)
@@ -263,7 +263,7 @@ def alert(text, dry):
             return
     except OSError:
         pass
-    subprocess.run(["/usr/local/bin/tgsend", "alerts", "vampn-users-sync: " + text], timeout=60)
+    subprocess.run(["/usr/local/bin/tgsend", "alerts", "vampn users sync: " + text], timeout=60)
     open(p, "w").write(h)
 
 
@@ -457,7 +457,7 @@ def selftest():
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(prog="vampn users sync")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--selftest", action="store_true")
     g.add_argument("--baseline", action="store_true")

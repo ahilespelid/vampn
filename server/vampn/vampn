@@ -18,6 +18,9 @@
 #   vampn keyconf ИМЯ      показать .conf ключа (из него приложение строит QR); пользователь из любой ячейки
 #   vampn link ИМЯ         показать строку vpn:// пользователя (из любой ячейки)
 #   vampn users            применить /etc/vampn/users.conf сейчас во всех ячейках (сам применяется в течение минуты)
+#   vampn users sync [--dry-run|--apply|--baseline|--selftest]  (homeserv) двусторонняя синхронизация users.conf <-> база приложения (таблица users);
+#                         таймер зовёт её раз в минуту с --apply; отозванные в базе не удаляются, а помечаются; без параметров - справка
+#   vampn metrics [--dry-run|--selftest]  (homeserv) собрать метрики и статистику по ключам в базу приложения; таймер зовёт её раз в минуту
 #   vampn rotate [--force] [1|2] сменить IP сервера сейчас, на активном или на указанном (1 основной, 2 запасной); --force - без резерва и пауз по лимиту
 #   vampn use 1|2          сделать активным основной (1) или запасной (2) сервер Timeweb и направить туннель на него
 #   vampn reboot [hard]    перезагрузить VPN-сервер через API Timeweb
@@ -30,11 +33,15 @@
 #   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 5 попыток)
 #   vampn spawnresume N   продолжить развёртывание на уже созданном сервере ячейки N (если spawn упал, а сервер остался)
 #   vampn celldel N --yes удалить ячейку и её сервер
+#   vampn cellswap N --yes [--force]  заменить сервер ячейки N (в том числе 1) на новый: ячейка и её пользователи те же (им уйдут новые ключи), старый сервер удаляется
+#                         после того, как новый заработал; не вышло - прежний остаётся в работе. В фоне, ход: vampn spawnstatus
+#   vampn bots [N]         выход ботов (tg) в Telegram: без номера - через какую ячейку идут, с номером - перевести на ячейку N (не вышло - всё возвращается)
 #   vampn init [--user ИМЯ] [--net 10.77.4] [--port N] [--public-ip IP]
 #                         на новом чистом Debian 13 из клона репозитория (bash server/vampn/vampn init): поставить пакеты, AmneziaWG, файрвол,
 #                         самолечение и поднять рабочую ячейку без homeserv; в конце печатает конфиг, QR и ссылку первого пользователя.
 #                         --packages-only - только пакеты и утилиты awg
-#   vampn add ИМЯ [почта] / del ИМЯ   (на таком сервере) завести / удалить пользователя; list, conf, qr, link, status - как везде
+#   vampn add ИМЯ ПОЧТА [N] / del ИМЯ   завести / удалить пользователя: на homeserv - строка в users.conf (ячейка N, без номера - самая свободная готовая) и сразу применить, на сервере ячейки - прямо на нём (почта там необязательна)
+#   list, conf, qr, link, resend, reissue, peers, status - одинаково везде (на homeserv ищут пользователя в его ячейке)
 #   vampn adopt IP [--hours Ч] [--no-rescue]
 #                         (homeserv) сервер, поднятый командой vampn init, становится ячейкой, а всех «отвалившихся» из ВСЕХ ячеек
 #                         (нет рукопожатия дольше Ч часов, по умолчанию 1, или ячейка не отвечает) переносит в неё и рассылает им новые ключи
@@ -74,6 +81,7 @@ if   [[ -f ${VAMPN_ETC:-/etc/vampn}/role ]];     then ROLE=$(< "${VAMPN_ETC:-/et
 elif [[ -f $AWG_DIR/awg0.conf ]];                then ROLE=server
 elif [[ -f $AWG_DIR/$TUN_IFACE.conf ]];          then ROLE=home
 elif [[ ${1:-} == init ]];                      then ROLE=new   # чистый сервер: init ставит пакеты ещё до настройки
+elif [[ ${1:-} == cellswapabort ]];              then ROLE=home  # замена убирает конфиг туннеля на время: остановка должна работать и без него, она его и вернёт
 else echo "vampn: не понял, где запущен (нет конфига AmneziaWG)" >&2; exit 1; fi
 
 now() { date +%s; }
@@ -585,7 +593,7 @@ user_reissue() {  # ИМЯ - новые ключи, старый ключ пер
 
 users_list() {
   local f t
-  declare -A hs
+  declare -A hs=()
   while read -r pk ts; do hs[$pk]=$ts; done < <(awg show awg0 latest-handshakes 2>/dev/null || true)
   echo "ИМЯ                  IP              ПОЧТА                          ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ"
   for f in "$CL"/*.env; do [[ -f $f ]] || continue
@@ -600,7 +608,7 @@ users_list() {
 # Публичные ключи, ключи шифрования и конфиги не выводятся.
 users_peers() {
   local f pk e h r t
-  declare -A ep hs rx tx
+  declare -A ep=() hs=() rx=() tx=()
   while IFS=$'\t' read -r pk e h r t; do
     [[ -n $pk ]] || continue
     ep[$pk]=$e; hs[$pk]=$h; rx[$pk]=$r; tx[$pk]=$t
@@ -631,7 +639,7 @@ endpoint_change() {  # IP - новый адрес во все конфиги и 
 sync_users() {  # привести пользователей к /etc/vampn/users.conf (на сервере - копия с homeserv)
   local USERS=/etc/vampn/users.conf PROTECTED=" homeserv " bad=0 n e extra cur f
   [[ -f $USERS ]] || die "нет $USERS"
-  declare -A want
+  declare -A want=()   # =() обязательно: без значения пустой массив при set -u даёт «want: unbound variable» (у ячейки без пользователей)
   while read -r n e extra; do
     [[ -z $n || $n == \#* ]] && continue
     if [[ -n $extra || ! $n =~ ^[a-zA-Z0-9_.-]{1,32}$ || ! $e =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
@@ -663,6 +671,7 @@ sync_users() {  # привести пользователей к /etc/vampn/user
       echo "- $n"; user_del "$n"
     done
   fi
+  return 0   # пустой список - не ошибка (последняя команда выше при pipefail делала бы код 1, и homeserv каждую минуту считал бы отправку неудачной)
 }
 
 # ====================================================================================================
@@ -748,6 +757,20 @@ srv_unpin() { # команда homeserv: снять закрепление ад�
     for f in "$CL"/*.env; do [[ -f $f ]] && render "$(basename "$f" .env)"; done
   fi
   srv_log "закрепление снято по команде homeserv, адрес сервера: ${ip:-?}"; echo "ok ${ip:-?}"
+}
+
+srv_tgexit() { # ТИП КЛЮЧ - команда homeserv (ключ users): выход ботов (tg) в Telegram через этот сервер. Пользователь tgtunnel без оболочки и пароля,
+  # его ключ может только пробрасывать порт на api.telegram.org:443 (так же ограничен прежний выход на ячейке 1).
+  local type=${1:-} b64=${2:-} home ak
+  [[ $type == ssh-ed25519 && $b64 =~ ^[A-Za-z0-9+/]{40,100}=*$ ]] || die "tgexit: нужен открытый ключ ssh-ed25519"
+  id tgtunnel >/dev/null 2>&1 || useradd -m -s /usr/sbin/nologin -p '*' tgtunnel || die "tgexit: не создался пользователь tgtunnel"
+  home=$(getent passwd tgtunnel | cut -d: -f6); [[ -n $home && -d $home ]] || die "tgexit: нет домашнего каталога tgtunnel"
+  install -d -m 700 -o tgtunnel -g tgtunnel "$home/.ssh"
+  ak=$home/.ssh/authorized_keys
+  printf 'restrict,port-forwarding,permitopen="api.telegram.org:443" %s %s homeserv-tg\n' "$type" "$b64" > "$ak.new"
+  chown tgtunnel:tgtunnel "$ak.new"; chmod 600 "$ak.new"; mv -f "$ak.new" "$ak"
+  srv_log "выход ботов (Telegram): ключ homeserv для tgtunnel записан"
+  echo "ok tgtunnel"
 }
 
 srv_expect_ip() { # IP - команда homeserv (ключ users): адрес, выданный этому серверу в Timeweb
@@ -901,6 +924,7 @@ server_main() {
     reissue|resend|link) data_init; srv_user_cmd "$@" ;;
     userspush) data_init; srv_users_push ;;
     expectip)  data_init; srv_expect_ip "${2:-}" ;;
+    tgexit)    data_init; srv_tgexit "${2:-}" "${3:-}" ;;
     unpin)      data_init; srv_unpin ;;
     snapshot)   data_init; srv_snapshot ;;
     homeinit)  data_init; srv_home_init ;;     # только локально (не в списке remote): ставит install.sh
@@ -915,10 +939,14 @@ server_main() {
         userspush|list|peers|status|selfupdate) exec "$SELF" "${a[0]}" ;;
         reissue|resend|link|expectip)    exec "$SELF" "${a[0]}" "${a[1]:-}" ;;
         unpin)    exec "$SELF" unpin ;;
+        tgexit)   exec "$SELF" tgexit "${a[1]:-}" "${a[2]:-}" ;;
         snapshot) exec "$SELF" snapshot ;;
         *) die "команда не разрешена: ${a[0]:-}" ;;
       esac ;;
-    *) echo "vampn: неизвестная команда «$cmd»" >&2; usage 1 ;;
+    *) if [[ " cells bots botsprep account spawn spawnrun spawnresume spawnstatus adopt rescue move celldel cellswap cellswaprun cellswapabort deploy rotate reboot use sync mirror users metrics emergency resendall mailstatus mailkey keyconf mailtest " == *" $cmd "* ]]; then
+         echo "vampn: «$cmd» работает на homeserv (там ячейки, Timeweb и почта); на сервере ячейки есть: check status add del list conf qr link resend reissue peers" >&2; exit 1
+       fi
+       echo "vampn: неизвестная команда «$cmd»" >&2; usage 1 ;;
   esac
 }
 
@@ -1779,8 +1807,8 @@ cell_field() { # номер поле -> значение из cells/N.env (дл�
   ( . "$CELLS_DIR/$n.env" 2>/dev/null; eval "echo \"\${$k:-}\"" )
 }
 cells_main() { # таблица для людей и для API: поля через табуляцию
-  local n ip name lim us hs st
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' ЯЧЕЙКА ИМЯ IP ПОЛЬЗОВАТЕЛЕЙ ЛИМИТ РУКОПОЖАТИЕ СОСТОЯНИЕ
+  local n ip name lim us hs st bc; bc=$(bots_cell)
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' ЯЧЕЙКА ИМЯ IP ПОЛЬЗОВАТЕЛЕЙ ЛИМИТ РУКОПОЖАТИЕ СОСТОЯНИЕ БОТЫ
   for n in $(cell_ids); do
     name=$(cell_field "$n" CELL_NAME); lim=$(cell_field "$n" CELL_LIMIT); us=$(cell_users "$n")
     if [[ $n == 1 ]]; then ip=$(awk -F'[ =:]+' '/^Endpoint/{print $2}' /etc/amnezia/amneziawg/vampn.conf 2>/dev/null); st=активна
@@ -1788,7 +1816,7 @@ cells_main() { # таблица для людей и для API: поля чер
     else ip=$(cell_field "$n" CELL_IP); st=$(cell_field "$n" CELL_STATE)
       hs=$(awg show "vampn$n" latest-handshakes 2>/dev/null | awk '{print $2; exit}'); fi
     [[ $hs =~ ^[0-9]+$ && $hs -gt 0 ]] && hs=$(( $(now) - hs ))s || hs=-
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "${name:-vampn_$n}" "${ip:--}" "$us" "${lim:-1000}" "$hs" "${st:-?}"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "${name:-vampn_$n}" "${ip:--}" "$us" "${lim:-1000}" "$hs" "${st:-?}" "$([[ $n == "$bc" ]] && echo 1 || echo 0)"
   done
 }
 
@@ -1852,7 +1880,7 @@ PY
 }
 
 spawn_run() { # КАБИНЕТ - сама аренда и развёртывание (в фоне)
-  local acct=$1 tok n name net preset os keyid pub resp sid ip st i ssh key_root home_pub out port pubkey relay_pub tmp pay
+  local acct=$1 tok n name net preset os keyid pub resp sid ip st i ssh key_root home_pub out port pubkey relay_pub tmp pay ifc
   SPAWN_CELL=""
   install -d -m 700 "$SPAWN_DIR" "$CELLS_DIR"
   exec 7>"$SPAWN_DIR/lock"; flock -n 7 || { echo "уже идёт другая аренда" >&2; exit 1; }
@@ -1910,11 +1938,18 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   twa "$tok" GET /account/finances | jq -e '.finances' >/dev/null 2>&1 || sp_fail "Timeweb не принял токен кабинета $acct"
 
   sp_step "номер ячейки и тариф"
-  n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
   local names; names=$(twa "$tok" GET /servers | jq -r '.servers[]?.name' 2>/dev/null)
-  while grep -qx "vampn_$n" <<<"$names"; do n=$(( n + 1 )); done
-  (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
-  name=vampn_$n; net=10.77.$(( 4 * (n - 1) ))   # у каждой ячейки свой /22 внутри 10.77.0.0/16: ячейка 1 - 10.77.0.0/22, 2 - 10.77.4.0/22, 3 - 10.77.8.0/22...
+  if [[ -n ${SPAWN_SLOT:-} ]]; then
+    # замена сервера в своей ячейке (vampn cellswap): номер и сеть прежние, имя сервера - первое свободное vampn_N, vampn_N_2, ...
+    n=$SPAWN_SLOT; name=vampn_$n; i=2
+    while grep -qx "$name" <<<"$names"; do name=vampn_${n}_$i; i=$(( i + 1 )); done
+  else
+    n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
+    while grep -qx "vampn_$n" <<<"$names"; do n=$(( n + 1 )); done
+    (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
+    name=vampn_$n
+  fi
+  net=10.77.$(( 4 * (n - 1) ))   # у каждой ячейки свой /22 внутри 10.77.0.0/16: ячейка 1 - 10.77.0.0/22, 2 - 10.77.4.0/22, 3 - 10.77.8.0/22...
   out=$(spawn_pick "$tok") || sp_fail "$out"
   read -r preset os <<<"$out"
   sp_log "ячейка $n, имя $name, сеть $net.0/22, тариф $preset ($SPAWN_LOC, самый дешёвый), образ Debian id=$os"
@@ -1956,12 +1991,18 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   sed -i "s|^CELL_IP=.*|CELL_IP=$ip|" "$CELLS_DIR/$n.env"; sp_log "запущен, IPv4 $ip"
   fi
 
+  ifc=vampn; (( n > 1 )) && ifc=vampn$n   # интерфейс туннеля ячейки: у ячейки 1 он прежний - vampn
   # канал homeserv -> Timeweb бывает с потерями пакетов (часть SYN пропадает): повторы соединения и «живой» ssh, каждый шаг с повтором
   ssh=(ssh -T -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=12
        -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$CELLS_DIR/$n.known_hosts_public" -i "$ETC_DIR/spawn.key")
   sp_step "ожидание ssh"
-  for (( i = 0; i < 120; i++ )); do "${ssh[@]}" "root@$ip" true </dev/null 2>/dev/null && break; sleep 5; done
-  (( i < 120 )) || sp_fail "ssh на $ip не отвечает за 10 минут"
+  local t0=$SECONDS up=0      # срок считаем по часам: одна попытка ssh при недоступном адресе длится до ~50 с
+  while :; do
+    "${ssh[@]}" "root@$ip" true </dev/null 2>/dev/null && { up=1; break; }
+    (( SECONDS - t0 < ${SPAWN_SSH_WAIT:-300} )) || break
+    sleep 5
+  done
+  (( up )) || sp_fail "ssh на $ip не отвечает за $(( ${SPAWN_SSH_WAIT:-300} / 60 )) мин (адрес не доходит с homeserv): берём новый сервер"
   local deb=1
   for (( i = 0; i < 6; i++ )); do
     "${ssh[@]}" "root@$ip" 'grep -q "^ID=debian" /etc/os-release && grep -q "^VERSION_ID=\"1[2-9]\"" /etc/os-release' </dev/null 2>/dev/null; deb=$?
@@ -2002,16 +2043,16 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   relay_authorize "$n" "$net" "$relay_pub" || sp_fail "сервер вернул непонятный ключ почты"
   ( umask 077; "${ssh[@]}" "root@$ip" "/usr/local/sbin/vampn homeconf" </dev/null \
       | awk -v srv="$net.1" -v ep="$ip:$port" '/^DNS *=/{next} /^AllowedIPs *=/{print "AllowedIPs = " srv "/32"; next} /^Endpoint *=/{print "Endpoint = " ep; next} {print}' \
-      > "$AWG_DIR/vampn$n.conf" )
-  grep -q '^PrivateKey' "$AWG_DIR/vampn$n.conf" && grep -q "^Endpoint = $ip:$port" "$AWG_DIR/vampn$n.conf" || sp_fail "не удалось получить конфиг туннеля с сервера"
+      > "$AWG_DIR/$ifc.conf" )
+  grep -q '^PrivateKey' "$AWG_DIR/$ifc.conf" && grep -q "^Endpoint = $ip:$port" "$AWG_DIR/$ifc.conf" || sp_fail "не удалось получить конфиг туннеля с сервера"
 
   sp_step "туннель homeserv - $name"
-  systemctl enable --now "awg-quick@vampn$n" >/dev/null 2>&1 || sp_fail "туннель vampn$n не поднялся"
+  systemctl enable --now "awg-quick@$ifc" >/dev/null 2>&1 || sp_fail "туннель $ifc не поднялся"
   for (( i = 0; i < 36; i++ )); do
-    st=$(awg show "vampn$n" latest-handshakes 2>/dev/null | awk '{print $2; exit}'); [[ $st =~ ^[0-9]+$ && $st -gt 0 ]] && break
+    st=$(awg show "$ifc" latest-handshakes 2>/dev/null | awk '{print $2; exit}'); [[ $st =~ ^[0-9]+$ && $st -gt 0 ]] && break
     # у wireguard 18 попыток рукопожатия, потом он молчит до следующего трафика, а NAT иногда глотит пакеты с одного исходного порта:
     # перезапуск интерфейса даёт новый порт и новую серию попыток
-    (( i == 8 || i == 16 || i == 24 )) && { sp_log "рукопожатия нет, перезапускаю туннель vampn$n (новый исходный порт)"; systemctl restart "awg-quick@vampn$n" >/dev/null 2>&1 || true; }
+    (( i == 8 || i == 16 || i == 24 )) && { sp_log "рукопожатия нет, перезапускаю туннель $ifc (новый исходный порт)"; systemctl restart "awg-quick@$ifc" >/dev/null 2>&1 || true; }
     sleep 5
   done
   [[ $st =~ ^[0-9]+$ && $st -gt 0 ]] || sp_fail "рукопожатия с новым сервером нет за 3 минуты (туннель перезапускался трижды)"
@@ -2023,14 +2064,20 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   echo "$net.1 $scan" > "$CELLS_DIR/$n.known_hosts"; chmod 600 "$CELLS_DIR/$n.known_hosts"
 
   sp_step "сторож ячейки"
-  cell_units
   sed -i 's/^CELL_STATE=.*/CELL_STATE=активна/' "$CELLS_DIR/$n.env"
-  systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || sp_fail "таймер сторожа ячейки не включился"
+  if (( n == 1 )); then
+    # замена сервера ячейки 1: прежние файлы ячейки смотрят на новый сервер, сторож остаётся прежний (vampn.timer, его включает cellswap)
+    sed -i -E "s|^TIMEWEB_TOKEN=.*|TIMEWEB_TOKEN=$tok|; s|^TIMEWEB_SERVER_ID=.*|TIMEWEB_SERVER_ID=$sid|" "$ETC_DIR/timeweb.env"
+    cp "$CELLS_DIR/1.known_hosts" "$ETC_DIR/known_hosts_1"; chmod 600 "$ETC_DIR/known_hosts_1"
+  else
+    cell_units
+    systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || sp_fail "таймер сторожа ячейки не включился"
+  fi
   VAMPN_CELL=$n "$SELF" users >/dev/null 2>&1 || true
   VAMPN_CELL=$n "$SELF" mirror >/dev/null 2>&1 || true
   echo "done: ячейка $n ($name) $ip" > "$SPAWN_DIR/job.state"
   sp_log "ГОТОВО: ячейка $n, сервер $name, IPv4 $ip. Новые пользователи назначаются в ячейку с местом."
-  sp_notify "развёрнута ячейка $n: сервер $name, $ip (Amsterdam, Debian). Пользователей в неё назначает третий столбец users.conf ($n)."
+  [[ -n ${SPAWN_SLOT:-} ]] || sp_notify "развёрнута ячейка $n: сервер $name, $ip (Amsterdam, Debian). Пользователей в неё назначает третий столбец users.conf ($n)."
   if [[ -n ${SPAWN_ADOPT:-} && ${SPAWN_RESCUE_HOURS:-0} -gt 0 ]]; then
     sp_step "перенос отвалившихся пользователей в ячейку $n"
     local l rc
@@ -2053,7 +2100,7 @@ rescue_main() { # N [--hours Ч] [--dry] - всех «отвалившихся»
   [[ " $(cell_ids | tr '\n' ' ') " == *" $n "* ]] || die "нет ячейки $n"
   local USERS=${VAMPN_USERS:-/etc/vampn/users.conf} t0; t0=$(now)
   [[ -f $USERS ]] || die "нет $USERS"
-  declare -A hsmax down
+  declare -A hsmax=() down=()
   for c in $(cell_ids); do
     [[ $c == "$n" ]] && continue
     (( $(cell_users "$c") > 0 )) || continue
@@ -2204,6 +2251,7 @@ spawn_main() { # [КАБИНЕТ] - запускает аренду в фоне 
 
 spawn_discard() { # N - нерабочий сервер ячейки N: убрать ключ почты с homeserv, удалить сервер в Timeweb и саму ячейку
   local c=$1 l
+  [[ -n ${SPAWN_SLOT:-} ]] && { swap_discard "$c"; return; }   # замена сервера: прежняя ячейка лежит в тайнике, её трогать нельзя
   sp_log "удаляю нерабочий сервер ячейки $c и саму ячейку"
   sed -i "/ vampn-mailrelay-$c\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
   ( cell_del "$c" --yes --force ) 2>&1 | while read -r l; do sp_log "$l"; done
@@ -2243,6 +2291,155 @@ spawn_status() {
   local n=${1:-25}; [[ $n =~ ^[0-9]+$ ]] || n=25
   echo "состояние: $(cat "$SPAWN_DIR/job.state" 2>/dev/null || echo нет запусков)"
   tail -n "$n" "$SPAWN_DIR/job.log" 2>/dev/null
+}
+
+# ---------- замена сервера ячейки (vampn cellswap) ----------
+# Ячейка остаётся той же (номер, сеть, пользователи из users.conf), сервер под ней меняется: арендуется новый (так же, как vampn spawn), туннель и сторож
+# переключаются на него, пользователи получают новые ключи, потом удаляется старый сервер. Работает и для ячейки 1 (там прежние файлы: timeweb.env,
+# known_hosts_1, туннель vampn, сторож vampn.timer). Пока новый сервер не заработал, старый не трогается: не получилось - всё возвращается как было.
+SWAP_DIR=${VAMPN_SWAP_DIR:-/var/lib/vampn/swap}
+swap_files() { # N - файлы homeserv, которые замена перепишет (их копия лежит в тайнике, пока замена идёт)
+  local n=$1 ifc=vampn; (( n > 1 )) && ifc=vampn$n
+  printf '%s\n' "$CELLS_DIR/$n.env" "$CELLS_DIR/$n.timeweb.env" "$CELLS_DIR/$n.known_hosts" "$CELLS_DIR/$n.known_hosts_public" "$AWG_DIR/$ifc.conf"
+  (( n == 1 )) && printf '%s\n' "$ETC_DIR/timeweb.env" "$ETC_DIR/known_hosts_1"
+  return 0
+}
+swap_stash() { # N - спрятать прежние файлы ячейки и строку ключа почты её сервера
+  local n=$1 d=$SWAP_DIR/$n f
+  rm -rf "$d"; install -d -m 700 "$d"
+  while read -r f; do [[ -e $f ]] && cp -p "$f" "$d/$(tr / % <<<"$f")"; done < <(swap_files "$n")
+  grep -E " vampn-mailrelay-$n\$" "${HOME_AK:-/root/.ssh/authorized_keys}" > "$d/relay.line" 2>/dev/null || true
+}
+swap_restore() { # N - вернуть прежние файлы (замена не удалась)
+  local n=$1 d=$SWAP_DIR/$n f s ak=${HOME_AK:-/root/.ssh/authorized_keys}
+  while read -r f; do
+    s=$d/$(tr / % <<<"$f")
+    if [[ -e $s ]]; then cp -p "$s" "$f"; else rm -f "$f"; fi        # раньше файла не было - убираем и новый
+  done < <(swap_files "$n")
+  if [[ -f $ak ]]; then
+    sed -i "/ vampn-mailrelay-$n\$/d" "$ak"
+    [[ -s $d/relay.line ]] && { [[ -z $(tail -c1 "$ak") ]] || echo >> "$ak"; cat "$d/relay.line" >> "$ak"; }
+  fi
+  return 0
+}
+swap_discard() { # N - новый сервер нерабочий: удалить его в Timeweb и убрать записи о нём (прежнее вернёт swap_restore)
+  local c=$1 ifc=vampn tok sid ak=${HOME_AK:-/root/.ssh/authorized_keys}; (( c > 1 )) && ifc=vampn$c
+  tok=$(sed -n 's/^TIMEWEB_TOKEN=//p' "$CELLS_DIR/$c.timeweb.env" 2>/dev/null | head -1); sid=$(sed -n 's/^TIMEWEB_SERVER_ID=//p' "$CELLS_DIR/$c.timeweb.env" 2>/dev/null | head -1)
+  sp_log "удаляю нерабочий новый сервер ячейки $c (прежний цел)"
+  if [[ -n $tok && -n $sid ]]; then sp_log "Timeweb: $(twa "$tok" DELETE "/servers/$sid" | jq -r '.message // .error_code // "запрос принят"' 2>/dev/null)"; fi
+  systemctl stop "awg-quick@$ifc" >/dev/null 2>&1 || true
+  rm -f "$CELLS_DIR/$c.env" "$CELLS_DIR/$c.timeweb.env" "$CELLS_DIR/$c.known_hosts" "$CELLS_DIR/$c.known_hosts_public" "$AWG_DIR/$ifc.conf"
+  [[ -f $ak ]] && sed -i "/ vampn-mailrelay-$c\$/d" "$ak"
+  return 0
+}
+swap_local_users() { # N - пользователи на сервере ячейки (по последней копии данных), которых нет в users.conf: они заведены прямо на сервере и при замене пропадут
+  local d f u; d=$(cell_state "$1")/mirror
+  for f in "$d"/clients/*.env; do [[ -f $f ]] || continue
+    u=$(basename "$f" .env); [[ $u == homeserv ]] && continue
+    [[ $(cell_of_user "$u") == "$1" ]] || echo "$u"
+  done
+  return 0
+}
+swap_main() { # N --yes [--force] - запускает замену в фоне и сразу возвращается
+  (( CELL == 1 )) || die "cellswap запускается без VAMPN_CELL"
+  local n=${1:-} yes=0 force=0 a acct extra
+  shift || true
+  for a in "$@"; do case $a in --yes) yes=1 ;; --force) force=1 ;; *) die "лишний параметр $a" ;; esac; done
+  [[ $n =~ ^[0-9]+$ ]] || die "vampn cellswap N --yes [--force]  (N - номер ячейки, vampn cells)"
+  [[ " $(cell_ids | tr '\n' ' ') " == *" $n "* ]] || die "нет ячейки $n (vampn cells)"
+  if (( n == 1 )); then acct=main; else
+    [[ -f $CELLS_DIR/$n.timeweb.env ]] || die "у ячейки $n нет файла доступа к серверу ($CELLS_DIR/$n.timeweb.env)"
+    acct=$(cell_field "$n" CELL_ACCOUNT); [[ -n $acct ]] || acct=$(acct_default)
+  fi
+  [[ -f $(acct_file "$acct") ]] || die "нет кабинета $acct (vampn account add $acct)"
+  (( yes )) || die "это арендует новый платный сервер для ячейки $n, переведёт на него ячейку (пользователям уйдут новые ключи) и удалит старый сервер в Timeweb. Повторите с --yes"
+  extra=$(swap_local_users "$n" | tr '\n' ' ')
+  if [[ -n $extra ]] && (( ! force )); then
+    die "на сервере ячейки $n есть пользователи, которых нет в users.conf (заведены прямо на сервере): ${extra}- при замене они пропадут. Добавьте их в users.conf (ИМЯ ПОЧТА $n) или повторите с --force"
+  fi
+  install -d -m 700 "$SPAWN_DIR"
+  if ! ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) || ! ( exec 8>"$SPAWN_DIR/swap.lock"; flock -n 8 ); then die "сейчас идёт аренда или замена (vampn spawnstatus)"; fi
+  echo "queued: замена сервера ячейки $n" > "$SPAWN_DIR/job.state"
+  if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
+    systemd-run -q --collect --unit "vampn-swap-$(date +%s)" "$SELF" cellswaprun "$n" "$acct" >/dev/null
+  else nohup setsid "$SELF" cellswaprun "$n" "$acct" >/dev/null 2>&1 </dev/null & fi
+  echo "замена сервера ячейки $n запущена в фоне (кабинет $acct). Ход: vampn spawnstatus 40"
+}
+swap_abort() { # N - остановить идущую замену и вернуть прежнюю ячейку (зависла или больше не нужна)
+  local n=${1:-} ifc=vampn u
+  [[ $n =~ ^[0-9]+$ ]] || die "vampn cellswapabort N"
+  (( n > 1 )) && ifc=vampn$n
+  [[ -d $SWAP_DIR/$n ]] || die "нет тайника замены ячейки $n ($SWAP_DIR/$n): останавливать нечего"
+  for u in $(systemctl list-units --all --no-legend 'vampn-swap-*.service' 2>/dev/null | awk '{print $1}'); do systemctl stop "$u" >/dev/null 2>&1 || true; done
+  pkill -f "cellswaprun $n " >/dev/null 2>&1 || true; sleep 1
+  : > "$SPAWN_DIR/job.log"; SPAWN_KEEPLOG=1
+  sp_step "остановка замены ячейки $n"
+  ( SPAWN_SLOT=$n swap_discard "$n" )
+  swap_restore "$n"
+  systemctl start "awg-quick@$ifc" >/dev/null 2>&1 || true
+  if (( n == 1 )); then systemctl start vampn.timer >/dev/null 2>&1 || true; else systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || true; fi
+  echo "failed: замена остановлена, прежняя ячейка $n возвращена в работу" > "$SPAWN_DIR/job.state"
+  sp_log "замена остановлена, прежняя ячейка $n и её сервер возвращены в работу"
+}
+swap_run() { # N КАБИНЕТ - сама замена
+  local n=$1 acct=$2 ifc=vampn t old_sid old_tok old_ip new_ip new_sid name other="" c out r sd pub
+  (( n > 1 )) && ifc=vampn$n
+  install -d -m 700 "$SPAWN_DIR" "$SWAP_DIR"
+  exec 8>"$SPAWN_DIR/swap.lock"; flock -n 8 || { echo "failed: замена уже идёт" > "$SPAWN_DIR/job.state"; return 1; }
+  : > "$SPAWN_DIR/job.log"; SPAWN_KEEPLOG=1
+  sp_step "замена сервера ячейки $n: подготовка"
+  t=$ETC_DIR/timeweb.env; (( n > 1 )) && t=$CELLS_DIR/$n.timeweb.env
+  old_sid=$(sed -n 's/^TIMEWEB_SERVER_ID=//p' "$t" 2>/dev/null | head -1); old_tok=$(sed -n 's/^TIMEWEB_TOKEN=//p' "$t" 2>/dev/null | head -1)
+  old_ip=$(awk -F'[ =:]+' '/^Endpoint/{print $2}' "$AWG_DIR/$ifc.conf" 2>/dev/null)
+  [[ -n $old_sid && -n $old_tok ]] || sp_fail "нет данных прежнего сервера в $t"
+  sp_log "прежний сервер: id $old_sid, адрес ${old_ip:--}"
+  if [[ $(bots_cell) == "$n" ]]; then      # боты ходят через эту ячейку: на время замены переводим на другую
+    for c in $(cells_active); do [[ $c != "$n" ]] && { other=$c; break; }; done
+    if [[ -n $other ]]; then
+      sp_step "боты (Telegram): перевожу на ячейку $other"
+      if out=$( ( bots_main "$other" ) 2>&1 ); then sp_log "$out"
+      else sp_log "боты на ячейку $other не перешли ($(tail -n 1 <<<"$out")): они останутся на ячейке $n, на время замены tg ходит напрямую, после замены выход снова заводится на новом сервере"; other=""; fi
+    else sp_log "других готовых ячеек нет: на время замены tg ходит в Telegram напрямую, после замены выход снова заводится на новом сервере"; fi
+  fi
+  sp_step "прежняя ячейка $n: копия файлов, остановка сторожа и туннеля"
+  swap_stash "$n"
+  if (( n == 1 )); then systemctl stop vampn.timer >/dev/null 2>&1 || true
+  else systemctl disable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || true; fi
+  systemctl stop "awg-quick@$ifc" >/dev/null 2>&1 || true
+  ( SPAWN_SLOT=$n spawn_loop "$acct" )
+  if [[ $(cut -d: -f1 "$SPAWN_DIR/job.state" 2>/dev/null) != done ]]; then
+    sp_step "новый сервер не заработал: возвращаю прежнюю ячейку $n"
+    swap_restore "$n"
+    systemctl start "awg-quick@$ifc" >/dev/null 2>&1 || true
+    if (( n == 1 )); then systemctl start vampn.timer >/dev/null 2>&1 || true; else systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || true; fi
+    sp_notify "замена сервера ячейки $n не удалась: новый сервер не заработал и удалён, прежняя ячейка и её сервер ${old_ip:-} работают как раньше. Причина: vampn spawnstatus 40${other:+. Боты (Telegram) остались на ячейке $other}"
+    echo "failed: замена не удалась, прежняя ячейка $n возвращена в работу" > "$SPAWN_DIR/job.state"
+    return 1
+  fi
+  if [[ $(bots_cell) == "$n" ]]; then      # боты остались на этой ячейке: на новом сервере нет пользователя tgtunnel, заводим
+    pub=$(awk 'NR==1 {print $1, $2}' "$TG_KEY_PUB" 2>/dev/null)
+    # shellcheck disable=SC2086
+    if [[ -n $pub ]] && out=$(VAMPN_CELL=$n "$SELF" botsprep $pub </dev/null 2>&1); then sp_log "выход ботов (tgtunnel) заведён на новом сервере ячейки $n"
+    else sp_log "ВНИМАНИЕ: выход ботов на новом сервере ячейки $n не заведён (${out:-нет ключа}): vampn bots $n"; fi
+  fi
+  sp_step "новая ячейка $n работает: прежний сервер и сторож"
+  new_sid=$(sed -n 's/^TIMEWEB_SERVER_ID=//p' "$CELLS_DIR/$n.timeweb.env" 2>/dev/null | head -1)
+  name=$(sed -n 's/^CELL_NAME=//p' "$CELLS_DIR/$n.env" 2>/dev/null | head -1)
+  new_ip=$(awk -F'[ =:]+' '/^Endpoint/{print $2}' "$AWG_DIR/$ifc.conf" 2>/dev/null)
+  sd=$(cell_state "$n"); rm -f "$sd/down_since" "$sd/keys_pending" "$sd/rotated_in_outage" "$sd"/once_*
+  if (( n == 1 )); then
+    echo 1 > "$sd/active_target"                                      # основной сервер - новый
+    systemctl start vampn.timer >/dev/null 2>&1 || true
+    rm -f "$CELLS_DIR"/1.env "$CELLS_DIR"/1.timeweb.env "$CELLS_DIR"/1.known_hosts "$CELLS_DIR"/1.known_hosts_public   # служебные файлы замены: у ячейки 1 всё прежнее
+  fi
+  if [[ $old_sid != "$new_sid" ]]; then
+    r=$(twa "$old_tok" DELETE "/servers/$old_sid" 2>&1)
+    sp_log "Timeweb, прежний сервер $old_sid (${old_ip:--}): $(jq -r '.message // .error_code // "запрос принят"' <<<"$r" 2>/dev/null || echo "$r"). Если токен без права удаления, удалите его в панели вручную"
+  fi
+  rm -rf "$SWAP_DIR/$n"
+  sp_log "ГОТОВО: ячейка $n, сервер ${name:-?}, адрес ${new_ip:-?}"
+  sp_notify "ячейка $n: сервер заменён. Новый ${name:-} ${new_ip:-}, прежний ${old_ip:--} удалён. Пользователям ячейки ($(cell_users "$n")) ключи разосланы заново${other:+. Боты (Telegram) остались на ячейке $other, вернуть: vampn bots $n}"
+  echo "done: ячейка $n: сервер заменён" > "$SPAWN_DIR/job.state"
 }
 
 cell_del() { # N --yes [--force]
@@ -2647,6 +2844,49 @@ cells_active() { # номера ячеек, готовых к работе: пе
   done
 }
 
+# ---------- боты (tg) в Telegram: через какую ячейку ----------
+# tg ходит в Telegram ssh-туннелем через сервер выхода (/etc/tg/vampn.env: адрес ячейки .1, пользователь tgtunnel). vampn bots N переводит его
+# на ячейку N: на её сервере заводится tgtunnel (ключ homeserv, только проброс на api.telegram.org:443), tg переключается и проверяется;
+# не заработало - прежний выход возвращается.
+TG_ENV=${TG_ENV:-/etc/tg/vampn.env} TG_KEY_PUB=${TG_KEY_PUB:-/etc/tg/vampn.key.pub}
+tg_env_get() { sed -n "s/^$1=//p" "$TG_ENV" 2>/dev/null | head -1; }
+bots_cell() { # номер ячейки, через которую сейчас ходят боты (по адресу выхода tg); пусто - выход не в ячейке
+  local h c net; h=$(tg_env_get TG_EXIT_HOST); [[ $h =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.1$ ]] || return 0; net=${BASH_REMATCH[1]}
+  for c in $(cell_ids); do [[ $(cell_field "$c" CELL_NET) == "$net" ]] && { echo "$c"; return; }; done
+}
+# Telegram отвечает именно через туннель (запасной прямой путь не считается). У tg после неудачи туннеля минуту действует пауза (tunnel_down): сразу идёт напрямую.
+# Её снимаем перед каждой пробой, иначе одна неудача засчитала бы остальные пробы как «туннель не отвечает».
+bots_probe() { rm -f "${TG_STATE:-/var/lib/tg}/tunnel_down" 2>/dev/null; tg -t </dev/null 2>&1 | grep -q 'путь: туннель'; }
+bots_main() { # [N|status]
+  (( CELL == 1 )) || die "bots запускается без VAMPN_CELL"
+  local n=${1:-} cur net name pub oh op ou i ok=0 out
+  cur=$(bots_cell)
+  if [[ -z $n || $n == status ]]; then
+    echo "боты (tg) ходят в Telegram через $(tg_env_get TG_EXIT_USER)@$(tg_env_get TG_EXIT_HOST)${cur:+ - ячейка $cur ($(cell_field "$cur" CELL_NAME))}"
+    echo "перевести на другую ячейку: vampn bots N (номера - vampn cells, столбец БОТЫ)"
+    return 0
+  fi
+  [[ $n =~ ^[0-9]+$ ]] || die "vampn bots [N]  (N - номер ячейки, vampn cells)"
+  [[ " $(cells_active | tr '\n' ' ') " == *" $n "* ]] || die "ячейка $n не готова или её нет (vampn cells)"
+  if [[ $cur == "$n" ]]; then echo "боты уже ходят через ячейку $n"; return 0; fi
+  net=$(cell_field "$n" CELL_NET); name=$(cell_field "$n" CELL_NAME)
+  pub=$(awk 'NR==1 {print $1, $2}' "$TG_KEY_PUB" 2>/dev/null)
+  [[ $pub =~ ^ssh-ed25519\ [A-Za-z0-9+/]{40,100}=*$ ]] || die "нет ключа выхода tg ($TG_KEY_PUB): tg -k"
+  # shellcheck disable=SC2086
+  out=$(VAMPN_CELL=$n "$SELF" botsprep $pub </dev/null 2>&1) || die "сервер ячейки $n не принял ключ выхода: $(tail -c 200 <<<"$out" | tr '\n' ' ') (если там старая версия vampn - vampn deploy и через минуту повторить)"
+  oh=$(tg_env_get TG_EXIT_HOST); op=$(tg_env_get TG_EXIT_PORT); ou=$(tg_env_get TG_EXIT_USER)
+  tg -ip "$net.1" -u tgtunnel -p 22 --same-key --no-wait </dev/null >/dev/null 2>&1 || die "tg -ip не сработал, выход остался прежним"
+  for (( i = 1; i <= 6; i++ )); do sleep 3; bots_probe && ok=$(( ok + 1 )); done
+  if (( ok == 0 )); then   # ни одной удачной пробы: вход, проброс или Telegram с этого сервера не работают - возвращаем прежний выход
+    [[ -n $oh ]] && tg -ip "$oh" -u "${ou:-root}" -p "${op:-22}" --same-key --no-wait </dev/null >/dev/null 2>&1
+    die "через ячейку $n Telegram через туннель не ответил ни разу (0 из 6 проб): выход возвращён на $ou@$oh"
+  fi
+  tg notify alerts "🔀 боты (Telegram) теперь ходят через ячейку $n ($name)" >/dev/null 2>&1 || true
+  echo "боты (tg) переведены на ячейку $n ($name): Telegram отвечает через туннель ($ok из 6 проб)"
+  # Telegram с серверов Timeweb достаётся не всегда; пока туннель не ответил, tg сам идёт напрямую, поэтому боты работают в любом случае
+  (( ok >= 3 )) || echo "ВНИМАНИЕ: туннель отвечает нестабильно ($ok из 6), между удачными пробами tg идёт напрямую (это штатно). Если нужен более ровный выход - vampn bots другая_ячейка"
+}
+
 list_all() { # vampn list на homeserv: пользователи ВСЕХ ячеек с пометкой ячейки
   local c t rc conf st total=0 bad="" fmt='%-20s %-7s %-15s %-30s %s\n'
   t=$(mktemp -d)
@@ -2709,6 +2949,55 @@ user_route() { # reissue|resend|link|keyconf ИМЯ - выполнить в яч
   die "нет пользователя $n ни в одной ячейке (vampn list)"
 }
 
+# ---------- пользовательские команды на homeserv: те же add / del / conf / qr, что и на сервере ячейки ----------
+# На сервере ячейки они работают прямо на нём, на homeserv - через общий /etc/vampn/users.conf (строка «ИМЯ ПОЧТА ЯЧЕЙКА») и применяются в ячейке сразу.
+users_backup() { # прежний users.conf - одной копией рядом с остальными копиями настроек (если каталог есть)
+  local src=${VAMPN_USERS:-/etc/vampn/users.conf} d=${VAMPN_BACKUP_DIR:-/srv/backups/current}
+  [[ -d $d && -f $src ]] && cp -p "$src" "$d/users.conf.prev" 2>/dev/null
+  return 0
+}
+home_add() { # ИМЯ ПОЧТА [ЯЧЕЙКА] - без номера: самая свободная готовая ячейка
+  local n=${1:-} m=${2:-} c=${3:-${VAMPN_CELL:-}} f=${VAMPN_USERS:-/etc/vampn/users.conf} x u lim best="" bu=0
+  [[ -n $n ]] || die "vampn add ИМЯ ПОЧТА [ЯЧЕЙКА]"
+  valid_name "$n"
+  [[ $m =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "vampn add ИМЯ ПОЧТА [ЯЧЕЙКА]  (на homeserv нужна почта: на неё уйдёт ключ)"
+  [[ -z $c || $c =~ ^[0-9]+$ ]] || die "ячейка - номер из vampn cells"
+  [[ -z $(cell_of_user "$n") ]] || die "пользователь $n уже есть в users.conf (ячейка $(cell_of_user "$n")): vampn conf $n, vampn resend $n"
+  if [[ -z $c ]]; then
+    for x in $(cells_active); do
+      u=$(cell_users "$x"); lim=$(cell_field "$x" CELL_LIMIT)
+      (( u < ${lim:-1000} )) || continue
+      if [[ -z $best ]] || (( u < bu )); then best=$x; bu=$u; fi
+    done
+    [[ -n $best ]] || die "нет готовой ячейки со свободным местом (vampn cells)"
+    c=$best
+  else
+    [[ " $(cells_active | tr '\n' ' ') " == *" $c "* ]] || die "ячейка $c не готова или её нет (vampn cells)"
+  fi
+  users_backup
+  [[ ! -s $f || -z $(tail -c1 "$f") ]] || echo >> "$f"
+  echo "$n $m $c" >> "$f"
+  echo "добавлен $n ($m) в ячейку $c, ключ уйдёт на почту"
+  VAMPN_CELL=$c "$SELF" users </dev/null || echo "применится в течение минуты сам (vampn users - сейчас)"
+}
+home_del() { # ИМЯ - убрать из users.conf и удалить в его ячейке
+  local n=${1:-} f=${VAMPN_USERS:-/etc/vampn/users.conf} c
+  [[ -n $n ]] || die "vampn del ИМЯ"
+  valid_name "$n"
+  c=$(cell_of_user "$n"); [[ -n $c ]] || die "нет пользователя $n в users.conf (vampn list)"
+  users_backup
+  sed 's/\r$//' "$f" | awk -v n="$n" '/^[[:space:]]*#/ || NF == 0 { print; next } $1 == n { next } { print }' > "$f.new" && cat "$f.new" > "$f" && rm -f "$f.new"
+  echo "удалён $n из users.conf (ячейка $c)"
+  VAMPN_CELL=$c "$SELF" users </dev/null || echo "применится в течение минуты сам (vampn users - сейчас)"
+}
+home_conf() { # conf|qr ИМЯ - ключ берётся из ячейки пользователя
+  local what=$1 n=${2:-} out
+  valid_name "$n"
+  out=$("$SELF" keyconf "$n") || exit 1
+  [[ -n $out ]] || die "нет ключа $n (vampn mirror)"
+  if [[ $what == qr ]]; then command -v qrencode >/dev/null 2>&1 || die "нет qrencode"; qrencode -t ansiutf8 <<<"$out"; else printf '%s\n' "$out"; fi
+}
+
 all_cells() { # КОМАНДА [skipempty] - выполнить по очереди для каждой готовой ячейки
   local cmd=$1 c rc=0 n=0
   for c in $(cells_active); do
@@ -2719,6 +3008,1026 @@ all_cells() { # КОМАНДА [skipempty] - выполнить по очере�
   (( n )) || echo "нет ячеек с пользователями"
   return $rc
 }
+
+# Сборщик метрик и синхронизация пользователей с базой: их Python-код встроен в этот файл (embed.sh); запускаются от root на homeserv.
+metrics_main()  { python3 -c "$(metrics_py)" "$@"; }       # vampn metrics [--dry-run|--selftest]
+usersync_main() { python3 -c "$(usersync_py)" "$@"; }      # vampn users sync [--dry-run|--apply|--baseline|--selftest]
+
+# >>> vampn-metrics.py (встроено командой embed.sh, не править здесь)
+metrics_py() { cat <<'METRICS_EOF'
+#!/usr/bin/env python3
+"""vampn metrics: раз в минуту кладёт метрики VPN в таблицу metrics (Percona), из неё берёт статистику приложение.
+
+Читает только вывод `vampn list` и `vampn status` (оба ничего не меняют). Запускается от root таймером systemd.
+  users_online   сколько пользователей подключались за последние 3 минуты (сам homeserv не считается)
+  users_total    сколько всего пользователей в списке
+  tunnel_age     секунд с последнего рукопожатия туннеля   (раз в 5 минут, из status)
+  offline_min    сколько минут нет связи с VPN-сервером    (раз в 5 минут, из status)
+  mirror_age     возраст копии данных VPN-сервера, секунд  (раз в 5 минут, из status)
+Режимы: --selftest, --dry-run (показать, что записалось бы), без аргументов - записать.
+
+Статистика по ключам (читает `vampn peers`, тоже только чтение; прошлые значения лежат в /var/lib/vampn-metrics/peers.json):
+  key_stats    по ключу: сколько байт всего скачано и отдано, число подключений, когда замечен впервые и в последний раз,
+               последний IP клиента, на каком сервере и с каким IP сервера
+  key_traffic  байты по ключу по часам (хранится 90 дней)
+  key_events   подключения, смена IP клиента, смена IP сервера и переключение основной/запасной/аварийный (хранится 90 дней)
+Счётчики awg принадлежат конкретному серверу и сбрасываются при его перезапуске, поэтому прошлые значения держатся отдельно по
+серверу, а уменьшение счётчика считается сбросом. История до первого запуска не восстанавливается: учёт идёт с этого момента.
+Если таблиц ещё нет (схема не применена) или vampn peers не отвечает, общие метрики всё равно пишутся.
+
+Тревога о массовом выпадении людей: если за последние 5 минут онлайн был не меньше 4, а теперь упал до 30% и ниже
+две минуты подряд, при этом vampn list ответил (значит, туннель homeserv - VPS жив), в Telegram уходит сообщение
+(через tg, в тему alerts): вероятно, часть провайдеров перестала пускать на адрес сервера. Когда онлайн вернулся
+до 60% прежнего, приходит сообщение о восстановлении. Состояние лежит в /var/lib/vampn-metrics/state.json.
+"""
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime
+
+CONTAINER = "vampn_percona"
+VAMPN = "/usr/local/sbin/vampn"
+SERVER = "vpn"
+ONLINE_SECONDS = 180
+RETENTION_DAYS = 90
+STATE_DIR = "/var/lib/vampn-metrics"
+STATE_FILE = STATE_DIR + "/state.json"
+PEERS_FILE = STATE_DIR + "/peers.json"
+SESSION_GAP = 300      # новое подключение, если прошлое рукопожатие было больше 5 минут назад (в сети оно обновляется каждые ~2 минуты)
+NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+LABEL_RE = re.compile(r"[\w -]{1,16}")
+NUM_RE = re.compile(r"[0-9]{1,20}")
+EVENT_KINDS = ("connect", "client_ip", "server_ip", "server_switch")
+DROP_WINDOW = 300      # смотрим максимум онлайна за последние 5 минут (резкий обрыв, а не вечерний спад)
+DROP_MIN_PEAK = 4      # меньше людей - тревогу не поднимаем
+DROP_RATIO = 0.3       # упал до 30% и ниже
+DROP_CONFIRM = 2       # столько минут подряд
+RECOVER_RATIO = 0.6    # вернулся до 60% прежнего - отбой
+REALERT_AFTER = 6 * 3600
+TIME_RE = r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)"
+LIST_RE = re.compile(r"^(\S+)\s+(\d+\.\d+\.\d+\.\d+)\s+(\S+)\s+(?:" + TIME_RE + r"|никогда)\s*$")
+HANDSHAKE_RE = re.compile(r"рукопожатие\s+(\d+)\s*с\s+назад")
+OFFLINE_RE = re.compile(r"без связи\s*:\s*(\d+)\s*мин")
+MIRROR_RE = re.compile(r"копия данных\s*:\s*" + TIME_RE)
+
+
+def parse_ts(text):
+    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
+
+
+def parse_list(text, now):
+    """-> (online, total). Строка homeserv (служебный узел туннеля) в счёт не идёт."""
+    online = total = 0
+    for line in text.splitlines():
+        m = LIST_RE.match(line.strip())
+        if not m or m.group(1) == "homeserv":
+            continue
+        total += 1
+        if m.group(4) and 0 <= (now - parse_ts(m.group(4))).total_seconds() <= ONLINE_SECONDS:
+            online += 1
+    return online, total
+
+
+def parse_status(text, now):
+    out = {}
+    m = HANDSHAKE_RE.search(text)
+    if m:
+        out["tunnel_age"] = float(m.group(1))
+    m = OFFLINE_RE.search(text)
+    if m:
+        out["offline_min"] = float(m.group(1))
+    m = MIRROR_RE.search(text)
+    if m:
+        out["mirror_age"] = max(0.0, (now - parse_ts(m.group(1))).total_seconds())
+    return out
+
+
+def evaluate_drop(state, ts, online):
+    """-> (новое состояние, сообщение или None). ts - секунды (epoch), online - число людей онлайн сейчас."""
+    hist = [h for h in state.get("history", []) if ts - h[0] <= DROP_WINDOW]
+    peak = max([h[1] for h in hist], default=0)
+    st = {"history": hist + [[ts, online]], "low": state.get("low", 0),
+          "alert_peak": state.get("alert_peak", 0), "alerted_at": state.get("alerted_at")}
+    msg = None
+    if st["alerted_at"] is None:
+        if peak >= DROP_MIN_PEAK and online <= peak * DROP_RATIO:
+            st["low"] += 1
+        else:
+            st["low"] = 0
+        if st["low"] >= DROP_CONFIRM:
+            st["alerted_at"], st["alert_peak"], st["low"] = ts, peak, 0
+            msg = ("онлайн упал с %d до %d человек за несколько минут, а туннель homeserv - VPS жив. "
+                   "Похоже, часть провайдеров перестала пускать на адрес сервера. Проверьте подключение с телефона на мобильном "
+                   "интернете; если адрес режется - ssh homeserv vampn rotate --force" % (peak, online))
+    else:
+        if online >= st["alert_peak"] * RECOVER_RATIO:
+            msg = "онлайн вернулся: %d человек (перед падением было %d)" % (online, st["alert_peak"])
+            st["alerted_at"], st["alert_peak"], st["low"] = None, 0, 0
+        elif ts - st["alerted_at"] >= REALERT_AFTER:
+            st["alerted_at"] = ts
+            msg = "онлайн всё ещё низкий: %d человек (до падения было %d)" % (online, st["alert_peak"])
+    return st, msg
+
+
+def load_state(path=STATE_FILE):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state, path=STATE_FILE):
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+    os.replace(tmp, path)
+
+
+def send_alert(text):
+    try:
+        subprocess.run(["tg", "notify", "alerts", "🛡 " + text], capture_output=True, timeout=60)
+    except Exception:  # noqa: BLE001 - тревога не должна ронять сборщик
+        pass
+
+
+def run_vampn(arg, timeout=60):
+    r = subprocess.run([VAMPN, arg], capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    if r.returncode != 0:
+        raise RuntimeError("vampn %s: код %d" % (arg, r.returncode))
+    return r.stdout
+
+
+def sql(query):
+    cmd = ["docker", "exec", "-i", CONTAINER, "sh", "-c",
+           'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" --default-character-set=utf8mb4']
+    r = subprocess.run(cmd, input=query, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError("mysql: " + r.stderr.strip()[:300])
+
+
+def build_sql(values, cleanup):
+    s = ["START TRANSACTION;"]
+    for name, value in values.items():
+        if not re.fullmatch(r"[a-z_]{1,32}", name):
+            raise ValueError("плохое имя метрики")
+        s.append("INSERT INTO metrics (ts,server,metric,value) VALUES (UTC_TIMESTAMP(),'%s','%s',%r);" % (SERVER, name, float(value)))
+    if cleanup:
+        s.append("DELETE FROM metrics WHERE ts < UTC_TIMESTAMP() - INTERVAL %d DAY;" % RETENTION_DAYS)
+    s.append("COMMIT;")
+    return "\n".join(s) + "\n"
+
+
+def collect(now, with_status, list_text, status_text=""):
+    online, total = parse_list(list_text, now)
+    values = {"users_online": online, "users_total": total}
+    if with_status:
+        values.update(parse_status(status_text, now))
+    return values
+
+
+def norm_ip(text):
+    if text == "-":
+        return "-"
+    try:
+        return str(ipaddress.ip_address(text))
+    except ValueError:
+        return "-"
+
+
+def parse_peers(text):
+    """Вывод `vampn peers` -> ((сервер, IP сервера) или None, [ключи]). Строки не по формату пропускаются, homeserv не считается.
+    Поля через табуляцию: сервер, IP сервера, имя, IP клиента, рукопожатие (unix), принято, отправлено (байт)."""
+    server, rows = None, []
+    for line in text.splitlines():
+        f = line.split("\t")
+        if len(f) != 7:
+            continue
+        label, sip, name, cip, hs, rx, tx = f
+        if (not LABEL_RE.fullmatch(label) or not NAME_RE.fullmatch(name) or name == "homeserv"
+                or not all(NUM_RE.fullmatch(v) for v in (hs, rx, tx))):
+            continue
+        if server is None:
+            server = (label, norm_ip(sip))
+        # rx - принято от клиента (его отдача), tx - отправлено клиенту (его загрузка)
+        rows.append({"name": name, "ip": norm_ip(cip), "hs": int(hs), "rx": int(rx), "tx": int(tx)})
+    return server, rows
+
+
+def _event(ts, key, kind, old, new, label, server_ip):
+    return {"ts": int(ts), "key": key, "kind": kind, "old": old, "new": new, "server": label, "server_ip": server_ip}
+
+
+def diff_peers(state, server, rows, ts):
+    """Сравнивает счётчики с прошлой минутой. state - прошлое состояние (peers.json), server - (сервер, его IP), ts - epoch.
+    -> (новое состояние, изменения). Прошлые счётчики держатся отдельно по серверу: их ведёт его awg, и у основного, запасного
+    и аварийного они разные. Уменьшение счётчика - сброс (перезапуск awg), тогда прибавка равна текущему значению.
+    Самый первый запуск только запоминает счётчики: что было раньше, неизвестно."""
+    label, sip = server
+    first = "peers" not in state
+    base = state.get("peers", {})
+    prev_srv = state.get("server") or {}
+    ips = state.get("ips", {})
+    known = set(state.get("keys", []))
+    events = []
+    if prev_srv and prev_srv.get("label") != label:
+        events.append(_event(ts, None, "server_switch", prev_srv.get("label"), label, label, sip))
+    elif prev_srv and sip != "-" and prev_srv.get("ip") not in (None, "-", sip):
+        events.append(_event(ts, None, "server_ip", prev_srv.get("ip"), sip, label, sip))
+    srv_ip = sip if sip != "-" else prev_srv.get("ip", "-")
+    cur = base.get(label, {})
+    new_cur, new_ips, keys = {}, {}, []
+    for r in rows:
+        name = r["name"]
+        prev = cur.get(name)
+        if first:
+            up = down = 0
+        elif prev is None:   # новый ключ или сервер, которого раньше не видели: его счётчики начались с нуля
+            up, down = r["rx"], r["tx"]
+        else:
+            up = r["rx"] - prev["rx"] if r["rx"] >= prev["rx"] else r["rx"]
+            down = r["tx"] - prev["tx"] if r["tx"] >= prev["tx"] else r["tx"]
+        prev_hs = prev["hs"] if prev else 0
+        connect = (not first) and r["hs"] > prev_hs and (prev_hs == 0 or r["hs"] - prev_hs > SESSION_GAP)
+        old_ip = ips.get(name, "-")
+        ip = r["ip"] if r["ip"] != "-" else old_ip
+        ip_changed = r["ip"] != "-" and old_ip != "-" and r["ip"] != old_ip
+        if ip_changed:
+            events.append(_event(ts, name, "client_ip", old_ip, ip, label, srv_ip))
+        if connect:
+            events.append(_event(r["hs"], name, "connect", None, None if ip == "-" else ip, label, srv_ip))
+        new_cur[name] = {"hs": r["hs"], "rx": r["rx"], "tx": r["tx"]}
+        new_ips[name] = ip
+        if up or down or connect or ip_changed or r["hs"] > prev_hs or name not in known:
+            keys.append({"name": name, "up": up, "down": down, "connect": connect, "hs": r["hs"], "ip": ip})
+    state2 = {"peers": dict(base, **{label: new_cur}), "server": {"label": label, "ip": srv_ip}, "ips": new_ips,
+              "keys": sorted(known | {r["name"] for r in rows})}
+    return state2, {"server": (label, srv_ip), "keys": keys, "events": events}
+
+
+def _q(value):
+    if value is None:
+        return "NULL"
+    return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _at(epoch):  # без FROM_UNIXTIME: она зависит от часового пояса сессии
+    return "DATE_ADD('1970-01-01 00:00:00', INTERVAL %d SECOND)" % int(epoch)
+
+
+def build_peers_sql(changes, cleanup):
+    label, sip = changes["server"]
+    if not LABEL_RE.fullmatch(label) or norm_ip(sip) != sip:
+        raise ValueError("плохой сервер")
+    s = ["SET time_zone='+00:00';", "START TRANSACTION;"]
+    for k in changes["keys"]:
+        if not NAME_RE.fullmatch(k["name"]) or norm_ip(k["ip"]) != k["ip"]:
+            raise ValueError("плохой ключ")
+        seen = _at(k["hs"]) if k["hs"] > 0 else "NULL"
+        ip = "NULL" if k["ip"] == "-" else _q(k["ip"])
+        srv_ip = "NULL" if sip == "-" else _q(sip)
+        s.append(
+            "INSERT INTO key_stats (key_name,up_total,down_total,connections,first_seen_at,last_seen_at,last_client_ip,last_server,last_server_ip) "
+            "VALUES (%s,%d,%d,%d,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE "
+            "up_total=up_total+VALUES(up_total),down_total=down_total+VALUES(down_total),connections=connections+VALUES(connections),"
+            "first_seen_at=COALESCE(first_seen_at,VALUES(first_seen_at)),"
+            "last_seen_at=GREATEST(COALESCE(last_seen_at,VALUES(last_seen_at)),COALESCE(VALUES(last_seen_at),last_seen_at)),"
+            "last_client_ip=COALESCE(VALUES(last_client_ip),last_client_ip),last_server=VALUES(last_server),"
+            "last_server_ip=COALESCE(VALUES(last_server_ip),last_server_ip);"
+            % (_q(k["name"]), k["up"], k["down"], 1 if k["connect"] else 0, seen, seen, ip, _q(label), srv_ip))
+        if k["up"] or k["down"]:
+            s.append("INSERT INTO key_traffic (key_name,hour,up_bytes,down_bytes) "
+                     "VALUES (%s,DATE_FORMAT(UTC_TIMESTAMP(),'%%Y-%%m-%%d %%H:00:00'),%d,%d) ON DUPLICATE KEY UPDATE "
+                     "up_bytes=up_bytes+VALUES(up_bytes),down_bytes=down_bytes+VALUES(down_bytes);"
+                     % (_q(k["name"]), k["up"], k["down"]))
+    for e in changes["events"]:
+        if e["kind"] not in EVENT_KINDS or (e["key"] is not None and not NAME_RE.fullmatch(e["key"])):
+            raise ValueError("плохое событие")
+        s.append("INSERT INTO key_events (ts,key_name,kind,old_value,new_value,server,server_ip) VALUES (%s,%s,%s,%s,%s,%s,%s);"
+                 % (_at(e["ts"]), _q(e["key"]), _q(e["kind"]), _q(e["old"]), _q(e["new"]), _q(e["server"]),
+                    "NULL" if e["server_ip"] == "-" else _q(e["server_ip"])))
+    if cleanup:
+        s.append("DELETE FROM key_traffic WHERE hour < UTC_TIMESTAMP() - INTERVAL %d DAY;" % RETENTION_DAYS)
+        s.append("DELETE FROM key_events WHERE ts < UTC_TIMESTAMP() - INTERVAL %d DAY;" % RETENTION_DAYS)
+    s.append("COMMIT;")
+    return "\n".join(s) + "\n"
+
+
+def mb(n):
+    return "%.1f МБ" % (n / 1048576.0)
+
+
+def collect_peers(now, cleanup, dry):
+    """Статистика по ключам. Любой сбой только печатается: общие метрики от него не страдают."""
+    try:
+        server, rows = parse_peers(run_vampn("peers"))
+    except Exception as exc:  # noqa: BLE001 - старый vampn без peers, нет связи с VPN-сервером и т.п.
+        print("ключи: не удалось прочитать vampn peers: %s" % exc)
+        return
+    if server is None:
+        print("ключи: vampn peers ничего не вернул")
+        return
+    new_state, changes = diff_peers(load_state(PEERS_FILE), server, rows, int(now.timestamp()))
+    if dry:
+        print("ключи (сервер %s, %s), записалось бы:" % server)
+        for k in changes["keys"]:
+            print("  %-16s +%s вниз, +%s вверх, подключение: %s, рукопожатие: %s, IP клиента: %s"
+                  % (k["name"], mb(k["down"]), mb(k["up"]), "да" if k["connect"] else "нет", k["hs"] or "-", k["ip"]))
+        for e in changes["events"]:
+            print("  событие %-13s %s: %s -> %s" % (e["kind"], e["key"] or "сервер", e["old"], e["new"]))
+        return
+    try:
+        if changes["keys"] or changes["events"] or cleanup:
+            sql(build_peers_sql(changes, cleanup))
+        save_state(new_state, PEERS_FILE)   # только после записи: если база не ответила, разница посчитается в следующую минуту
+    except Exception as exc:  # noqa: BLE001
+        print("ключи: не удалось записать: %s" % exc)
+        return
+    print("ключи: %d с изменениями, событий %d" % (len(changes["keys"]), len(changes["events"])))
+
+
+def selftest():
+    fails = []
+
+    def check(title, cond):
+        print("  %-60s %s" % (title, "OK" if cond else "ОШИБКА"))
+        if not cond:
+            fails.append(title)
+
+    now = datetime(2026, 11, 24, 3, 52, 0)
+    lst = ("ИМЯ                  IP              ПОЧТА                          ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ\n"
+           "admin                10.77.0.2       a@gmail.com          2026-11-24 03:51:38\n"
+           "ahilespelid          10.77.0.6       b@yandex.ru          2026-11-24 03:50:53\n"
+           "andrey               10.77.0.16      c@gmail.com          2026-11-24 03:24:10\n"
+           "griga                10.77.0.8       d@yandex.ru             никогда\n"
+           "homeserv             10.77.0.3       -                              2026-11-24 03:51:23\n"
+           "korolev              10.77.0.7       e@yandex.ru         2026-11-24 03:51:50\n")
+    online, total = parse_list(lst, now)
+    check("онлайн: за 3 минуты (admin, ahilespelid, korolev)", online == 3)
+    check("всего без homeserv", total == 5)
+    check("пустой вывод -> 0 и 0", parse_list("", now) == (0, 0))
+    future = "x 10.0.0.1 a@b.ru 2026-11-24 03:59:00\n"
+    check("время из будущего не считается онлайн", parse_list(future, now) == (0, 1))
+    st = ("туннель      : рукопожатие 62 с назад (мёртв, если > 300)\n"
+          "без связи    : 0 мин (перезагрузка с 10, смена IP с 20)\n"
+          "копия данных : 2026-11-24 03:49:24, пользователей 19\n")
+    p = parse_status(st, now)
+    check("status: рукопожатие 62 с", p.get("tunnel_age") == 62.0)
+    check("status: без связи 0 мин", p.get("offline_min") == 0.0)
+    check("status: копия данных 156 с назад", p.get("mirror_age") == 156.0)
+    check("status: незнакомый текст -> пусто", parse_status("что-то другое", now) == {})
+    vals = collect(now, False, lst)
+    check("без status только две метрики", sorted(vals) == ["users_online", "users_total"])
+    q = build_sql(vals, cleanup=True)
+    check("SQL: две вставки, очистка, транзакция", q.count("INSERT INTO metrics") == 2 and "DELETE FROM metrics" in q and q.startswith("START"))
+    try:
+        build_sql({"bad name;": 1}, False)
+        check("плохое имя метрики отвергается", False)
+    except ValueError:
+        check("плохое имя метрики отвергается", True)
+    # тревога о выпадении людей
+    t0 = 1000000
+    st, ms = {}, []
+    for i, n in enumerate([6, 6, 7, 6, 1, 1]):          # минута 4: 6 -> 1 и ещё одна минута подряд
+        st, m = evaluate_drop(st, t0 + 60 * i, n)
+        ms.append(m)
+    check("тревога: первое низкое значение ещё не тревога", ms[4] is None)
+    check("тревога: второе подряд - сообщение с цифрами 7 и 1", ms[5] is not None and "с 7 до 1" in ms[5])
+    st, m = evaluate_drop(st, t0 + 60 * 6, 1)
+    check("тревога: повторно не шлётся", m is None)
+    st, m = evaluate_drop(st, t0 + 60 * 7, 5)
+    check("отбой: онлайн вернулся до 60%", m is not None and "вернулся" in m)
+    st, m = evaluate_drop(st, t0 + 60 * 8, 5)
+    check("после отбоя тихо", m is None)
+    st, ms = {}, []
+    for i, n in enumerate([6, 5, 4, 3, 2, 1, 0]):       # плавный вечерний спад - не тревога
+        st, m = evaluate_drop(st, t0 + 120 * i, n)
+        ms.append(m)
+    check("плавный спад (по минуте-две на человека) не даёт тревоги", all(m is None for m in ms))
+    st, m = evaluate_drop({}, t0, 0)
+    check("пустой онлайн без истории - тихо", m is None)
+    st, ms = {}, []
+    for i, n in enumerate([2, 3, 2, 0, 0, 0]):          # малая нагрузка (пик 3 < 4) - тихо
+        st, m = evaluate_drop(st, t0 + 60 * i, n)
+        ms.append(m)
+    check("мало людей (пик < 4) - тихо", all(m is None for m in ms))
+    st, m = evaluate_drop({"alerted_at": t0, "alert_peak": 8, "history": []}, t0 + REALERT_AFTER + 1, 1)
+    check("через 6 часов напоминание, если всё ещё пусто", m is not None and "всё ещё" in m)
+    # статистика по ключам
+    SRV = ("основной", "198.51.100.7")
+    t0 = 1700000000
+
+    def peers_text(rows, label=SRV[0], sip=SRV[1]):
+        return "".join("\t".join(str(x) for x in (label, sip) + tuple(r)) + "\n" for r in rows)
+
+    def step(state, rows, ts, srv=SRV):
+        return diff_peers(state, srv, parse_peers(peers_text(rows, *srv))[1], ts)
+
+    def key(ch, name):
+        return [k for k in ch["keys"] if k["name"] == name][0]
+
+    srv, rows = parse_peers(peers_text([
+        ("anna", "203.0.113.5", 1000, 100, 200), ("homeserv", "-", 1000, 5, 5), ("bob", "-", 0, 0, 0),
+        ("bad name", "-", 0, 0, 0), ("x'; DROP TABLE users;--", "-", 1, 1, 1), ("carol", "не ip", 1, 2, 3),
+        ("dave", "2001:db8::1", 1, 2, 3), ("erin", "-", -5, 1, 1)]) + "мусор без табуляций\nа\tб\n")
+    check("peers: сервер и его IP", srv == SRV)
+    check("peers: плохие имена, homeserv, минус и мусор отброшены", [r["name"] for r in rows] == ["anna", "bob", "carol", "dave"])
+    check("peers: плохой IP клиента -> '-', IPv6 принимается", rows[2]["ip"] == "-" and rows[3]["ip"] == "2001:db8::1")
+    check("peers: пустой вывод", parse_peers("") == (None, []))
+    st0, ch = step({}, [("anna", "203.0.113.5", t0 - 30, 1000, 2000), ("bob", "-", 0, 0, 0)], t0)
+    check("первый запуск только запоминает счётчики", all(k["up"] == 0 and k["down"] == 0 for k in ch["keys"]) and not ch["events"])
+    st1, ch = step(st0, [("anna", "203.0.113.5", t0 + 30, 1500, 5000), ("bob", "-", 0, 0, 0)], t0 + 60)
+    check("прибавка байт между замерами", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (500, 3000))
+    check("рукопожатие через минуту - не новое подключение", not key(ch, "anna")["connect"] and not ch["events"])
+    check("ключ без изменений в запись не попадает", all(k["name"] != "bob" for k in ch["keys"]))
+    st2, chC = step(st1, [("anna", "198.51.100.50", t0 + 700, 1600, 5100), ("bob", "-", 0, 0, 0)], t0 + 720)
+    ev = {e["kind"]: e for e in chC["events"]}
+    check("рукопожатие через 10 минут - новое подключение", key(chC, "anna")["connect"] and ev["connect"]["ts"] == t0 + 700
+          and ev["connect"]["new"] == "198.51.100.50")
+    check("смена IP клиента записывается", (ev["client_ip"]["old"], ev["client_ip"]["new"]) == ("203.0.113.5", "198.51.100.50"))
+    st3, ch = step(st2, [("anna", "-", 0, 10, 20), ("bob", "-", 0, 0, 0)], t0 + 780)
+    check("сброс счётчика (перезапуск): прибавка равна текущему значению", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (10, 20))
+    check("IP '-' не затирает последний известный", st3["ips"]["anna"] == "198.51.100.50")
+    st4, ch = step(st3, [("anna", "198.51.100.50", t0 + 800, 20, 30), ("bob", "-", 0, 0, 0)], t0 + 840)
+    check("первое рукопожатие после перезапуска - подключение", key(ch, "anna")["connect"] and not any(e["kind"] == "client_ip" for e in ch["events"]))
+    st5, ch = step(st4, [("anna", "198.51.100.50", t0 + 860, 20, 30), ("carol", "192.0.2.7", t0 + 850, 300, 400)], t0 + 900)
+    check("новый ключ: счётчики с нуля, первое подключение", (key(ch, "carol")["up"], key(ch, "carol")["down"], key(ch, "carol")["connect"]) == (300, 400, True))
+    check("исчезнувший ключ уходит из состояния", "bob" not in st5["peers"]["основной"] and "bob" not in st5["ips"])
+    st6, ch = step(st5, [("anna", "198.51.100.50", t0 + 980, 25, 35)], t0 + 1000, ("основной", "203.0.113.77"))
+    e = [x for x in ch["events"] if x["kind"] == "server_ip"]
+    check("смена IP сервера - событие для всех ключей", len(e) == 1 and e[0]["key"] is None and (e[0]["old"], e[0]["new"]) == ("198.51.100.7", "203.0.113.77"))
+    st7, ch = step(st6, [("anna", "198.51.100.50", t0 + 1100, 40, 60)], t0 + 1120, ("аварийный", "192.0.2.9"))
+    check("переключение на аварийный - событие, его счётчики с нуля", [x["kind"] for x in ch["events"]].count("server_switch") == 1
+          and key(ch, "anna")["up"] == 40)
+    st8, ch = step(st7, [("anna", "198.51.100.50", t0 + 2000, 30, 45)], t0 + 2020, ("основной", "203.0.113.77"))
+    check("возврат на основной: разница от его прошлых счётчиков", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (5, 10))
+    check("состояние переживает запись в JSON", json.loads(json.dumps(st8)) == st8)
+    sq = build_peers_sql(chC, True)
+    check("SQL ключей: пояс UTC, транзакция, upsert, очистка", sq.startswith("SET time_zone='+00:00';\nSTART TRANSACTION;")
+          and "ON DUPLICATE KEY UPDATE" in sq and "DELETE FROM key_events" in sq and sq.rstrip().endswith("COMMIT;"))
+    check("SQL ключей: два события, байты по часам", sq.count("INSERT INTO key_events") == 2 and "INSERT INTO key_traffic" in sq)
+    check("SQL ключей: время рукопожатия без FROM_UNIXTIME", "FROM_UNIXTIME" not in sq and "INTERVAL %d SECOND" % (t0 + 700) in sq)
+    sq = build_peers_sql({"server": SRV, "keys": [{"name": "bob", "up": 0, "down": 0, "connect": False, "hs": 0, "ip": "-"}], "events": []}, False)
+    check("SQL ключей: без трафика нет записи по часам", "key_traffic" not in sq and "'bob',0,0,0,NULL,NULL,NULL,'основной','198.51.100.7'" in sq)
+    check("экранирование кавычек и слэшей", _q("a'b\\c") == "'a\\'b\\\\c'" and _q(None) == "NULL")
+    for bad in ({"server": SRV, "keys": [{"name": "a'b", "up": 0, "down": 0, "connect": False, "hs": 0, "ip": "-"}], "events": []},
+                {"server": ("ос'нов", "1.2.3.4"), "keys": [], "events": []},
+                {"server": SRV, "keys": [], "events": [{"ts": 1, "key": None, "kind": "x", "old": None, "new": None, "server": "a", "server_ip": "-"}]}):
+        try:
+            build_peers_sql(bad, False)
+            rejected = False
+        except ValueError:
+            rejected = True
+        check("SQL ключей: плохие данные отвергаются", rejected)
+    check("мегабайты для вывода", mb(1048576) == "1.0 МБ")
+    print("selftest: %s" % ("все проверки пройдены" if not fails else "ОШИБКИ: %d" % len(fails)))
+    return 0 if not fails else 1
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--selftest"]:
+        return selftest()
+    dry = args == ["--dry-run"]
+    if args and not dry:
+        print("использование: vampn metrics [--selftest | --dry-run]")
+        return 2
+    now = datetime.now()
+    with_status = now.minute % 5 == 0 or dry
+    try:
+        list_text = run_vampn("list")
+        status_text = run_vampn("status") if with_status else ""
+    except Exception as exc:  # noqa: BLE001 - любой сбой чтения: просто пропускаем минуту
+        print("не удалось прочитать vampn: %s" % exc)
+        collect_peers(now, now.hour == 4 and now.minute == 0, dry)   # в аварийном режиме vampn list молчит, а peers спросит аварийный сервер
+        return 1
+    values = collect(now, with_status, list_text, status_text)
+    cleanup = now.hour == 4 and now.minute == 0
+    new_state, alert = evaluate_drop(load_state(), int(now.timestamp()), int(values["users_online"]))
+    if dry:
+        print("записалось бы (server=%s):" % SERVER)
+        for k, v in values.items():
+            print("  %-14s %s" % (k, v))
+        print("тревога: %s" % (alert or "нет"))
+        collect_peers(now, cleanup, True)
+        return 0
+    try:
+        sql(build_sql(values, cleanup))
+    except Exception as exc:  # noqa: BLE001
+        print("не удалось записать в базу: %s" % exc)
+        return 1
+    try:
+        save_state(new_state)
+    except OSError as exc:
+        print("не удалось сохранить состояние: %s" % exc)
+    if alert:
+        send_alert(alert)
+    print("записано: " + ", ".join("%s=%s" % kv for kv in values.items()) + ("; тревога отправлена" if alert else ""))
+    collect_peers(now, cleanup, False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+METRICS_EOF
+}
+# <<< vampn-metrics.py
+
+# >>> vampn-users-sync.py (встроено командой embed.sh, не править здесь)
+usersync_py() { cat <<'USERSYNC_EOF'
+#!/usr/bin/env python3
+"""vampn users sync: двусторонняя синхронизация /etc/vampn/users.conf <-> база vampn (таблица users).
+
+Режимы:
+  --selftest   проверка логики на сценариях в памяти (без файла и базы)
+  --baseline   один раз: запомнить текущее состояние файла как "последнее синхронизированное"
+  --dry-run    показать, что было бы сделано; ничего не пишет и не шлёт
+  --apply      выполнить синхронизацию (для таймера)
+Пользователи в базе не удаляются: отозванные помечаются active=0, revoked_at, revoked_reason;
+история пишется в user_events.
+"""
+import argparse, fcntl, hashlib, os, re, subprocess, sys, tempfile, time
+
+CONF = "/etc/vampn/users.conf"
+CONTAINER = "vampn_percona"
+LOCK = "/var/lock/vampn-users-sync.lock"
+STATE_DIR = "/var/lib/vampn-sync"
+MAX_REMOVALS = 2
+QUIET_SECONDS = 5
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
+# Событие, которое приложение уже записало в историю (source='app') за последние 10 минут:
+# синк не пишет второе такое же при подстройке файла под базу.
+APP_EVENT_WINDOW = 600
+DB_EVENT_KINDS = {"db_created": {"created", "restored"}, "db_restored": {"created", "restored"},
+                  "db_revoked": {"revoked"}, "db_email": {"email_changed"}}
+
+
+def mask(e):
+    return "***@" + e.split("@", 1)[1] if e and "@" in e else "***"
+
+
+# ---------- файл ----------
+def parse_file(text):
+    """-> (header_lines, users{name:email} в порядке файла, errors[])"""
+    header, users, errors, seen_user = [], {}, [], False
+    for i, raw in enumerate(text.replace("\r", "").split("\n"), 1):
+        s = raw.strip()
+        if not seen_user and (s == "" or s.startswith("#")):
+            header.append(raw)
+            continue
+        if s == "" or s.startswith("#"):
+            continue
+        seen_user = True
+        parts = s.split()
+        if len(parts) < 2 or not NAME_RE.match(parts[0]) or not EMAIL_RE.match(parts[1]):
+            errors.append("строка %d не разобрана" % i)
+            continue
+        if parts[0] in users:
+            errors.append("строка %d: повтор имени %s" % (i, parts[0]))
+            continue
+        users[parts[0]] = parts[1]
+    while header and header[-1].strip() == "":
+        header.pop()
+    return header, users, errors
+
+
+# ---------- логика слияния (чистая функция) ----------
+def plan(F, D, max_removals=MAX_REMOVALS):
+    """F: {name: email} из файла. D: {name: {id,email,active,in_file,file_email,n_events}} из базы."""
+    P = {"actions": [], "final": [], "aborts": [], "conflicts": [], "bases": []}
+    desired = {}
+    order = sorted(D, key=lambda n: D[n]["id"])
+    new_names = [n for n in F if n not in D]
+    revoked_from_file = set()
+
+    for name in order + new_names:
+        d = D.get(name)
+        fp = name in F
+        fe = F.get(name)
+        if d is None:
+            P["actions"].append(dict(kind="insert", name=name, new=fe, source="file"))
+            desired[name] = (True, fe)
+            continue
+        bp, be = bool(d["in_file"]), d["file_email"]
+        recent = d.get("recent_app") or set()
+        fch = (fp != bp) or (fp and fe != be)
+        dch = (bool(d["active"]) != bp) or (bool(d["active"]) and d["email"] != be)
+        take_db = True
+        if fch and dch:
+            if (fp == bool(d["active"])) and (not fp or fe == d["email"]):
+                desired[name] = (bool(d["active"]), d["email"])
+                continue
+            P["conflicts"].append(name)
+            P["actions"].append(dict(
+                kind="conflict", name=name, source="system",
+                old="файл: " + (mask(fe) if fp else "строки нет"),
+                new="база: " + (("активен " + mask(d["email"])) if d["active"] else "отозван")))
+        elif fch:
+            take_db = False
+        if not take_db:
+            if fp:
+                if not d["active"]:
+                    P["actions"].append(dict(kind="restore", name=name, old=d["email"], new=fe, source="file"))
+                elif fe != d["email"]:
+                    P["actions"].append(dict(kind="email", name=name, old=d["email"], new=fe, source="file"))
+                desired[name] = (True, fe)
+            else:
+                P["actions"].append(dict(kind="revoke", name=name, old=d["email"], source="file"))
+                revoked_from_file.add(name)
+                desired[name] = (False, d["email"])
+        else:
+            if dch:
+                if bool(d["active"]) != bp:
+                    if d["active"]:
+                        kind = "db_restored" if d["n_events"] > 0 else "db_created"
+                    else:
+                        kind = "db_revoked"
+                    P["actions"].append(dict(kind=kind, name=name, new=d["email"], source="db",
+                                             skip_event=bool(recent & DB_EVENT_KINDS[kind])))
+                elif d["email"] != be:
+                    P["actions"].append(dict(kind="db_email", name=name, old=be, new=d["email"], source="db",
+                                             skip_event=bool(recent & DB_EVENT_KINDS["db_email"])))
+            desired[name] = (bool(d["active"]), d["email"])
+
+    act = {n for n, (a, _e) in desired.items() if a}
+    P["final"] = [(n, desired[n][1]) for n in F if n in act] + \
+                 [(n, desired[n][1]) for n in order if n in act and n not in F]
+
+    for n, (a, e) in desired.items():
+        d = D.get(n)
+        want_email = e if a else None
+        if d is None or bool(d["in_file"]) != a or d["file_email"] != want_email:
+            P["bases"].append((n, a, want_email))
+
+    removed_by_db = [n for n in F if n not in act and n not in revoked_from_file]
+    if not F and any(d["active"] for d in D.values()):
+        P["aborts"].append("в users.conf нет ни одного пользователя, а в базе они есть")
+    if len(revoked_from_file) > max_removals:
+        P["aborts"].append("из файла за раз пропало строк: %d (лимит %d)" % (len(revoked_from_file), max_removals))
+    if len(removed_by_db) > max_removals:
+        P["aborts"].append("из базы за раз отозвано пользователей: %d (лимит %d)" % (len(removed_by_db), max_removals))
+    if not P["final"]:
+        P["aborts"].append("после слияния не осталось ни одного пользователя")
+    return P
+
+
+def file_needs_write(F, final):
+    return dict(final) != dict(F) or len(final) != len(F)
+
+
+def build_file(header, F, final):
+    names = [n for n, _ in final]
+    fm = dict(final)
+    lines = [n for n in F if n in fm] + [n for n in names if n not in F]
+    out = list(header) + [""] + ["%s %s" % (n, fm[n]) for n in lines]
+    return "\n".join(out) + "\n"
+
+
+# ---------- база ----------
+def sql(query, fetch=False):
+    cmd = ["docker", "exec", "-i", CONTAINER, "sh", "-c",
+           'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" '
+           '--default-character-set=utf8mb4 -B -N']
+    r = subprocess.run(cmd, input=query, capture_output=True, text=True, timeout=90)
+    if r.returncode != 0:
+        raise RuntimeError("mysql: " + r.stderr.strip()[:300])
+    return [ln.split("\t") for ln in r.stdout.splitlines()] if fetch else None
+
+
+def q(v):
+    if v is None:
+        return "NULL"
+    v = str(v)
+    if not (NAME_RE.match(v) or EMAIL_RE.match(v)):
+        raise ValueError("недопустимое значение для SQL")
+    return "'" + v + "'"
+
+
+def load_db():
+    rows = sql("SELECT u.id,u.name,u.email,u.active,u.in_file,IFNULL(u.file_email,''),"
+               "(SELECT COUNT(*) FROM user_events e WHERE e.user_id=u.id),"
+               "IFNULL((SELECT GROUP_CONCAT(DISTINCT e.event) FROM user_events e WHERE e.user_id=u.id AND e.source='app' "
+               "AND e.created_at >= UTC_TIMESTAMP() - INTERVAL %d SECOND),'') "
+               "FROM users u ORDER BY u.id" % APP_EVENT_WINDOW, fetch=True)
+    D = {}
+    for r in rows:
+        D[r[1]] = dict(id=int(r[0]), email=r[2], active=r[3] == "1", in_file=r[4] == "1",
+                       file_email=r[5] or None, n_events=int(r[6]),
+                       recent_app=set(x for x in (r[7] if len(r) > 7 else "").split(",") if x))
+    return D
+
+
+def event_sql(name, event, old, new, source):
+    return ("INSERT INTO user_events (user_id,event,old_value,new_value,source) "
+            "SELECT id,%s,%s,%s,%s FROM users WHERE name=%s;" % (q(event), q(old), q(new), q(source), q(name)))
+
+
+def phase1_sql(actions):
+    s = ["START TRANSACTION;"]
+    for a in actions:
+        n, k = a["name"], a["kind"]
+        if k == "insert":
+            s.append("INSERT INTO users (name,email,role,active,in_file) VALUES (%s,%s,'user',1,0);" % (q(n), q(a["new"])))
+            s.append(event_sql(n, "created", None, a["new"], a["source"]))
+        elif k == "revoke":
+            s.append("UPDATE users SET active=0,revoked_at=NOW(),revoked_reason='removed_from_file' WHERE name=%s;" % q(n))
+            s.append(event_sql(n, "revoked", a["old"], None, a["source"]))
+        elif k == "restore":
+            s.append("UPDATE users SET active=1,revoked_at=NULL,revoked_reason=NULL,email=%s WHERE name=%s;" % (q(a["new"]), q(n)))
+            s.append(event_sql(n, "restored", a.get("old"), a["new"], a["source"]))
+        elif k == "email":
+            s.append("UPDATE users SET email=%s WHERE name=%s;" % (q(a["new"]), q(n)))
+            s.append(event_sql(n, "email_changed", a["old"], a["new"], a["source"]))
+        elif k == "db_created":
+            if not a.get("skip_event"):
+                s.append(event_sql(n, "created", None, a["new"], "db"))
+        elif k == "db_restored":
+            s.append("UPDATE users SET revoked_at=NULL,revoked_reason=NULL WHERE name=%s;" % q(n))
+            if not a.get("skip_event"):
+                s.append(event_sql(n, "restored", None, a["new"], "db"))
+        elif k == "db_revoked":
+            s.append("UPDATE users SET revoked_at=IFNULL(revoked_at,NOW()),revoked_reason=IFNULL(revoked_reason,'revoked_in_db') WHERE name=%s;" % q(n))
+            if not a.get("skip_event"):
+                s.append(event_sql(n, "revoked", None, None, "db"))
+        elif k == "db_email":
+            if not a.get("skip_event"):
+                s.append(event_sql(n, "email_changed", a.get("old"), a["new"], "db"))
+        elif k == "conflict":
+            s.append("INSERT INTO user_events (user_id,event,old_value,new_value,source) SELECT id,'conflict',%s,%s,'system' FROM users WHERE name=%s;"
+                     % ("'" + a["old"].replace("'", "") .replace("\\", "") + "'", "'" + a["new"].replace("'", "").replace("\\", "") + "'", q(n)))
+    s.append("COMMIT;")
+    return "\n".join(s) + "\n"
+
+
+def phase3_sql(bases):
+    s = ["START TRANSACTION;"]
+    for n, a, e in bases:
+        s.append("UPDATE users SET in_file=%d,file_email=%s WHERE name=%s;" % (1 if a else 0, q(e), q(n)))
+    s.append("COMMIT;")
+    return "\n".join(s) + "\n"
+
+
+# ---------- вывод / уведомления ----------
+def describe(a):
+    k, n = a["kind"], a["name"]
+    t = {"insert": "ДОБАВИТЬ в базу", "revoke": "ОТОЗВАТЬ в базе (строка пропала из файла)",
+         "restore": "ВОССТАНОВИТЬ в базе", "email": "СМЕНИТЬ почту в базе",
+         "db_created": "в базе новый пользователь -> добавить строку в файл",
+         "db_restored": "в базе восстановлен -> добавить строку в файл",
+         "db_revoked": "в базе отозван -> убрать строку из файла",
+         "db_email": "в базе сменили почту -> обновить файл",
+         "conflict": "КОНФЛИКТ (побеждает база)"}[k]
+    extra = ""
+    if a.get("new") and "@" in str(a.get("new")):
+        extra = " -> " + mask(a["new"])
+    if k == "conflict":
+        extra = " [%s; %s]" % (a["old"], a["new"])
+    return "  %-12s %s%s" % (n, t, extra)
+
+
+def alert(text, dry):
+    if dry:
+        print("[ALERT, не отправлено в dry-run] " + text)
+        return
+    os.makedirs(STATE_DIR, exist_ok=True)
+    h = hashlib.sha256(text.encode()).hexdigest()
+    p = os.path.join(STATE_DIR, "last_alert")
+    try:
+        if open(p).read().strip() == h:
+            return
+    except OSError:
+        pass
+    subprocess.run(["/usr/local/bin/tgsend", "alerts", "vampn users sync: " + text], timeout=60)
+    open(p, "w").write(h)
+
+
+def clear_alert():
+    try:
+        os.remove(os.path.join(STATE_DIR, "last_alert"))
+    except OSError:
+        pass
+
+
+def log(line):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(os.path.join(STATE_DIR, "sync.log"), "a") as f:
+        f.write(time.strftime("%F %T ") + line + "\n")
+
+
+# ---------- режимы ----------
+def run(conf_path, dry):
+    if not dry:
+        age = time.time() - os.stat(conf_path).st_mtime
+        if age < QUIET_SECONDS:
+            print("файл менялся %.0f с назад, пропуск тика" % age)
+            return 0
+    text = open(conf_path, encoding="utf-8").read()
+    header, F, errors = parse_file(text)
+    if errors:
+        alert("users.conf не разобран, синхронизация остановлена: " + "; ".join(errors[:5]), dry)
+        print("ОСТАНОВЛЕНО:", "; ".join(errors))
+        return 2
+    D = load_db()
+    P = plan(F, D)
+    print("файл: %d польз.; база: %d записей (активных %d)" % (len(F), len(D), sum(1 for d in D.values() if d["active"])))
+    for a in P["actions"]:
+        print(describe(a))
+    if P["aborts"]:
+        msg = "синхронизация остановлена: " + "; ".join(P["aborts"])
+        alert(msg, dry)
+        print("ОСТАНОВЛЕНО:", "; ".join(P["aborts"]))
+        return 2
+    write_needed = file_needs_write(F, P["final"])
+    print("запись в базу: %s; перезапись файла: %s; обновить базовое состояние: %d"
+          % ("да" if any(True for _ in P["actions"]) else "нет", "да" if write_needed else "нет", len(P["bases"])))
+    if not P["actions"] and not write_needed and not P["bases"]:
+        print("изменений нет")
+        clear_alert()
+        return 0
+    if dry:
+        return 0
+    if P["actions"]:
+        sql(phase1_sql(P["actions"]))
+    if write_needed:
+        new_text = build_file(header, F, P["final"])
+        st = os.stat(conf_path)
+        fd, tmp = tempfile.mkstemp(prefix=".users.conf.", dir=os.path.dirname(conf_path))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(new_text)
+        os.chmod(tmp, st.st_mode & 0o777)
+        os.chown(tmp, st.st_uid, st.st_gid)
+        os.replace(tmp, conf_path)
+    if P["bases"]:
+        sql(phase3_sql(P["bases"]))
+    log("ok: действий %d, файл %s, баз %d" % (len(P["actions"]), "переписан" if write_needed else "не менялся", len(P["bases"])))
+    if P["conflicts"]:
+        alert("конфликт файл/база, победила база: " + ", ".join(P["conflicts"]), False)
+    else:
+        clear_alert()
+    return 0
+
+
+def baseline(conf_path):
+    text = open(conf_path, encoding="utf-8").read()
+    _h, F, errors = parse_file(text)
+    if errors:
+        print("файл не разобран:", errors)
+        return 2
+    D = load_db()
+    s = ["START TRANSACTION;"]
+    n_base = n_ev = 0
+    for name, d in D.items():
+        if name in F and F[name] == d["email"] and d["active"]:
+            if not d["in_file"] or d["file_email"] != d["email"]:
+                s.append("UPDATE users SET in_file=1,file_email=%s WHERE name=%s;" % (q(d["email"]), q(name)))
+                n_base += 1
+        if d["n_events"] == 0:
+            s.append(event_sql(name, "created", None, d["email"], "system"))
+            n_ev += 1
+    mism = [n for n in D if D[n]["active"] and (n not in F or F[n] != D[n]["email"])] + [n for n in F if n not in D]
+    if mism:
+        print("ВНИМАНИЕ: файл и база различаются для:", ", ".join(mism), "- baseline для них не ставится")
+    s.append("COMMIT;")
+    sql("\n".join(s) + "\n")
+    print("baseline: пользователей %d, начальных событий %d" % (n_base, n_ev))
+    return 0
+
+
+def selftest():
+    def row(i, name, email, active=True, in_file=True, ev=1, app=()):
+        return name, dict(id=i, email=email, active=active, in_file=in_file,
+                          file_email=email if in_file else None, n_events=ev, recent_app=set(app))
+
+    def base():
+        return dict([row(1, "a", "a@x.ru"), row(2, "b", "b@x.ru"), row(3, "c", "c@x.ru")])
+    Fb = lambda: {"a": "a@x.ru", "b": "b@x.ru", "c": "c@x.ru"}
+    fails = []
+
+    def check(title, cond):
+        print("  %-62s %s" % (title, "OK" if cond else "ОШИБКА"))
+        if not cond:
+            fails.append(title)
+
+    kinds = lambda P: sorted((a["kind"], a["name"]) for a in P["actions"])
+    P = plan(Fb(), base())
+    check("без изменений: ничего не делать", not P["actions"] and not P["aborts"] and not P["bases"])
+    F = Fb(); F["d"] = "d@x.ru"
+    P = plan(F, base())
+    check("в файл добавили d -> insert d, d в итоговом файле", kinds(P) == [("insert", "d")] and ("d", "d@x.ru") in P["final"])
+    F = Fb(); del F["b"]
+    P = plan(F, base())
+    check("из файла убрали b -> revoke b, не удаляется", kinds(P) == [("revoke", "b")] and "b" not in dict(P["final"]))
+    F = Fb(); F["a"] = "new@x.ru"
+    P = plan(F, base())
+    check("в файле сменили почту a -> email a", kinds(P) == [("email", "a")])
+    D = base(); D["c"]["active"] = False
+    P = plan(Fb(), D)
+    check("в базе отозвали c -> строка c уйдёт из файла", kinds(P) == [("db_revoked", "c")] and "c" not in dict(P["final"]) and file_needs_write(Fb(), P["final"]))
+    D = base(); D.update([row(4, "e", "e@x.ru", True, False, 0)])
+    P = plan(Fb(), D)
+    check("в базе новый e -> строка e добавится в файл", kinds(P) == [("db_created", "e")] and ("e", "e@x.ru") in P["final"])
+    D = base(); D["a"]["email"] = "dbnew@x.ru"
+    P = plan(Fb(), D)
+    check("в базе сменили почту a -> файл обновится", kinds(P) == [("db_email", "a")] and dict(P["final"])["a"] == "dbnew@x.ru")
+    F = Fb(); del F["a"]
+    D = base(); D["a"]["email"] = "dbnew@x.ru"
+    P = plan(F, D)
+    check("конфликт (файл убрал a, база сменила почту): побеждает база", P["conflicts"] == ["a"] and dict(P["final"]).get("a") == "dbnew@x.ru")
+    D = base(); D.update([row(5, "z", "z@x.ru", False, False, 2)])
+    F = Fb(); F["z"] = "z@x.ru"
+    P = plan(F, D)
+    check("вернули строку отозванного z -> restore, не новый", ("restore", "z") in kinds(P) and ("insert", "z") not in kinds(P))
+    F = Fb(); del F["b"]
+    D = base(); D["b"]["active"] = False
+    P = plan(F, D)
+    check("и файл и база убрали b одновременно -> без конфликта", not P["conflicts"] and not [a for a in P["actions"] if a["kind"] == "conflict"])
+    P = plan({}, base())
+    check("пустой файл -> остановка", bool(P["aborts"]))
+    F = {"a": "a@x.ru"}
+    P = plan(F, base())
+    check("из файла пропало 2 строки -> проходит", not P["aborts"])
+    D = dict([row(i, "u%d" % i, "u%d@x.ru" % i) for i in range(1, 6)])
+    F = {"u1": "u1@x.ru", "u2": "u2@x.ru"}
+    P = plan(F, D)
+    check("из файла пропало 3 строки -> остановка", bool(P["aborts"]))
+    D = dict([row(i, "u%d" % i, "u%d@x.ru" % i) for i in range(1, 6)])
+    F = {"u%d" % i: "u%d@x.ru" % i for i in range(1, 6)}
+    for i in (1, 2, 3):
+        D["u%d" % i]["active"] = False
+    P = plan(F, D)
+    check("в базе отозвали 3 за раз -> остановка", bool(P["aborts"]))
+    h, F, er = parse_file("# c\n\na a@x.ru\nb b@x.ru\nbad\n")
+    check("битая строка в файле замечается", bool(er))
+    F = Fb(); F["d"] = "d@x.ru"; del F["b"]
+    P = plan(F, base())
+    txt = build_file(["# c"], F, P["final"])
+    check("собранный файл: заголовок, пользователи, \\n в конце",
+          txt.startswith("# c\n\n") and txt.endswith("\n") and "b@x.ru" not in txt and "d d@x.ru" in txt)
+    skip = lambda P: sorted((a["kind"], a["name"], a.get("skip_event")) for a in P["actions"])
+    D = base(); D.update([row(4, "e", "e@x.ru", True, False, 1, ("created",))])
+    P = plan(Fb(), D)
+    check("пользователя добавило приложение -> файл обновится, второе событие не пишется",
+          skip(P) == [("db_restored", "e", True)] and ("e", "e@x.ru") in P["final"]
+          and "INSERT INTO user_events" not in phase1_sql(P["actions"]))
+    D = base(); D.update([row(4, "e", "e@x.ru", True, False, 0)])
+    P = plan(Fb(), D)
+    check("пользователя добавили прямо в базе -> событие пишется",
+          skip(P) == [("db_created", "e", False)] and "INSERT INTO user_events" in phase1_sql(P["actions"]))
+    D = base(); D["c"]["active"] = False; D["c"]["recent_app"] = {"revoked"}
+    P = plan(Fb(), D)
+    check("отзыв из приложения -> строка уйдёт из файла, второе событие не пишется",
+          skip(P) == [("db_revoked", "c", True)] and "c" not in dict(P["final"])
+          and "INSERT INTO user_events" not in phase1_sql(P["actions"])
+          and "UPDATE users SET revoked_at" in phase1_sql(P["actions"]))
+    D = base(); D["c"]["active"] = False; D["c"]["recent_app"] = {"email_changed"}
+    P = plan(Fb(), D)
+    check("отзыв в базе при свежей смене почты из приложения -> событие отзыва пишется", skip(P) == [("db_revoked", "c", False)])
+    D = base(); D["a"]["email"] = "dbnew@x.ru"; D["a"]["recent_app"] = {"email_changed"}
+    P = plan(Fb(), D)
+    check("почту сменили в приложении -> файл обновится, второе событие не пишется",
+          skip(P) == [("db_email", "a", True)] and dict(P["final"])["a"] == "dbnew@x.ru")
+    print("selftest: %s" % ("все проверки пройдены" if not fails else "ОШИБКИ: %d" % len(fails)))
+    return 0 if not fails else 1
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="vampn users sync")
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--selftest", action="store_true")
+    g.add_argument("--baseline", action="store_true")
+    g.add_argument("--dry-run", action="store_true")
+    g.add_argument("--apply", action="store_true")
+    ap.add_argument("--file", default=CONF, help="только с --dry-run: читать другой файл")
+    a = ap.parse_args()
+    if a.selftest:
+        return selftest()
+    if a.file != CONF and not a.dry_run:
+        print("--file разрешён только с --dry-run")
+        return 2
+    lk = open(LOCK, "w")
+    try:
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("уже выполняется")
+        return 0
+    if a.baseline:
+        return baseline(a.file)
+    return run(a.file, dry=a.dry_run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+USERSYNC_EOF
+}
+# <<< vampn-users-sync.py
 
 home_main() {
   local cmd=${1:-}
@@ -2732,8 +4041,14 @@ home_main() {
                 else key_local conf "${2:-}" || die "нет актуальной копии ключа ${2:-} (vampn mirror)"; fi; return ;;
     list)       if [[ -z ${VAMPN_CELL:-} ]]; then list_all; return; fi ;;
     reissue|resend|link) if [[ -z ${VAMPN_CELL:-} ]]; then user_route "$cmd" "${2:-}"; return; fi ;;
-    users|mirror) if [[ -z ${VAMPN_CELL:-} ]]; then all_cells "$cmd"; return; fi ;;
+    users)      if [[ ${2:-} == sync ]]; then shift 2; usersync_main "$@"; return; fi
+                if [[ -z ${VAMPN_CELL:-} ]]; then all_cells users; return; fi ;;
+    mirror)     if [[ -z ${VAMPN_CELL:-} ]]; then all_cells mirror; return; fi ;;
+    metrics)    shift; metrics_main "$@"; return ;;
+    add)        shift; home_add "$@"; return ;;
+    del)        shift; home_del "$@"; return ;;
     cells)      cells_main; return ;;
+    bots)       shift; bots_main "$@"; return ;;
     account)    shift; account_main "$@"; return ;;
     spawn)      spawn_main "${2:-}"; return ;;
     adopt)      shift; adopt_main "$@"; return ;;
@@ -2743,6 +4058,9 @@ home_main() {
     spawnresume) spawn_resume_main "${2:-}"; return ;;
     spawnstatus) spawn_status "${2:-}"; return ;;
     celldel)   shift; cell_del "$@"; return ;;
+    cellswap)  shift; swap_main "$@"; return ;;
+    cellswaprun) swap_run "${2:?номер}" "${3:?кабинет}"; return ;;
+    cellswapabort) swap_abort "${2:-}"; return ;;
     installscript) install_sh; return ;;     # установочный бандл для чистого Debian (его же отдаёт spawn)
   esac
   tw_init
@@ -2753,6 +4071,7 @@ home_main() {
     deploy) deploy_scripts force; echo "скрипт отправлен на Бостон и активный VPN-сервер (результат в журнале: vampn status)" ;;
     rotate) shift; rotate "$@" ;;
     reboot) do_reboot "${2:-}" ;;
+    botsprep) remote "tgexit ${2:-} ${3:-}" ;;      # служебная: ключ выхода tg на сервер этой ячейки (её вызывает bots)
     use)    [[ ${2:-} =~ ^[12]$ ]] || die "vampn use 1|2 (1 - основной сервер Timeweb, 2 - запасной)"
             tw_use "$2" || die "для сервера $2 нет файла доступа"; put active_target "$2"; put users_pushed none; put last_mirror 0
             cur=$(main_ipv4); [[ -n $cur ]] && tun_set_endpoint "$cur"; echo "активный сервер: $(tw_label), туннель: $(tun_endpoint)" ;;
@@ -2864,6 +4183,9 @@ selfupdate_main() { # stdin: новый скрипт vampn от homeserv; ста
 # ====================================================================================================
 # Общие команды (на любом сервере) и разбор
 # ====================================================================================================
+if [[ $ROLE != server && $ROLE != emergency && -z ${VAMPN_BASE:-} ]]; then   # на homeserv ключ берётся из ячейки пользователя
+  case ${1:-} in conf|qr) home_conf "$1" "${2:-}"; exit ;; esac
+fi
 case ${1:-} in
   conf)  data_init; valid_name "${2:-}"; render "$2"; cat "$CL/$2.conf"; exit ;;
   qr)    data_init; valid_name "${2:-}"; render "$2"; qrencode -t ansiutf8 < "$CL/$2.conf"; exit ;;
