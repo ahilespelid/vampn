@@ -13,8 +13,8 @@ import argparse, fcntl, hashlib, os, re, subprocess, sys, tempfile, time
 
 CONF = "/etc/vampn/users.conf"
 CONTAINER = "vampn_percona"
-LOCK = "/var/lock/vampn-users-sync.lock"
-STATE_DIR = "/var/lib/vampn-sync"
+LOCK = "/var/lock/vampnuserssync.lock"
+STATE_DIR = "/var/lib/vampnsync"
 MAX_REMOVALS = 2
 QUIET_SECONDS = 5
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
@@ -55,6 +55,17 @@ def parse_file(text):
     while header and header[-1].strip() == "":
         header.pop()
     return header, users, errors
+
+
+def parse_extras(text):
+    """-> {имя: хвост строки после почты}. Там номер ячейки (ИМЯ ПОЧТА ЯЧЕЙКА), его ведёт vampn (add, move):
+    при перезаписи файла хвост надо сохранить, иначе все вернутся в ячейку 1."""
+    out = {}
+    for raw in text.replace("\r", "").split("\n"):
+        parts = raw.split()
+        if len(parts) > 2 and not parts[0].startswith("#") and NAME_RE.match(parts[0]) and EMAIL_RE.match(parts[1]):
+            out.setdefault(parts[0], " ".join(parts[2:]))
+    return out
 
 
 # ---------- логика слияния (чистая функция) ----------
@@ -141,11 +152,12 @@ def file_needs_write(F, final):
     return dict(final) != dict(F) or len(final) != len(F)
 
 
-def build_file(header, F, final):
+def build_file(header, F, final, extras=None):
     names = [n for n, _ in final]
     fm = dict(final)
     lines = [n for n in F if n in fm] + [n for n in names if n not in F]
-    out = list(header) + [""] + ["%s %s" % (n, fm[n]) for n in lines]
+    ex = extras or {}
+    out = list(header) + [""] + [("%s %s %s" % (n, fm[n], ex[n])) if ex.get(n) else ("%s %s" % (n, fm[n])) for n in lines]
     return "\n".join(out) + "\n"
 
 
@@ -315,7 +327,7 @@ def run(conf_path, dry):
     if P["actions"]:
         sql(phase1_sql(P["actions"]))
     if write_needed:
-        new_text = build_file(header, F, P["final"])
+        new_text = build_file(header, F, P["final"], parse_extras(text))
         st = os.stat(conf_path)
         fd, tmp = tempfile.mkstemp(prefix=".users.conf.", dir=os.path.dirname(conf_path))
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -429,6 +441,16 @@ def selftest():
     txt = build_file(["# c"], F, P["final"])
     check("собранный файл: заголовок, пользователи, \\n в конце",
           txt.startswith("# c\n\n") and txt.endswith("\n") and "b@x.ru" not in txt and "d d@x.ru" in txt)
+    conf = "# c\n\na a@x.ru\nb b@x.ru 2\nc c@x.ru 3 лишнее\n"
+    h, F, er = parse_file(conf)
+    ex = parse_extras(conf)
+    check("хвост строки (ячейка) читается", ex == {"b": "2", "c": "3 лишнее"} and not er)
+    F2 = dict(F); F2["d"] = "d@x.ru"
+    final = [(n, F2[n]) for n in F2]
+    txt = build_file(h, F, final, ex)
+    check("перезапись файла сохраняет ячейку у прежних и не добавляет её новым",
+          "b b@x.ru 2\n" in txt and "c c@x.ru 3 лишнее\n" in txt and "\nd d@x.ru\n" in txt and "\na a@x.ru\n" in txt)
+    check("у отозванного строка уходит вместе с хвостом", "b b@x.ru" not in build_file(h, F, [x for x in final if x[0] != "b"], ex))
     skip = lambda P: sorted((a["kind"], a["name"], a.get("skip_event")) for a in P["actions"])
     D = base(); D.update([row(4, "e", "e@x.ru", True, False, 1, ("created",))])
     P = plan(Fb(), D)
