@@ -4,6 +4,7 @@
 # cellswap (замена сервера в слоте ячейки) - только «cellswap N --yes» для N=1..30, без --force. bots - выход ботов (tg) в Telegram: без номера или с номером ячейки 1..30.
 # Для действий над одной ячейкой API запускает vampn с переменной VAMPN_CELL=N (номер проверяет API: 1..30); sudo её сохраняет.
 # add (имя, почта, ячейка), mailtest (почта самого суперадмина) и alert test (только проверка, текст идёт в stdin): форму команды проверяет sudoers, содержимое - API.
+# emergency add: IP и порт ssh проверяет API; пароль root или ключ ssh идёт только через стандартный ввод (в строке команды его нет). addrun и testrun запускает сам vampn изнутри, их здесь нет.
 # move/rescue/adopt: имена, номера ячеек, порог в часах и IP проверяет API; здесь только форма команды. cellswapabort, spawnresume, mailkey - номер 1..99.
 Defaults:vampn env_keep += "VAMPN_CELL"
 Cmnd_Alias VAMPN_API = /usr/local/sbin/vampn status, \
@@ -22,6 +23,10 @@ Cmnd_Alias VAMPN_API = /usr/local/sbin/vampn status, \
                        /usr/local/sbin/vampn emergency on, \
                        /usr/local/sbin/vampn emergency off, \
                        /usr/local/sbin/vampn emergency status, \
+                       /usr/local/sbin/vampn emergency status --json, \
+                       /usr/local/sbin/vampn emergency test, \
+                       /usr/local/sbin/vampn emergency del, \
+                       /usr/local/sbin/vampn emergency add [0-9]*.[0-9]*.[0-9]*.[0-9]*, \
                        /usr/local/sbin/vampn mailstatus, \
                        /usr/local/sbin/vampn resendall, \
                        /usr/local/sbin/vampn link [a-zA-Z0-9_.-]*, \

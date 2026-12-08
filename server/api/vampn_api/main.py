@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import cells, commands, security
+from . import cells, commands, emergency as em, security
 from .auth_service import AuthService, Principal
 from .config import Settings, load_settings
 from .errors import ApiError, BadRequest, CommandFailed, Conflict, Forbidden, Locked, NotFound
@@ -118,6 +118,13 @@ class EmergencyBody(BaseModel):
     mode: str = Field(pattern="^(on|off|status)$")
 
 
+class EmergencyAddBody(BaseModel):
+    host: str = Field(max_length=15)
+    port: int = Field(default=22, ge=1, le=65535)    # порт ssh аварийного сервера
+    secret: str = Field(default="", repr=False)       # пароль root или приватный ключ ssh: только в stdin vampn, в журнал не попадает
+
+
+EM_ADD_LIMIT, EM_ADD_WINDOW = 5, 600     # подключений аварийного сервера: не больше 5 за 10 минут (проверка чужого пароля root - не для перебора)
 ONLINE_SECONDS = 180  # как в сборщике метрик: подключался за последние 3 минуты
 
 
@@ -142,6 +149,7 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     mailer = mailer or SmtpMailer(s)
     runner = runner or commands.VampnRunner(s.vampn_bin, s.command_timeout, s.use_sudo)
     push = push or NullPush()
+    em_add_times: list = []
     auth = AuthService(store, mailer, s, now_fn)
     app = FastAPI(title="vampn API", version="1.0", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -251,7 +259,10 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         if body.mode != "status" and not p.is_admin:
             raise Forbidden("только для суперадмина")
         log.info("emergency %s by %s", body.mode, p.email)
-        return {"text": runner.run_ok("emergency", body.mode)}
+        text = runner.run_ok("emergency", body.mode)
+        if not p.is_admin:
+            text = text.splitlines()[0] + "\n" if text.strip() else ""   # обычному пользователю - только «включён/выключен», без адреса и подробностей сервера
+        return {"text": text}
 
     @app.get("/v1/stats")
     def stats(metric: str = "users_online", hours: int = 24, server: str = "vpn", _p: Principal = Depends(current)):
@@ -460,6 +471,38 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
             raise BadRequest("основной и запасной кабинеты удалить нельзя")
         log.info("hosting account del name=%s by %s", name, p.email)
         return {"ok": True, "text": runner.run_ok("account-del", name)}
+
+    # ---------- суперадмин: аварийный сервер (необязательное дополнение, включение и выключение - POST /v1/control/emergency) ----------
+    @app.get("/v1/admin/emergency")
+    def admin_emergency(_p: Principal = Depends(admin)):
+        return em.parse_status(runner.run_ok("emergency-status"))
+
+    @app.post("/v1/admin/emergency")
+    def admin_emergency_add(body: EmergencyAddBody, p: Principal = Depends(admin)):
+        # подключает любой сервер по IP и паролю root или ключу ssh; секрет уходит только в stdin vampn, дальше всё идёт в фоне (ход: GET /v1/admin/emergency)
+        arg = "%s %d" % (body.host.strip(), body.port)
+        commands.build_argv("emergency-add", arg)                      # адрес и порт проверяются до секрета
+        stdin, kind = em.prepare_secret(body.secret)
+        now = now_fn()
+        em_add_times[:] = [t for t in em_add_times if (now - t).total_seconds() < EM_ADD_WINDOW]
+        if len(em_add_times) >= EM_ADD_LIMIT:
+            wait = int(EM_ADD_WINDOW - (now - em_add_times[0]).total_seconds()) + 1
+            raise Locked("слишком много попыток подключения, повторите позже", retry_after=wait)
+        em_add_times.append(now)
+        log.warning("EMERGENCY ADD host=%s port=%s auth=%s by %s", body.host.strip(), body.port, kind, p.email)
+        return {"ok": True, "text": runner.run_ok("emergency-add", arg, stdin=stdin, timeout=60).strip()}
+
+    @app.post("/v1/admin/emergency/test")
+    def admin_emergency_test(p: Principal = Depends(admin)):
+        # проба: VPN включается на аварийном сервере, homeserv ждёт рукопожатия, VPN выключается; пользователям письма не шлются; в фоне
+        log.info("emergency test by %s", p.email)
+        return {"ok": True, "text": runner.run_ok("emergency-test").strip()}
+
+    @app.delete("/v1/admin/emergency")
+    def admin_emergency_del(p: Principal = Depends(admin)):
+        # отключает сервер от системы (на нём самом ничего не удаляется); без аварийного сервера всё работает как раньше
+        log.warning("EMERGENCY DEL by %s", p.email)
+        return {"ok": True, "text": runner.run_ok("emergency-del").strip()}
 
     @app.post("/v1/admin/spawn")
     def admin_spawn(body: SpawnBody, p: Principal = Depends(admin)):

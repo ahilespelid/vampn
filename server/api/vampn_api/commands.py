@@ -82,6 +82,20 @@ def build_argv(sub: str, arg: str = "") -> list:
         if arg not in ("on", "off", "status"):
             raise BadRequest("недопустимый параметр")
         return [sub, arg]
+    # ---- аварийный сервер как необязательное дополнение (только суперадмин; доступ проверяет main.py) ----
+    if sub in ("emergency-status", "emergency-test", "emergency-del"):
+        if arg:
+            raise BadRequest("команда без аргументов")
+        return ["emergency", "status", "--json"] if sub == "emergency-status" else ["emergency", sub.split("-", 1)[1]]
+    if sub == "emergency-add":
+        # «IP [ПОРТ]»: пароль root или ключ ssh vampn читает со стандартного ввода (в argv их нет); порт ssh по умолчанию 22
+        parts = arg.split()
+        if not parts or len(parts) > 2:
+            raise BadRequest("нужен IP сервера и, если нужно, порт ssh")
+        out = ["emergency", "add", _public_ipv4(parts[0])]
+        if len(parts) == 2:
+            out += ["--port", _small_int(parts[1], 1, 65535, "порт ssh: от 1 до 65535")]
+        return out
     # ---- ячейки и аренда серверов (только суперадмин; доступ проверяет main.py) ----
     if sub == "cells":
         if arg:
