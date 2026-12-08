@@ -86,6 +86,22 @@ jobs:
           (cd ios/dist && zip -qry ../vampn-release.ipa Payload)
           ls -lh ios/vampn-release.ipa "$APP"
 
+      - name: Verify tunnel extension is inside the IPA
+        run: |
+          set -euo pipefail
+          IPA=ios/vampn-release.ipa
+          unzip -l "$IPA" > ios/ipa-list.txt
+          grep -q 'Payload/vampn.app/PlugIns/VampnTunnel.appex/VampnTunnel$' ios/ipa-list.txt
+          APPEX=ios/dist/Payload/vampn.app/PlugIns/VampnTunnel.appex
+          INFO=$(plutil -p "$APPEX/Info.plist" | grep -E 'CFBundleIdentifier|NSExtensionPointIdentifier|NSExtensionPrincipalClass' | tr -s ' ' | tr '\n' ';')
+          BIN=$(stat -f %z "$APPEX/VampnTunnel")
+          ARCH=$(lipo -archs "$APPEX/VampnTunnel")
+          CLASS=$(strings "$APPEX/VampnTunnel" | grep -c 'PacketTunnelProvider' || true)
+          GOLIB=$(strings "$APPEX/VampnTunnel" | grep -c 'amneziawg' || true)
+          echo "::notice title=VampnTunnel.appex in IPA::binary ${BIN} bytes, arch ${ARCH}, PacketTunnelProvider refs ${CLASS}, amneziawg refs ${GOLIB}; ${INFO}"
+          test "$CLASS" -gt 0
+          test "$GOLIB" -gt 0
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
