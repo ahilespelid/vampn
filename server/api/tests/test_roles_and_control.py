@@ -174,6 +174,111 @@ def test_admin_creates_user_and_event_logged(env):
     assert env.client.post("/v1/admin/users", headers=h, json={"name": "newbie", "email": "n@example.com"}).status_code == 409
 
 
+def test_admin_create_without_cell_does_not_touch_vampn(env):
+    h, _ = env.login("boss@example.com")
+    r = env.client.post("/v1/admin/users", headers=h, json={"name": "plain", "email": "plain@example.com"})
+    assert r.status_code == 200 and r.json()["placed"] is False
+    assert not [c for c in env.runner.calls if c[0] == "add"]
+
+
+def test_admin_create_in_chosen_cell_runs_vampn_add(env):
+    h, _ = env.login("boss@example.com")
+    env.runner.outputs["add"] = "добавлен newbie (new@example.com) в ячейку 3, ключ уйдёт на почту"
+    r = env.client.post("/v1/admin/users", headers=h, json={"name": "newbie", "email": "NEW@example.com", "cell": 3})
+    assert r.status_code == 200 and r.json()["placed"] is True and "ячейку 3" in r.json()["note"]
+    assert ("add", "newbie new@example.com 3") in env.runner.calls
+    assert env.store.get_user("newbie")["email"] == "new@example.com"
+    assert env.store.events[-1]["event"] == "created" and env.store.events[-1]["source"] == "app"
+
+
+def test_admin_create_with_cell_zero_lets_vampn_pick_the_freest(env):
+    h, _ = env.login("boss@example.com")
+    r = env.client.post("/v1/admin/users", headers=h, json={"name": "auto", "email": "auto@example.com", "cell": 0})
+    assert r.status_code == 200
+    assert ("add", "auto auto@example.com") in env.runner.calls
+
+
+def test_admin_create_stops_when_vampn_add_fails(env):
+    h, _ = env.login("boss@example.com")
+    env.runner.fail.add("add")
+    r = env.client.post("/v1/admin/users", headers=h, json={"name": "newbie", "email": "n@example.com", "cell": 2})
+    assert r.status_code == 502
+    assert env.store.get_user("newbie") is None  # в базе пользователя нет: файл и база не разошлись
+
+
+@pytest.mark.parametrize("cell", [-1, 31, 100])
+def test_admin_create_refuses_bad_cell(env, cell):
+    h, _ = env.login("boss@example.com")
+    r = env.client.post("/v1/admin/users", headers=h, json={"name": "newbie", "email": "n@example.com", "cell": cell})
+    assert r.status_code == 422 and not [c for c in env.runner.calls if c[0] == "add"]
+
+
+def test_admin_create_in_cell_when_sync_was_faster_makes_no_duplicate(env):
+    h, _ = env.login("boss@example.com")
+    real = env.runner.run_ok
+
+    def run_ok(sub, arg="", **kw):
+        out = real(sub, arg, **kw)
+        if sub == "add":
+            env.store.add("race", "race@example.com")  # синхронизация успела завести пользователя сама, пока шёл vampn add
+        return out
+
+    env.runner.run_ok = run_ok
+    r = env.client.post("/v1/admin/users", headers=h, json={"name": "race", "email": "race@example.com", "cell": 2})
+    assert r.status_code == 200
+    assert len([u for u in env.store.users if u["name"] == "race"]) == 1
+
+
+def test_non_admin_cannot_create_in_cell(env):
+    h, _ = env.login()
+    assert env.client.post("/v1/admin/users", headers=h, json={"name": "x", "email": "x@example.com", "cell": 2}).status_code == 403
+    assert not [c for c in env.runner.calls if c[0] == "add"]
+
+
+# ---------- проверка почты и тревоги (суперадмин) ----------
+def test_mail_test_goes_only_to_the_admin_own_address(env):
+    h, _ = env.login("boss@example.com")
+    r = env.client.post("/v1/admin/mail/test", headers=h, json={"to": "victim@example.com"})
+    assert r.status_code == 200 and r.json()["to"] == "boss@example.com"
+    assert ("mailtest", "boss@example.com") in env.runner.calls
+    assert not [c for c in env.runner.calls if c == ("mailtest", "victim@example.com")]
+
+
+def test_mail_alert_is_fixed_text_and_test_argument(env):
+    h, _ = env.login("boss@example.com")
+    r = env.client.post("/v1/admin/mail/alert", headers=h, json={"text": "чужой текст"})
+    assert r.status_code == 200
+    assert ("alert", "test") in env.runner.calls
+    sent = [t for sub, t in env.runner.stdins if sub == "alert"]
+    assert sent and "Проверка тревоги" in sent[0] and "чужой текст" not in sent[0]
+
+
+def test_mail_checks_are_for_admin_only(env):
+    h, _ = env.login()
+    assert env.client.post("/v1/admin/mail/test", headers=h).status_code == 403
+    assert env.client.post("/v1/admin/mail/alert", headers=h).status_code == 403
+    assert env.client.post("/v1/admin/mail/test").status_code == 401
+    assert not [c for c in env.runner.calls if c[0] in ("mailtest", "alert")]
+
+
+def test_mail_checks_are_limited_to_once_a_minute(env):
+    h, _ = env.login("boss@example.com")
+    assert env.client.post("/v1/admin/mail/test", headers=h).status_code == 200
+    r = env.client.post("/v1/admin/mail/test", headers=h)
+    assert r.status_code == 429
+    assert env.client.post("/v1/admin/mail/alert", headers=h).status_code == 200  # у тревоги свой счётчик
+    assert env.client.post("/v1/admin/mail/alert", headers=h).status_code == 429
+    env.clock.advance(seconds=61)
+    assert env.client.post("/v1/admin/mail/test", headers=h).status_code == 200
+    assert len([c for c in env.runner.calls if c[0] == "mailtest"]) == 2
+
+
+def test_mail_check_failure_is_reported_and_does_not_burn_nothing_else(env):
+    h, _ = env.login("boss@example.com")
+    env.runner.fail.add("mailtest")
+    assert env.client.post("/v1/admin/mail/test", headers=h).status_code == 502
+
+
 def test_admin_create_validates_input(env):
     h, _ = env.login("boss@example.com")
     assert env.client.post("/v1/admin/users", headers=h, json={"name": "bad name", "email": "a@example.com"}).status_code == 400
@@ -229,7 +334,7 @@ def test_allowed_commands(sub, arg, expected):
     ("rotate", "--evil"), ("rotate", "3"), ("rotate", "0"), ("rotate", "1 2"), ("rotate", "2 --force"), ("rotate", "--force 3"), ("rotate", "1; id"),
     ("use", ""), ("use", "3"), ("use", "0"), ("use", "--force"), ("use", "1 2"), ("use", "$(id)"),
     ("reboot", "soft"), ("emergency", ""), ("emergency", "maybe"),
-    ("mirror", "x"), ("users", "x"), ("sync", "x"), ("bash", ""), ("", ""), ("mailtest", "a@b.ru"),
+    ("mirror", "x"), ("users", "x"), ("sync", "x"), ("bash", ""), ("", ""), ("mailtest", ""), ("mailtest", "a b"), ("alert", "что-то"),
     ("resendall", "x"), ("mailstatus", "x"), ("keyconf", ""), ("keyconf", "a b"), ("keyconf", "$(id)"),
 ])
 def test_forbidden_commands(sub, arg):

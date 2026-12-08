@@ -20,6 +20,9 @@ SUDOERS = pathlib.Path(__file__).parent.parent / "deploy" / "vampn-api.sudoers"
     ("move", "ivan 3", ["move", "ivan", "3"]), ("move", "ivan a.b-c_1 12", ["move", "ivan", "a.b-c_1", "12"]), ("move", "ivan 1", ["move", "ivan", "1"]),
     ("rescue", "2", ["rescue", "2"]), ("rescue", "2 --dry", ["rescue", "2", "--dry"]), ("rescue", "30 --hours 5", ["rescue", "30", "--hours", "5"]),
     ("rescue", "3 --hours 24 --dry", ["rescue", "3", "--hours", "24", "--dry"]),
+    ("add", "ivan ivan@example.com", ["add", "ivan", "ivan@example.com"]), ("add", "ivan ivan@example.com 3", ["add", "ivan", "ivan@example.com", "3"]),
+    ("add", "a.b-c_1 a.b+c@x.example.org 30", ["add", "a.b-c_1", "a.b+c@x.example.org", "30"]),
+    ("mailtest", "admin@example.com", ["mailtest", "admin@example.com"]), ("alert", "test", ["alert", "test"]),
     ("adopt", "8.8.8.8", ["adopt", "8.8.8.8"]), ("adopt", "8.8.8.8 --no-rescue", ["adopt", "8.8.8.8", "--no-rescue"]),
     ("adopt", "8.8.8.8 --hours 2", ["adopt", "8.8.8.8", "--hours", "2"]),
 ])
@@ -37,6 +40,11 @@ def test_cell_admin_commands_allowed(sub, arg, expected):
     ("move", " ".join("u%d" % i for i in range(51)) + " 3"),
     ("rescue", ""), ("rescue", "0"), ("rescue", "31"), ("rescue", "02"), ("rescue", "2 --force"), ("rescue", "2 --hours"), ("rescue", "2 --hours 0"),
     ("rescue", "2 --hours 721"), ("rescue", "2 --hours x"), ("rescue", "2 --dry --hours 3"), ("rescue", "2 --dry --dry"), ("rescue", "2;id"),
+    ("add", ""), ("add", "ivan"), ("add", "ivan ivan"), ("add", "ivan ivan@x"), ("add", "-n a@b.ru"), ("add", "ivan a@b.ru 0"), ("add", "ivan a@b.ru 31"),
+    ("add", "ivan a@b.ru 03"), ("add", "ivan a@b.ru x"), ("add", "ivan a@b.ru 3 4"), ("add", "iv;an a@b.ru"), ("add", "ivan -a@b.ru"), ("add", "ivan a@b.ru;id"),
+    ("add", "ivan a b@c.ru"), ("add", "ivan $(id)@b.ru 2"), ("add", "ivan a@b.ru २"),
+    ("mailtest", ""), ("mailtest", "x"), ("mailtest", "a@b"), ("mailtest", "a@b.ru c@d.ru"), ("mailtest", "-a@b.ru"), ("mailtest", "a@b.ru;id"),
+    ("alert", ""), ("alert", "x"), ("alert", "test now"), ("alert", "Test"), ("alert", "--help"),
     ("adopt", ""), ("adopt", "x"), ("adopt", "1.2.3"), ("adopt", "1.2.3.4.5"), ("adopt", "256.1.1.1"), ("adopt", "01.2.3.4"), ("adopt", "8.8.8.8 --force"),
     ("adopt", "8.8.8.8 --hours"), ("adopt", "8.8.8.8 --hours 0"), ("adopt", "8.8.8.8 --no-rescue --hours 2"), ("adopt", "8.8.8.8;id"),
     ("adopt", "203.0.113.9"), ("adopt", "10.0.0.5"), ("adopt", "192.168.1.1"), ("adopt", "172.16.0.1"), ("adopt", "127.0.0.1"), ("adopt", "0.0.0.0"), ("adopt", "169.254.1.1"),
@@ -65,10 +73,10 @@ def test_runner_sets_vampn_cell_only_when_asked(monkeypatch):
     assert seen[2][1]["env"]["VAMPN_CELL"] == "2" and seen[2][0][3:] == ["rotate", "--force"]
 
 
-@pytest.mark.parametrize("sub", ["cells", "list", "spawn", "celldel", "cellswap", "bots", "deploy", "move", "adopt", "rescue", "mailkey", "snapshot", "emergency"])
+@pytest.mark.parametrize("sub", ["cells", "list", "spawn", "celldel", "cellswap", "bots", "deploy", "move", "adopt", "rescue", "mailkey", "snapshot", "emergency", "add", "mailtest", "alert"])
 def test_runner_refuses_cell_for_other_commands(monkeypatch, sub):
     monkeypatch.setattr("vampn_api.commands.subprocess.run", lambda *a, **k: pytest.fail("команда не должна запускаться"))
-    arg = {"celldel": "2", "cellswap": "2", "mailkey": "2", "move": "a 2", "rescue": "2", "adopt": "8.8.8.8", "emergency": "on"}.get(sub, "")
+    arg = {"celldel": "2", "cellswap": "2", "mailkey": "2", "move": "a 2", "rescue": "2", "adopt": "8.8.8.8", "emergency": "on", "add": "a a@b.ru", "mailtest": "a@b.ru", "alert": "test"}.get(sub, "")
     with pytest.raises(BadRequest):
         VampnRunner("/usr/local/sbin/vampn").run(sub, arg, cell=2)
 
@@ -105,6 +113,8 @@ EMITTED = [
     ("move", "ivan 1"), ("move", "ivan 9"), ("move", "ivan a.b 10"), ("move", "a b c d 30"),
     ("rescue", "1"), ("rescue", "30"), ("rescue", "2 --dry"), ("rescue", "30 --dry"), ("rescue", "2 --hours 1"), ("rescue", "12 --hours 720 --dry"),
     ("adopt", "8.8.8.8"), ("adopt", "93.184.216.34"), ("adopt", "8.8.8.8 --no-rescue"), ("adopt", "8.8.8.8 --hours 24"),
+    ("add", "ivan ivan@example.com"), ("add", "ivan ivan@example.com 3"), ("add", "a.b-c_1 a.b+c@x.example.org 30"),
+    ("mailtest", "admin@example.com"), ("alert", "test"),
 ]
 
 
@@ -122,7 +132,8 @@ def test_sudoers_keeps_the_cell_variable_and_nothing_dangerous():
     for bad in ("/usr/local/sbin/vampn spawnrun main", "/usr/local/sbin/vampn cellswaprun 2 main", "/usr/local/sbin/vampn installscript",
                 "/usr/local/sbin/vampn botsprep x", "/usr/local/sbin/vampn rescue 2 --force", "/usr/local/sbin/vampn celldel 2 --force",
                 "/usr/local/sbin/vampn cellswap 2 --force", "/usr/local/sbin/vampn init", "/usr/local/sbin/vampn mailkey 100",
-                "/usr/local/sbin/vampn use 3", "/usr/local/sbin/vampn move 3", "/usr/local/sbin/vampn adopt"):
+                "/usr/local/sbin/vampn use 3", "/usr/local/sbin/vampn move 3", "/usr/local/sbin/vampn adopt", "/usr/local/sbin/vampn alert",
+                "/usr/local/sbin/vampn alert что-то", "/usr/local/sbin/vampn mailtest", "/usr/local/sbin/vampn add ivan", "/usr/local/sbin/vampn add ivan x"):
         assert not any(fnmatch.fnmatchcase(bad, p) for p in pats), bad
 
 

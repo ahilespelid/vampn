@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .errors import BadRequest, CommandFailed
-from .security import valid_name
+from .security import valid_email, valid_name
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MAX_OUTPUT = 20000
@@ -17,6 +17,8 @@ CELL_MIN, CELL_MAX = 2, 30                    # ячейку 1 удалить н
 SWAP_MIN = 1                                  # заменить сервер можно и у ячейки 1 (удалить её нельзя)
 MOVE_MAX_NAMES = 50                           # сколько пользователей переносить за один раз
 HOURS_MAX = 720                               # порог «отвалившегося» в rescue и adopt, часов (до 30 суток)
+_MAIL_ARG = re.compile(r"^[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+$")   # почта в аргументе команды: ни пробелов, ни ведущего дефиса
+ALERT_TEST_ARG = "test"                                        # единственное, с чем API вызывает vampn alert
 # Команды, которые vampn умеет выполнять для одной ячейки (VAMPN_CELL=N); остальные работают сразу со всем homeserv.
 CELL_SUBS = ("status", "rotate", "reboot", "users", "mirror", "sync", "resendall")
 
@@ -134,6 +136,27 @@ def build_argv(sub: str, arg: str = "") -> list:
         if any(not valid_name(n) or n.startswith("-") for n in names) or len(set(names)) != len(names):
             raise BadRequest("плохое имя пользователя")
         return [sub] + names + [_small_int(parts[-1], SWAP_MIN, CELL_MAX, "плохой номер ячейки")]
+    if sub == "add":
+        # «ИМЯ ПОЧТА [N]»: завести пользователя в ячейку N (без номера - в самую свободную); ключ уйдёт на почту
+        parts = arg.split()
+        if len(parts) not in (2, 3):
+            raise BadRequest("нужны имя, почта и, по желанию, номер ячейки")
+        name, email = parts[0], parts[1]
+        if not valid_name(name) or name.startswith("-"):
+            raise BadRequest("плохое имя пользователя")
+        if not valid_email(email) or not _MAIL_ARG.match(email):
+            raise BadRequest("плохая почта")
+        return [sub, name, email] + ([_small_int(parts[2], SWAP_MIN, CELL_MAX, "плохой номер ячейки")] if len(parts) == 3 else [])
+    if sub == "mailtest":
+        # «ПОЧТА»: тестовое письмо на этот адрес (API подставляет только почту самого суперадмина)
+        if not valid_email(arg) or not _MAIL_ARG.match(arg):
+            raise BadRequest("плохая почта")
+        return [sub, arg]
+    if sub == "alert":
+        # письмо-тревога на ALERT_EMAIL: только фиксированная проверка, текст письма идёт в stdin
+        if arg != ALERT_TEST_ARG:
+            raise BadRequest("команда alert разрешена только для проверки")
+        return [sub, arg]
     if sub == "rescue":
         # «N [--hours Ч] [--dry]»: перенести отвалившихся из всех ячеек в ячейку N; --dry только показывает, кого перенесёт бы
         parts = arg.split()

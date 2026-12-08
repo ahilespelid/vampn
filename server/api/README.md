@@ -33,9 +33,11 @@
 | `POST /control/emergency` | `status` всем, `on/off` admin | аварийный канал |
 | `GET /keys`, `POST /keys/{name}/link\|resend\|reissue` | свои (admin любые) | ключи и история; `link` отдаёт ключ-токен `vpn://` и `.conf` для QR |
 | `POST /admin/keys/resendall`, `GET /admin/mail-status` | admin | разослать ключ всем заново; кому и когда ушёл ключ |
+| `POST /admin/mail/test`, `POST /admin/mail/alert` | admin | проверка почты: `vampn mailtest` - письмо **только на почту самого суперадмина** (адрес берётся из сессии, из запроса - никогда); `vampn alert test` - письмо-тревога на адрес тревог vampn с фиксированным текстом. Каждая проверка - не чаще раза в минуту (иначе 429) |
 | `GET /notifications`, `POST /notifications/{id}/delivered\|read` | вошедшие | уведомления |
 | `GET /notifications/stream` | вошедшие | живой поток уведомлений (SSE), см. ниже |
-| `GET /admin/users`, `GET /admin/events`, `POST /admin/users`, `PATCH /admin/users/{name}` | admin | пользователи и история |
+| `GET /admin/users`, `GET /admin/events`, `PATCH /admin/users/{name}` | admin | пользователи и история |
+| `POST /admin/users {name, email, role?, cell?}` | admin | новый пользователь. Без `cell` - только запись в базе (ячейку по умолчанию даст синхронизация). `cell: 1..30` - `vampn add ИМЯ ПОЧТА N`: строка `ИМЯ ПОЧТА N` попадает в users.conf, пользователь создаётся прямо в ячейке N, ключ уходит на почту; `cell: 0` - в самую свободную готовую ячейку. Если `vampn add` не удался, в базе пользователя нет |
 | `GET /admin/cells` | admin | ячейки (серверы): номер, имя, IP, пользователей/лимит, рукопожатие, состояние (`vampn cells`) |
 | `GET /admin/hosting/accounts`, `POST /admin/hosting/accounts {name, token}`, `POST /admin/hosting/accounts/{name}/default`, `DELETE /admin/hosting/accounts/{name}` | admin | кабинеты хостинга (сейчас только Timeweb). Токен уходит в `vampn account add` только через stdin (ни в argv, ни в журнал, ни в ответ), хранится на homeserv (`/etc/vampn/accounts`, права 600). `main` и `spare` удалить нельзя |
 | `POST /admin/spawn {account?}`, `GET /admin/spawn` | admin | арендовать сервер `vampn_N` (Timeweb, Амстердам, самый дешёвый тариф, Debian) и развернуть ячейку; идёт в фоне, ход: `state` queued/running/done/failed/none, `detail`, `log`. **Тратит деньги**, ограничений по сумме нет (так решено) |

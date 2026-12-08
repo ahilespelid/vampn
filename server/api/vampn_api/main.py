@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from . import cells, commands, security
 from .auth_service import AuthService, Principal
 from .config import Settings, load_settings
-from .errors import ApiError, BadRequest, CommandFailed, Conflict, Forbidden, NotFound
+from .errors import ApiError, BadRequest, CommandFailed, Conflict, Forbidden, Locked, NotFound
 from .mailer import NullPush, SmtpMailer
 from .store import MySQLStore, utcnow
 from .stream import notification_stream
@@ -33,10 +33,17 @@ class VerifyCode(BaseModel):
     device: Optional[Device] = None
 
 
+MAIL_TEST_PAUSE = 60                                   # секунд между проверками почты и тревоги из приложения
+ALERT_TEST_TEXT = "Проверка тревоги из приложения vampn: если вы читаете это письмо, письма-тревоги доходят.\n"
+
+
 class NewUser(BaseModel):
     name: str
     email: str
     role: str = Field(default="user", pattern="^(admin|user)$")
+    # ячейка, куда положить пользователя: 1..30 - эта, 0 - самая свободная; без поля (старые версии приложения) запись идёт только в базу,
+    # синхронизация добавит строку в users.conf, и человек попадёт в ячейку по умолчанию
+    cell: Optional[int] = Field(default=None, ge=0, le=30)
 
 
 class UserPatch(BaseModel):
@@ -507,6 +514,29 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
             raise CommandFailed((r.err or r.out or "vampn вернул ошибку").strip()[:500])
         return {"users": users, "text": r.out}
 
+    # ---------- суперадмин: проверка почты vampn (письмо только самому суперадмину; не чаще раза в минуту) ----------
+    mail_last: dict = {}
+
+    def mail_gate(kind: str) -> None:
+        now = now_fn()
+        prev = mail_last.get(kind)
+        if prev and (now - prev).total_seconds() < MAIL_TEST_PAUSE:
+            raise Locked("проверку можно запускать раз в минуту", retry_after=MAIL_TEST_PAUSE - int((now - prev).total_seconds()))
+        mail_last[kind] = now
+
+    @app.post("/v1/admin/mail/test")
+    def admin_mail_test(p: Principal = Depends(admin)):
+        mail_gate("test")
+        log.warning("MAILTEST to=%s", p.email)
+        return {"ok": True, "to": p.email, "text": runner.run_ok("mailtest", p.email, timeout=90).strip()}
+
+    @app.post("/v1/admin/mail/alert")
+    def admin_mail_alert(p: Principal = Depends(admin)):
+        mail_gate("alert")
+        log.warning("MAILALERT by %s", p.email)
+        text = runner.run_ok("alert", commands.ALERT_TEST_ARG, stdin=ALERT_TEST_TEXT, timeout=90).strip()
+        return {"ok": True, "text": text or "Письмо-тревога отправлено на адрес ALERT_EMAIL из настроек vampn."}
+
     @app.post("/v1/admin/cells/move")
     def admin_cells_move(body: MoveBody, p: Principal = Depends(admin)):
         if not body.confirm:
@@ -635,6 +665,19 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         existing = store.get_user(body.name)
         if existing and existing["active"]:
             raise Conflict("пользователь уже есть")
+        placed = ""
+        if body.cell is not None:
+            # vampn сам дописывает строку «ИМЯ ПОЧТА ЯЧЕЙКА» в users.conf (без номера - в самую свободную ячейку) и применяет её в ячейке;
+            # запись в базе ниже согласуется с файлом при следующей синхронизации без конфликта
+            arg = " ".join([body.name, email] + ([str(body.cell)] if body.cell else []))
+            commands.build_argv("add", arg)
+            log.warning("ADD user=%s cell=%s by %s", body.name, body.cell or "auto", p.email)
+            placed = runner.run_ok("add", arg, timeout=180).strip()
+        if placed:
+            # пока vampn применял строку, синхронизация могла уже завести пользователя в базе сама: тогда вторую запись не делаем
+            existing = store.get_user(body.name)
+            if existing and existing["active"]:
+                return {"id": existing["id"], "note": placed, "placed": True}
         if existing:
             store.restore_user(body.name, email)
             store.add_event(existing["id"], "restored", existing["email"], email, "app")
@@ -642,7 +685,8 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         else:
             uid = store.create_user(body.name, email, body.role)
             store.add_event(uid, "created", None, email, "app")
-        return {"id": uid, "note": "ключ придёт на почту в течение минуты после синхронизации со списком vampn"}
+        note = placed or "ключ придёт на почту в течение минуты после синхронизации со списком vampn"
+        return {"id": uid, "note": note, "placed": bool(placed)}
 
     @app.patch("/v1/admin/users/{name}")
     def admin_patch(name: str, body: UserPatch, p: Principal = Depends(admin)):
