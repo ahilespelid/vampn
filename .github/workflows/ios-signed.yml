@@ -1,0 +1,175 @@
+name: iOS signed
+
+# Подписанный .ipa для установки на свои устройства (нужен платный Apple Developer Program:
+# расширение Network Extension не подписывается личным бесплатным аккаунтом).
+# Запускается вручную: Actions -> iOS signed -> Run workflow.
+#
+# Секреты репозитория (Settings -> Secrets and variables -> Actions):
+#   IOS_CERT_P12_BASE64      сертификат подписи (Apple Development или Apple Distribution) в .p12, в base64
+#   IOS_CERT_PASSWORD        пароль от .p12
+#   IOS_PROFILE_APP_BASE64   provisioning profile для com.vampn, в base64
+#   IOS_PROFILE_EXT_BASE64   provisioning profile для com.vampn.network-extension, в base64
+#   IOS_TEAM_ID              Team ID (10 символов)
+# Оба профиля должны содержать capability Network Extensions (Packet Tunnel).
+
+on:
+  workflow_dispatch:
+    inputs:
+      method:
+        description: Способ распространения
+        type: choice
+        default: development
+        options:
+          - development
+          - ad-hoc
+          - app-store-connect
+
+concurrency:
+  group: ios-signed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Signed IPA (${{ inputs.method }})
+    runs-on: macos-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check secrets
+        env:
+          P12: ${{ secrets.IOS_CERT_P12_BASE64 }}
+          PROFILE_APP: ${{ secrets.IOS_PROFILE_APP_BASE64 }}
+          PROFILE_EXT: ${{ secrets.IOS_PROFILE_EXT_BASE64 }}
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          for name in P12 PROFILE_APP PROFILE_EXT TEAM; do
+            if [ -z "${!name}" ]; then echo "::error::не задан секрет для $name (см. комментарий в начале ios-signed.yml)"; exit 1; fi
+          done
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Install Ruby gems
+        run: |
+          bundle config set --local path vendor/bundle
+          bundle install
+
+      - name: Install CocoaPods
+        run: bundle exec pod install
+        working-directory: mobile/ios
+
+      - name: Import certificate and profiles
+        env:
+          P12: ${{ secrets.IOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          PROFILE_APP: ${{ secrets.IOS_PROFILE_APP_BASE64 }}
+          PROFILE_EXT: ${{ secrets.IOS_PROFILE_EXT_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN" login.keychain-db
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          for var in PROFILE_APP PROFILE_EXT; do
+            echo "${!var}" | base64 --decode > "$RUNNER_TEMP/$var.mobileprovision"
+            security cms -D -i "$RUNNER_TEMP/$var.mobileprovision" > "$RUNNER_TEMP/$var.plist"
+            UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/$var.plist")"
+            NAME="$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/$var.plist")"
+            cp "$RUNNER_TEMP/$var.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+            echo "${var}_NAME=$NAME" >> "$GITHUB_ENV"
+            echo "профиль $var: $NAME ($UUID)"
+          done
+          SIGN_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
+          echo "SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
+          echo "сертификат: $SIGN_IDENTITY"
+
+      - name: Archive
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+          mkdir -p ios/build
+          xcodebuild archive \
+            -workspace ios/vampn.xcworkspace \
+            -scheme vampn \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath ios/build/vampn.xcarchive \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM" \
+            CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
+            | tee ios/build/archive.log
+
+      - name: Export IPA
+        env:
+          TEAM: ${{ secrets.IOS_TEAM_ID }}
+          METHOD: ${{ inputs.method }}
+        run: |
+          set -euo pipefail
+          cat > ios/build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>${METHOD}</string>
+            <key>teamID</key><string>${TEAM}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>${SIGN_IDENTITY}</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.vampn</key><string>${PROFILE_APP_NAME}</string>
+              <key>com.vampn.network-extension</key><string>${PROFILE_EXT_NAME}</string>
+            </dict>
+            <key>compileBitcode</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath ios/build/vampn.xcarchive \
+            -exportPath ios/build/export \
+            -exportOptionsPlist ios/build/ExportOptions.plist \
+            | tee ios/build/export.log
+          ls -lh ios/build/export
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: vampn-ipa-signed
+          path: mobile/ios/build/export/*.ipa
+          if-no-files-found: error
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-signed-logs
+          path: |
+            mobile/ios/build/archive.log
+            mobile/ios/build/export.log
+          if-no-files-found: ignore

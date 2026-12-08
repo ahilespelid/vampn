@@ -7,6 +7,39 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0C80B921A6F3F58F76C31292 /* libPods-vampn.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-vampn.a */; };
+		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
+		146C7F23AA698A7075CF9C2E /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EEAD55B34D0D74E64DE6FE92 /* NetworkExtension.framework */; };
+		19D04877D0CFCE19C809B353 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D79299C9EA202649FCD029C /* Foundation.framework */; };
+		1E2E545261B2BAC699CAA40C /* PeerConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F66D44F1125A85D399129FCB /* PeerConfiguration.swift */; };
+		328B39EDECE494FB281D88E8 /* NETunnelProviderProtocol+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9434CB8566CC5F92A829E403 /* NETunnelProviderProtocol+Extension.swift */; };
+		33B3FC3EE5BB92A2F2F78CC0 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF86318890E56C385FDA66EA /* Keychain.swift */; };
+		37A7C4D703C43825C0C08751 /* ringlogger.c in Sources */ = {isa = PBXBuildFile; fileRef = 059F012F244299045455ED23 /* ringlogger.c */; };
+		39CF6F132CAEF14D23269B2A /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 411A07B82149E53E80237002 /* PacketTunnelProvider.swift */; };
+		3B1AC9973076E85B7316B3AF /* ErrorNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = C730407B5CBEF12DF2290A87 /* ErrorNotifier.swift */; };
+		41472CE0346AC73A8413F2B8 /* VampnTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D6FE9A261744D596E4BE8D58 /* VampnTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		456B8380A1ADCD24576D4446 /* HandshakeFreshnessEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DB8DCC2FC21A11EBEE8BFCB /* HandshakeFreshnessEvaluator.swift */; };
+		498B1077A9B071307FA63319 /* FileManager+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B234D9F9BEF609B6D8578B /* FileManager+Extension.swift */; };
+		4BD79397268FD48A822926BF /* PacketTunnelSettingsGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D2C030896405DD4874B5C4 /* PacketTunnelSettingsGenerator.swift */; };
+		4CD889E70B6D5DEE05B19B8C /* IPAddress+AddrInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF2EBADAF9AB64010A260284 /* IPAddress+AddrInfo.swift */; };
+		52DF035D78DACC2EC9661B78 /* WireGuardAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F79F846C1FCB6007816EEA2 /* WireGuardAdapter.swift */; };
+		70601EB6D6BCDDB35143611A /* PrivateKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = DECC946B131450BA85881CD4 /* PrivateKey.swift */; };
+		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
+		761780EF2CA45674006654EF /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EE2CA45674006654EF /* SceneDelegate.swift */; };
+		78A743B6C40B8B0CA9FB8A20 /* NativeVampnTunnel.mm in Sources */ = {isa = PBXBuildFile; fileRef = 35C974917E758459E9088932 /* NativeVampnTunnel.mm */; };
+		80C26AF6FDEC349155459CF4 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2997E4EB5FC4C91237161A8 /* Logger.swift */; };
+		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		A11CE0032CA4567400665403 /* NativeVampnSsh.mm in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0022CA4567400665402 /* NativeVampnSsh.mm */; };
+		A382CCB8E95A344366A8D681 /* DNSResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 171275B43F650543B1AA6628 /* DNSResolver.swift */; };
+		B366DEA8061EEC9AFD72FB11 /* String+ArrayConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3949E25775E99A943EC4BA6 /* String+ArrayConversion.swift */; };
+		BBBB8C4EF8C11857650CD37D /* Array+ConcurrentMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D18D9937E6EC87917FF58533 /* Array+ConcurrentMap.swift */; };
+		BEA0847E3B752CB85072BD86 /* TunnelConfiguration+WgQuickConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA61CC0C03431BC51D7CCE11 /* TunnelConfiguration+WgQuickConfig.swift */; };
+		C33D4A9A9F2D49590D49A97F /* InterfaceConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F31F63308CEEC76C989479A /* InterfaceConfiguration.swift */; };
+		C77537EBDB2AD64B0DDC586C /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EEAD55B34D0D74E64DE6FE92 /* NetworkExtension.framework */; };
+		E3263252C8BF3C4C8E855041 /* DNSServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 578C6D1088F6C18892175230 /* DNSServer.swift */; };
+		E6E1B8007DB1A3C7AB777C0A /* Endpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B964E6BEA619ED9E5334555 /* Endpoint.swift */; };
+		E8F7E4FBDF4929323F717BC8 /* IPAddressRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC4ED6B8492F496EFE1D6B9 /* IPAddressRange.swift */; };
+		F996B1C3A932689C4C68C9ED /* key.c in Sources */ = {isa = PBXBuildFile; fileRef = D90F74A585194CF2F2ACC7C5 /* key.c */; };
 		FA2010000000000000000000 /* IBMPlexSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1010000000000000000000 /* IBMPlexSans-Regular.ttf */; };
 		FA2020000000000000000000 /* IBMPlexSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1020000000000000000000 /* IBMPlexSans-SemiBold.ttf */; };
 		FA2030000000000000000000 /* IBMPlexSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1030000000000000000000 /* IBMPlexSans-Bold.ttf */; };
@@ -15,15 +48,88 @@
 		FA2060000000000000000000 /* IBMPlexMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */; };
 		FA2070000000000000000000 /* Doto-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1070000000000000000000 /* Doto-Bold.ttf */; };
 		FA2080000000000000000000 /* DotGothic16-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1080000000000000000000 /* DotGothic16-Regular.ttf */; };
-		A11CE0032CA4567400665403 /* NativeVampnSsh.mm in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0022CA4567400665402 /* NativeVampnSsh.mm */; };
-		0C80B921A6F3F58F76C31292 /* libPods-vampn.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-vampn.a */; };
-		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
-		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
-		761780EF2CA45674006654EF /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EE2CA45674006654EF /* SceneDelegate.swift */; };
-		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		FA4CEBE4A8781E148F658846 /* TunnelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849B330755E01D6AF10017CD /* TunnelConfiguration.swift */; };
+		FE749A29E6D159F9698E1CB2 /* x25519.c in Sources */ = {isa = PBXBuildFile; fileRef = CA0EE34EC47923DE4F5AB8CC /* x25519.c */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		43F04FD39C4F57BBD47DE917 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8DAC7C2AAE9AD9D6777B94B7;
+			remoteInfo = VampnTunnel;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C8D7BA7584FC01E8C40D32F9 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				41472CE0346AC73A8413F2B8 /* VampnTunnel.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		03C38C094D02D81E06E85AA6 /* wireguard.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = wireguard.h; sourceTree = "<group>"; };
+		059F012F244299045455ED23 /* ringlogger.c */ = {isa = PBXFileReference; includeInIndex = 1; path = ringlogger.c; sourceTree = "<group>"; };
+		0DB8DCC2FC21A11EBEE8BFCB /* HandshakeFreshnessEvaluator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandshakeFreshnessEvaluator.swift; sourceTree = "<group>"; };
+		0F31F63308CEEC76C989479A /* InterfaceConfiguration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InterfaceConfiguration.swift; sourceTree = "<group>"; };
+		13B07F961A680F5B00A75B9A /* vampn.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = vampn.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = vampn/Images.xcassets; sourceTree = "<group>"; };
+		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = vampn/Info.plist; sourceTree = "<group>"; };
+		13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PrivacyInfo.xcprivacy; path = vampn/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		171275B43F650543B1AA6628 /* DNSResolver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DNSResolver.swift; sourceTree = "<group>"; };
+		194E3BF40D6D87D8BBA42518 /* module.modulemap */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.module; path = module.modulemap; sourceTree = "<group>"; };
+		35C974917E758459E9088932 /* NativeVampnTunnel.mm */ = {isa = PBXFileReference; includeInIndex = 1; name = NativeVampnTunnel.mm; path = vampn/NativeVampnTunnel.mm; sourceTree = "<group>"; };
+		3B4392A12AC88292D35C810B /* Pods-vampn.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-vampn.debug.xcconfig"; path = "Target Support Files/Pods-vampn/Pods-vampn.debug.xcconfig"; sourceTree = "<group>"; };
+		411A07B82149E53E80237002 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		4B964E6BEA619ED9E5334555 /* Endpoint.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Endpoint.swift; sourceTree = "<group>"; };
+		50D0C70EB74D1485CFC7CC4C /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5709B34CF0A7D63546082F79 /* Pods-vampn.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-vampn.release.xcconfig"; path = "Target Support Files/Pods-vampn/Pods-vampn.release.xcconfig"; sourceTree = "<group>"; };
+		578C6D1088F6C18892175230 /* DNSServer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DNSServer.swift; sourceTree = "<group>"; };
+		596780F20707A7EFC3154F35 /* vampn.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = vampn.entitlements; path = vampn/vampn.entitlements; sourceTree = "<group>"; };
+		5DCACB8F33CDC322A6C60F78 /* libPods-vampn.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-vampn.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		6032AD64571874B771E2F526 /* x25519.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = x25519.h; sourceTree = "<group>"; };
+		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = vampn/AppDelegate.swift; sourceTree = "<group>"; };
+		761780EE2CA45674006654EF /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = vampn/SceneDelegate.swift; sourceTree = "<group>"; };
+		76C369698D20B9146D5C6C37 /* ringlogger.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = ringlogger.h; sourceTree = "<group>"; };
+		7BDBC89CAB26B75823367AA6 /* key.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = key.h; sourceTree = "<group>"; };
+		7F79F846C1FCB6007816EEA2 /* WireGuardAdapter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WireGuardAdapter.swift; sourceTree = "<group>"; };
+		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = vampn/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		849B330755E01D6AF10017CD /* TunnelConfiguration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TunnelConfiguration.swift; sourceTree = "<group>"; };
+		9434CB8566CC5F92A829E403 /* NETunnelProviderProtocol+Extension.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "NETunnelProviderProtocol+Extension.swift"; sourceTree = "<group>"; };
+		9D79299C9EA202649FCD029C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS14.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		A0B234D9F9BEF609B6D8578B /* FileManager+Extension.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "FileManager+Extension.swift"; sourceTree = "<group>"; };
+		A11CE0012CA4567400665401 /* NativeVampnSsh.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NativeVampnSsh.h; path = vampn/NativeVampnSsh.h; sourceTree = "<group>"; };
+		A11CE0022CA4567400665402 /* NativeVampnSsh.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = NativeVampnSsh.mm; path = vampn/NativeVampnSsh.mm; sourceTree = "<group>"; };
+		B60852AFB2D7B20C7B81AEED /* WireGuardKitC.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = WireGuardKitC.h; sourceTree = "<group>"; };
+		BA6005F4460B416F3A77BBC0 /* VampnTunnel-Bridging-Header.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "VampnTunnel-Bridging-Header.h"; sourceTree = "<group>"; };
+		BBA40602D697A12EC3D94A88 /* NativeVampnTunnel.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = NativeVampnTunnel.h; path = vampn/NativeVampnTunnel.h; sourceTree = "<group>"; };
+		BDABA5494445864AD2EC1D97 /* LICENSE-amneziawg-apple.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "LICENSE-amneziawg-apple.txt"; sourceTree = "<group>"; };
+		BF86318890E56C385FDA66EA /* Keychain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		C0106E8788B87C55851F4CD5 /* VampnTunnel.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = VampnTunnel.entitlements; sourceTree = "<group>"; };
+		C730407B5CBEF12DF2290A87 /* ErrorNotifier.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ErrorNotifier.swift; sourceTree = "<group>"; };
+		CA0EE34EC47923DE4F5AB8CC /* x25519.c */ = {isa = PBXFileReference; includeInIndex = 1; path = x25519.c; sourceTree = "<group>"; };
+		D18D9937E6EC87917FF58533 /* Array+ConcurrentMap.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "Array+ConcurrentMap.swift"; sourceTree = "<group>"; };
+		D2997E4EB5FC4C91237161A8 /* Logger.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
+		D6FE9A261744D596E4BE8D58 /* VampnTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VampnTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D90F74A585194CF2F2ACC7C5 /* key.c */ = {isa = PBXFileReference; includeInIndex = 1; path = key.c; sourceTree = "<group>"; };
+		DA61CC0C03431BC51D7CCE11 /* TunnelConfiguration+WgQuickConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "TunnelConfiguration+WgQuickConfig.swift"; sourceTree = "<group>"; };
+		DDC4ED6B8492F496EFE1D6B9 /* IPAddressRange.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IPAddressRange.swift; sourceTree = "<group>"; };
+		DECC946B131450BA85881CD4 /* PrivateKey.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PrivateKey.swift; sourceTree = "<group>"; };
+		E3949E25775E99A943EC4BA6 /* String+ArrayConversion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "String+ArrayConversion.swift"; sourceTree = "<group>"; };
+		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
+		EEAD55B34D0D74E64DE6FE92 /* NetworkExtension.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = NetworkExtension.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS14.0.sdk/System/Library/Frameworks/NetworkExtension.framework; sourceTree = DEVELOPER_DIR; };
+		EF2EBADAF9AB64010A260284 /* IPAddress+AddrInfo.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "IPAddress+AddrInfo.swift"; sourceTree = "<group>"; };
+		F66D44F1125A85D399129FCB /* PeerConfiguration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PeerConfiguration.swift; sourceTree = "<group>"; };
+		F6D2C030896405DD4874B5C4 /* PacketTunnelSettingsGenerator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PacketTunnelSettingsGenerator.swift; sourceTree = "<group>"; };
 		FA1010000000000000000000 /* IBMPlexSans-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexSans-Regular.ttf"; path = "vampn/Fonts/IBMPlexSans-Regular.ttf"; sourceTree = "<group>"; };
 		FA1020000000000000000000 /* IBMPlexSans-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexSans-SemiBold.ttf"; path = "vampn/Fonts/IBMPlexSans-SemiBold.ttf"; sourceTree = "<group>"; };
 		FA1030000000000000000000 /* IBMPlexSans-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexSans-Bold.ttf"; path = "vampn/Fonts/IBMPlexSans-Bold.ttf"; sourceTree = "<group>"; };
@@ -32,19 +138,6 @@
 		FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexMono-Bold.ttf"; path = "vampn/Fonts/IBMPlexMono-Bold.ttf"; sourceTree = "<group>"; };
 		FA1070000000000000000000 /* Doto-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Doto-Bold.ttf"; path = "vampn/Fonts/Doto-Bold.ttf"; sourceTree = "<group>"; };
 		FA1080000000000000000000 /* DotGothic16-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "DotGothic16-Regular.ttf"; path = "vampn/Fonts/DotGothic16-Regular.ttf"; sourceTree = "<group>"; };
-		A11CE0012CA4567400665401 /* NativeVampnSsh.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NativeVampnSsh.h; path = vampn/NativeVampnSsh.h; sourceTree = "<group>"; };
-		A11CE0022CA4567400665402 /* NativeVampnSsh.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = NativeVampnSsh.mm; path = vampn/NativeVampnSsh.mm; sourceTree = "<group>"; };
-		13B07F961A680F5B00A75B9A /* vampn.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = vampn.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = vampn/Images.xcassets; sourceTree = "<group>"; };
-		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = vampn/Info.plist; sourceTree = "<group>"; };
-		13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PrivacyInfo.xcprivacy; path = vampn/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		3B4392A12AC88292D35C810B /* Pods-vampn.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-vampn.debug.xcconfig"; path = "Target Support Files/Pods-vampn/Pods-vampn.debug.xcconfig"; sourceTree = "<group>"; };
-		5709B34CF0A7D63546082F79 /* Pods-vampn.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-vampn.release.xcconfig"; path = "Target Support Files/Pods-vampn/Pods-vampn.release.xcconfig"; sourceTree = "<group>"; };
-		5DCACB8F33CDC322A6C60F78 /* libPods-vampn.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-vampn.a"; sourceTree = BUILT_PRODUCTS_DIR; };
-		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = vampn/AppDelegate.swift; sourceTree = "<group>"; };
-		761780EE2CA45674006654EF /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = vampn/SceneDelegate.swift; sourceTree = "<group>"; };
-		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = vampn/LaunchScreen.storyboard; sourceTree = "<group>"; };
-		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -53,27 +146,22 @@
 			buildActionMask = 2147483647;
 			files = (
 				0C80B921A6F3F58F76C31292 /* libPods-vampn.a in Frameworks */,
+				C77537EBDB2AD64B0DDC586C /* NetworkExtension.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E7F222022CAEAAC72A9B5129 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				19D04877D0CFCE19C809B353 /* Foundation.framework in Frameworks */,
+				146C7F23AA698A7075CF9C2E /* NetworkExtension.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		FA3010000000000000000000 /* Fonts */ = {
-			isa = PBXGroup;
-			children = (
-				FA1010000000000000000000 /* IBMPlexSans-Regular.ttf */,
-				FA1020000000000000000000 /* IBMPlexSans-SemiBold.ttf */,
-				FA1030000000000000000000 /* IBMPlexSans-Bold.ttf */,
-				FA1040000000000000000000 /* IBMPlexMono-Regular.ttf */,
-				FA1050000000000000000000 /* IBMPlexMono-SemiBold.ttf */,
-				FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */,
-				FA1070000000000000000000 /* Doto-Bold.ttf */,
-				FA1080000000000000000000 /* DotGothic16-Regular.ttf */,
-			);
-			name = Fonts;
-			sourceTree = "<group>";
-		};
 		13B07FAE1A68108700A75B9A /* vampn */ = {
 			isa = PBXGroup;
 			children = (
@@ -86,8 +174,37 @@
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
 				FA3010000000000000000000 /* Fonts */,
+				BBA40602D697A12EC3D94A88 /* NativeVampnTunnel.h */,
+				35C974917E758459E9088932 /* NativeVampnTunnel.mm */,
+				596780F20707A7EFC3154F35 /* vampn.entitlements */,
 			);
 			name = vampn;
+			sourceTree = "<group>";
+		};
+		1A41FD51578B70EAD91EDAC6 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				A0B234D9F9BEF609B6D8578B /* FileManager+Extension.swift */,
+				BF86318890E56C385FDA66EA /* Keychain.swift */,
+				706CF0D5F829527388196AE7 /* Logging */,
+				4C0B8CA4B9A6A795E021ED3A /* Model */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		256F70E04FCA5363F3339D14 /* WireGuardKitC */ = {
+			isa = PBXGroup;
+			children = (
+				B60852AFB2D7B20C7B81AEED /* WireGuardKitC.h */,
+				D90F74A585194CF2F2ACC7C5 /* key.c */,
+				7BDBC89CAB26B75823367AA6 /* key.h */,
+				194E3BF40D6D87D8BBA42518 /* module.modulemap */,
+				CA0EE34EC47923DE4F5AB8CC /* x25519.c */,
+				6032AD64571874B771E2F526 /* x25519.h */,
+			);
+			name = WireGuardKitC;
+			path = WireGuardKitC;
 			sourceTree = "<group>";
 		};
 		2D16E6871FA4F8E400B85C8A /* Frameworks */ = {
@@ -95,8 +212,67 @@
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
 				5DCACB8F33CDC322A6C60F78 /* libPods-vampn.a */,
+				FE4A3DE2DFEAA6B26F728F24 /* iOS */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		49C15DD4E272C272095CCC29 /* WireGuardKit */ = {
+			isa = PBXGroup;
+			children = (
+				D18D9937E6EC87917FF58533 /* Array+ConcurrentMap.swift */,
+				171275B43F650543B1AA6628 /* DNSResolver.swift */,
+				578C6D1088F6C18892175230 /* DNSServer.swift */,
+				4B964E6BEA619ED9E5334555 /* Endpoint.swift */,
+				0DB8DCC2FC21A11EBEE8BFCB /* HandshakeFreshnessEvaluator.swift */,
+				EF2EBADAF9AB64010A260284 /* IPAddress+AddrInfo.swift */,
+				DDC4ED6B8492F496EFE1D6B9 /* IPAddressRange.swift */,
+				0F31F63308CEEC76C989479A /* InterfaceConfiguration.swift */,
+				F6D2C030896405DD4874B5C4 /* PacketTunnelSettingsGenerator.swift */,
+				F66D44F1125A85D399129FCB /* PeerConfiguration.swift */,
+				DECC946B131450BA85881CD4 /* PrivateKey.swift */,
+				849B330755E01D6AF10017CD /* TunnelConfiguration.swift */,
+				7F79F846C1FCB6007816EEA2 /* WireGuardAdapter.swift */,
+			);
+			name = WireGuardKit;
+			path = WireGuardKit;
+			sourceTree = "<group>";
+		};
+		4C0B8CA4B9A6A795E021ED3A /* Model */ = {
+			isa = PBXGroup;
+			children = (
+				9434CB8566CC5F92A829E403 /* NETunnelProviderProtocol+Extension.swift */,
+				E3949E25775E99A943EC4BA6 /* String+ArrayConversion.swift */,
+				DA61CC0C03431BC51D7CCE11 /* TunnelConfiguration+WgQuickConfig.swift */,
+			);
+			name = Model;
+			path = Model;
+			sourceTree = "<group>";
+		};
+		5A3BCEFE440966971527CDB2 /* VampnTunnel */ = {
+			isa = PBXGroup;
+			children = (
+				C730407B5CBEF12DF2290A87 /* ErrorNotifier.swift */,
+				50D0C70EB74D1485CFC7CC4C /* Info.plist */,
+				411A07B82149E53E80237002 /* PacketTunnelProvider.swift */,
+				BA6005F4460B416F3A77BBC0 /* VampnTunnel-Bridging-Header.h */,
+				C0106E8788B87C55851F4CD5 /* VampnTunnel.entitlements */,
+				845D583EF028C3AFB42F370F /* Vendor */,
+				E2A4C6245B7F5963F5500362 /* WireGuardKitGo-wireguard.h */,
+			);
+			name = VampnTunnel;
+			path = VampnTunnel;
+			sourceTree = "<group>";
+		};
+		706CF0D5F829527388196AE7 /* Logging */ = {
+			isa = PBXGroup;
+			children = (
+				D2997E4EB5FC4C91237161A8 /* Logger.swift */,
+				059F012F244299045455ED23 /* ringlogger.c */,
+				76C369698D20B9146D5C6C37 /* ringlogger.h */,
+			);
+			name = Logging;
+			path = Logging;
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -114,6 +290,7 @@
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				BBD78D7AC51CEA395F1C20DB /* Pods */,
+				5A3BCEFE440966971527CDB2 /* VampnTunnel */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -124,8 +301,21 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* vampn.app */,
+				D6FE9A261744D596E4BE8D58 /* VampnTunnel.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		845D583EF028C3AFB42F370F /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				BDABA5494445864AD2EC1D97 /* LICENSE-amneziawg-apple.txt */,
+				1A41FD51578B70EAD91EDAC6 /* Shared */,
+				49C15DD4E272C272095CCC29 /* WireGuardKit */,
+				256F70E04FCA5363F3339D14 /* WireGuardKitC */,
+			);
+			name = Vendor;
+			path = Vendor;
 			sourceTree = "<group>";
 		};
 		BBD78D7AC51CEA395F1C20DB /* Pods */ = {
@@ -135,6 +325,39 @@
 				5709B34CF0A7D63546082F79 /* Pods-vampn.release.xcconfig */,
 			);
 			path = Pods;
+			sourceTree = "<group>";
+		};
+		E2A4C6245B7F5963F5500362 /* WireGuardKitGo-wireguard.h */ = {
+			isa = PBXGroup;
+			children = (
+				03C38C094D02D81E06E85AA6 /* wireguard.h */,
+			);
+			name = "WireGuardKitGo-wireguard.h";
+			path = Vendor/WireGuardKitGo;
+			sourceTree = "<group>";
+		};
+		FA3010000000000000000000 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				FA1010000000000000000000 /* IBMPlexSans-Regular.ttf */,
+				FA1020000000000000000000 /* IBMPlexSans-SemiBold.ttf */,
+				FA1030000000000000000000 /* IBMPlexSans-Bold.ttf */,
+				FA1040000000000000000000 /* IBMPlexMono-Regular.ttf */,
+				FA1050000000000000000000 /* IBMPlexMono-SemiBold.ttf */,
+				FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */,
+				FA1070000000000000000000 /* Doto-Bold.ttf */,
+				FA1080000000000000000000 /* DotGothic16-Regular.ttf */,
+			);
+			name = Fonts;
+			sourceTree = "<group>";
+		};
+		FE4A3DE2DFEAA6B26F728F24 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				EEAD55B34D0D74E64DE6FE92 /* NetworkExtension.framework */,
+				9D79299C9EA202649FCD029C /* Foundation.framework */,
+			);
+			name = iOS;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -148,6 +371,7 @@
 				13B07F871A680F5B00A75B9A /* Sources */,
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
+				C8D7BA7584FC01E8C40D32F9 /* Embed Foundation Extensions */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				00EEFC60759A1932668264C0 /* [CP] Embed Pods Frameworks */,
 				E235C05ADACE081382539298 /* [CP] Copy Pods Resources */,
@@ -155,11 +379,30 @@
 			buildRules = (
 			);
 			dependencies = (
+				3CBACDDA76E583C458C65FF3 /* PBXTargetDependency */,
 			);
 			name = vampn;
 			productName = vampn;
 			productReference = 13B07F961A680F5B00A75B9A /* vampn.app */;
 			productType = "com.apple.product-type.application";
+		};
+		8DAC7C2AAE9AD9D6777B94B7 /* VampnTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 236BF5464B7E4C28131141EE /* Build configuration list for PBXNativeTarget "VampnTunnel" */;
+			buildPhases = (
+				2268A54677093C4603E122F3 /* Build AmneziaWG Go bridge */,
+				21D0B991DC4F4B2989505B8E /* Sources */,
+				E7F222022CAEAAC72A9B5129 /* Frameworks */,
+				17697C369390F9596AFBCCFB /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VampnTunnel;
+			productName = VampnTunnel;
+			productReference = D6FE9A261744D596E4BE8D58 /* VampnTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -188,6 +431,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* vampn */,
+				8DAC7C2AAE9AD9D6777B94B7 /* VampnTunnel */,
 			);
 		};
 /* End PBXProject section */
@@ -207,6 +451,13 @@
 				FA2060000000000000000000 /* IBMPlexMono-Bold.ttf in Resources */,
 				FA2070000000000000000000 /* Doto-Bold.ttf in Resources */,
 				FA2080000000000000000000 /* DotGothic16-Regular.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		17697C369390F9596AFBCCFB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -245,6 +496,25 @@
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-vampn/Pods-vampn-frameworks.sh\"\n";
 			showEnvVarsInLog = 0;
+		};
+		2268A54677093C4603E122F3 /* Build AmneziaWG Go bridge */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build AmneziaWG Go bridge";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(CONFIGURATION_BUILD_DIR)/libwg-go.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\nif [ \"${PLATFORM_NAME}\" != \"iphoneos\" ]; then\n  echo \"error: расширение VampnTunnel собирается только для устройства (iphoneos), сейчас ${PLATFORM_NAME}. Туннель в симуляторе не работает.\" >&2\n  exit 1\nfi\nexport PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin:/usr/local/go/bin\"\ncommand -v go >/dev/null || { echo \"error: не найден Go (нужна версия из Vendor/WireGuardKitGo/go.mod): brew install go\" >&2; exit 1; }\ncd \"${SRCROOT}/VampnTunnel/Vendor/WireGuardKitGo\"\nmake build\n";
 		};
 		C38B50BA6285516D6DCD4F65 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -295,10 +565,51 @@
 				A11CE0032CA4567400665403 /* NativeVampnSsh.mm in Sources */,
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
 				761780EF2CA45674006654EF /* SceneDelegate.swift in Sources */,
+				78A743B6C40B8B0CA9FB8A20 /* NativeVampnTunnel.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		21D0B991DC4F4B2989505B8E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3B1AC9973076E85B7316B3AF /* ErrorNotifier.swift in Sources */,
+				39CF6F132CAEF14D23269B2A /* PacketTunnelProvider.swift in Sources */,
+				498B1077A9B071307FA63319 /* FileManager+Extension.swift in Sources */,
+				33B3FC3EE5BB92A2F2F78CC0 /* Keychain.swift in Sources */,
+				80C26AF6FDEC349155459CF4 /* Logger.swift in Sources */,
+				37A7C4D703C43825C0C08751 /* ringlogger.c in Sources */,
+				328B39EDECE494FB281D88E8 /* NETunnelProviderProtocol+Extension.swift in Sources */,
+				B366DEA8061EEC9AFD72FB11 /* String+ArrayConversion.swift in Sources */,
+				BEA0847E3B752CB85072BD86 /* TunnelConfiguration+WgQuickConfig.swift in Sources */,
+				BBBB8C4EF8C11857650CD37D /* Array+ConcurrentMap.swift in Sources */,
+				A382CCB8E95A344366A8D681 /* DNSResolver.swift in Sources */,
+				E3263252C8BF3C4C8E855041 /* DNSServer.swift in Sources */,
+				E6E1B8007DB1A3C7AB777C0A /* Endpoint.swift in Sources */,
+				456B8380A1ADCD24576D4446 /* HandshakeFreshnessEvaluator.swift in Sources */,
+				4CD889E70B6D5DEE05B19B8C /* IPAddress+AddrInfo.swift in Sources */,
+				E8F7E4FBDF4929323F717BC8 /* IPAddressRange.swift in Sources */,
+				C33D4A9A9F2D49590D49A97F /* InterfaceConfiguration.swift in Sources */,
+				4BD79397268FD48A822926BF /* PacketTunnelSettingsGenerator.swift in Sources */,
+				1E2E545261B2BAC699CAA40C /* PeerConfiguration.swift in Sources */,
+				70601EB6D6BCDDB35143611A /* PrivateKey.swift in Sources */,
+				FA4CEBE4A8781E148F658846 /* TunnelConfiguration.swift in Sources */,
+				52DF035D78DACC2EC9661B78 /* WireGuardAdapter.swift in Sources */,
+				F996B1C3A932689C4C68C9ED /* key.c in Sources */,
+				FE749A29E6D159F9698E1CB2 /* x25519.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3CBACDDA76E583C458C65FF3 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = VampnTunnel;
+			target = 8DAC7C2AAE9AD9D6777B94B7 /* VampnTunnel */;
+			targetProxy = 43F04FD39C4F57BBD47DE917 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
@@ -307,6 +618,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = vampn/vampn.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = vampn/Info.plist;
@@ -321,7 +633,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.vampn";
+				PRODUCT_BUNDLE_IDENTIFIER = com.vampn;
 				PRODUCT_NAME = vampn;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -337,6 +649,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = vampn/vampn.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = vampn/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
@@ -350,12 +663,50 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.vampn";
+				PRODUCT_BUNDLE_IDENTIFIER = com.vampn;
 				PRODUCT_NAME = vampn;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		3C4DED002135B09D90B93A83 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = VampnTunnel/VampnTunnel.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_BITCODE = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = VampnTunnel/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(CONFIGURATION_BUILD_DIR)",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lwg-go",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.vampn.network-extension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "VampnTunnel/VampnTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
@@ -498,6 +849,43 @@
 			};
 			name = Release;
 		};
+		CADA6EFB972AFAB2ED50D3D5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = VampnTunnel/VampnTunnel.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_BITCODE = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = VampnTunnel/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(CONFIGURATION_BUILD_DIR)",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lwg-go",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.vampn.network-extension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "VampnTunnel/VampnTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -506,6 +894,15 @@
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
 				13B07F951A680F5B00A75B9A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		236BF5464B7E4C28131141EE /* Build configuration list for PBXNativeTarget "VampnTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3C4DED002135B09D90B93A83 /* Release */,
+				CADA6EFB972AFAB2ED50D3D5 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

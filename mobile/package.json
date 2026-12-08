@@ -53,7 +53,8 @@
     },
     "ios": {
       "modulesProvider": {
-        "NativeVampnSsh": "NativeVampnSsh"
+        "NativeVampnSsh": "NativeVampnSsh",
+        "NativeVampnTunnel": "NativeVampnTunnel"
       }
     }
   }

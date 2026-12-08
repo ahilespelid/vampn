@@ -30,6 +30,13 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Setup Go (мост AmneziaWG для расширения VampnTunnel)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+
       - name: Install Ruby gems
         run: |
           bundle config set --local path vendor/bundle

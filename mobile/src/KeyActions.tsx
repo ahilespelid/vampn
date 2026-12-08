@@ -6,6 +6,7 @@ import {describeError} from './format';
 import {QrCode} from './QrCode';
 import {tryQrMatrix} from './qr';
 import {useTheme} from './theme';
+import {TunnelBlock} from './TunnelBlock';
 import {Body, Btn, Card, Label, Notice, Sheet} from './ui';
 
 type Props = {
@@ -103,6 +104,8 @@ export function KeyActions({name, notificationId, onChanged, only}: Props) {
         </Card>
         <Btn title="поделиться ключом" onPress={() => Share.share({message: link}).catch(() => undefined)} />
         <Btn kind="ghost" title="открыть в VPN-клиенте" onPress={openInClient} />
+        {/* вторая версия: тот же ключ можно подключить прямо в этом приложении */}
+        <TunnelBlock name={name} conf={conf} />
         {conf ? (
           <View style={{gap: 10, marginTop: 6}}>
             <Label>QR-код</Label>
