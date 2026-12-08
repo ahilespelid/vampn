@@ -229,7 +229,7 @@ def test_allowed_commands(sub, arg, expected):
     ("rotate", "--evil"), ("rotate", "3"), ("rotate", "0"), ("rotate", "1 2"), ("rotate", "2 --force"), ("rotate", "--force 3"), ("rotate", "1; id"),
     ("use", ""), ("use", "3"), ("use", "0"), ("use", "--force"), ("use", "1 2"), ("use", "$(id)"),
     ("reboot", "soft"), ("emergency", ""), ("emergency", "maybe"),
-    ("mirror", ""), ("users", ""), ("sync", ""), ("bash", ""), ("", ""), ("mailtest", "a@b.ru"),
+    ("mirror", "x"), ("users", "x"), ("sync", "x"), ("bash", ""), ("", ""), ("mailtest", "a@b.ru"),
     ("resendall", "x"), ("mailstatus", "x"), ("keyconf", ""), ("keyconf", "a b"), ("keyconf", "$(id)"),
 ])
 def test_forbidden_commands(sub, arg):

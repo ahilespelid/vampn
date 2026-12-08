@@ -10,15 +10,15 @@
   `POST /v1/auth/verify {email, code, device?}` выдаёт токен сессии (30 дней). Код живёт 10 минут, 6 попыток, затем блокировка почты на час.
   Не более 3 кодов в час на почту (в том числе на неизвестную, чтобы нельзя было узнать, есть ли почта). Отдельный лимит по IP.
 - **Почта = учётки.** Под одной почтой может быть несколько имён (`mio`, `andrey`): после входа доступны ключи всех активных имён с этой почтой.
-- **Роли.** `admin` (суперадмин): список и добавление пользователей, `rotate --force`, выбор кабинета Timeweb (`rotate` на выбранном кабинете, `use`),
+- **Роли.** `admin` (суперадмин): список и добавление пользователей, `rotate --force`, выбор кабинета (`rotate` на выбранном кабинете, `use`), управление ячейками, переносом и спасением пользователей, усыновлением серверов (см. таблицу ниже),
   `emergency on/off`, история всех ключей. `user`: статус, `rotate` на активном кабинете, `reboot`, свои ключи и уведомления.
 - **Ключи.** Новый ключ рассылает сам `vampn` на почту. При отправке каждого письма с ключом (смена IP, перевыпуск, новый пользователь,
   повтор) `vampn` сам записывает выдачу (`keys`) и уведомление (`notifications`: почта, push, доставлено, прочитано) в базу, см. `../vampn/README.md`.
   Перевыпуск из приложения (`POST /keys/{name}/reissue`) не создаёт второе: если уведомление уже есть (не старше 2 минут), берётся оно, и для него отправляется push.
   Сама ссылка `vpn://` в базе не хранится: приложение получает её запросом `POST /v1/keys/{name}/link`.
-- **Пользователи.** Источник правды для приложения: таблица `users`. Скрипт `vampn-users-sync` на homeserv раз в минуту синхронизирует её с
+- **Пользователи.** Источник правды для приложения: таблица `users`. Команда `vampn users sync --apply` на homeserv (запускает её таймер `vampn-users-sync.timer`) раз в минуту синхронизирует её с
   `/etc/vampn/users.conf` в обе стороны; отозванные не удаляются, а помечаются (`active=0`, `revoked_at`, история в `user_events`).
-- **Команды `vampn`.** Только фиксированный список (`commands.py`), имена проверяются регулярным выражением; на хосте дополнительно ограничивает sudoers.
+- **Команды `vampn`.** Только фиксированный список (`commands.py`), имена, номера ячеек, пороги в часах и IP проверяются строго; на хосте дополнительно ограничивает sudoers (для действий над одной ячейкой в нём же `Defaults:vampn env_keep += "VAMPN_CELL"`). `--force` у `celldel`, `cellswap`, `rescue` API не передаёт никогда.
 
 ## Эндпоинты (префикс `/v1`)
 
@@ -28,7 +28,7 @@
 | `POST /auth/logout`, `GET /me`, `POST /devices` | вошедшие | сессия, учётки, push-токен |
 | `GET /status`, `GET /server`, `GET /stats` | вошедшие | статус сторожа/сервера VPN, метрики |
 | `GET /stats/keys`, `GET /stats/keys/{name}` | свои ключи (admin все, в том числе удалённые) | статистика по ключам: МБ за сутки/неделю/месяц и всего, подключения, IP клиента и сервера, события; данные пишет `../metrics` |
-| `POST /control/rotate {force?, server?}`, `POST /control/reboot` | вошедшие (`force` и `server` только admin) | смена IP (`server`: 1 основной, 2 запасной кабинет Timeweb; без него активный), перезагрузка |
+| `POST /control/rotate {force?, server?}`, `POST /control/reboot` | вошедшие (`force` и `server` только admin) | смена IP (`server`: 1 основной, 2 запасной кабинет хостинга; без него активный), перезагрузка |
 | `POST /control/use {server}` | admin | перевести туннель на кабинет 1 или 2 (`vampn use`): IP не меняется, ключи не рассылаются |
 | `POST /control/emergency` | `status` всем, `on/off` admin | аварийный канал |
 | `GET /keys`, `POST /keys/{name}/link\|resend\|reissue` | свои (admin любые) | ключи и история; `link` отдаёт ключ-токен `vpn://` и `.conf` для QR |
@@ -37,9 +37,21 @@
 | `GET /notifications/stream` | вошедшие | живой поток уведомлений (SSE), см. ниже |
 | `GET /admin/users`, `GET /admin/events`, `POST /admin/users`, `PATCH /admin/users/{name}` | admin | пользователи и история |
 | `GET /admin/cells` | admin | ячейки (серверы): номер, имя, IP, пользователей/лимит, рукопожатие, состояние (`vampn cells`) |
-| `GET /admin/timeweb/accounts`, `POST /admin/timeweb/accounts {name, token}`, `POST /admin/timeweb/accounts/{name}/default`, `DELETE /admin/timeweb/accounts/{name}` | admin | кабинеты Timeweb. Токен уходит в `vampn account add` только через stdin (ни в argv, ни в журнал, ни в ответ), хранится на homeserv (`/etc/vampn/accounts`, права 600). `main` и `spare` удалить нельзя |
+| `GET /admin/hosting/accounts`, `POST /admin/hosting/accounts {name, token}`, `POST /admin/hosting/accounts/{name}/default`, `DELETE /admin/hosting/accounts/{name}` | admin | кабинеты хостинга (сейчас только Timeweb). Токен уходит в `vampn account add` только через stdin (ни в argv, ни в журнал, ни в ответ), хранится на homeserv (`/etc/vampn/accounts`, права 600). `main` и `spare` удалить нельзя |
 | `POST /admin/spawn {account?}`, `GET /admin/spawn` | admin | арендовать сервер `vampn_N` (Timeweb, Амстердам, самый дешёвый тариф, Debian) и развернуть ячейку; идёт в фоне, ход: `state` queued/running/done/failed/none, `detail`, `log`. **Тратит деньги**, ограничений по сумме нет (так решено) |
 | `POST /admin/cells/{n}/delete {confirm: true}` | admin | удалить ячейку n (2..30) и её сервер в Timeweb; пока в ячейке есть пользователи, vampn откажет |
+| `GET /admin/cells/{n}/status` | admin | `vampn status` для ячейки n (1..30): сервер ячейки, лимит новых IP, журнал. Для одной ячейки API запускает vampn с `VAMPN_CELL=n` (sudoers сохраняет её: `env_keep`) |
+| `POST /admin/cells/{n}/rotate {force?}`, `POST /admin/cells/{n}/reboot {hard?}` | admin | сменить IP / перезагрузить сервер ячейки n. Выбор кабинета основной/запасной (Zebra) есть только у ячейки 1: `POST /control/rotate {server}` |
+| `POST /admin/cells/{n}/users`, `.../mirror` | admin | применить список пользователей из `users.conf` на сервере ячейки / обновить на homeserv копию ключей. `n = 0` - во всех ячейках |
+| `POST /admin/cells/{n}/sync`, `.../resendall` | admin | сверить адрес туннеля с адресом сервера / повторно разослать ключи пользователям ячейки |
+| `POST /admin/cells/{n}/mailkey` | admin | `vampn mailkey n` (n = 2..30): ключ почты сервера ячейки (лечит `relay failed ... Permission denied`) |
+| `POST /admin/cells/{n}/swap/abort` | admin | `vampn cellswapabort n`: остановить идущую замену сервера и вернуть прежний |
+| `POST /admin/cells/{n}/resume` | admin | `vampn spawnresume n` (n = 2..30): продолжить развёртывание, если аренда упала, а сервер остался; в фоне, ход: `GET /admin/spawn` |
+| `GET /admin/cells/users` | admin | кто в какой ячейке (`vampn list`): имя, ячейка, IP, почта, последнее подключение; часть ячеек могла не ответить, строки из `users.conf` показаны всё равно |
+| `POST /admin/cells/move {names[], cell, confirm: true}` | admin | `vampn move ИМЕНА N`: перенести пользователей в ячейку N; им уйдут новые ключи, старые перестанут работать |
+| `POST /admin/cells/rescue {cell, hours?, dry?, confirm?}` | admin | `vampn rescue N`: отвалившихся из всех ячеек (нет рукопожатия дольше `hours`, по умолчанию 1 ч) перенести в ячейку N. **`dry` по умолчанию `true`**: только показывает, кого перенесли бы; по-настоящему - `dry: false` и `confirm: true` |
+| `POST /admin/cells/adopt {ip, rescue?, hours?, confirm: true}` | admin | `vampn adopt IP`: сервер, поднятый `vampn init`, становится ячейкой (в фоне, ход: `GET /admin/spawn`); только публичный IPv4; `rescue: false` - без переноса людей |
+| `POST /admin/deploy`, `GET /admin/snapshot` | admin | `vampn deploy`: свежий скрипт на аварийный и активный VPN-серверы; `vampn snapshot`: настройки VPN-сервера без ключей (только чтение) |
 
 Ошибки: JSON `{"error": "...", "message": "..."}`; блокировка: `429` и заголовок `Retry-After`.
 

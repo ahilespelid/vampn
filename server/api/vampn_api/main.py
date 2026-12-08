@@ -1,6 +1,6 @@
 import logging
 from datetime import timedelta
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -47,7 +47,7 @@ class UserPatch(BaseModel):
 
 class RotateBody(BaseModel):
     force: bool = False
-    server: Optional[int] = Field(default=None, ge=1, le=2)  # кабинет Timeweb: 1 основной, 2 запасной; без него - активный
+    server: Optional[int] = Field(default=None, ge=1, le=2)  # кабинет хостинга: 1 основной, 2 запасной; без него - активный
 
 
 class UseBody(BaseModel):
@@ -68,6 +68,42 @@ class SpawnBody(BaseModel):
 
 
 class CellDelBody(BaseModel):
+    confirm: bool = False
+
+
+class BotsBody(BaseModel):
+    cell: int
+
+
+class CellSwapBody(BaseModel):
+    confirm: bool = False
+
+
+class CellRotateBody(BaseModel):
+    force: bool = False
+
+
+class CellRebootBody(BaseModel):
+    hard: bool = False
+
+
+class MoveBody(BaseModel):
+    names: List[str] = Field(min_length=1, max_length=50)
+    cell: int = Field(ge=1, le=30)
+    confirm: bool = False
+
+
+class RescueBody(BaseModel):
+    cell: int = Field(ge=1, le=30)
+    hours: Optional[int] = Field(default=None, ge=1, le=720)
+    dry: bool = True      # по умолчанию только показать, кого перенесли бы
+    confirm: bool = False
+
+
+class AdoptBody(BaseModel):
+    ip: str = Field(max_length=15)
+    hours: Optional[int] = Field(default=None, ge=1, le=720)
+    rescue: bool = True   # вместе с усыновлением перенести в новую ячейку отвалившихся
     confirm: bool = False
 
 
@@ -387,35 +423,35 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     def admin_cells(_p: Principal = Depends(admin)):
         return {"cells": cells.parse_cells(runner.run_ok("cells"))}
 
-    @app.get("/v1/admin/timeweb/accounts")
+    @app.get("/v1/admin/hosting/accounts")
     def admin_accounts(_p: Principal = Depends(admin)):
         r = runner.run("account-list", timeout=90)  # на каждый кабинет - запрос баланса в Timeweb
         if r.code != 0:
             raise CommandFailed((r.err or r.out or "vampn вернул ошибку").strip()[:500])
         return {"accounts": cells.parse_accounts(r.out)}
 
-    @app.post("/v1/admin/timeweb/accounts")
+    @app.post("/v1/admin/hosting/accounts")
     def admin_account_add(body: AccountBody, p: Principal = Depends(admin)):
         name, token = body.name.strip(), body.token.strip()
         if not cells.ACCT_NAME.match(name) or name in cells.RESERVED:
             raise BadRequest("имя кабинета: латиница в нижнем регистре, цифры, _ и -, до 24 знаков; main и spare заняты")
         if not cells.TOKEN_RE.match(token):
             raise BadRequest("это не похоже на токен API Timeweb")
-        log.info("timeweb account add name=%s by %s", name, p.email)
+        log.info("hosting account add name=%s by %s", name, p.email)
         return {"ok": True, "text": runner.run_ok("account-add", name, stdin=token + "\n")}
 
-    @app.post("/v1/admin/timeweb/accounts/{name}/default")
+    @app.post("/v1/admin/hosting/accounts/{name}/default")
     def admin_account_default(name: str, p: Principal = Depends(admin)):
         if not cells.ACCT_NAME.match(name):
             raise BadRequest("плохое имя кабинета")
-        log.info("timeweb account default name=%s by %s", name, p.email)
+        log.info("hosting account default name=%s by %s", name, p.email)
         return {"ok": True, "text": runner.run_ok("account-default", name)}
 
-    @app.delete("/v1/admin/timeweb/accounts/{name}")
+    @app.delete("/v1/admin/hosting/accounts/{name}")
     def admin_account_del(name: str, p: Principal = Depends(admin)):
         if not cells.ACCT_NAME.match(name) or name in cells.RESERVED:
             raise BadRequest("основной и запасной кабинеты удалить нельзя")
-        log.info("timeweb account del name=%s by %s", name, p.email)
+        log.info("hosting account del name=%s by %s", name, p.email)
         return {"ok": True, "text": runner.run_ok("account-del", name)}
 
     @app.post("/v1/admin/spawn")
@@ -437,6 +473,142 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
             raise BadRequest("нужно подтверждение: ячейка и её сервер в Timeweb будут удалены")
         log.warning("CELL DELETE cell=%s by %s", n, p.email)
         return {"ok": True, "text": runner.run_ok("celldel", str(n))}
+
+    @app.post("/v1/admin/cells/{n}/swap")
+    def admin_cell_swap(n: int, body: CellSwapBody, p: Principal = Depends(admin)):
+        # новый платный сервер в той же ячейке; пользователям уйдут новые ключи; старый сервер удаляется после успеха (в фоне, ход - GET /v1/admin/spawn)
+        if not body.confirm:
+            raise BadRequest("нужно подтверждение: будет арендован новый сервер, пользователям ячейки уйдут новые ключи, старый сервер удалят")
+        log.warning("CELL SWAP (замена сервера) cell=%s by %s", n, p.email)
+        return {"ok": True, "text": runner.run_ok("cellswap", str(n))}
+
+    @app.get("/v1/admin/bots")
+    def admin_bots(_p: Principal = Depends(admin)):
+        return {"text": runner.run_ok("bots").strip()}
+
+    @app.post("/v1/admin/bots")
+    def admin_bots_set(body: BotsBody, p: Principal = Depends(admin)):
+        # боты (tg) переходят на выбранную ячейку; vampn проверяет связь и при неудаче возвращает прежний выход
+        log.warning("BOTS (выход Telegram) cell=%s by %s", body.cell, p.email)
+        return {"ok": True, "text": runner.run_ok("bots", str(body.cell)).strip()}
+
+    # ---------- суперадмин: действия над одной ячейкой и над пользователями всех ячеек ----------
+    def cell_no(n: int, lo: int = 1) -> int:
+        if not (lo <= n <= commands.CELL_MAX):
+            raise BadRequest("плохой номер ячейки")
+        return n
+
+    @app.get("/v1/admin/cells/users")
+    def admin_cells_users(_p: Principal = Depends(admin)):
+        # кто в какой ячейке (vampn list на homeserv опрашивает все ячейки)
+        r = runner.run("list", timeout=150)
+        users = cells.parse_users(r.out)
+        if r.code != 0 and not users:
+            raise CommandFailed((r.err or r.out or "vampn вернул ошибку").strip()[:500])
+        return {"users": users, "text": r.out}
+
+    @app.post("/v1/admin/cells/move")
+    def admin_cells_move(body: MoveBody, p: Principal = Depends(admin)):
+        if not body.confirm:
+            raise BadRequest("нужно подтверждение: пользователям уйдут новые ключи, старые перестанут работать")
+        if any(not security.valid_name(n) or n.startswith("-") for n in body.names):
+            raise BadRequest("плохое имя пользователя")  # до склейки в строку: «a b» иначе стало бы двумя именами
+        arg = " ".join(list(body.names) + [str(body.cell)])
+        commands.build_argv("move", arg)  # остальные проверки (повторы, число имён) - те же, что и перед запуском
+        log.warning("MOVE users=%s -> cell %s by %s", ",".join(body.names), body.cell, p.email)
+        return {"ok": True, "text": runner.run_ok("move", arg, timeout=300)}
+
+    @app.post("/v1/admin/cells/rescue")
+    def admin_cells_rescue(body: RescueBody, p: Principal = Depends(admin)):
+        if not body.dry and not body.confirm:
+            raise BadRequest("нужно подтверждение: отвалившимся пользователям уйдут новые ключи")
+        arg = " ".join(x for x in (str(body.cell), "--hours %d" % body.hours if body.hours else "", "--dry" if body.dry else "") if x)
+        log.warning("RESCUE cell=%s hours=%s dry=%s by %s", body.cell, body.hours, body.dry, p.email)
+        return {"ok": True, "dry": body.dry, "text": runner.run_ok("rescue", arg, timeout=300)}
+
+    @app.post("/v1/admin/cells/adopt")
+    def admin_cells_adopt(body: AdoptBody, p: Principal = Depends(admin)):
+        # сервер, поднятый командой vampn init, становится ячейкой (в фоне; ход - GET /v1/admin/spawn)
+        if not body.confirm:
+            raise BadRequest("нужно подтверждение: сервер станет ячейкой, а отвалившиеся пользователи получат новые ключи")
+        arg = body.ip.strip()
+        if not body.rescue:
+            arg += " --no-rescue"
+        elif body.hours:
+            arg += " --hours %d" % body.hours
+        commands.build_argv("adopt", arg)
+        log.warning("ADOPT ip=%s rescue=%s hours=%s by %s", body.ip, body.rescue, body.hours, p.email)
+        return {"ok": True, "text": runner.run_ok("adopt", arg, timeout=120)}
+
+    @app.get("/v1/admin/cells/{n}/status")
+    def admin_cell_status(n: int, _p: Principal = Depends(admin)):
+        return {"text": runner.run_ok("status", cell=cell_no(n))}
+
+    @app.post("/v1/admin/cells/{n}/rotate")
+    def admin_cell_rotate(n: int, body: CellRotateBody, p: Principal = Depends(admin)):
+        log.warning("CELL ROTATE cell=%s force=%s by %s", n, body.force, p.email)
+        return {"ok": True, "text": runner.run_ok("rotate", "--force" if body.force else "", cell=cell_no(n))}
+
+    @app.post("/v1/admin/cells/{n}/reboot")
+    def admin_cell_reboot(n: int, body: CellRebootBody, p: Principal = Depends(admin)):
+        log.warning("CELL REBOOT cell=%s hard=%s by %s", n, body.hard, p.email)
+        return {"ok": True, "text": runner.run_ok("reboot", "hard" if body.hard else "", cell=cell_no(n))}
+
+    def cell_action(sub: str, n: int, p: Principal, lo: int = 1, allow_all: bool = False, timeout: int = 0):
+        if allow_all and n == 0:
+            log.info("%s (все ячейки) by %s", sub, p.email)
+            return {"ok": True, "text": runner.run_ok(sub, timeout=timeout)}
+        log.info("%s cell=%s by %s", sub, n, p.email)
+        return {"ok": True, "text": runner.run_ok(sub, cell=cell_no(n, lo), timeout=timeout)}
+
+    @app.post("/v1/admin/cells/{n}/users")
+    def admin_cell_users(n: int, p: Principal = Depends(admin)):
+        # применить список пользователей из users.conf на сервере ячейки сейчас (0 - во всех ячейках)
+        return cell_action("users", n, p, allow_all=True, timeout=300)
+
+    @app.post("/v1/admin/cells/{n}/mirror")
+    def admin_cell_mirror(n: int, p: Principal = Depends(admin)):
+        # обновить на homeserv копию ключей с сервера ячейки (0 - всех ячеек)
+        return cell_action("mirror", n, p, allow_all=True, timeout=300)
+
+    @app.post("/v1/admin/cells/{n}/sync")
+    def admin_cell_sync(n: int, p: Principal = Depends(admin)):
+        # сверить адрес туннеля с адресом сервера ячейки
+        return cell_action("sync", n, p)
+
+    @app.post("/v1/admin/cells/{n}/resendall")
+    def admin_cell_resendall(n: int, p: Principal = Depends(admin)):
+        # повторно разослать ключи пользователям одной ячейки
+        return cell_action("resendall", n, p, timeout=600)
+
+    @app.post("/v1/admin/cells/{n}/mailkey")
+    def admin_cell_mailkey(n: int, p: Principal = Depends(admin)):
+        # лечит «relay failed ... Permission denied» при resend/reissue для ячейки n (у ячейки 1 почта своя)
+        log.warning("MAILKEY cell=%s by %s", n, p.email)
+        return {"ok": True, "text": runner.run_ok("mailkey", str(cell_no(n, commands.CELL_MIN)), timeout=120)}
+
+    @app.post("/v1/admin/cells/{n}/swap/abort")
+    def admin_cell_swap_abort(n: int, p: Principal = Depends(admin)):
+        # остановить идущую замену сервера и вернуть прежний сервер ячейки
+        log.warning("CELL SWAP ABORT cell=%s by %s", n, p.email)
+        return {"ok": True, "text": runner.run_ok("cellswapabort", str(cell_no(n)), timeout=120)}
+
+    @app.post("/v1/admin/cells/{n}/resume")
+    def admin_cell_resume(n: int, p: Principal = Depends(admin)):
+        # продолжить развёртывание, если аренда упала, а сервер и ячейка остались (в фоне; ход - GET /v1/admin/spawn)
+        log.warning("CELL RESUME cell=%s by %s", n, p.email)
+        return {"ok": True, "text": runner.run_ok("spawnresume", str(cell_no(n, commands.CELL_MIN)))}
+
+    @app.post("/v1/admin/deploy")
+    def admin_deploy(p: Principal = Depends(admin)):
+        # свежий скрипт vampn уходит на аварийный и активный VPN-серверы (результат - в журнале: статус)
+        log.warning("DEPLOY (скрипт на серверы) by %s", p.email)
+        return {"ok": True, "text": runner.run_ok("deploy", timeout=240)}
+
+    @app.get("/v1/admin/snapshot")
+    def admin_snapshot(_p: Principal = Depends(admin)):
+        # настройки VPN-сервера без ключей, только чтение
+        return {"text": runner.run_ok("snapshot", timeout=60)}
 
     # ---------- суперадмин: пользователи ----------
     @app.get("/v1/admin/users")

@@ -1,6 +1,10 @@
 # /etc/sudoers.d/vampn-api  (chmod 440; проверять visudo -cf). Пользователь vampn может запускать ТОЛЬКО эти подкоманды.
-# Имена пользователей дополнительно проверяет API (латиница, цифры, _ . -, до 32 символов), имена кабинетов Timeweb - тоже.
+# Имена пользователей дополнительно проверяет API (латиница, цифры, _ . -, до 32 символов), имена кабинетов хостинга - тоже.
 # celldel разрешён только в виде «celldel N --yes» для N=2..30 (без --force: ячейку с пользователями vampn не удалит).
+# cellswap (замена сервера в слоте ячейки) - только «cellswap N --yes» для N=1..30, без --force. bots - выход ботов (tg) в Telegram: без номера или с номером ячейки 1..30.
+# Для действий над одной ячейкой API запускает vampn с переменной VAMPN_CELL=N (номер проверяет API: 1..30); sudo её сохраняет.
+# move/rescue/adopt: имена, номера ячеек, порог в часах и IP проверяет API; здесь только форма команды. cellswapabort, spawnresume, mailkey - номер 1..99.
+Defaults:vampn env_keep += "VAMPN_CELL"
 Cmnd_Alias VAMPN_API = /usr/local/sbin/vampn status, \
                        /usr/local/sbin/vampn server, \
                        /usr/local/sbin/vampn list, \
@@ -31,6 +35,26 @@ Cmnd_Alias VAMPN_API = /usr/local/sbin/vampn status, \
                        /usr/local/sbin/vampn account add [a-z0-9]*, \
                        /usr/local/sbin/vampn account default [a-z0-9]*, \
                        /usr/local/sbin/vampn account del [a-z0-9]*, \
+                       /usr/local/sbin/vampn users, \
+                       /usr/local/sbin/vampn mirror, \
+                       /usr/local/sbin/vampn sync, \
+                       /usr/local/sbin/vampn snapshot, \
+                       /usr/local/sbin/vampn deploy, \
+                       /usr/local/sbin/vampn cellswapabort [0-9], \
+                       /usr/local/sbin/vampn cellswapabort [0-9][0-9], \
+                       /usr/local/sbin/vampn spawnresume [0-9], \
+                       /usr/local/sbin/vampn spawnresume [0-9][0-9], \
+                       /usr/local/sbin/vampn mailkey [0-9], \
+                       /usr/local/sbin/vampn mailkey [0-9][0-9], \
+                       /usr/local/sbin/vampn move [a-zA-Z0-9_.-]* [0-9], \
+                       /usr/local/sbin/vampn move [a-zA-Z0-9_.-]* [0-9][0-9], \
+                       /usr/local/sbin/vampn rescue [0-9], \
+                       /usr/local/sbin/vampn rescue [0-9][0-9], \
+                       /usr/local/sbin/vampn rescue [0-9] --dry, \
+                       /usr/local/sbin/vampn rescue [0-9][0-9] --dry, \
+                       /usr/local/sbin/vampn rescue [0-9] --hours [0-9]*, \
+                       /usr/local/sbin/vampn rescue [0-9][0-9] --hours [0-9]*, \
+                       /usr/local/sbin/vampn adopt [0-9]*.[0-9]*.[0-9]*.[0-9]*, \
                        /usr/local/sbin/vampn celldel 2 --yes, \
                        /usr/local/sbin/vampn celldel 3 --yes, \
                        /usr/local/sbin/vampn celldel 4 --yes, \
@@ -59,5 +83,66 @@ Cmnd_Alias VAMPN_API = /usr/local/sbin/vampn status, \
                        /usr/local/sbin/vampn celldel 27 --yes, \
                        /usr/local/sbin/vampn celldel 28 --yes, \
                        /usr/local/sbin/vampn celldel 29 --yes, \
-                       /usr/local/sbin/vampn celldel 30 --yes
+                       /usr/local/sbin/vampn celldel 30 --yes,\
+                       /usr/local/sbin/vampn cellswap 1 --yes,\
+                       /usr/local/sbin/vampn cellswap 2 --yes,\
+                       /usr/local/sbin/vampn cellswap 3 --yes,\
+                       /usr/local/sbin/vampn cellswap 4 --yes,\
+                       /usr/local/sbin/vampn cellswap 5 --yes,\
+                       /usr/local/sbin/vampn cellswap 6 --yes,\
+                       /usr/local/sbin/vampn cellswap 7 --yes,\
+                       /usr/local/sbin/vampn cellswap 8 --yes,\
+                       /usr/local/sbin/vampn cellswap 9 --yes,\
+                       /usr/local/sbin/vampn cellswap 10 --yes,\
+                       /usr/local/sbin/vampn cellswap 11 --yes,\
+                       /usr/local/sbin/vampn cellswap 12 --yes,\
+                       /usr/local/sbin/vampn cellswap 13 --yes,\
+                       /usr/local/sbin/vampn cellswap 14 --yes,\
+                       /usr/local/sbin/vampn cellswap 15 --yes,\
+                       /usr/local/sbin/vampn cellswap 16 --yes,\
+                       /usr/local/sbin/vampn cellswap 17 --yes,\
+                       /usr/local/sbin/vampn cellswap 18 --yes,\
+                       /usr/local/sbin/vampn cellswap 19 --yes,\
+                       /usr/local/sbin/vampn cellswap 20 --yes,\
+                       /usr/local/sbin/vampn cellswap 21 --yes,\
+                       /usr/local/sbin/vampn cellswap 22 --yes,\
+                       /usr/local/sbin/vampn cellswap 23 --yes,\
+                       /usr/local/sbin/vampn cellswap 24 --yes,\
+                       /usr/local/sbin/vampn cellswap 25 --yes,\
+                       /usr/local/sbin/vampn cellswap 26 --yes,\
+                       /usr/local/sbin/vampn cellswap 27 --yes,\
+                       /usr/local/sbin/vampn cellswap 28 --yes,\
+                       /usr/local/sbin/vampn cellswap 29 --yes,\
+                       /usr/local/sbin/vampn cellswap 30 --yes,\
+                       /usr/local/sbin/vampn bots,\
+                       /usr/local/sbin/vampn bots 1,\
+                       /usr/local/sbin/vampn bots 2,\
+                       /usr/local/sbin/vampn bots 3,\
+                       /usr/local/sbin/vampn bots 4,\
+                       /usr/local/sbin/vampn bots 5,\
+                       /usr/local/sbin/vampn bots 6,\
+                       /usr/local/sbin/vampn bots 7,\
+                       /usr/local/sbin/vampn bots 8,\
+                       /usr/local/sbin/vampn bots 9,\
+                       /usr/local/sbin/vampn bots 10,\
+                       /usr/local/sbin/vampn bots 11,\
+                       /usr/local/sbin/vampn bots 12,\
+                       /usr/local/sbin/vampn bots 13,\
+                       /usr/local/sbin/vampn bots 14,\
+                       /usr/local/sbin/vampn bots 15,\
+                       /usr/local/sbin/vampn bots 16,\
+                       /usr/local/sbin/vampn bots 17,\
+                       /usr/local/sbin/vampn bots 18,\
+                       /usr/local/sbin/vampn bots 19,\
+                       /usr/local/sbin/vampn bots 20,\
+                       /usr/local/sbin/vampn bots 21,\
+                       /usr/local/sbin/vampn bots 22,\
+                       /usr/local/sbin/vampn bots 23,\
+                       /usr/local/sbin/vampn bots 24,\
+                       /usr/local/sbin/vampn bots 25,\
+                       /usr/local/sbin/vampn bots 26,\
+                       /usr/local/sbin/vampn bots 27,\
+                       /usr/local/sbin/vampn bots 28,\
+                       /usr/local/sbin/vampn bots 29,\
+                       /usr/local/sbin/vampn bots 30
 vampn ALL=(root) NOPASSWD: VAMPN_API

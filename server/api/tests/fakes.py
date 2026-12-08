@@ -236,15 +236,26 @@ class FakeRunner:
     def __init__(self):
         self.calls = []
         self.outputs = {"link": "vpn://TESTLINK", "keyconf": "[Interface]\nPrivateKey = TEST\n",
-                        "cells": "ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\n1\tvampn\t82.97.246.204\t18\t1000\t89s\tактивна\n2\tvampn_2\t203.0.113.9\t0\t1000\t-\tошибка\n",
+                        "cells": "ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\tБОТЫ\n1\tvampn\t82.97.246.204\t18\t1000\t89s\tактивна\t1\n2\tvampn_2\t203.0.113.9\t0\t1000\t-\tошибка\t0\n",
                         "account-list": "main\tok\t5081.8\tRUB\t1\t\nspare\tdenied\t\t\t0\tUnauthorized\n",
+                        "list": "ИМЯ                  ЯЧЕЙКА  IP              ПОЧТА                          ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ\ngriga                1       10.77.0.2       griga@example.com              2026-12-08 07:20:11\nmio                  2       -               mio@example.com                ещё не создан на сервере\n\nВсего пользователей: 2, ячеек: 2.\n",
                         "spawnstatus": "состояние: running: создание сервера vampn_3\n2026-11-27 11:00:01 ячейка 3\n2026-11-27 11:00:05 создание сервера vampn_3\n"}
         self.codes = {}
         self.fail = set()  # подкоманды, которые должны упасть
         self.stdins = []   # (подкоманда, stdin): секреты не попадают в calls
+        self.cell_calls = []   # (подкоманда, аргумент, ячейка): запуски для одной ячейки (VAMPN_CELL)
+        self.timeouts = []     # (подкоманда, таймаут), если его задали
 
-    def run_ok(self, sub, arg="", stdin=""):
+    def run_ok(self, sub, arg="", stdin="", cell=None, timeout=0):
         build_argv(sub, arg)  # те же проверки, что в бою
+        if cell is not None:
+            from vampn_api.commands import CELL_SUBS
+            from vampn_api.errors import BadRequest
+            if sub not in CELL_SUBS:
+                raise BadRequest("для одной ячейки эта команда не разрешена")
+            self.cell_calls.append((sub, arg, cell))
+        if timeout:
+            self.timeouts.append((sub, timeout))
         self.calls.append((sub, arg))
         if stdin:
             self.stdins.append((sub, stdin))
@@ -253,8 +264,8 @@ class FakeRunner:
             raise CommandFailed("тестовый сбой " + sub)
         return self.outputs.get(sub, "ok " + sub)
 
-    def run(self, sub, arg="", timeout=0, stdin=""):
-        return Result(self.codes.get(sub, 0), self.run_ok(sub, arg, stdin), "")
+    def run(self, sub, arg="", timeout=0, stdin="", cell=None):
+        return Result(self.codes.get(sub, 0), self.run_ok(sub, arg, stdin, cell=cell, timeout=timeout), "")
 
 
 class FakePush:

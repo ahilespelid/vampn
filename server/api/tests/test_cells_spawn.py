@@ -14,6 +14,8 @@ TOKEN = "eyJ0b2tlbiI6InNlY3JldC10aW1ld2ViLTEyMzQ1Njc4OTAifQ.abc-DEF_123"
     ("account-list", "", ["account", "list", "--tsv"]), ("account-add", "second", ["account", "add", "second"]),
     ("account-default", "second", ["account", "default", "second"]), ("account-del", "second", ["account", "del", "second"]),
     ("celldel", "2", ["celldel", "2", "--yes"]), ("celldel", "30", ["celldel", "30", "--yes"]),
+    ("cellswap", "1", ["cellswap", "1", "--yes"]), ("cellswap", "2", ["cellswap", "2", "--yes"]), ("cellswap", "30", ["cellswap", "30", "--yes"]),
+    ("bots", "", ["bots"]), ("bots", "1", ["bots", "1"]), ("bots", "2", ["bots", "2"]), ("bots", "30", ["bots", "30"]),
 ])
 def test_cell_commands_allowed(sub, arg, expected):
     assert build_argv(sub, arg) == expected
@@ -25,10 +27,28 @@ def test_cell_commands_allowed(sub, arg, expected):
     ("celldel", ""), ("celldel", "1"), ("celldel", "0"), ("celldel", "31"), ("celldel", "02"), ("celldel", "2 --force"),
     ("celldel", "-2"), ("celldel", "2;id"), ("celldel", "२"),
     ("account", "list"), ("spawnrun", "main"), ("installscript", ""),
+    ("cellswap", ""), ("cellswap", "0"), ("cellswap", "31"), ("cellswap", "01"), ("cellswap", "2 --force"), ("cellswap", "-1"), ("cellswap", "2;id"), ("cellswap", "२"),
+    ("bots", "0"), ("bots", "31"), ("bots", "01"), ("bots", "2;id"), ("bots", "status"), ("bots", "-1"), ("bots", "२"), ("botsprep", ""), ("cellswaprun", "2"),
 ])
 def test_cell_commands_forbidden(sub, arg):
     with pytest.raises(BadRequest):
         build_argv(sub, arg)
+
+
+def test_cell_swap_always_has_yes_and_never_force():
+    for n in range(1, 31):
+        argv = build_argv("cellswap", str(n))
+        assert argv == ["cellswap", str(n), "--yes"] and "--force" not in argv
+
+
+def test_sudoers_covers_exactly_the_allowed_swap_and_bots_commands():
+    import pathlib
+    text = (pathlib.Path(__file__).parent.parent / "deploy" / "vampn-api.sudoers").read_text(encoding="utf-8")
+    lines = {l.strip().rstrip(",\\").strip() for l in text.splitlines() if not l.lstrip().startswith("#")}
+    for n in range(1, 31):
+        assert "/usr/local/sbin/vampn cellswap %d --yes" % n in lines and "/usr/local/sbin/vampn bots %d" % n in lines
+    assert "/usr/local/sbin/vampn bots" in lines
+    assert not any("--force" in l and "cellswap" in l for l in lines) and "/usr/local/sbin/vampn cellswap 31 --yes" not in lines
 
 
 def test_cell_del_never_gets_force():
@@ -60,8 +80,8 @@ def test_runner_passes_token_through_stdin_not_argv(monkeypatch):
 def test_parse_cells_handles_missing_values():
     rows = cells.parse_cells("ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\n1\tvampn\t1.2.3.4\t18\t1000\t89s\tактивна\n2\tvampn_2\t-\t0\t1000\t-\tсоздаётся\nмусор\n")
     assert rows == [
-        {"cell": 1, "name": "vampn", "ip": "1.2.3.4", "users": 18, "limit": 1000, "handshake": "89s", "state": "активна"},
-        {"cell": 2, "name": "vampn_2", "ip": None, "users": 0, "limit": 1000, "handshake": None, "state": "создаётся"}]
+        {"cell": 1, "name": "vampn", "ip": "1.2.3.4", "users": 18, "limit": 1000, "handshake": "89s", "state": "активна", "bots": False},
+        {"cell": 2, "name": "vampn_2", "ip": None, "users": 0, "limit": 1000, "handshake": None, "state": "создаётся", "bots": False}]
 
 
 def test_parse_accounts():
@@ -82,10 +102,11 @@ def test_parse_spawn_state(out, state):
 
 # ---------- роли ----------
 ADMIN_ONLY = [
-    ("get", "/v1/admin/cells", None), ("get", "/v1/admin/timeweb/accounts", None),
-    ("post", "/v1/admin/timeweb/accounts", {"name": "second", "token": TOKEN}),
-    ("post", "/v1/admin/timeweb/accounts/second/default", None), ("delete", "/v1/admin/timeweb/accounts/second", None),
+    ("get", "/v1/admin/cells", None), ("get", "/v1/admin/hosting/accounts", None),
+    ("post", "/v1/admin/hosting/accounts", {"name": "second", "token": TOKEN}),
+    ("post", "/v1/admin/hosting/accounts/second/default", None), ("delete", "/v1/admin/hosting/accounts/second", None),
     ("post", "/v1/admin/spawn", {}), ("get", "/v1/admin/spawn", None), ("post", "/v1/admin/cells/2/delete", {"confirm": True}),
+    ("post", "/v1/admin/cells/2/swap", {"confirm": True}), ("get", "/v1/admin/bots", None), ("post", "/v1/admin/bots", {"cell": 2}),
 ]
 
 
@@ -103,14 +124,14 @@ def test_admin_sees_cells_and_accounts(env):
     h, _ = env.login("boss@example.com")
     c = env.client.get("/v1/admin/cells", headers=h).json()["cells"]
     assert [x["cell"] for x in c] == [1, 2] and c[0]["users"] == 18 and c[1]["state"] == "ошибка"
-    a = env.client.get("/v1/admin/timeweb/accounts", headers=h).json()["accounts"]
+    a = env.client.get("/v1/admin/hosting/accounts", headers=h).json()["accounts"]
     assert a[0]["name"] == "main" and a[0]["default"] is True and a[1]["status"] == "denied"
     assert "token" not in str(a).lower()
 
 
 def test_account_add_sends_token_only_via_stdin_and_never_echoes_it(env):
     h, _ = env.login("boss@example.com")
-    r = env.client.post("/v1/admin/timeweb/accounts", headers=h, json={"name": "second", "token": "  " + TOKEN + " "})
+    r = env.client.post("/v1/admin/hosting/accounts", headers=h, json={"name": "second", "token": "  " + TOKEN + " "})
     assert r.status_code == 200 and TOKEN not in r.text
     assert env.runner.calls == [("account-add", "second")] and env.runner.stdins == [("account-add", TOKEN + "\n")]
     assert TOKEN not in str(env.runner.calls)
@@ -123,24 +144,24 @@ def test_account_add_sends_token_only_via_stdin_and_never_echoes_it(env):
 ])
 def test_account_add_validates_input(env, body):
     h, _ = env.login("boss@example.com")
-    assert env.client.post("/v1/admin/timeweb/accounts", headers=h, json=body).status_code in (400, 422)
+    assert env.client.post("/v1/admin/hosting/accounts", headers=h, json=body).status_code in (400, 422)
     assert env.runner.calls == []
 
 
 def test_account_add_error_text_does_not_contain_token(env):
     h, _ = env.login("boss@example.com")
     env.runner.fail.add("account-add")
-    r = env.client.post("/v1/admin/timeweb/accounts", headers=h, json={"name": "second", "token": TOKEN})
+    r = env.client.post("/v1/admin/hosting/accounts", headers=h, json={"name": "second", "token": TOKEN})
     assert r.status_code == 502 and TOKEN not in r.text
 
 
 def test_account_default_and_delete(env):
     h, _ = env.login("boss@example.com")
-    assert env.client.post("/v1/admin/timeweb/accounts/second/default", headers=h).status_code == 200
-    assert env.client.delete("/v1/admin/timeweb/accounts/second", headers=h).status_code == 200
-    assert env.client.delete("/v1/admin/timeweb/accounts/main", headers=h).status_code == 400
-    assert env.client.delete("/v1/admin/timeweb/accounts/spare", headers=h).status_code == 400
-    assert env.client.post("/v1/admin/timeweb/accounts/BAD/default", headers=h).status_code == 400
+    assert env.client.post("/v1/admin/hosting/accounts/second/default", headers=h).status_code == 200
+    assert env.client.delete("/v1/admin/hosting/accounts/second", headers=h).status_code == 200
+    assert env.client.delete("/v1/admin/hosting/accounts/main", headers=h).status_code == 400
+    assert env.client.delete("/v1/admin/hosting/accounts/spare", headers=h).status_code == 400
+    assert env.client.post("/v1/admin/hosting/accounts/BAD/default", headers=h).status_code == 400
     assert env.runner.calls == [("account-default", "second"), ("account-del", "second")]
 
 
@@ -174,10 +195,50 @@ def test_cell_delete_needs_confirmation_and_valid_number(env):
     assert env.runner.calls == [("celldel", "2")]
 
 
+def test_cell_swap_needs_confirmation_and_valid_number(env):
+    h, _ = env.login("boss@example.com")
+    assert env.client.post("/v1/admin/cells/2/swap", headers=h, json={}).status_code == 400
+    assert env.client.post("/v1/admin/cells/2/swap", headers=h, json={"confirm": False}).status_code == 400
+    for n in (0, 31, -3):
+        assert env.client.post("/v1/admin/cells/%d/swap" % n, headers=h, json={"confirm": True}).status_code == 400
+    assert env.client.post("/v1/admin/cells/x/swap", headers=h, json={"confirm": True}).status_code == 422
+    assert env.runner.calls == []
+    assert env.client.post("/v1/admin/cells/1/swap", headers=h, json={"confirm": True}).status_code == 200
+    assert env.client.post("/v1/admin/cells/2/swap", headers=h, json={"confirm": True}).status_code == 200
+    assert env.runner.calls == [("cellswap", "1"), ("cellswap", "2")]
+    env.runner.fail.add("cellswap")  # например «на сервере есть пользователи, которых нет в users.conf»
+    assert env.client.post("/v1/admin/cells/2/swap", headers=h, json={"confirm": True}).status_code == 502
+
+
+def test_bots_status_and_switch(env):
+    h, _ = env.login("boss@example.com")
+    assert env.client.get("/v1/admin/bots", headers=h).status_code == 200
+    assert env.client.post("/v1/admin/bots", headers=h, json={"cell": 2}).json()["ok"] is True
+    assert env.client.post("/v1/admin/bots", headers=h, json={"cell": 1}).status_code == 200
+    for bad in (0, 31, -1):
+        assert env.client.post("/v1/admin/bots", headers=h, json={"cell": bad}).status_code == 400
+    assert env.client.post("/v1/admin/bots", headers=h, json={}).status_code == 422
+    assert env.client.post("/v1/admin/bots", headers=h, json={"cell": "2;id"}).status_code == 422
+    assert env.runner.calls == [("bots", ""), ("bots", "2"), ("bots", "1")]
+    env.runner.fail.add("bots")  # Telegram через новую ячейку не отвечает: выход возвращён
+    assert env.client.post("/v1/admin/bots", headers=h, json={"cell": 2}).status_code == 502
+
+
+def test_cells_show_which_one_the_bots_use(env):
+    h, _ = env.login("boss@example.com")
+    c = env.client.get("/v1/admin/cells", headers=h).json()["cells"]
+    assert [x["bots"] for x in c] == [True, False]
+
+
+def test_parse_cells_without_bots_column_is_false():
+    rows = cells.parse_cells("ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\n1\tvampn\t1.2.3.4\t18\t1000\t89s\tактивна\n")
+    assert rows[0]["bots"] is False
+
+
 def test_token_is_not_written_to_the_log(env, caplog):
     import logging
     h, _ = env.login("boss@example.com")
     with caplog.at_level(logging.DEBUG):
-        env.client.post("/v1/admin/timeweb/accounts", headers=h, json={"name": "second", "token": TOKEN})
+        env.client.post("/v1/admin/hosting/accounts", headers=h, json={"name": "second", "token": TOKEN})
         env.client.post("/v1/admin/spawn", headers=h, json={"account": "second"})
     assert TOKEN not in caplog.text and "SPAWN" in caplog.text
