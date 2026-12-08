@@ -11,5 +11,7 @@ WireGuardKitGo (Makefile, api-apple.go, патчи среды Go).
 - WireGuardKitGo/go.mod, go.sum: убрана зависимость xray (не нужна, тянула лишнее);
   оставлены amneziawg-go v3.1.20260814 и golang.org/x/sys.
 - WireGuardKitGo/wireguard.h: убраны объявления, относящиеся к xray.
+- WireGuardKitGo/goruntime-http2-request-body-scratch-32k.diff удалён: патч нужен только для xray (XHTTP),
+  а в Go 1.26 файла, который он правит, нет, из-за чего `make` падал на шаге patch.
 
 Обновление: заменить файлы свежим клоном upstream, повторить две правки выше, пересобрать в CI.

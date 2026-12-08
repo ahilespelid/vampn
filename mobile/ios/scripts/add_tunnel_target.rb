@@ -103,8 +103,11 @@ bridge.shell_script = <<~SH
   fi
   export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin:/usr/local/go/bin"
   command -v go >/dev/null || { echo "error: не найден Go (нужна версия из Vendor/WireGuardKitGo/go.mod): brew install go" >&2; exit 1; }
+  mkdir -p "${SRCROOT}/build"
+  LOG="${SRCROOT}/build/go-bridge.log"
+  { go version; echo "PLATFORM_NAME=${PLATFORM_NAME} ARCHS=${ARCHS}"; } 2>&1 | tee "$LOG"
   cd "${SRCROOT}/#{EXT}/Vendor/WireGuardKitGo"
-  make build
+  make build 2>&1 | tee -a "$LOG"
 SH
 bridge.output_paths = ['$(CONFIGURATION_BUILD_DIR)/libwg-go.a']
 ext.build_phases.move_from(ext.build_phases.index(bridge), 0)

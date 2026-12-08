@@ -514,7 +514,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nif [ \"${PLATFORM_NAME}\" != \"iphoneos\" ]; then\n  echo \"error: расширение VampnTunnel собирается только для устройства (iphoneos), сейчас ${PLATFORM_NAME}. Туннель в симуляторе не работает.\" >&2\n  exit 1\nfi\nexport PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin:/usr/local/go/bin\"\ncommand -v go >/dev/null || { echo \"error: не найден Go (нужна версия из Vendor/WireGuardKitGo/go.mod): brew install go\" >&2; exit 1; }\ncd \"${SRCROOT}/VampnTunnel/Vendor/WireGuardKitGo\"\nmake build\n";
+			shellScript = "set -euo pipefail\nif [ \"${PLATFORM_NAME}\" != \"iphoneos\" ]; then\n  echo \"error: расширение VampnTunnel собирается только для устройства (iphoneos), сейчас ${PLATFORM_NAME}. Туннель в симуляторе не работает.\" >&2\n  exit 1\nfi\nexport PATH=\"$PATH:/usr/local/bin:/opt/homebrew/bin:/usr/local/go/bin\"\ncommand -v go >/dev/null || { echo \"error: не найден Go (нужна версия из Vendor/WireGuardKitGo/go.mod): brew install go\" >&2; exit 1; }\nmkdir -p \"${SRCROOT}/build\"\nLOG=\"${SRCROOT}/build/go-bridge.log\"\n{ go version; echo \"PLATFORM_NAME=${PLATFORM_NAME} ARCHS=${ARCHS}\"; } 2>&1 | tee \"$LOG\"\ncd \"${SRCROOT}/VampnTunnel/Vendor/WireGuardKitGo\"\nmake build 2>&1 | tee -a \"$LOG\"\n";
 		};
 		C38B50BA6285516D6DCD4F65 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
