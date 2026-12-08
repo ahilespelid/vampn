@@ -4,11 +4,14 @@ import {Alert, Pressable, View} from 'react-native';
 import {adminError} from './adminError';
 import type {Cell, CellUser} from './api';
 import {useAuth} from './auth';
+import {CellList} from './CellList';
 import {
   adoptWarning,
   cellActive,
   cellCanMailKey,
   cellCanResume,
+  cellChoice,
+  firstChoosable,
   HOURS_DEFAULT,
   HOURS_MAX,
   moveCandidates,
@@ -227,24 +230,14 @@ export function CellSheet({cell, onClose, onChanged}: {cell: Cell | null; onClos
   );
 }
 
-/** Выбор ячейки из готовых к работе. */
-function CellPicker({cells, value, onChange}: {cells: Cell[]; value: string; onChange: (v: string) => void}) {
-  const ready = cells.filter(cellActive);
-  if (ready.length === 0) {
-    return <Empty text="Готовых ячеек нет." />;
-  }
-  return <Segmented value={value} onChange={onChange} options={ready.map(c => ({value: String(c.cell), label: c.name}))} />;
-}
-
 function MoveTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) {
   const t = useTheme();
   const {api} = useAuth();
   const {busy, error, note, run} = useRunner();
-  const ready = cells.filter(cellActive);
   const [users, setUsers] = useState<CellUser[]>([]);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
-  const [target, setTarget] = useState(ready[0] ? String(ready[0].cell) : '');
+  const [target, setTarget] = useState(firstChoosable(cells));
 
   const load = useCallback(
     () =>
@@ -260,7 +253,7 @@ function MoveTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) {
     load();
   }, [load]);
 
-  const to = ready.find(c => String(c.cell) === target);
+  const to = cells.find(c => String(c.cell) === target && cellChoice(c).ok);
   const {shown, total} = moveCandidates(users, query, to ? to.cell : null);
   const toggle = (name: string) => setPicked(list => (list.includes(name) ? list.filter(x => x !== name) : [...list, name]));
 
@@ -284,7 +277,7 @@ function MoveTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) {
       <Body muted>Выберите людей и ячейку. В новой ячейке им уйдут новые ключи на почту, старые перестанут работать.</Body>
       {error ? <Notice kind="error" text={error} /> : null}
       <Label>куда переносим</Label>
-      <CellPicker cells={cells} value={target} onChange={setTarget} />
+      <CellList cells={cells} value={target} onChange={setTarget} testIDPrefix="move-cell" />
       <Field testID="move-search" label="Поиск по имени или почте" value={query} onChangeText={setQuery} placeholder="например ivan" autoCapitalize="none" />
       {users.length === 0 && busy !== 'load' ? <Empty text="Список пользователей пуст." /> : null}
       {shown.map(u => {
@@ -323,16 +316,88 @@ function MoveTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) {
   );
 }
 
+/** Один пользователь: в какой он ячейке и перенос в другую (суперадмин). Показывается в карточке пользователя. */
+export function MoveUser({name}: {name: string}) {
+  const {api} = useAuth();
+  const {busy, error, note, run} = useRunner();
+  const [cells, setCells] = useState<Cell[]>([]);
+  const [current, setCurrent] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [target, setTarget] = useState('');
+
+  const load = useCallback(
+    () =>
+      run('load', async () => {
+        const [list, users] = await Promise.all([api.adminCells(), api.adminCellUsersList()]);
+        setCells(list.cells);
+        const me = users.users.find(u => u.name === name);
+        setCurrent(me ? me.cell : null);
+        setLoaded(true);
+        return {};
+      }),
+    [api, name, run],
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const here = cells.find(c => c.cell === current);
+  const to = cells.find(c => String(c.cell) === target && cellChoice(c).ok && c.cell !== current);
+
+  const move = () => {
+    if (!to) {
+      return;
+    }
+    confirm(`Перенести «${name}» в «${to.name}»?`, moveWarning([name], to), 'Перенести', async () => {
+      if (await run('move', () => api.adminMoveUsers([name], to.cell))) {
+        setCurrent(to.cell);
+        setTarget('');
+      }
+    }, true);
+  };
+
+  return (
+    <View style={{gap: 12}}>
+      <Label>сервер</Label>
+      {error ? <Notice kind="error" text={error} /> : null}
+      <Body muted testID="one-current">
+        {!loaded
+          ? busy === 'load'
+            ? 'Узнаю, в какой ячейке пользователь…'
+            : 'Список ячеек не загрузился.'
+          : here
+            ? `Сейчас в ячейке «${here.name}» (№${here.cell}).`
+            : current
+              ? `Сейчас в ячейке №${current}.`
+              : 'vampn не показал, в какой ячейке пользователь.'}
+      </Body>
+      {loaded ? <Label>перенести в</Label> : null}
+      {loaded ? <CellList cells={cells} value={target} onChange={setTarget} exclude={current} testIDPrefix="one-cell" /> : null}
+      <Output text={note} testID="one-output" />
+      <Btn
+        testID="one-move"
+        kind="signal"
+        arrow
+        title={to ? `Перенести в «${to.name}»` : 'Перенести'}
+        onPress={move}
+        busy={busy === 'move'}
+        disabled={!!busy || !to}
+      />
+      {!loaded && busy !== 'load' ? <Btn small kind="ghost" title="повторить" onPress={load} testID="one-reload" /> : null}
+    </View>
+  );
+}
+
 function RescueTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) {
   const {api} = useAuth();
   const {busy, error, note, run, reset} = useRunner();
-  const ready = cells.filter(cellActive);
-  const [target, setTarget] = useState(ready[0] ? String(ready[0].cell) : '');
+  const [target, setTarget] = useState(firstChoosable(cells));
   const [hours, setHours] = useState('');
   const [previewed, setPreviewed] = useState('');
   const parsed = parseHours(hours);
   const key = `${target}/${parsed.ok ? parsed.hours ?? '' : '?'}`;
-  const to = ready.find(c => String(c.cell) === target);
+  const to = cells.find(c => String(c.cell) === target && cellChoice(c).ok);
 
   const preview = async () => {
     if (!to || !parsed.ok) {
@@ -363,9 +428,10 @@ function RescueTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) 
       </Body>
       {error ? <Notice kind="error" text={error} /> : null}
       <Label>куда переносим</Label>
-      <CellPicker
+      <CellList
         cells={cells}
         value={target}
+        testIDPrefix="rescue-cell"
         onChange={v => {
           setTarget(v);
           reset();

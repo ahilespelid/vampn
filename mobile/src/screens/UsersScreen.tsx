@@ -1,10 +1,13 @@
 import {useCallback, useEffect, useState} from 'react';
 import {Alert, Pressable, View} from 'react-native';
 
-import type {ManagedUser, Role, UserEvent} from '../api';
+import type {Cell, ManagedUser, Role, UserEvent} from '../api';
 import {useAuth} from '../auth';
+import {CELL_AUTO, CellList} from '../CellList';
+import {MoveUser} from '../CellTools';
 import {describeError, eventLabel, formatDate, roleLabel, sourceLabel, validEmail, validName} from '../format';
 import {KeyActions} from '../KeyActions';
+import {cellChoice} from '../servers';
 import {useTheme} from '../theme';
 import {useReconnect} from '../useReconnect';
 import {Body, Btn, Card, Empty, ErrorNote, Field, Label, Notice, Page, Pill, Segmented, Sheet} from '../ui';
@@ -17,6 +20,23 @@ function AddUser({onDone}: {onDone: () => void}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
+  // null - список ячеек ещё грузится; [] с ошибкой - не загрузился (тогда пользователь, как раньше, попадёт в ячейку по умолчанию)
+  const [cells, setCells] = useState<Cell[] | null>(null);
+  const [cellsFailed, setCellsFailed] = useState(false);
+  const [cell, setCell] = useState(CELL_AUTO);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .adminCells()
+      .then(out => alive && setCells(out.cells))
+      .catch(() => alive && setCellsFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+
+  const noRoom = cells !== null && !cells.some(c => cellChoice(c).ok);
 
   const save = async () => {
     if (!validName(name)) {
@@ -27,10 +47,19 @@ function AddUser({onDone}: {onDone: () => void}) {
       setError('Введите почту целиком');
       return;
     }
+    if (noRoom) {
+      setError('Нет готовой ячейки со свободным местом. Подготовьте сервер на экране «Серверы».');
+      return;
+    }
     setBusy(true);
     setError('');
+    setNote('');
     try {
-      const out = await api.createUser({name, email: email.trim().toLowerCase(), role});
+      const body: {name: string; email: string; role: Role; cell?: number} = {name, email: email.trim().toLowerCase(), role};
+      if (cells !== null) {
+        body.cell = cell === CELL_AUTO ? 0 : Number(cell);
+      }
+      const out = await api.createUser(body);
       setNote(out.note);
       setName('');
       setEmail('');
@@ -54,9 +83,13 @@ function AddUser({onDone}: {onDone: () => void}) {
           {value: 'admin', label: 'суперадмин'},
         ]}
       />
+      <Label>в какой сервер положить</Label>
+      {cells === null && !cellsFailed ? <Body muted>Загружаю ячейки…</Body> : null}
+      {cellsFailed ? <Notice kind="info" text="Список ячеек не загрузился: пользователь попадёт в ячейку по умолчанию." /> : null}
+      {cells !== null ? <CellList cells={cells} value={cell} onChange={setCell} auto testIDPrefix="new-cell" /> : null}
       {error ? <Notice kind="error" text={error} /> : null}
       {note ? <Notice kind="info" text={note} /> : null}
-      <Btn testID="new-save" title="добавить" onPress={save} busy={busy} />
+      <Btn testID="new-save" title="добавить" onPress={save} busy={busy} disabled={noRoom || (cells === null && !cellsFailed)} />
     </View>
   );
 }
@@ -68,6 +101,7 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => {
     api
@@ -129,6 +163,13 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
         ]}
       />
       {user.active ? <KeyActions name={user.name} /> : null}
+      {user.active ? (
+        moving ? (
+          <MoveUser name={user.name} />
+        ) : (
+          <Btn small kind="ghost" title="сервер пользователя" onPress={() => setMoving(true)} testID="user-move-open" />
+        )
+      ) : null}
       <Btn kind={user.active ? 'signal' : 'primary'} title={user.active ? 'отозвать доступ' : 'восстановить доступ'} onPress={toggleActive} disabled={busy} />
       <Label style={{marginTop: 6}}>история</Label>
       {events.length === 0 ? <Body muted>Записей нет</Body> : null}
@@ -150,7 +191,7 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
 /** Суперадмин: разослать ключ всем заново и посмотреть, кому и когда он ушёл. */
 function MailAll({count}: {count: number}) {
   const {api} = useAuth();
-  const [busy, setBusy] = useState<'' | 'send' | 'status'>('');
+  const [busy, setBusy] = useState<'' | 'send' | 'status' | 'test' | 'alert'>('');
   const [result, setResult] = useState<{kind: 'error' | 'info'; text: string} | null>(null);
   const [report, setReport] = useState('');
 
@@ -186,6 +227,32 @@ function MailAll({count}: {count: number}) {
     }
   };
 
+  const test = async () => {
+    setBusy('test');
+    setResult(null);
+    try {
+      const out = await api.adminMailTest();
+      setResult({kind: 'info', text: `Тестовое письмо отправлено на ${out.to}. Проверьте почту: если оно не пришло, ключи тоже не дойдут.`});
+    } catch (err) {
+      setResult({kind: 'error', text: describeError(err)});
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const alertTest = async () => {
+    setBusy('alert');
+    setResult(null);
+    try {
+      const out = await api.adminMailAlert();
+      setResult({kind: 'info', text: out.text || 'Письмо-тревога отправлено. Проверьте почту, куда vampn шлёт тревоги.'});
+    } catch (err) {
+      setResult({kind: 'error', text: describeError(err)});
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <Card style={{gap: 10}}>
       <Label>рассылка ключей</Label>
@@ -193,6 +260,14 @@ function MailAll({count}: {count: number}) {
         <Btn small title="ключ всем заново" onPress={send} busy={busy === 'send'} disabled={!!busy} testID="resendall" />
         <Btn small kind="ghost" title="кому ушло" onPress={status} busy={busy === 'status'} disabled={!!busy} testID="mail-status" />
       </View>
+      <Label>проверка почты</Label>
+      <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
+        <Btn small kind="ghost" title="проверить почту" onPress={test} busy={busy === 'test'} disabled={!!busy} testID="mail-test" />
+        <Btn small kind="ghost" title="проверить тревогу" onPress={alertTest} busy={busy === 'alert'} disabled={!!busy} testID="mail-alert" />
+      </View>
+      <Body muted style={{fontSize: 12, lineHeight: 18}}>
+        Тестовое письмо придёт только на вашу почту. Письмо-тревога уйдёт на адрес тревог vampn с фиксированным текстом. Не чаще раза в минуту.
+      </Body>
       {result ? <Notice kind={result.kind} text={result.text} /> : null}
       <Sheet visible={!!report} onClose={() => setReport('')} title="Кому ушёл ключ">
         <Card>

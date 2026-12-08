@@ -1120,7 +1120,7 @@ test('перенос людей: список по ячейкам, выбор, �
   expect(tree).toContain('petr');
   expect(tree).not.toContain('ivan');
 
-  await pickSegment(renderer, 'vampn_2');
+  await press(renderer, 'move-cell-2');
   tree = textOf(renderer.toJSON());
   expect(tree).toContain('ivan');
   expect(tree).toContain('anna');
@@ -1264,5 +1264,225 @@ test('общие действия: списки и копии везде, скр
   await press(renderer, 'tools-back');
   expect(textOf(renderer.toJSON())).toContain('Управление серверами');
   alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+// ---------- люди: выбор ячейки при добавлении, сервер пользователя, проверка почты и тревоги (только суперадмин) ----------
+const PEOPLE = [
+  {id: 1, name: 'ivan', email: 'ivan@example.com', role: 'user', active: true, revoked_at: null, revoked_reason: null, created_at: '2026-01-01T00:00:00Z'},
+];
+const FULL_CELL = {cell: 4, name: 'vampn_4', ip: '198.51.100.40', users: 100, limit: 100, handshake: '1s', state: 'активна', bots: false};
+
+/** Подменяет точки «людей» и почты и записывает всё, что приложение туда отправило (поверх withServers). */
+function withPeople(opts: {create?: {status?: number; body: unknown}; mail?: Record<string, {status?: number; body: unknown}>; cellsFail?: boolean} = {}) {
+  const fetchMock = (globalThis as unknown as {fetch: jest.Mock}).fetch;
+  const wrapped = fetchMock.getMockImplementation()!;
+  const sent: {method: string; path: string; body?: string}[] = [];
+  const reply = (body: unknown, status = 200) => ({ok: status < 300, status, text: async () => JSON.stringify(body), headers: {get: () => null}});
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const path = String(url).replace('https://vamp.new.litewms.ru', '');
+    const method = init?.method ?? 'GET';
+    const body = init?.body === undefined ? undefined : String(init.body);
+    if (opts.cellsFail && path === '/v1/admin/cells') {
+      return reply({error: 'command_failed', message: 'vampn не ответил'}, 500);
+    }
+    if (path === '/v1/admin/users') {
+      if (method === 'GET') {
+        return reply({users: PEOPLE});
+      }
+      sent.push({method, path, body});
+      return reply(opts.create?.body ?? {id: 9, note: 'ключ придёт на почту в течение минуты после синхронизации со списком vampn'}, opts.create?.status ?? 200);
+    }
+    if (path.startsWith('/v1/admin/events')) {
+      return reply({events: []});
+    }
+    if (path === '/v1/admin/cells/users') {
+      sent.push({method, path});
+      return reply({users: CELL_USERS, text: ''});
+    }
+    if (path === '/v1/admin/cells/move') {
+      sent.push({method, path, body});
+      return reply({ok: true, text: 'ivan перенесён в ячейку 2'});
+    }
+    if (/^\/v1\/admin\/mail\/(test|alert)$/.test(path)) {
+      sent.push({method, path});
+      const o = opts.mail?.[path];
+      return reply(o?.body ?? (path.endsWith('test') ? {ok: true, to: 'me@example.com', text: 'письмо отправлено'} : {ok: true, text: ''}), o?.status ?? 200);
+    }
+    return wrapped(url, init);
+  });
+  return sent;
+}
+
+async function openUsers(renderer: ReactTestRenderer.ReactTestRenderer) {
+  await press(renderer, 'tab-users');
+  await flush();
+}
+
+const rowDisabled = (renderer: ReactTestRenderer.ReactTestRenderer, id: string) =>
+  renderer.root.findAll(node => node.props.testID === id && node.props.accessibilityState?.disabled === true).length > 0;
+
+test('добавление пользователя: список ячеек, «автоматически» по умолчанию, выбранная ячейка уходит в запросе, занятые недоступны', async () => {
+  mockServer('admin');
+  const {state} = withServers();
+  state.cells = {cells: [...TWO_CELLS.cells, FAILED_CELL, FULL_CELL]} as unknown as typeof state.cells;
+  const sent = withPeople();
+  const renderer = await mount();
+  await signIn(renderer);
+  await openUsers(renderer);
+  await press(renderer, 'add-user');
+  await flush();
+
+  const tree = textOf(renderer.toJSON());
+  expect(tree).toContain('в какой сервер положить');
+  expect(tree).toContain('Автоматически');
+  expect(tree).toContain('vampn_2');
+  expect(tree).toContain('людей 0 из 1000');
+  expect(tree).toContain('203.0.113.7');
+  expect(tree).toContain('нет места'); // vampn_4 заполнена
+  expect(rowDisabled(renderer, 'new-cell-3')).toBe(true); // ячейка с ошибкой
+  expect(rowDisabled(renderer, 'new-cell-4')).toBe(true);
+  expect(rowDisabled(renderer, 'new-cell-2')).toBe(false);
+  expect(() => byTestId(renderer, 'new-cell-3', 'onPress')).toThrow();
+
+  await typeInto(renderer, 'new-name', 'newbie');
+  await typeInto(renderer, 'new-email', 'New@Example.com');
+  await press(renderer, 'new-save'); // ничего не выбирали: автоматически
+  await flush();
+  expect(sent[0]).toEqual({method: 'POST', path: '/v1/admin/users', body: JSON.stringify({name: 'newbie', email: 'new@example.com', role: 'user', cell: 0})});
+  expect(textOf(renderer.toJSON())).toContain('ключ придёт на почту');
+
+  await press(renderer, 'new-cell-2');
+  await typeInto(renderer, 'new-name', 'second');
+  await typeInto(renderer, 'new-email', 'second@example.com');
+  await press(renderer, 'new-save');
+  await flush();
+  expect(sent[1]).toEqual({method: 'POST', path: '/v1/admin/users', body: JSON.stringify({name: 'second', email: 'second@example.com', role: 'user', cell: 2})});
+  await act(async () => renderer.unmount());
+});
+
+test('добавление пользователя: ошибка vampn показана с причиной, форма остаётся', async () => {
+  mockServer('admin');
+  withServers();
+  withPeople({create: {status: 500, body: {error: 'command_failed', message: 'ячейка 2 не готова или её нет (vampn cells)'}}});
+  const renderer = await mount();
+  await signIn(renderer);
+  await openUsers(renderer);
+  await press(renderer, 'add-user');
+  await flush();
+  await typeInto(renderer, 'new-name', 'newbie');
+  await typeInto(renderer, 'new-email', 'n@example.com');
+  await press(renderer, 'new-cell-2');
+  await press(renderer, 'new-save');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('ячейка 2 не готова');
+  expect(byTestId(renderer, 'new-name', 'onChangeText').props.value).toBe('newbie');
+  await act(async () => renderer.unmount());
+});
+
+test('добавление пользователя: список ячеек не загрузился - запрос уходит как раньше, без номера', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withPeople({cellsFail: true});
+  const renderer = await mount();
+  await signIn(renderer);
+  await openUsers(renderer);
+  await press(renderer, 'add-user');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('Список ячеек не загрузился');
+  await typeInto(renderer, 'new-name', 'newbie');
+  await typeInto(renderer, 'new-email', 'n@example.com');
+  await press(renderer, 'new-save');
+  await flush();
+  expect(sent[0].body).toBe(JSON.stringify({name: 'newbie', email: 'n@example.com', role: 'user'}));
+  await act(async () => renderer.unmount());
+});
+
+test('добавление пользователя: нет готовой ячейки с местом - добавить нельзя', async () => {
+  mockServer('admin');
+  const {state} = withServers();
+  state.cells = {cells: [FAILED_CELL, FULL_CELL]} as unknown as typeof state.cells;
+  const sent = withPeople();
+  const renderer = await mount();
+  await signIn(renderer);
+  await openUsers(renderer);
+  await press(renderer, 'add-user');
+  await flush();
+  expect(stateOf(renderer, 'new-save').disabled).toBe(true);
+  expect(sent).toEqual([]);
+  await act(async () => renderer.unmount());
+});
+
+test('карточка пользователя: на каком он сервере, перенос в другую ячейку с подтверждением', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withPeople();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const renderer = await mount();
+  await signIn(renderer);
+  await openUsers(renderer);
+  await press(renderer, 'user-ivan');
+  await flush();
+  expect(sent).toEqual([]); // пока не спросили, про ячейки ничего не запрашивается
+  await press(renderer, 'user-move-open');
+  await flush();
+
+  expect(sent).toEqual([{method: 'GET', path: '/v1/admin/cells/users'}]);
+  const tree = textOf(renderer.toJSON());
+  expect(tree).toContain('Сейчас в ячейке «vampn» (№1).');
+  expect(tree).toContain('сейчас здесь');
+  expect(rowDisabled(renderer, 'one-cell-1')).toBe(true); // туда же переносить нельзя
+  expect(stateOf(renderer, 'one-move').disabled).toBe(true); // ячейку не выбрали
+
+  await press(renderer, 'one-cell-2');
+  await press(renderer, 'one-move');
+  expect(lastAlert(alert)[0]).toContain('Перенести «ivan» в «vampn_2»');
+  expect(lastAlert(alert)[1]).toContain('старый перестанет работать');
+  expect(sent).toHaveLength(1); // без подтверждения запроса на перенос нет
+  await confirmLast(alert, 'Перенести');
+  expect(sent[1]).toEqual({method: 'POST', path: '/v1/admin/cells/move', body: JSON.stringify({names: ['ivan'], cell: 2, confirm: true})});
+  expect(textOf(renderer.toJSON())).toContain('Сейчас в ячейке «vampn_2» (№2).');
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('проверка почты и тревоги: тестовое письмо уходит на почту суперадмина, адрес из приложения не задаётся', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withPeople();
+  const renderer = await mount();
+  await signIn(renderer);
+  await openUsers(renderer);
+
+  await press(renderer, 'mail-test');
+  await flush();
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/mail/test'}]); // без тела: адрес берёт сервер из сессии
+  expect(textOf(renderer.toJSON())).toContain('Тестовое письмо отправлено на me@example.com');
+
+  await press(renderer, 'mail-alert');
+  await flush();
+  expect(sent[1]).toEqual({method: 'POST', path: '/v1/admin/mail/alert'});
+  expect(textOf(renderer.toJSON())).toContain('Письмо-тревога отправлено');
+  await act(async () => renderer.unmount());
+});
+
+test('проверка почты: ограничение «раз в минуту» и сбой vampn показаны с причиной', async () => {
+  mockServer('admin');
+  withServers();
+  withPeople({
+    mail: {
+      '/v1/admin/mail/test': {status: 429, body: {error: 'locked', message: 'проверку можно запускать раз в минуту'}},
+      '/v1/admin/mail/alert': {status: 500, body: {error: 'command_failed', message: 'не отправилось: SMTP отказал'}},
+    },
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await openUsers(renderer);
+  await press(renderer, 'mail-test');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('раз в минуту');
+  await press(renderer, 'mail-alert');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('SMTP отказал');
   await act(async () => renderer.unmount());
 });

@@ -5,8 +5,10 @@ import {
   cellActive,
   cellCanMailKey,
   cellCanResume,
+  cellChoice,
   cellFree,
   cellTone,
+  firstChoosable,
   HOURS_MAX,
   moveCandidates,
   moveWarning,
@@ -146,4 +148,23 @@ test('предупреждения о переносе и усыновлении
   expect(adoptWarning('8.8.8.8', true)).toContain('больше 1 ч');
   expect(adoptWarning('8.8.8.8', false)).toContain('никто не переносит');
   expect(adoptWarning('8.8.8.8', true)).toContain('vampn init');
+});
+
+test('ячейку можно выбрать, только если она готова и в ней есть место; иначе в списке сказано почему', () => {
+  expect(cellChoice({state: 'активна', users: 18, limit: 1000})).toEqual({ok: true, reason: ''});
+  expect(cellChoice({state: 'активна', users: 99, limit: 100})).toEqual({ok: true, reason: ''});
+  expect(cellChoice({state: 'активна', users: 100, limit: 100})).toEqual({ok: false, reason: 'нет места'});
+  expect(cellChoice({state: 'активна', users: 120, limit: 100})).toEqual({ok: false, reason: 'нет места'});
+  expect(cellChoice({state: 'ошибка', users: 0, limit: 1000})).toEqual({ok: false, reason: 'ошибка'});
+  expect(cellChoice({state: 'создаётся', users: 0, limit: 1000})).toEqual({ok: false, reason: 'создаётся'});
+  expect(cellChoice({state: '', users: 0, limit: 1000})).toEqual({ok: false, reason: 'не готова'});
+});
+
+test('первая выбираемая ячейка: пропускает неготовые и заполненные', () => {
+  const full = {cell: 1, state: 'активна', users: 100, limit: 100};
+  const broken = {cell: 2, state: 'ошибка', users: 0, limit: 1000};
+  const ok = {cell: 3, state: 'активна', users: 5, limit: 1000};
+  expect(firstChoosable([full, broken, ok])).toBe('3');
+  expect(firstChoosable([full, broken])).toBe('');
+  expect(firstChoosable([])).toBe('');
 });

@@ -101,6 +101,23 @@ export function cellActive(cell: Pick<Cell, 'state'>): boolean {
   return cell.state === 'активна';
 }
 
+/** Можно ли положить в ячейку нового пользователя или перенести туда людей; если нельзя - короткая причина для списка. */
+export function cellChoice(cell: Pick<Cell, 'state' | 'users' | 'limit'>): {ok: boolean; reason: string} {
+  if (!cellActive(cell)) {
+    return {ok: false, reason: cell.state || 'не готова'};
+  }
+  if (cellFree(cell) <= 0) {
+    return {ok: false, reason: 'нет места'};
+  }
+  return {ok: true, reason: ''};
+}
+
+/** Номер первой ячейки, которую можно выбрать (строкой, как в списке выбора), или пустая строка. */
+export function firstChoosable(cells: Pick<Cell, 'cell' | 'state' | 'users' | 'limit'>[]): string {
+  const c = cells.find(x => cellChoice(x).ok);
+  return c ? String(c.cell) : '';
+}
+
 /** Продолжить развёртывание можно у ячейки 2 и выше, пока она не стала рабочей. */
 export function cellCanResume(cell: Pick<Cell, 'cell' | 'state'>): boolean {
   return cell.cell >= 2 && !cellActive(cell);

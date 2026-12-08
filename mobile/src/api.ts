@@ -505,8 +505,26 @@ export class ApiClient {
     return this.request<{events: UserEvent[]}>('GET', `/v1/admin/events${query}`);
   }
 
-  createUser(user: {name: string; email: string; role: Role}) {
-    return this.request<{id: number; note: string}>('POST', '/v1/admin/users', {body: user});
+  /**
+   * `cell`: номер ячейки, куда положить пользователя (1..30), 0 - в самую свободную готовую, без поля - только запись в базе
+   * (ячейку по умолчанию даст синхронизация). С номером vampn сразу заводит человека в ячейке, поэтому ждём дольше.
+   */
+  createUser(user: {name: string; email: string; role: Role; cell?: number}) {
+    return this.request<{id: number; note: string; placed?: boolean}>('POST', '/v1/admin/users', {
+      body: user,
+      timeoutMs: user.cell === undefined ? undefined : 200000,
+      command: user.cell === undefined ? undefined : `vampn add ${user.name} ${user.email}${user.cell ? ` ${user.cell}` : ''}`,
+    });
+  }
+
+  /** Проверка почты vampn: тестовое письмо уходит только на почту самого суперадмина (адрес берёт сервер). */
+  adminMailTest() {
+    return this.request<{ok: boolean; to: string; text: string}>('POST', '/v1/admin/mail/test', {timeoutMs: 100000, command: 'vampn mailtest ВАША_ПОЧТА'});
+  }
+
+  /** Проверка тревоги: письмо-тревога с фиксированным текстом на адрес тревог vampn. */
+  adminMailAlert() {
+    return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/mail/alert', {timeoutMs: 100000, command: 'vampn alert test'});
   }
 
   patchUser(name: string, patch: {email?: string; role?: Role; active?: boolean}) {
