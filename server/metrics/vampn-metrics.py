@@ -51,7 +51,8 @@ DROP_CONFIRM = 2       # столько минут подряд
 RECOVER_RATIO = 0.6    # вернулся до 60% прежнего - отбой
 REALERT_AFTER = 6 * 3600
 TIME_RE = r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)"
-LIST_RE = re.compile(r"^(\S+)\s+(\d+\.\d+\.\d+\.\d+)\s+(\S+)\s+(?:" + TIME_RE + r"|никогда)\s*$")
+# строка vampn list: ИМЯ [ЯЧЕЙКА] IP ПОЧТА ВРЕМЯ; у ячейки, которая не отвечает, IP это «-», а вместо времени пояснение (такие люди идут в «всего», но не в «онлайн»)
+LIST_RE = re.compile(r"^(\S+)\s+(?:(\d+)\s+)?(\d+\.\d+\.\d+\.\d+|-)\s+(\S+)\s+(?:" + TIME_RE + r"|\S.*?)\s*$")
 HANDSHAKE_RE = re.compile(r"рукопожатие\s+(\d+)\s*с\s+назад")
 OFFLINE_RE = re.compile(r"без связи\s*:\s*(\d+)\s*мин")
 MIRROR_RE = re.compile(r"копия данных\s*:\s*" + TIME_RE)
@@ -69,7 +70,7 @@ def parse_list(text, now):
         if not m or m.group(1) == "homeserv":
             continue
         total += 1
-        if m.group(4) and 0 <= (now - parse_ts(m.group(4))).total_seconds() <= ONLINE_SECONDS:
+        if m.group(5) and 0 <= (now - parse_ts(m.group(5))).total_seconds() <= ONLINE_SECONDS:
             online += 1
     return online, total
 
@@ -355,6 +356,17 @@ def selftest():
     check("всего без homeserv", total == 5)
     check("пустой вывод -> 0 и 0", parse_list("", now) == (0, 0))
     future = "x 10.0.0.1 a@b.ru 2026-11-24 03:59:00\n"
+    cells = ("ИМЯ                  ЯЧЕЙКА  IP              ПОЧТА                          ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ\n"
+             "margo                1       10.77.0.4       a@mail.ru                      2026-11-24 03:51:10\n"
+             "vikka                1       10.77.0.2       b@yandex.ru                    2026-11-24 02:00:00\n"
+             "admin                2       10.77.4.18      c@gmail.com                    2026-11-24 03:50:30\n"
+             "ivan                 2       -               d@gmail.com                    ячейка не отвечает\n"
+             "new                  1       -               e@gmail.com                    ещё не создан на сервере\n"
+             "\nВсего пользователей: 5, ячеек: 2.\n"
+             "Не ответили (показаны по users.conf): ячейки 2. Подробности: VAMPN_CELL=N vampn list\n"
+             "Команды reissue / resend / link / keyconf ИМЯ сами находят ячейку пользователя.\n")
+    check("список с колонкой ячейки: всего 5 (с неответившими)", parse_list(cells, now)[1] == 5)
+    check("список с колонкой ячейки: онлайн 2 (margo, admin)", parse_list(cells, now)[0] == 2)
     check("время из будущего не считается онлайн", parse_list(future, now) == (0, 1))
     st = ("туннель      : рукопожатие 62 с назад (мёртв, если > 300)\n"
           "без связи    : 0 мин (перезагрузка с 10, смена IP с 20)\n"
