@@ -7,10 +7,15 @@ import {describeError} from '../format';
 import {cabinetState, parseCabinets, parseEmergency, parseStatus, type Cabinet, type ServiceState} from '../serviceStatus';
 import {fontStyle, useTheme} from '../theme';
 import {ServersCard} from '../ServersCard';
+import {POWER_SIZE, PowerButton, PowerPill, useTunnelPower} from '../TunnelPower';
 import {useReconnect} from '../useReconnect';
-import {Body, Btn, Card, ErrorNote, IconBadge, Label, Page, Pill, Segmented, Toggle} from '../ui';
+import {Body, Btn, Card, ErrorNote, IconBadge, Label, Notice, Page, Pill, Segmented, Toggle} from '../ui';
 
 const RADAR_RINGS = [45, 70, 95, 120, 145];
+/** Центр мишени относительно карточки (по разметке Radar: svg 288×288 со сдвигом right -70, top -40). */
+const RADAR_CENTER = {right: 74, top: 104};
+/** Ореол кнопки: диаметр кнопки + кольцо вокруг. */
+const POWER_HALO = POWER_SIZE + 18;
 
 /** Круги-«радар» в углу главной карточки. */
 function Radar({color}: {color: string}) {
@@ -49,8 +54,10 @@ function StatusPill({state, loaded}: {state: ServiceState; loaded: boolean}) {
 
 export function HomeScreen() {
   const t = useTheme();
-  const {api, user} = useAuth();
+  const {api, user, refreshUser} = useAuth();
   const isAdmin = user?.role === 'admin';
+  const keyNames = useMemo(() => (user?.accounts ?? []).map(a => a.name), [user]);
+  const power = useTunnelPower(keyNames, !!user);
   const [status, setStatus] = useState('');
   const [emergency, setEmergency] = useState('');
   const [loading, setLoading] = useState(false);
@@ -64,6 +71,8 @@ export function HomeScreen() {
     setLoading(true);
     setError('');
     try {
+      // заодно перечитываем «мои ключи»: без ключей большая кнопка VPN пропадает
+      refreshUser().catch(() => undefined);
       const [s, e] = await Promise.all([api.status(), isAdmin ? api.emergency('status') : Promise.resolve(null)]);
       setStatus(s.text.trim());
       setEmergency(e ? e.text.trim() : '');
@@ -72,7 +81,7 @@ export function HomeScreen() {
     } finally {
       setLoading(false);
     }
-  }, [api, isAdmin]);
+  }, [api, isAdmin, refreshUser]);
 
   useEffect(() => {
     load();
@@ -160,13 +169,28 @@ export function HomeScreen() {
 
       <Card hero style={{overflow: 'hidden'}}>
         <Radar color={t.border} />
-        <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28}}>
+        {power.visible ? (
+          <PowerButton
+            phase={power.phase}
+            onPress={power.press}
+            style={{right: RADAR_CENTER.right - POWER_HALO / 2, top: RADAR_CENTER.top - POWER_HALO / 2}}
+          />
+        ) : null}
+        <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 28}}>
           <StatusPill state={info.state} loaded={!!status} />
+          {power.visible ? <PowerPill phase={power.phase} label={power.label} /> : null}
         </View>
-        <Body muted>Текущий IP-адрес</Body>
-        <Text selectable style={{color: t.text, ...fontStyle(t, 'mono'), fontSize: 27, letterSpacing: -1, marginTop: 4}}>
-          {info.ip || '—'}
-        </Text>
+        {/* справа от адреса стоит кнопка VPN: текст не заходит под неё */}
+        <View style={power.visible ? {marginRight: RADAR_CENTER.right + POWER_HALO / 2 - 24 + 6} : undefined}>
+          <Body muted>Текущий IP-адрес</Body>
+          <Text
+            selectable
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={{color: t.text, ...fontStyle(t, 'mono'), fontSize: 27, letterSpacing: -1, marginTop: 4}}>
+            {info.ip || '—'}
+          </Text>
+        </View>
         <View style={{flexDirection: 'row', marginTop: 24, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.border}}>
           <View style={{flex: 1}}>
             <Label>туннель</Label>
@@ -182,6 +206,14 @@ export function HomeScreen() {
           </View>
         </View>
       </Card>
+
+      {power.visible && power.error ? <Notice kind="error" text={power.error} /> : null}
+      {power.visible && power.stalled ? (
+        <Notice
+          kind="error"
+          text="VPN в телефоне включён, но VPN-сервер не отвечает: сайты не откроются. Нажмите кнопку, чтобы отключить. Журнал туннеля — в окне ключа на вкладке «ключи»."
+        />
+      ) : null}
 
       {multi ? (
         <Card style={{gap: 14}}>

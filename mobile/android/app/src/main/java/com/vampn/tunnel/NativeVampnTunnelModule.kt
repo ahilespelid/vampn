@@ -11,15 +11,15 @@ import com.vampn.ssh.NativeVampnTunnelSpec
 import org.amnezia.awg.backend.BackendException
 import org.amnezia.awg.backend.GoBackend
 import org.amnezia.awg.backend.Tunnel
-import org.amnezia.awg.backend.TunnelActionHandler
 import org.amnezia.awg.config.Config
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 
 /**
- * Встроенный туннель AmneziaWG на библиотеке amneziawg-android (VpnService).
+ * Встроенный туннель AmneziaWG на официальной библиотеке amneziawg-android (модуль ../awg-tunnel, VpnService + amneziawg-go v3).
  * Один туннель за раз: новый заменяет прежний. Состояние отдаётся JS по запросу status().
+ * Само приложение vampn в туннель не заворачивается: управление сервером работает и тогда, когда VPN не пропускает трафик.
  */
 class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext) :
     NativeVampnTunnelSpec(reactContext), ActivityEventListener {
@@ -37,23 +37,26 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
     reactContext.addActivityEventListener(this)
   }
 
-  private object NoActions : TunnelActionHandler {
-    // PreUp/PostUp из чужих .conf не выполняем: ключи приходят с нашего сервера и скриптов не содержат
-    override fun runPreUp(commands: Collection<String>) {}
-    override fun runPostUp(commands: Collection<String>) {}
-    override fun runPreDown(commands: Collection<String>) {}
-    override fun runPostDown(commands: Collection<String>) {}
-  }
-
   private class AwgTunnel(private val tunnelName: String, private val onChange: (Tunnel.State) -> Unit) : Tunnel {
     override fun getName(): String = tunnelName
     override fun onStateChange(newState: Tunnel.State) = onChange(newState)
-    override fun isIpv4ResolutionPreferred(): Boolean = true
-    override fun isMetered(): Boolean = false
   }
 
   private fun backend(): GoBackend =
-      backend ?: GoBackend(reactContext.applicationContext, NoActions).also { backend = it }
+      backend ?: GoBackend(reactContext.applicationContext).also { backend = it }
+
+  /**
+   * Исключить само приложение из туннеля (строка ExcludedApplications в [Interface]), если в .conf
+   * нет своего списка приложений: запросы к API vampn идут напрямую, и сменить IP можно даже при мёртвом VPN.
+   */
+  private fun withAppExcluded(config: String): String {
+    if (Regex("(?im)^[ \\t]*(Excluded|Included)Applications[ \\t]*=").containsMatchIn(config)) {
+      return config
+    }
+    val header = Regex("(?im)^[ \\t]*\\[Interface\\][ \\t]*$").find(config) ?: return config
+    val end = header.range.last + 1
+    return config.substring(0, end) + "\nExcludedApplications = ${reactContext.packageName}" + config.substring(end)
+  }
 
   private fun safeName(name: String): String =
       name.replace(Regex("[^a-zA-Z0-9_=+.-]"), "_").take(Tunnel.NAME_MAX_LENGTH).ifEmpty { "vampn" }
@@ -93,7 +96,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         if (VpnService.prepare(reactContext) != null) {
           throw IllegalStateException("VPN_NOT_AUTHORIZED: система не разрешила приложению создавать VPN")
         }
-        val parsed = Config.parse(ByteArrayInputStream(config.toByteArray(Charsets.UTF_8)))
+        val parsed = Config.parse(ByteArrayInputStream(withAppExcluded(config).toByteArray(Charsets.UTF_8)))
         Log.i(TAG, "connect: ${describeConfig(parsed)}")
         val be = backend()
         Log.i(TAG, "backend: amneziawg-go ${runCatching { be.version }.getOrDefault("?")}")
@@ -207,7 +210,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
             )
             .joinToString(" ") { (k, v) -> "$k=$v" }
     val i1 = iface.specialJunkI1.map { "${it.length} симв." }.orElse("-")
-    return "address=${iface.addresses.joinToString(",")} dns=${iface.dnsServers.joinToString(",") { it.hostAddress ?: "?" }} " +
+    return "excluded=${iface.excludedApplications.joinToString(",").ifEmpty { "-" }} address=${iface.addresses.joinToString(",")} dns=${iface.dnsServers.joinToString(",") { it.hostAddress ?: "?" }} " +
         "mtu=${iface.mtu.map { it.toString() }.orElse("auto")} endpoint=${peer?.endpoint?.map { it.toString() }?.orElse("-") ?: "-"} " +
         "allowed=${peer?.allowedIps?.joinToString(",") ?: "-"} keepalive=${peer?.persistentKeepalive?.map { it.toString() }?.orElse("-") ?: "-"} $awg I1=$i1"
   }

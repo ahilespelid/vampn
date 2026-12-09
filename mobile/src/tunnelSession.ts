@@ -1,0 +1,74 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import {tunnelAvailable, tunnelDisconnect, type TunnelStatus} from './tunnel';
+
+const LAST_KEY = '@vampn/tunnel-key';
+
+/** Запомнить ключ, которым подключились в приложении: его включает большая кнопка на главном экране. */
+export async function rememberTunnelKey(name: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(LAST_KEY, name);
+  } catch {
+    // без хранилища кнопка просто возьмёт первый ключ
+  }
+}
+
+export async function lastTunnelKey(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(LAST_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Какой ключ включает большая кнопка: последний, которым подключались в приложении, иначе первый из «моих ключей». */
+export function pickTunnelKey(names: string[], last: string | null): string | null {
+  if (names.length === 0) {
+    return null;
+  }
+  return last && names.includes(last) ? last : names[0];
+}
+
+/**
+ * Выход из аккаунта (или отзыв сессии сервером): туннель разрывается сразу, чтобы ключ
+ * не работал без входа, и забывается ключ большой кнопки.
+ */
+export async function dropTunnel(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(LAST_KEY);
+  } catch {
+    // нечего забывать
+  }
+  if (!tunnelAvailable()) {
+    return;
+  }
+  try {
+    await tunnelDisconnect();
+  } catch {
+    // туннеля могло и не быть
+  }
+}
+
+/** off - красная, можно включить; starting - ждём VPN и рукопожатие; on - зелёная, туннель работает; stopping - отключаем. */
+export type PowerPhase = 'off' | 'starting' | 'on' | 'stopping';
+
+export function powerPhase(status: TunnelStatus, busy: '' | 'connect' | 'disconnect', fetching: boolean): PowerPhase {
+  if (busy === 'disconnect' || status.state === 'disconnecting') {
+    return 'stopping';
+  }
+  if (status.state === 'up' && status.handshakeAt) {
+    return 'on';
+  }
+  if (fetching || busy === 'connect' || status.state === 'connecting' || status.state === 'up') {
+    return 'starting';
+  }
+  return 'off';
+}
+
+/** Подпись состояния в плашке над кнопкой (коротко: рядом стоит плашка статуса сервера). */
+export function powerLabel(phase: PowerPhase, stalled: boolean): string {
+  if (stalled && phase === 'starting') {
+    return 'нет связи с VPN';
+  }
+  return {off: 'VPN выключен', starting: 'подключаю…', on: 'VPN включён', stopping: 'отключаю…'}[phase];
+}

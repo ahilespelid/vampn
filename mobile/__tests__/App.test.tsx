@@ -9,6 +9,12 @@ import ReactTestRenderer, {act} from 'react-test-renderer';
 
 import App from '../App';
 
+// Встроенный туннель: по умолчанию его нет (как в Expo Go), отдельные тесты подставляют модуль.
+let mockTunnelModule: Record<string, jest.Mock> | null = null;
+jest.mock('../specs/NativeVampnTunnel', () => ({
+  getNativeVampnTunnel: () => mockTunnelModule,
+}));
+
 type Route = {status?: number; body: unknown};
 
 /** Подмена XMLHttpRequest для потока уведомлений: тест сам «присылает» кадры. */
@@ -287,6 +293,46 @@ test('выход из сессии закрывает поток уведомл�
   expect(hasTestId(renderer, 'login-email')).toBe(true);
   expect(streams[0].aborted).toBe(true);
   await act(async () => renderer.unmount());
+});
+
+test('главная: кнопка VPN в мишени зелёная при рабочем туннеле; выход из аккаунта сразу разрывает туннель', async () => {
+  mockServer('user');
+  const tunnel = {
+    prepare: jest.fn(async () => true),
+    connect: jest.fn(async () => undefined),
+    disconnect: jest.fn(async () => undefined),
+    status: jest.fn(async () => JSON.stringify({state: 'up', handshake: Date.now(), rx: 2048, tx: 512, error: '', name: 'griga'})),
+    log: jest.fn(async () => ''),
+  };
+  mockTunnelModule = tunnel;
+  try {
+    const renderer = await mount();
+    await signIn(renderer);
+    await flush();
+    expect(hasTestId(renderer, 'tunnel-power-on')).toBe(true);
+    expect(textOf(renderer.toJSON())).toContain('VPN включён');
+    expect(tunnel.disconnect).not.toHaveBeenCalled();
+
+    await act(async () => {
+      byTestId(renderer, 'tab-settings', 'onPress').props.onPress();
+    });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await act(async () => {
+      byTestId(renderer, 'logout', 'onPress').props.onPress();
+    });
+    const confirm = alert.mock.calls[0][2]?.find(button => button.text === 'Выйти');
+    await act(async () => {
+      confirm?.onPress?.();
+    });
+    await flush();
+    await flush();
+    alert.mockRestore();
+    expect(hasTestId(renderer, 'login-email')).toBe(true);
+    expect(tunnel.disconnect).toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  } finally {
+    mockTunnelModule = null;
+  }
 });
 
 test('статистика: МБ по ключу в списке, карточка ключа с IP, датами и событиями', async () => {

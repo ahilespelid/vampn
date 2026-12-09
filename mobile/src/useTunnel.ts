@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {describeError} from './format';
 import {TUNNEL_DOWN, tunnelAvailable, tunnelConnect, tunnelDisconnect, tunnelLog, tunnelStatus, type TunnelStatus} from './tunnel';
+import {rememberTunnelKey} from './tunnelSession';
 
 const POLL_MS = 2000;
 
@@ -45,17 +46,21 @@ export function useTunnel() {
   }, [available, refresh]);
 
   const connect = useCallback(
-    async (name: string, conf: string) => {
+    async (name: string, conf: string): Promise<boolean> => {
       setBusy('connect');
       setError('');
+      let ok = false;
       try {
         await tunnelConnect(name, conf);
+        await rememberTunnelKey(name);
+        ok = true;
       } catch (e) {
         setError(describeError(e));
       } finally {
         setBusy('');
         await refresh();
       }
+      return ok;
     },
     [refresh],
   );
@@ -93,5 +98,5 @@ export function useTunnel() {
 
   const hideLog = useCallback(() => setLog(null), []);
 
-  return {available, status, busy, error, connect, disconnect, upSince, log, logBusy, loadLog, hideLog};
+  return {available, status, busy, error, setError, connect, disconnect, upSince, log, logBusy, loadLog, hideLog};
 }

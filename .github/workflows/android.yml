@@ -40,13 +40,55 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "ndk;27.1.12297006"
 
+      - name: Setup Go (мост AmneziaWG для модуля awg-tunnel)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          check-latest: true
+          cache: false
+
+      - name: Tools for the Go bridge
+        shell: bash
+        run: |
+          command -v patch >/dev/null && command -v flock >/dev/null || { apt-get update -qq && apt-get install -y -qq patch util-linux >/dev/null; }
+          go version
+          patch --version | head -1
+
       - name: Install npm dependencies
         working-directory: mobile
         run: npm ci
 
       - name: Assemble debug and release APKs
         working-directory: mobile/android
-        run: chmod +x gradlew && ./gradlew assembleDebug assembleRelease --no-daemon
+        shell: bash
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease --no-daemon 2>&1 | tee gradle-build.log
+
+      - name: Show build errors
+        if: failure()
+        working-directory: mobile/android
+        shell: bash
+        run: |
+          if [ -f gradle-build.log ]; then
+            ERRORS=$(grep -E "error:|e: file|FAILED|What went wrong|go: |make: \*\*\*|ninja: build stopped|CMake Error|cannot find|undefined" gradle-build.log | awk '!seen[$0]++' | head -40 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"}{print}')
+            echo "::error title=gradle errors::${ERRORS}"
+            WRONG=$(grep -A 12 "What went wrong" gradle-build.log | head -40 | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"}{print}')
+            echo "::error title=what went wrong::${WRONG}"
+          fi
+
+      - name: Verify the AmneziaWG library is inside the APK
+        working-directory: mobile/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          unzip -l "$APK" > apk-list.txt
+          LIBS=$(grep -o 'lib/[^ ]*/libwg-go.so' apk-list.txt | sort | tr '\n' ' ')
+          echo "::notice title=libwg-go.so in APK::${LIBS:-нет}"
+          grep -q 'lib/arm64-v8a/libwg-go.so' apk-list.txt
+          grep -q 'lib/armeabi-v7a/libwg-go.so' apk-list.txt
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4

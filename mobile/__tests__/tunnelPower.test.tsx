@@ -1,0 +1,166 @@
+import React from 'react';
+import ReactTestRenderer, {act} from 'react-test-renderer';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+type MockTunnel = {
+  prepare: jest.Mock;
+  connect: jest.Mock;
+  disconnect: jest.Mock;
+  status: jest.Mock;
+  log: jest.Mock;
+};
+
+let mockModule: MockTunnel | null = null;
+let mockState = 'down';
+let mockHandshake = 0;
+const mockApi = {keyLink: jest.fn()};
+
+jest.mock('../specs/NativeVampnTunnel', () => ({
+  getNativeVampnTunnel: () => mockModule,
+}));
+
+jest.mock('../src/auth', () => ({
+  useAuth: () => ({api: mockApi}),
+}));
+
+import {TUNNEL_DOWN} from '../src/tunnel';
+import {dropTunnel, lastTunnelKey, pickTunnelKey, powerLabel, powerPhase, rememberTunnelKey} from '../src/tunnelSession';
+import {PowerButton, useTunnelPower} from '../src/TunnelPower';
+
+function makeModule(): MockTunnel {
+  return {
+    prepare: jest.fn(async () => true),
+    connect: jest.fn(async () => {
+      mockState = 'up';
+      mockHandshake = Date.now();
+    }),
+    disconnect: jest.fn(async () => {
+      mockState = 'down';
+      mockHandshake = 0;
+    }),
+    status: jest.fn(async () => JSON.stringify({state: mockState, handshake: mockHandshake, rx: 10, tx: 10, error: '', name: 'anna'})),
+    log: jest.fn(async () => ''),
+  };
+}
+
+type Power = ReturnType<typeof useTunnelPower>;
+let power: Power;
+
+function Probe({names, known = true}: {names: string[]; known?: boolean}) {
+  power = useTunnelPower(names, known);
+  return power.visible ? <PowerButton phase={power.phase} onPress={power.press} /> : null;
+}
+
+async function mount(names: string[], known = true) {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(<Probe names={names} known={known} />);
+  });
+  return tree;
+}
+
+beforeEach(async () => {
+  mockModule = null;
+  mockState = 'down';
+  mockHandshake = 0;
+  mockApi.keyLink.mockReset();
+  mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: '[Interface]\nPrivateKey = x'});
+  await AsyncStorage.clear();
+});
+
+test('выбор ключа: последний подключённый, иначе первый; без ключей - никакого', () => {
+  expect(pickTunnelKey([], 'anna')).toBeNull();
+  expect(pickTunnelKey(['anna', 'boris'], null)).toBe('anna');
+  expect(pickTunnelKey(['anna', 'boris'], 'boris')).toBe('boris');
+  expect(pickTunnelKey(['anna', 'boris'], 'удалённый')).toBe('anna');
+});
+
+test('фазы кнопки: зелёная только после рукопожатия', () => {
+  const up = {...TUNNEL_DOWN, state: 'up' as const};
+  expect(powerPhase(TUNNEL_DOWN, '', false)).toBe('off');
+  expect(powerPhase(TUNNEL_DOWN, '', true)).toBe('starting');
+  expect(powerPhase(TUNNEL_DOWN, 'connect', false)).toBe('starting');
+  expect(powerPhase(up, '', false)).toBe('starting');
+  expect(powerPhase({...up, handshakeAt: 1}, '', false)).toBe('on');
+  expect(powerPhase({...up, handshakeAt: 1}, 'disconnect', false)).toBe('stopping');
+  expect(powerLabel('starting', true)).toBe('нет связи с VPN');
+  expect(powerLabel('on', false)).toBe('VPN включён');
+  expect(powerLabel('off', false)).toBe('VPN выключен');
+});
+
+test('выход из аккаунта: туннель разрывается и ключ кнопки забывается', async () => {
+  mockModule = makeModule();
+  await rememberTunnelKey('anna');
+  await dropTunnel();
+  expect(mockModule.disconnect).toHaveBeenCalledTimes(1);
+  await expect(lastTunnelKey()).resolves.toBeNull();
+});
+
+test('выход из аккаунта без встроенного туннеля (Expo Go) ничего не ломает', async () => {
+  await expect(dropTunnel()).resolves.toBeUndefined();
+});
+
+test('кнопки нет без ключей и без нативного модуля', async () => {
+  mockModule = makeModule();
+  let tree = await mount([]);
+  expect(tree.toJSON()).toBeNull();
+  await act(async () => tree.unmount());
+  mockModule = null;
+  tree = await mount(['anna']);
+  expect(tree.toJSON()).toBeNull();
+  await act(async () => tree.unmount());
+});
+
+test('красная кнопка берёт .conf ключа с сервера, подключает и становится зелёной; повторное нажатие разрывает', async () => {
+  mockModule = makeModule();
+  const tree = await mount(['anna']);
+  expect(tree.root.findAllByProps({testID: 'tunnel-power-off'}).length).toBeGreaterThan(0);
+
+  await act(async () => {
+    await power.press();
+  });
+  expect(mockApi.keyLink).toHaveBeenCalledWith('anna');
+  expect(mockModule.connect).toHaveBeenCalledWith('anna', '[Interface]\nPrivateKey = x');
+  expect(power.phase).toBe('on');
+  expect(tree.root.findAllByProps({testID: 'tunnel-power-on'}).length).toBeGreaterThan(0);
+  await expect(lastTunnelKey()).resolves.toBe('anna');
+
+  await act(async () => {
+    await power.press();
+  });
+  expect(mockModule.disconnect).toHaveBeenCalledTimes(1);
+  expect(power.phase).toBe('off');
+  await act(async () => tree.unmount());
+});
+
+test('сервер не отдал .conf: туннель не трогаем, показываем понятную ошибку', async () => {
+  mockModule = makeModule();
+  mockApi.keyLink.mockResolvedValueOnce({name: 'anna', link: 'vpn://x', conf: null});
+  const tree = await mount(['anna']);
+  await act(async () => {
+    await power.press();
+  });
+  expect(mockModule.connect).not.toHaveBeenCalled();
+  expect(power.error).toContain('файл настроек');
+  expect(power.phase).toBe('off');
+  await act(async () => tree.unmount());
+});
+
+test('все ключи удалены при включённом туннеле: туннель разрывается, кнопка пропадает', async () => {
+  mockModule = makeModule();
+  mockState = 'up';
+  mockHandshake = Date.now();
+  const tree = await mount([]);
+  expect(mockModule.disconnect).toHaveBeenCalled();
+  expect(tree.toJSON()).toBeNull();
+  await act(async () => tree.unmount());
+});
+
+test('пока пользователь не загружен, пустой список ключей туннель не разрывает', async () => {
+  mockModule = makeModule();
+  mockState = 'up';
+  mockHandshake = Date.now();
+  const tree = await mount([], false);
+  expect(mockModule.disconnect).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});

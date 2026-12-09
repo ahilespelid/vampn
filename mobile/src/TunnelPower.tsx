@@ -1,0 +1,195 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {ActivityIndicator, Pressable, Text, View} from 'react-native';
+import Svg, {Path} from 'react-native-svg';
+
+import {useAuth} from './auth';
+import {describeError} from './format';
+import {tunnelWarning} from './tunnel';
+import {lastTunnelKey, pickTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
+import {useTheme} from './theme';
+import {useTunnel} from './useTunnel';
+
+/**
+ * Большая кнопка VPN на главном экране: включает встроенный туннель ключом пользователя и выключает его.
+ * names - «мои ключи» (аккаунты пользователя); без ключей кнопки нет, а поднятый туннель разрывается.
+ */
+export function useTunnelPower(names: string[], namesKnown: boolean) {
+  const {api} = useAuth();
+  const tunnel = useTunnel();
+  const {available, status, busy, error, setError, connect, disconnect, upSince} = tunnel;
+  const [last, setLast] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const attempt = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    lastTunnelKey().then(value => {
+      if (active) {
+        setLast(value);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [status.name]);
+
+  const phase: PowerPhase = powerPhase(status, busy, fetching);
+
+  useEffect(() => {
+    if (phase !== 'starting' && phase !== 'on') {
+      return undefined;
+    }
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  // Все ключи удалены: кнопка исчезает, и туннель на удалённом ключе не должен оставаться включённым.
+  const noKeys = namesKnown && names.length === 0;
+  const tunnelLive = status.state === 'up' || status.state === 'connecting';
+  useEffect(() => {
+    if (noKeys && tunnelLive && busy === '') {
+      disconnect();
+    }
+  }, [noKeys, tunnelLive, busy, disconnect]);
+
+  const keyName = pickTunnelKey(names, last);
+  // VPN в системе включён, а рукопожатия с сервером так и нет
+  const stalled = phase === 'starting' && !!tunnelWarning(status, upSince, now);
+
+  const press = useCallback(async () => {
+    if (phase === 'stopping') {
+      return;
+    }
+    if (phase === 'on' || phase === 'starting') {
+      attempt.current += 1; // отменяет подключение, если ключ ещё загружается
+      setFetching(false);
+      await disconnect();
+      return;
+    }
+    if (!keyName) {
+      return;
+    }
+    const mine = ++attempt.current;
+    setFetching(true);
+    setError('');
+    try {
+      const token = await api.keyLink(keyName);
+      if (mine !== attempt.current) {
+        return;
+      }
+      const conf = (token.conf ?? '').trim();
+      if (!conf) {
+        setError(`Сервер не отдал файл настроек ключа «${keyName}». Откройте ключ на вкладке «ключи».`);
+        return;
+      }
+      setFetching(false);
+      await connect(keyName, conf);
+    } catch (e) {
+      if (mine === attempt.current) {
+        setError(describeError(e));
+      }
+    } finally {
+      if (mine === attempt.current) {
+        setFetching(false);
+      }
+    }
+  }, [api, connect, disconnect, keyName, phase, setError]);
+
+  return {
+    visible: available && !!keyName,
+    phase,
+    label: powerLabel(phase, stalled),
+    keyName,
+    stalled,
+    error: error || (status.state === 'error' ? status.error : ''),
+    press,
+  };
+}
+
+/** Диаметр кнопки: два внутренних кольца мишени под ней, три внешних видны. */
+export const POWER_SIZE = 96;
+
+function PowerIcon({color}: {color: string}) {
+  return (
+    <Svg width={38} height={38} viewBox="0 0 24 24">
+      <Path d="M12 3v9" stroke={color} strokeWidth={2.2} strokeLinecap="round" fill="none" />
+      <Path d="M17.66 6.34a8 8 0 1 1-11.32 0" stroke={color} strokeWidth={2.2} strokeLinecap="round" fill="none" />
+    </Svg>
+  );
+}
+
+/** Круглая кнопка в центре мишени: красная - выключено, зелёная - туннель работает. */
+export function PowerButton({phase, onPress, style}: {phase: PowerPhase; onPress: () => void; style?: object}) {
+  const t = useTheme();
+  // зелёная только при рабочем туннеле; после нажатия на зелёную сразу снова красная (с индикатором, пока туннель закрывается)
+  const color = phase === 'on' ? t.ok : t.signal;
+  const spinning = phase === 'starting' || phase === 'stopping';
+  const halo = POWER_SIZE + 18;
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[{position: 'absolute', width: halo, height: halo, alignItems: 'center', justifyContent: 'center'}, style]}>
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          width: halo,
+          height: halo,
+          borderRadius: halo / 2,
+          backgroundColor: `${color}22`,
+          borderWidth: 1,
+          borderColor: `${color}55`,
+        }}
+      />
+      <Pressable
+        onPress={onPress}
+        disabled={phase === 'stopping'}
+        accessibilityRole="button"
+        accessibilityLabel={phase === 'off' ? 'Включить VPN' : 'Выключить VPN'}
+        accessibilityState={{checked: phase === 'on', busy: spinning}}
+        testID={`tunnel-power-${phase}`}
+        style={({pressed}) => ({
+          width: POWER_SIZE,
+          height: POWER_SIZE,
+          borderRadius: POWER_SIZE / 2,
+          backgroundColor: color,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: pressed ? 0.85 : 1,
+          transform: [{scale: pressed ? 0.96 : 1}],
+          shadowColor: color,
+          shadowOpacity: 0.35,
+          shadowRadius: 12,
+          shadowOffset: {width: 0, height: 4},
+          elevation: 6,
+        })}>
+        {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <PowerIcon color={t.signalText} />}
+      </Pressable>
+    </View>
+  );
+}
+
+/** Плашка состояния VPN в верхней строке главной карточки. */
+export function PowerPill({phase, label}: {phase: PowerPhase; label: string}) {
+  const t = useTheme();
+  const tone = phase === 'on' ? t.ok : phase === 'off' ? t.muted : t.signal;
+  return (
+    <View
+      testID="tunnel-power-pill"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: `${tone}66`,
+        backgroundColor: `${tone}14`,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+      }}>
+      <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: tone}} />
+      <Text style={{color: tone, fontFamily: t.font.sans, fontSize: 12}}>{label}</Text>
+    </View>
+  );
+}

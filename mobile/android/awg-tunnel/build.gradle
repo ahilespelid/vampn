@@ -1,0 +1,47 @@
+// Официальная библиотека туннеля AmneziaWG для Android (amnezia-vpn/amneziawg-android, модуль tunnel, Apache-2.0),
+// исходники в этом каталоге. Go-мост libwg-go.so собирается из amneziawg-go v3 (см. tools/libwg-go/go.mod)
+// при сборке APK; нужен Go из PATH (в CI его ставит actions/setup-go). Подробности: UPSTREAM.md.
+apply plugin: "com.android.library"
+
+def appPackage = "com.vampn"
+def archs = (findProperty("reactNativeArchitectures") ?: "armeabi-v7a,arm64-v8a,x86,x86_64").split(",").collect { it.trim() }.findAll { it }
+
+android {
+    namespace "org.amnezia.awg.tunnel"
+    compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion rootProject.ext.ndkVersion
+
+    defaultConfig {
+        minSdk rootProject.ext.minSdkVersion
+        ndk {
+            abiFilters.addAll(archs)
+        }
+        externalNativeBuild {
+            cmake {
+                targets "libwg-go.so"
+                arguments "-DANDROID_PACKAGE_NAME=${appPackage}"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "tools/CMakeLists.txt"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        disable "LongLogTag", "NewApi"
+    }
+}
+
+dependencies {
+    implementation "androidx.annotation:annotation:1.7.1"
+    implementation "androidx.collection:collection:1.4.0"
+    compileOnly "com.google.code.findbugs:jsr305:3.0.2"
+}

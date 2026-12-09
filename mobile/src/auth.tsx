@@ -4,6 +4,7 @@ import {Platform} from 'react-native';
 import {ApiClient, normalizeBaseUrl, type LinkState, type SessionUser} from './api';
 import {defaultAppState, loadAppState, saveAppState, type AppState} from './appStore';
 import {clearLog, pushTrace} from './serverLog';
+import {dropTunnel} from './tunnelSession';
 import type {ThemeMode} from './theme';
 
 type AuthValue = {
@@ -20,7 +21,10 @@ type AuthValue = {
   checkLink: () => Promise<void>;
   requestCode: (email: string) => Promise<void>;
   verifyCode: (email: string, code: string) => Promise<void>;
+  /** Выйти: встроенный туннель разрывается сразу, затем закрывается сессия на сервере. */
   signOut: () => Promise<void>;
+  /** Перечитать пользователя (роль и «мои ключи») с сервера. */
+  refreshUser: () => Promise<void>;
   setApiUrl: (raw: string) => Promise<string>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
 };
@@ -73,6 +77,8 @@ export function AuthProvider({children}: {children: ReactNode}) {
   }, []);
 
   const clearSession = useCallback(() => {
+    // без входа ключ не должен работать: встроенный туннель разрывается и при выходе, и при отзыве сессии сервером
+    dropTunnel();
     resetLink();
     commit({...stateRef.current, token: null, expiresAt: null, user: null});
   }, [commit, resetLink]);
@@ -151,6 +157,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   );
 
   const signOut = useCallback(async () => {
+    await dropTunnel();
     try {
       await api.logout();
     } catch {
@@ -158,6 +165,16 @@ export function AuthProvider({children}: {children: ReactNode}) {
     }
     clearSession();
   }, [api, clearSession]);
+
+  const refreshUser = useCallback(async () => {
+    if (!stateRef.current.token) {
+      return;
+    }
+    const me = await api.me();
+    if (stateRef.current.token) {
+      commit({...stateRef.current, user: me});
+    }
+  }, [api, commit]);
 
   const setApiUrl = useCallback(
     async (raw: string) => {
@@ -167,6 +184,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
       }
       if (normalized !== stateRef.current.apiUrl) {
         if (stateRef.current.token) {
+          await dropTunnel();
           try {
             await api.logout();
           } catch {
@@ -201,6 +219,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
       requestCode,
       verifyCode,
       signOut,
+      refreshUser,
       setApiUrl,
       setThemeMode,
     }),
@@ -216,6 +235,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
       requestCode,
       verifyCode,
       signOut,
+      refreshUser,
       setApiUrl,
       setThemeMode,
     ],
