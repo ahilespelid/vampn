@@ -12,6 +12,8 @@ export interface Spec extends TurboModule {
   readonly disconnect: () => Promise<void>;
   /** JSON: {"state":"down|connecting|up|disconnecting|error","handshake":мс с 1970|0,"rx":байты,"tx":байты,"error":"текст","name":"имя туннеля"} */
   readonly status: () => Promise<string>;
+  /** Последние строки журнала туннеля (сообщения AmneziaWG этого приложения) для диагностики. Ключей в журнале нет. */
+  readonly log: () => Promise<string>;
 }
 
 export function getNativeVampnTunnel(): Spec | null {

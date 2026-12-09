@@ -3,6 +3,7 @@ package com.vampn.tunnel
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
+import android.util.Log
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -93,7 +94,9 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
           throw IllegalStateException("VPN_NOT_AUTHORIZED: система не разрешила приложению создавать VPN")
         }
         val parsed = Config.parse(ByteArrayInputStream(config.toByteArray(Charsets.UTF_8)))
+        Log.i(TAG, "connect: ${describeConfig(parsed)}")
         val be = backend()
+        Log.i(TAG, "backend: amneziawg-go ${runCatching { be.version }.getOrDefault("?")}")
         stopCurrent(be)
         phase = "connecting"
         lastError = ""
@@ -108,10 +111,12 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         be.setState(tunnel, Tunnel.State.UP, parsed)
         current = tunnel
         phase = "up"
+        Log.i(TAG, "tunnel ${tunnel.name} is up (system VPN established)")
         promise.resolve(null)
       } catch (error: Exception) {
         phase = "error"
         lastError = describe(error)
+        Log.e(TAG, "connect failed: $lastError", error)
         promise.reject("TUNNEL_ERROR", lastError, error)
       }
     }
@@ -180,7 +185,56 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
     }
   }
 
+  private fun opt(value: java.util.Optional<*>): String = if (value.isPresent) value.get().toString() else "-"
+
+  /** Краткое описание настроек без ключей: адрес, сервер, MTU, DNS и какие параметры AmneziaWG заданы. */
+  private fun describeConfig(config: Config): String {
+    val iface = config.getInterface()
+    val peer = config.peers.firstOrNull()
+    val awg =
+        listOf(
+                "Jc" to opt(iface.junkPacketCount),
+                "Jmin" to opt(iface.junkPacketMinSize),
+                "Jmax" to opt(iface.junkPacketMaxSize),
+                "S1" to opt(iface.initPacketJunkSize),
+                "S2" to opt(iface.responsePacketJunkSize),
+                "S3" to opt(iface.cookieReplyPacketJunkSize),
+                "S4" to opt(iface.transportPacketJunkSize),
+                "H1" to opt(iface.initPacketMagicHeader),
+                "H2" to opt(iface.responsePacketMagicHeader),
+                "H3" to opt(iface.underloadPacketMagicHeader),
+                "H4" to opt(iface.transportPacketMagicHeader),
+            )
+            .joinToString(" ") { (k, v) -> "$k=$v" }
+    val i1 = iface.specialJunkI1.map { "${it.length} симв." }.orElse("-")
+    return "address=${iface.addresses.joinToString(",")} dns=${iface.dnsServers.joinToString(",") { it.hostAddress ?: "?" }} " +
+        "mtu=${iface.mtu.map { it.toString() }.orElse("auto")} endpoint=${peer?.endpoint?.map { it.toString() }?.orElse("-") ?: "-"} " +
+        "allowed=${peer?.allowedIps?.joinToString(",") ?: "-"} keepalive=${peer?.persistentKeepalive?.map { it.toString() }?.orElse("-") ?: "-"} $awg I1=$i1"
+  }
+
+  /** Журнал своего процесса (приложению видны только его собственные строки): сообщения AmneziaWG и этого модуля. */
+  override fun log(promise: Promise) {
+    Thread {
+          try {
+            val pid = android.os.Process.myPid()
+            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "3000", "--pid=$pid"))
+            val lines = proc.inputStream.bufferedReader().readLines()
+            proc.waitFor()
+            val picked =
+                lines.filter { line -> LOG_TAGS.any { line.contains(it) } }.takeLast(LOG_LINES)
+            promise.resolve(picked.joinToString("\n"))
+          } catch (error: Exception) {
+            promise.reject("LOG_ERROR", error.message ?: error.javaClass.simpleName, error)
+          }
+        }
+        .start()
+  }
+
   companion object {
     private const val REQUEST_VPN = 7341
+    private const val TAG = "VampnTunnel"
+    private const val LOG_LINES = 400
+    /** Теги, под которыми пишут библиотека AmneziaWG (Java и Go) и этот модуль. */
+    private val LOG_TAGS = listOf("AmneziaWG", "/Tun/", " Tun/", "VampnTunnel")
   }
 }

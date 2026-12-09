@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
-import {View} from 'react-native';
+import {Share, View} from 'react-native';
 
-import {formatBytes, handshakeAge} from './tunnel';
+import {formatBytes, handshakeAge, tunnelWarning} from './tunnel';
 import {useTunnel} from './useTunnel';
 import {Body, Btn, Card, KV, Label, Notice} from './ui';
 
@@ -16,7 +16,7 @@ type Props = {
  * с кнопкой «открыть в VPN-клиенте»: можно пользоваться любой.
  */
 export function TunnelBlock({name, conf}: Props) {
-  const {available, status, busy, error, connect, disconnect} = useTunnel();
+  const {available, status, busy, error, connect, disconnect, upSince, log, logBusy, loadLog, hideLog} = useTunnel();
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -39,6 +39,7 @@ export function TunnelBlock({name, conf}: Props) {
   const starting = busy === 'connect' || status.state === 'connecting';
   const stopping = busy === 'disconnect' || status.state === 'disconnecting';
   const problem = error || (status.state === 'error' ? status.error : '');
+  const warning = problem ? '' : tunnelWarning(status, upSince, now);
 
   return (
     <View style={{gap: 10, marginTop: 6}} testID="tunnel-block">
@@ -52,6 +53,7 @@ export function TunnelBlock({name, conf}: Props) {
         </Card>
       ) : null}
       {problem ? <Notice kind="error" text={problem} /> : null}
+      {warning ? <Notice kind="error" text={warning} /> : null}
       {up || stopping ? (
         <Btn kind="ghost" title="отключить" onPress={disconnect} busy={stopping} disabled={stopping} testID="tunnel-disconnect" />
       ) : (
@@ -62,6 +64,20 @@ export function TunnelBlock({name, conf}: Props) {
           disabled={starting || !conf}
           testID="tunnel-connect"
         />
+      )}
+      {log === null ? (
+        <Btn kind="ghost" small title="журнал туннеля" onPress={loadLog} busy={logBusy} disabled={logBusy} testID="tunnel-log" />
+      ) : (
+        <View style={{gap: 8}} testID="tunnel-log-view">
+          <Card>
+            <Body mono selectable style={{fontSize: 11, lineHeight: 15}}>
+              {log}
+            </Body>
+          </Card>
+          <Btn kind="ghost" small title="обновить журнал" onPress={loadLog} busy={logBusy} disabled={logBusy} testID="tunnel-log-refresh" />
+          <Btn kind="ghost" small title="поделиться журналом" onPress={() => Share.share({message: log}).catch(() => undefined)} testID="tunnel-log-share" />
+          <Btn kind="ghost" small title="скрыть журнал" onPress={hideLog} testID="tunnel-log-hide" />
+        </View>
       )}
     </View>
   );

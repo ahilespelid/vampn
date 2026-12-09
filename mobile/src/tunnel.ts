@@ -79,6 +79,37 @@ export async function tunnelDisconnect(): Promise<void> {
   await need().disconnect();
 }
 
+/** Журнал туннеля для диагностики; пустая строка, если модуля нет. */
+export async function tunnelLog(): Promise<string> {
+  const mod = getNativeVampnTunnel();
+  if (!mod) {
+    return '';
+  }
+  return (await mod.log()).trim();
+}
+
+/** Сколько ждать первого рукопожатия, прежде чем сказать, что сервер не отвечает. */
+export const HANDSHAKE_WAIT_MS = 15000;
+
+/**
+ * Предупреждение для поднятого туннеля: VPN в системе включён, но обмена с сервером нет.
+ * upSince - когда приложение впервые увидело состояние «подключено» (мс), или null.
+ */
+export function tunnelWarning(status: TunnelStatus, upSince: number | null, now: number): string {
+  if (status.state !== 'up' || upSince === null) {
+    return '';
+  }
+  if (!status.handshakeAt) {
+    return now - upSince >= HANDSHAKE_WAIT_MS
+      ? 'Сервер не ответил на рукопожатие: VPN в системе включён, но связи с сервером нет, поэтому сайты не открываются. Откройте журнал туннеля ниже и пришлите его.'
+      : '';
+  }
+  if (status.rx === 0 && now - upSince >= HANDSHAKE_WAIT_MS) {
+    return 'Рукопожатие было, но от сервера не пришло ни одного байта данных. Откройте журнал туннеля ниже и пришлите его.';
+  }
+  return '';
+}
+
 /** 1234567 -> «1,2 МБ». */
 export function formatBytes(value: number): string {
   if (!(value > 0)) {

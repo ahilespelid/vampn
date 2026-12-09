@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {describeError} from './format';
-import {TUNNEL_DOWN, tunnelAvailable, tunnelConnect, tunnelDisconnect, tunnelStatus, type TunnelStatus} from './tunnel';
+import {TUNNEL_DOWN, tunnelAvailable, tunnelConnect, tunnelDisconnect, tunnelLog, tunnelStatus, type TunnelStatus} from './tunnel';
 
 const POLL_MS = 2000;
 
@@ -11,6 +11,10 @@ export function useTunnel() {
   const [status, setStatus] = useState<TunnelStatus>(TUNNEL_DOWN);
   const [busy, setBusy] = useState<'' | 'connect' | 'disconnect'>('');
   const [error, setError] = useState('');
+  /** Когда впервые увидели «подключено» (мс): по нему понятно, что рукопожатия слишком долго нет. */
+  const [upSince, setUpSince] = useState<number | null>(null);
+  const [log, setLog] = useState<string | null>(null);
+  const [logBusy, setLogBusy] = useState(false);
   const alive = useRef(true);
 
   const refresh = useCallback(async () => {
@@ -21,6 +25,7 @@ export function useTunnel() {
       const next = await tunnelStatus();
       if (alive.current) {
         setStatus(next);
+        setUpSince(prev => (next.state === 'up' ? prev ?? Date.now() : null));
       }
     } catch {
       // опрос не должен ронять экран: следующая попытка через пару секунд
@@ -68,5 +73,25 @@ export function useTunnel() {
     }
   }, [refresh]);
 
-  return {available, status, busy, error, connect, disconnect};
+  const loadLog = useCallback(async () => {
+    setLogBusy(true);
+    try {
+      const text = await tunnelLog();
+      if (alive.current) {
+        setLog(text || 'Журнал пуст: туннель ещё ничего не записал.');
+      }
+    } catch (e) {
+      if (alive.current) {
+        setLog(`Не удалось прочитать журнал: ${describeError(e)}`);
+      }
+    } finally {
+      if (alive.current) {
+        setLogBusy(false);
+      }
+    }
+  }, []);
+
+  const hideLog = useCallback(() => setLog(null), []);
+
+  return {available, status, busy, error, connect, disconnect, upSince, log, logBusy, loadLog, hideLog};
 }

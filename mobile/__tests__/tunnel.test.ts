@@ -5,6 +5,7 @@ jest.mock('../specs/NativeVampnTunnel', () => ({
 }));
 
 import {
+  HANDSHAKE_WAIT_MS,
   TUNNEL_DOWN,
   formatBytes,
   handshakeAge,
@@ -12,7 +13,9 @@ import {
   tunnelAvailable,
   tunnelConnect,
   tunnelDisconnect,
+  tunnelLog,
   tunnelStatus,
+  tunnelWarning,
 } from '../src/tunnel';
 
 function fakeModule(overrides: Record<string, jest.Mock> = {}) {
@@ -21,6 +24,7 @@ function fakeModule(overrides: Record<string, jest.Mock> = {}) {
     connect: jest.fn(async () => undefined),
     disconnect: jest.fn(async () => undefined),
     status: jest.fn(async () => JSON.stringify({state: 'down'})),
+    log: jest.fn(async () => '  12-09 D/Tun/vampn: Sending handshake initiation\n'),
     ...overrides,
   };
 }
@@ -94,4 +98,26 @@ test('возраст рукопожатия: секунды, минуты, ча�
   expect(handshakeAge(now - 3 * 60_000, now)).toBe('3 мин назад');
   expect(handshakeAge(now - 2 * 3600_000, now)).toBe('2 ч назад');
   expect(handshakeAge(now + 5000, now)).toBe('0 с назад');
+});
+
+test('журнал: строки из модуля без лишних пробелов, без модуля - пусто', async () => {
+  await expect(tunnelLog()).resolves.toBe('');
+  mockModule = fakeModule();
+  await expect(tunnelLog()).resolves.toBe('12-09 D/Tun/vampn: Sending handshake initiation');
+});
+
+test('предупреждение: нет рукопожатия дольше 15 секунд после включения VPN', () => {
+  const up = {...TUNNEL_DOWN, state: 'up' as const};
+  const t0 = 1_000_000;
+  expect(tunnelWarning(up, t0, t0 + 3000)).toBe('');
+  expect(tunnelWarning(up, t0, t0 + HANDSHAKE_WAIT_MS)).toContain('Сервер не ответил на рукопожатие');
+  expect(tunnelWarning(up, null, t0 + 60000)).toBe('');
+  expect(tunnelWarning({...up, state: 'down'}, t0, t0 + 60000)).toBe('');
+});
+
+test('предупреждение: рукопожатие было, но данных от сервера нет; с данными - тишина', () => {
+  const t0 = 1_000_000;
+  const shook = {...TUNNEL_DOWN, state: 'up' as const, handshakeAt: t0 + 1000};
+  expect(tunnelWarning(shook, t0, t0 + HANDSHAKE_WAIT_MS)).toContain('ни одного байта');
+  expect(tunnelWarning({...shook, rx: 4096, tx: 900}, t0, t0 + 60000)).toBe('');
 });

@@ -6,6 +6,7 @@ type MockTunnel = {
   connect: jest.Mock;
   disconnect: jest.Mock;
   status: jest.Mock;
+  log: jest.Mock;
 };
 
 let mockModule: MockTunnel | null = null;
@@ -29,6 +30,7 @@ function makeModule(): MockTunnel {
     status: jest.fn(async () =>
       JSON.stringify({state: mockState, handshake: Date.now() - 5000, rx: 2048, tx: 1024, error: '', name: 'vampn'}),
     ),
+    log: jest.fn(async () => 'D/Tun/vampn: peer(abc) - Sending handshake initiation'),
   };
 }
 
@@ -99,5 +101,32 @@ test('без .conf кнопка подключения заблокирован�
   mockModule = makeModule();
   const tree = await mount({name: 'vampn', conf: ''});
   expect(tree.root.findAllByProps({testID: 'tunnel-connect'})[0].props.disabled).toBe(true);
+  await act(async () => tree.unmount());
+});
+
+test('журнал туннеля: кнопка показывает строки, «скрыть журнал» убирает их', async () => {
+  mockModule = makeModule();
+  const tree = await mount();
+  await act(async () => {
+    tree.root.findByProps({testID: 'tunnel-log'}).props.onPress();
+  });
+  expect(mockModule.log).toHaveBeenCalledTimes(1);
+  expect(texts(tree)).toContain('Sending handshake initiation');
+  expect(tree.root.findAllByProps({testID: 'tunnel-log-share'}).length).toBeGreaterThan(0);
+  await act(async () => {
+    tree.root.findAllByProps({testID: 'tunnel-log-hide'})[0].props.onPress();
+  });
+  expect(texts(tree)).not.toContain('Sending handshake initiation');
+  await act(async () => tree.unmount());
+});
+
+test('журнал туннеля: ошибка чтения показывается текстом, экран не падает', async () => {
+  mockModule = makeModule();
+  mockModule.log.mockRejectedValueOnce(new Error('logcat недоступен'));
+  const tree = await mount();
+  await act(async () => {
+    tree.root.findByProps({testID: 'tunnel-log'}).props.onPress();
+  });
+  expect(texts(tree)).toContain('logcat недоступен');
   await act(async () => tree.unmount());
 });

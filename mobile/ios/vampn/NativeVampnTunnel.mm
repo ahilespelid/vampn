@@ -219,4 +219,10 @@ static NSString *JsonString(NSDictionary *object)
   }];
 }
 
+- (void)log:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  // Расширение пишет журнал в свой контейнер, приложению он без общей группы (App Group) не виден.
+  resolve(@"На iPhone журнал туннеля пока не собирается в приложении. Сообщения расширения VampnTunnel видны в Console.app на Mac при подключённом телефоне.");
+}
+
 @end
