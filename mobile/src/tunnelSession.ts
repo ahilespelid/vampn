@@ -34,19 +34,14 @@ export function pickTunnelKey(names: string[], last: string | null): string | nu
  * не работал без входа, и забывается ключ большой кнопки.
  */
 export async function dropTunnel(): Promise<void> {
+  // разрыв запускается первым и не ждёт ни сервера, ни хранилища
+  const stop = tunnelAvailable() ? tunnelDisconnect().catch(() => undefined) : Promise.resolve();
   try {
     await AsyncStorage.removeItem(LAST_KEY);
   } catch {
     // нечего забывать
   }
-  if (!tunnelAvailable()) {
-    return;
-  }
-  try {
-    await tunnelDisconnect();
-  } catch {
-    // туннеля могло и не быть
-  }
+  await stop;
 }
 
 /** off - красная, можно включить; starting - ждём VPN и рукопожатие; on - зелёная, туннель работает; stopping - отключаем. */

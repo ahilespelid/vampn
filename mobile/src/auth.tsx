@@ -157,13 +157,13 @@ export function AuthProvider({children}: {children: ReactNode}) {
   );
 
   const signOut = useCallback(async () => {
-    await dropTunnel();
-    try {
-      await api.logout();
-    } catch {
-      // без связи или при уже закрытой сессии просто выходим локально
-    }
+    // Выход не ждёт сервер: туннель рвётся сразу, сессия в телефоне закрывается, и открывается экран входа
+    // даже без интернета. Сервер узнаёт о выходе в фоне, если доступен (сессия на нём и так истечёт сама).
+    const token = stateRef.current.token;
     clearSession();
+    if (token) {
+      api.logout(token).catch(() => undefined);
+    }
   }, [api, clearSession]);
 
   const refreshUser = useCallback(async () => {

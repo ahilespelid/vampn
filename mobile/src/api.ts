@@ -226,6 +226,8 @@ type RequestOptions = {
   timeoutMs?: number;
   /** Команда vampn, которую сервер запустит по этому запросу. Только такие запросы попадают в журнал на экране. */
   command?: string;
+  /** Токен для этого запроса вместо текущего (выход: сессия в телефоне уже закрыта, сервер узнаёт о ней в фоне). */
+  bearer?: string;
 };
 
 let traceCounter = 0;
@@ -260,7 +262,9 @@ export class ApiClient {
     if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
-    if (auth) {
+    if (options.bearer) {
+      headers.Authorization = `Bearer ${options.bearer}`;
+    } else if (auth) {
       const token = this.getToken();
       if (token) {
         headers.Authorization = `Bearer ${token}`;
@@ -346,7 +350,7 @@ export class ApiClient {
           : gateway
           ? TIMEOUT_MESSAGE
           : `Ошибка ${response.status}`;
-      if (response.status === 401 && auth && code === 'unauthorized') {
+      if (response.status === 401 && auth && !options.bearer && code === 'unauthorized') {
         this.onUnauthorized?.();
       }
       throw new ApiError(response.status, code, message, extra);
@@ -370,8 +374,9 @@ export class ApiClient {
     return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device}});
   }
 
-  logout() {
-    return this.request<{ok: boolean}>('POST', '/v1/auth/logout');
+  /** Закрыть сессию на сервере. token - если сессия в телефоне уже закрыта (выход не ждёт сервер). */
+  logout(token?: string) {
+    return this.request<{ok: boolean}>('POST', '/v1/auth/logout', token ? {bearer: token, timeoutMs: 10000} : {});
   }
 
   me() {

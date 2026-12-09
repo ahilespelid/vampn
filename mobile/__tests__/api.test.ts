@@ -268,3 +268,20 @@ describe('действия суперадмина над ячейками', () =
     expect(r.command).toBe(command);
   });
 });
+
+test('выход с токеном уходит с этим токеном и при 401 не сбрасывает сессию повторно', async () => {
+  const onUnauthorized = jest.fn();
+  const calls: {headers: Record<string, string>}[] = [];
+  const outgoing = new ApiClient({
+    baseUrl: 'https://example.test',
+    getToken: () => null,
+    onUnauthorized,
+    fetchImpl: (async (_url: string, init: RequestInit) => {
+      calls.push({headers: init.headers as Record<string, string>});
+      return {ok: false, status: 401, text: async () => JSON.stringify({error: 'unauthorized', message: 'нет'}), headers: {get: () => null}};
+    }) as unknown as typeof fetch,
+  });
+  await expect(outgoing.logout('old-token')).rejects.toBeTruthy();
+  expect(calls[0].headers.Authorization).toBe('Bearer old-token');
+  expect(onUnauthorized).not.toHaveBeenCalled();
+});
