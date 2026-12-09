@@ -25,6 +25,15 @@ type AuthValue = {
   signOut: () => Promise<void>;
   /** Перечитать пользователя (роль и «мои ключи») с сервера. */
   refreshUser: () => Promise<void>;
+  /** Покупка подписки с экрана входа: код на любую почту и вход по нему (новой почте сервер заводит учётку). */
+  buyRequest: (email: string) => Promise<void>;
+  buyVerify: (email: string, code: string) => Promise<void>;
+  /** Пользователь, которого вернул сервер (после загрузки чека ключ уже выдан). */
+  applyUser: (user: SessionUser) => void;
+  /** Окно выбора подписки и оплаты: открывается само при ответе 402 и из личного кабинета. */
+  paywall: {account: string} | null;
+  openPaywall: (account?: string) => void;
+  closePaywall: () => void;
   setApiUrl: (raw: string) => Promise<string>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
 };
@@ -48,6 +57,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const [ready, setReady] = useState(false);
   const [link, setLink] = useState<LinkState>('ok');
   const [reconnects, setReconnects] = useState(0);
+  const [paywall, setPaywall] = useState<{account: string} | null>(null);
   const linkRef = useRef<LinkState>('ok');
   const stateRef = useRef<AppState>(defaultAppState);
 
@@ -79,6 +89,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const clearSession = useCallback(() => {
     // без входа ключ не должен работать: встроенный туннель разрывается и при выходе, и при отзыве сессии сервером
     dropTunnel();
+    setPaywall(null);
     resetLink();
     commit({...stateRef.current, token: null, expiresAt: null, user: null});
   }, [commit, resetLink]);
@@ -89,6 +100,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         baseUrl: state.apiUrl,
         getToken: () => stateRef.current.token,
         onUnauthorized: clearSession,
+        onPaymentRequired: (account: string) => setPaywall({account}),
         onLink: handleLink,
         onTrace: pushTrace,
       }),
@@ -166,6 +178,33 @@ export function AuthProvider({children}: {children: ReactNode}) {
     }
   }, [api, clearSession]);
 
+  const buyRequest = useCallback(
+    async (email: string) => {
+      await api.buyRequest(email.trim());
+    },
+    [api],
+  );
+
+  const buyVerify = useCallback(
+    async (email: string, code: string) => {
+      const result = await api.buyVerify(email.trim(), code, deviceInfo());
+      commit({...stateRef.current, token: result.token, expiresAt: result.expires_at, user: result.user});
+    },
+    [api, commit],
+  );
+
+  const applyUser = useCallback(
+    (user: SessionUser) => {
+      if (stateRef.current.token) {
+        commit({...stateRef.current, user});
+      }
+    },
+    [commit],
+  );
+
+  const openPaywall = useCallback((account?: string) => setPaywall({account: account ?? ''}), []);
+  const closePaywall = useCallback(() => setPaywall(null), []);
+
   const refreshUser = useCallback(async () => {
     if (!stateRef.current.token) {
       return;
@@ -220,6 +259,12 @@ export function AuthProvider({children}: {children: ReactNode}) {
       verifyCode,
       signOut,
       refreshUser,
+      buyRequest,
+      buyVerify,
+      applyUser,
+      paywall,
+      openPaywall,
+      closePaywall,
       setApiUrl,
       setThemeMode,
     }),
@@ -236,6 +281,12 @@ export function AuthProvider({children}: {children: ReactNode}) {
       verifyCode,
       signOut,
       refreshUser,
+      buyRequest,
+      buyVerify,
+      applyUser,
+      paywall,
+      openPaywall,
+      closePaywall,
       setApiUrl,
       setThemeMode,
     ],

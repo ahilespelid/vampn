@@ -60,7 +60,7 @@ def build_argv(sub: str, arg: str = "") -> list:
         if arg:
             raise BadRequest("команда без аргументов")
         return [sub]
-    if sub in ("link", "keyconf", "resend", "reissue"):
+    if sub in ("link", "keyconf", "resend", "reissue", "del"):
         if not valid_name(arg):
             raise BadRequest("плохое имя пользователя")
         return [sub, arg]

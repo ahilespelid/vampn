@@ -9,7 +9,44 @@ export const NETWORK_MESSAGE = 'Нет связи с сервером';
 export const TIMEOUT_MESSAGE = 'Сервер не отвечает';
 
 export type Role = 'admin' | 'user';
-export type Account = {name: string; role: Role};
+/** Подписка ключа: admin и exempt не платят никогда, active - оплачено, unpaid - ключ работает, но не оплачен,
+ * pending - почта подтверждена, ждём чек, suspended - ключ отключён (чек не подтвердился или срок прошёл). */
+export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'unpaid' | 'pending' | 'suspended';
+export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean};
+export type Account = {name: string; role: Role; subscription?: Subscription};
+export type Plan = {months: number; per_month: number; total: number};
+export type OrderStatus = 'created' | 'receipt_uploaded' | 'verified' | 'rejected' | 'cancelled';
+export type Requisites = {bank: string | null; holder: string | null; card: string | null; phone: string | null};
+export type Order = {
+  id: number;
+  account: string | null;
+  months: number;
+  amount: number;
+  status: OrderStatus;
+  requisites: Requisites;
+  receipt: boolean;
+  created_at: string | null;
+  receipt_at: string | null;
+  period_from: string | null;
+  period_until: string | null;
+  checked_at: string | null;
+  reject_reason: string | null;
+  /** только у админа */
+  email?: string;
+  checked_by?: string | null;
+  account_state?: SubscriptionState | null;
+};
+export type PaymentMethod = {
+  id: number;
+  bank: string;
+  holder_name: string;
+  card_number: string | null;
+  sbp_phone: string | null;
+  active: boolean;
+  last_used_at: string | null;
+};
+export type PaymentMethodInput = {bank?: string; holder_name?: string; card_number?: string | null; sbp_phone?: string | null; active?: boolean};
+export type ReceiptResult = {order: Order; note: string; user: SessionUser};
 export type SessionUser = {email: string; role: Role; accounts: Account[]};
 export type LoginResult = {token: string; expires_at: string; user: SessionUser};
 
@@ -47,6 +84,9 @@ export type ManagedUser = {
   revoked_at: string | null;
   revoked_reason: string | null;
   created_at: string;
+  subscription_exempt?: boolean;
+  paid_until?: string | null;
+  subscription?: Subscription;
 };
 
 export type UserEvent = {
@@ -201,6 +241,8 @@ type Options = {
   baseUrl: string;
   getToken: () => string | null;
   onUnauthorized?: () => void;
+  /** Сервер ответил 402: для ключа нужна подписка - приложение открывает окно оплаты. */
+  onPaymentRequired?: (account: string) => void;
   /** Вызывается после каждого запроса: ответ получен (даже с ошибкой) или связи нет. */
   onLink?: (state: LinkState) => void;
   /** Журнал обмена: вызывается в начале и в конце запросов, помеченных командой. */
@@ -241,6 +283,7 @@ export class ApiClient {
   private baseUrl: string;
   private getToken: () => string | null;
   private onUnauthorized?: () => void;
+  private onPaymentRequired?: (account: string) => void;
   private onLink?: (state: LinkState) => void;
   private onTrace?: (event: TraceEvent) => void;
   private fetchImpl?: typeof fetch;
@@ -250,6 +293,7 @@ export class ApiClient {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.getToken = options.getToken;
     this.onUnauthorized = options.onUnauthorized;
+    this.onPaymentRequired = options.onPaymentRequired;
     this.onLink = options.onLink;
     this.onTrace = options.onTrace;
     this.fetchImpl = options.fetchImpl;
@@ -350,6 +394,9 @@ export class ApiClient {
           : gateway
           ? TIMEOUT_MESSAGE
           : `Ошибка ${response.status}`;
+      if (response.status === 402 && code === 'subscription_required') {
+        this.onPaymentRequired?.(typeof extra.name === 'string' ? extra.name : '');
+      }
       if (response.status === 401 && auth && !options.bearer && code === 'unauthorized') {
         this.onUnauthorized?.();
       }
@@ -372,6 +419,65 @@ export class ApiClient {
 
   verify(email: string, code: string, device?: {platform: 'android' | 'ios'; name?: string; push_token?: string}) {
     return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device}});
+  }
+
+  // ---------- подписка ----------
+  plans() {
+    return this.request<{plans: Plan[]; currency: string}>('GET', '/v1/plans', {auth: false});
+  }
+
+  /** Код на почту для покупки: приходит и на почту, которой ещё нет в списке. */
+  buyRequest(email: string) {
+    return this.request<{ok: boolean}>('POST', '/v1/buy/request', {auth: false, body: {email}});
+  }
+
+  /** Подтверждение почты при покупке: вход, а для новой почты - учётка с красивым именем, ждущая оплаты. */
+  buyVerify(email: string, code: string, device?: {platform: 'android' | 'ios'; name?: string; push_token?: string}) {
+    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device}});
+  }
+
+  createOrder(months: number, account?: string) {
+    return this.request<Order>('POST', '/v1/orders', {body: account ? {months, account} : {months}});
+  }
+
+  myOrders() {
+    return this.request<{orders: Order[]}>('GET', '/v1/orders');
+  }
+
+  /** Скриншот чека (base64). Сервер сразу выдаёт ключ (vampn add) - это может занять до трёх минут. */
+  uploadReceipt(orderId: number, image: string, mime: string) {
+    return this.request<ReceiptResult>('POST', `/v1/orders/${orderId}/receipt`, {body: {image, mime}, timeoutMs: 240000});
+  }
+
+  adminOrders(status?: OrderStatus) {
+    return this.request<{orders: Order[]}>('GET', `/v1/admin/orders${status ? `?status=${status}` : ''}`);
+  }
+
+  adminVerifyOrder(id: number) {
+    return this.request<Order>('POST', `/v1/admin/orders/${id}/verify`);
+  }
+
+  adminRejectOrder(id: number, reason: string) {
+    return this.request<Order>('POST', `/v1/admin/orders/${id}/reject`, {body: {reason}, timeoutMs: 240000});
+  }
+
+  /** Источник картинки чека для <Image>: адрес и заголовок с токеном (чек виден только суперадмину). */
+  receiptSource(id: number): {uri: string; headers: Record<string, string>} {
+    const token = this.getToken();
+    const headers: Record<string, string> = token ? {Authorization: `Bearer ${token}`} : {};
+    return {uri: `${this.baseUrl}/v1/admin/orders/${id}/receipt`, headers};
+  }
+
+  paymentMethods() {
+    return this.request<{methods: PaymentMethod[]}>('GET', '/v1/admin/payment-methods');
+  }
+
+  createPaymentMethod(body: PaymentMethodInput) {
+    return this.request<PaymentMethod>('POST', '/v1/admin/payment-methods', {body});
+  }
+
+  patchPaymentMethod(id: number, body: PaymentMethodInput) {
+    return this.request<PaymentMethod>('PATCH', `/v1/admin/payment-methods/${id}`, {body});
   }
 
   /** Закрыть сессию на сервере. token - если сессия в телефоне уже закрыта (выход не ждёт сервер). */
@@ -532,7 +638,7 @@ export class ApiClient {
     return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/mail/alert', {timeoutMs: 100000, command: 'vampn alert test'});
   }
 
-  patchUser(name: string, patch: {email?: string; role?: Role; active?: boolean}) {
+  patchUser(name: string, patch: {email?: string; role?: Role; active?: boolean; subscription_exempt?: boolean}) {
     return this.request<{ok: boolean}>('PATCH', `/v1/admin/users/${encodeURIComponent(name)}`, {body: patch});
   }
 

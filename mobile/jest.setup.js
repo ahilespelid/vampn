@@ -39,3 +39,9 @@ jest.mock('react-native-keychain', () => {
     },
   };
 });
+
+// Выбор скриншота чека: тест сам задаёт ответ галереи через launchImageLibrary.mockResolvedValueOnce(...).
+jest.mock('react-native-image-picker', () => ({
+  launchImageLibrary: jest.fn(async () => ({didCancel: true})),
+  launchCamera: jest.fn(async () => ({didCancel: true})),
+}));

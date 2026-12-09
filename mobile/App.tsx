@@ -1,8 +1,10 @@
-import {ActivityIndicator, StatusBar, View, useColorScheme} from 'react-native';
+import {ActivityIndicator, Modal, StatusBar, View, useColorScheme} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 
 import {AuthProvider, useAuth} from './src/auth';
+import {mustPayFirst} from './src/purchase';
 import {LoginScreen} from './src/screens/LoginScreen';
+import {PurchaseScreen} from './src/screens/PurchaseScreen';
 import {Shell} from './src/Shell';
 import {resolveTheme, ThemeContext} from './src/theme';
 
@@ -20,7 +22,19 @@ function Root() {
             <ActivityIndicator color={theme.muted} />
           </View>
         ) : auth.user ? (
-          <Shell />
+          mustPayFirst(auth.user) ? (
+            // почта подтверждена при покупке, ключа ещё нет: приложение откроется после загрузки чека
+            <PurchaseScreen mode="forced" />
+          ) : (
+            <>
+              <Shell />
+              <Modal visible={!!auth.paywall} animationType="slide" onRequestClose={auth.closePaywall}>
+                <ThemeContext.Provider value={theme}>
+                  {auth.paywall ? <PurchaseScreen mode="renew" account={auth.paywall.account} onClose={auth.closePaywall} /> : null}
+                </ThemeContext.Provider>
+              </Modal>
+            </>
+          )
         ) : (
           <LoginScreen />
         )}

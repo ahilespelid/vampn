@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from . import security
 from .errors import InvalidCode, Locked, Unauthorized
+from .subscriptions import can_log_in
 
 log = logging.getLogger("vampn_api.auth")
 
@@ -14,7 +15,7 @@ class Principal:
     session_id: int
     user_id: int
     email: str
-    accounts: list  # активные учётки с этой почтой: dict(id,name,email,role)
+    accounts: list  # учётки с этой почтой, с которыми можно войти: dict(id,name,email,role,active,...); ключ может быть отключён за неоплату
     token: str = ""
 
     @property
@@ -48,8 +49,9 @@ class AuthService:
                 raise Locked("слишком много попыток, повторите позже", retry_after=int((until - now).total_seconds()))
 
     # ---------- запрос кода ----------
-    def request_code(self, email_raw: str, ip: str) -> None:
-        """Ответ одинаков для известной и неизвестной почты: код создаётся всегда, письмо уходит только известной."""
+    def request_code(self, email_raw: str, ip: str, allow_unknown: bool = False) -> None:
+        """Ответ одинаков для известной и неизвестной почты: код создаётся всегда, письмо уходит только известной
+        (при покупке подписки - любой: так покупатель подтверждает почту)."""
         email = security.normalize_email(email_raw)
         if not security.valid_email(email):
             return
@@ -57,7 +59,7 @@ class AuthService:
         now = self.now()
         if self.store.count_codes_since(email, now - timedelta(hours=1)) >= self.s.codes_per_hour:
             raise Locked("слишком много запросов кода, повторите позже", retry_after=3600)
-        known = bool(self.store.accounts_by_email(email))
+        known = allow_unknown or bool(self.store.login_accounts_by_email(email))
         code = security.new_code()
         self.store.insert_code(email, security.hash_code(self.s.secret, email, code),
                                now + timedelta(seconds=self.s.code_ttl_seconds), ip, now)
@@ -65,14 +67,15 @@ class AuthService:
             self.mailer.send_code(email, code, self.s.code_ttl_seconds // 60)
 
     # ---------- проверка кода ----------
-    def verify_code(self, email_raw: str, code: str, ip: str, device=None):
+    def verify_code(self, email_raw: str, code: str, ip: str, device=None, create=None):
+        """create(email) -> учётки: для покупки подписки, если с этой почтой ещё никого нет (зовётся только после верного кода)."""
         email = security.normalize_email(email_raw)
         code = (code or "").strip()
         self._check_locks(email, ip)
         now = self.now()
         row = self.store.latest_active_code(email, now)
-        accounts = self.store.accounts_by_email(email) if row else []
-        if not row or not accounts:
+        accounts = self.store.login_accounts_by_email(email) if row else []
+        if not row or (not accounts and create is None):
             self._ip_fail(email, ip)
             raise InvalidCode("неверный или просроченный код", attempts_left=0)
         attempts = self.store.bump_attempt(row["id"])
@@ -87,6 +90,8 @@ class AuthService:
             raise InvalidCode("неверный код", attempts_left=left)
         self.store.mark_code_used(row["id"], now)
         self.store.clear_fails("email:" + email)
+        if not accounts:
+            accounts = create(email)
         primary = accounts[0]
         device_id = None
         if device and device.get("push_token"):
@@ -111,9 +116,9 @@ class AuthService:
         if not sess:
             raise Unauthorized("сессия недействительна")
         user = self.store.get_user_by_id(sess["user_id"])
-        if not user or not user["active"]:
+        if not can_log_in(user):
             raise Unauthorized("доступ отозван")
-        accounts = self.store.accounts_by_email(user["email"])
+        accounts = self.store.login_accounts_by_email(user["email"])
         if not accounts:
             raise Unauthorized("доступ отозван")
         return Principal(sess["session_id"], user["id"], user["email"], accounts)

@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 
 from vampn_api.commands import Result, build_argv
-from vampn_api.store import NOTIF_FIELDS
+from vampn_api.store import NOTIF_FIELDS, PAY_REASONS
 
 
 class Clock:
@@ -21,21 +21,105 @@ class FakeStore:
         self.users, self.events, self.codes, self.locks = [], [], [], {}
         self.sessions, self.devices, self.keys, self.notifs, self.metrics = [], [], [], [], []
         self.key_stats, self.key_traffic, self.key_events = {}, [], []
+        self.methods, self.orders = [], []
         self._id = 0
 
     def _next(self):
         self._id += 1
         return self._id
 
-    def add(self, name, email, role="user", active=True):
+    def add(self, name, email, role="user", active=True, **extra):
         u = dict(id=self._next(), name=name, email=email, role=role, active=1 if active else 0,
-                 revoked_at=None, revoked_reason=None, created_at=datetime(2026, 1, 1))
+                 revoked_at=None, revoked_reason=None, created_at=datetime(2026, 1, 1),
+                 subscription_exempt=0, paid_until=None, reminded_at=None)
+        u.update(extra)
         self.users.append(u)
         return u
 
     # пользователи
     def accounts_by_email(self, email):
         return [u for u in self.users if u["email"] == email and u["active"]]
+
+    def login_accounts_by_email(self, email):
+        return [u for u in self.users if u["email"] == email and (u["active"] or u["revoked_reason"] in PAY_REASONS)]
+
+    def name_taken(self, name):
+        return self.get_user(name) is not None
+
+    def create_pending_user(self, name, email, now):
+        return self.add(name, email, active=False, revoked_at=now, revoked_reason="awaiting_payment")["id"]
+
+    def set_paid_until(self, name, paid_until):
+        self.get_user(name).update(paid_until=paid_until, reminded_at=None)
+
+    def set_exempt(self, name, exempt):
+        self.get_user(name)["subscription_exempt"] = 1 if exempt else 0
+
+    def mark_reminded(self, user_id, now):
+        self.get_user_by_id(user_id)["reminded_at"] = now
+
+    def _payable(self):
+        return [u for u in self.users if u["active"] and u["role"] == "user" and not u["subscription_exempt"] and u["paid_until"]]
+
+    def subscriptions_to_remind(self, now, until):
+        return [u for u in self._payable() if now < u["paid_until"] <= until and u["reminded_at"] is None]
+
+    def subscriptions_expired(self, now):
+        return [u for u in self._payable() if u["paid_until"] <= now]
+
+    # реквизиты и заказы
+    def list_payment_methods(self):
+        return list(self.methods)
+
+    def create_payment_method(self, bank, holder_name, card_number, sbp_phone, active):
+        m = dict(id=self._next(), bank=bank, holder_name=holder_name, card_number=card_number, sbp_phone=sbp_phone,
+                 active=1 if active else 0, last_used_at=None, created_at=datetime(2026, 11, 24))
+        self.methods.append(m)
+        return m["id"]
+
+    def get_payment_method(self, mid):
+        return next((m for m in self.methods if m["id"] == mid), None)
+
+    def update_payment_method(self, mid, fields):
+        self.get_payment_method(mid).update(fields)
+
+    def pick_payment_method(self, now):
+        act = [m for m in self.methods if m["active"]]
+        if not act:
+            return None
+        m = sorted(act, key=lambda m: (m["last_used_at"] is not None, m["last_used_at"] or now, m["id"]))[0]
+        m["last_used_at"] = now
+        return dict(m)
+
+    def create_order(self, user_id, email, months, amount, method, now):
+        m = method or {}
+        o = dict(id=self._next(), user_id=user_id, email=email, months=months, amount=amount, status="created",
+                 method_id=m.get("id"), pay_bank=m.get("bank"), pay_holder=m.get("holder_name"), pay_card=m.get("card_number"),
+                 pay_phone=m.get("sbp_phone"), receipt_file=None, receipt_mime=None, receipt_at=None, period_from=None,
+                 period_until=None, checked_by=None, checked_at=None, reject_reason=None, created_at=now)
+        self.orders.append(o)
+        return o["id"]
+
+    def cancel_open_orders(self, user_id):
+        for o in self.orders:
+            if o["user_id"] == user_id and o["status"] == "created":
+                o["status"] = "cancelled"
+
+    def get_order(self, oid):
+        o = next((o for o in self.orders if o["id"] == oid), None)
+        return dict(o) if o else None
+
+    def list_orders(self, user_ids=None, status=None, limit=200):
+        rows = [o for o in reversed(self.orders) if (user_ids is None or o["user_id"] in user_ids) and (not status or o["status"] == status)]
+        return [dict(o) for o in rows[:limit]]
+
+    def set_order_receipt(self, oid, file_name, mime, now, period_from, period_until):
+        next(o for o in self.orders if o["id"] == oid).update(
+            status="receipt_uploaded", receipt_file=file_name, receipt_mime=mime, receipt_at=now,
+            period_from=period_from, period_until=period_until)
+
+    def set_order_checked(self, oid, status, by, now, reason=None):
+        next(o for o in self.orders if o["id"] == oid).update(status=status, checked_by=by, checked_at=now, reject_reason=reason)
 
     def get_user(self, name):
         return next((u for u in self.users if u["name"] == name), None)
@@ -226,6 +310,11 @@ class FakeMailer:
 
     def send_code(self, email, code, ttl_minutes):
         self.sent.append((email, code))
+        return True
+
+    def send_text(self, email, subject, text):
+        self.letters = getattr(self, "letters", [])
+        self.letters.append((email, subject, text))
         return True
 
     def last_code(self, email):

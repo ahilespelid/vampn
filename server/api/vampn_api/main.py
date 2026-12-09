@@ -3,13 +3,13 @@ from datetime import timedelta
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, Header, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import cells, commands, emergency as em, security
+from . import cells, commands, emergency as em, security, subscriptions as subs
 from .auth_service import AuthService, Principal
 from .config import Settings, load_settings
-from .errors import ApiError, BadRequest, CommandFailed, Conflict, Forbidden, Locked, NotFound
+from .errors import ApiError, BadRequest, CommandFailed, Conflict, Forbidden, Locked, NotFound, PaymentRequired
 from .mailer import NullPush, SmtpMailer
 from .store import MySQLStore, utcnow
 from .stream import notification_stream
@@ -50,6 +50,59 @@ class UserPatch(BaseModel):
     email: Optional[str] = None
     role: Optional[str] = Field(default=None, pattern="^(admin|user)$")
     active: Optional[bool] = None
+    subscription_exempt: Optional[bool] = None   # «без подписки»: окно оплаты этому пользователю не показывается никогда
+
+
+class OrderBody(BaseModel):
+    months: int
+    account: Optional[str] = Field(default=None, max_length=32)   # какой ключ оплачивается, если их у почты несколько
+
+
+class ReceiptBody(BaseModel):
+    image: str = Field(max_length=12_000_000, repr=False)   # скриншот чека, base64
+    mime: str = Field(max_length=32)
+
+
+class RejectBody(BaseModel):
+    reason: str = Field(default="", max_length=255)
+
+
+class MethodBody(BaseModel):
+    bank: str = Field(min_length=1, max_length=64)
+    holder_name: str = Field(min_length=1, max_length=128)
+    card_number: Optional[str] = Field(default=None, max_length=32)
+    sbp_phone: Optional[str] = Field(default=None, max_length=32)
+    active: bool = True
+
+
+class MethodPatch(BaseModel):
+    bank: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    holder_name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    card_number: Optional[str] = Field(default=None, max_length=32)
+    sbp_phone: Optional[str] = Field(default=None, max_length=32)
+    active: Optional[bool] = None
+
+
+def clean_card(value):
+    """Номер карты: только цифры, 13-19 штук; пусто - нет карты."""
+    if value is None or not value.strip():
+        return None
+    digits = "".join(ch for ch in value if ch.isdigit())
+    if not 13 <= len(digits) <= 19 or any(not (ch.isdigit() or ch in " -") for ch in value.strip()):
+        raise BadRequest("номер карты: 13-19 цифр")
+    return digits
+
+
+def clean_phone(value):
+    """Телефон для СБП: +7XXXXXXXXXX (8 в начале заменяется на +7)."""
+    if value is None or not value.strip():
+        return None
+    digits = "".join(ch for ch in value if ch.isdigit())
+    if len(digits) == 11 and digits[0] in "78":
+        return "+7" + digits[1:]
+    if len(digits) == 10:
+        return "+7" + digits
+    raise BadRequest("телефон для СБП: +7 и 10 цифр")
 
 
 class RotateBody(BaseModel):
@@ -172,11 +225,18 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         return p
 
     def account_for(p: Principal, name: str) -> dict:
-        """Учётка, ключом которой можно управлять: своя (по почте) или любая для админа."""
+        """Учётка, ключом которой можно управлять: своя (по почте) или любая для админа.
+
+        Свой ключ без оплаченной подписки -> 402: приложение открывает окно выбора подписки и оплаты.
+        Суперадмин и отмеченные «без подписки» этого окна не видят никогда.
+        """
         if not security.valid_name(name):
             raise BadRequest("плохое имя")
         for a in p.accounts:
             if a["name"] == name:
+                state = subs.account_state(a, now_fn())
+                if state not in subs.ALLOWED_STATES and not p.is_admin:
+                    raise PaymentRequired("нужна подписка", name=a["name"], state=state)
                 return a
         if p.is_admin:
             u = store.get_user(name)
@@ -185,7 +245,32 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         raise NotFound("нет такого пользователя")
 
     def public_account(a):
-        return {"name": a["name"], "role": a["role"]}
+        return {"name": a["name"], "role": a["role"], "subscription": subs.subscription_view(a, now_fn())}
+
+    def login_view(email, token, expires, accounts):
+        role = "admin" if any(a["role"] == "admin" for a in accounts) else "user"
+        return {"token": token, "expires_at": expires.isoformat() + "Z",
+                "user": {"email": security.normalize_email(email), "role": role,
+                         "accounts": [public_account(a) for a in accounts]}}
+
+    def order_view(o, full=False):
+        u = store.get_user_by_id(o["user_id"])
+        view = {
+            "id": o["id"], "account": u["name"] if u else None, "months": o["months"], "amount": o["amount"],
+            "status": o["status"],
+            "requisites": {"bank": o["pay_bank"], "holder": o["pay_holder"], "card": o["pay_card"], "phone": o["pay_phone"]},
+            "receipt": bool(o["receipt_file"]), "created_at": iso(o["created_at"]), "receipt_at": iso(o["receipt_at"]),
+            "period_from": iso(o["period_from"]), "period_until": iso(o["period_until"]),
+            "checked_at": iso(o["checked_at"]), "reject_reason": o["reject_reason"],
+        }
+        if full:
+            view.update(email=o["email"], checked_by=o["checked_by"],
+                        account_state=subs.account_state(u, now_fn()) if u else None)
+        return view
+
+    def method_view(m):
+        return {"id": m["id"], "bank": m["bank"], "holder_name": m["holder_name"], "card_number": m["card_number"],
+                "sbp_phone": m["sbp_phone"], "active": bool(m["active"]), "last_used_at": iso(m["last_used_at"])}
 
     # ---------- служебное ----------
     @app.get("/health")
@@ -202,10 +287,90 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     def auth_verify(body: VerifyCode, request: Request):
         dev = body.device.model_dump() if body.device else None
         token, expires, accounts = auth.verify_code(body.email, body.code, client_ip(request), dev)
-        role = "admin" if any(a["role"] == "admin" for a in accounts) else "user"
-        return {"token": token, "expires_at": expires.isoformat() + "Z",
-                "user": {"email": security.normalize_email(body.email), "role": role,
-                         "accounts": [public_account(a) for a in accounts]}}
+        return login_view(body.email, token, expires, accounts)
+
+    # ---------- покупка подписки (с экрана входа) ----------
+    @app.get("/v1/plans")
+    def plans():
+        return {"plans": subs.plans_view(), "currency": "RUB"}
+
+    @app.post("/v1/buy/request")
+    def buy_request(body: RequestCode, request: Request):
+        auth.request_code(body.email, client_ip(request), allow_unknown=True)
+        return {"ok": True}
+
+    @app.post("/v1/buy/verify")
+    def buy_verify(body: VerifyCode, request: Request):
+        """Код подтверждён: вход, а для новой почты - учётка с красивым именем, которая ждёт оплаты (ключа пока нет)."""
+        dev = body.device.model_dump() if body.device else None
+
+        def create(email):
+            name = subs.pretty_name(store.name_taken)
+            uid = store.create_pending_user(name, email, now_fn())
+            store.add_event(uid, "created", None, email, "app")
+            log.warning("BUY new account %s", name)
+            return store.login_accounts_by_email(email)
+
+        token, expires, accounts = auth.verify_code(body.email, body.code, client_ip(request), dev, create=create)
+        return login_view(body.email, token, expires, accounts)
+
+    def order_account(p: Principal, name: Optional[str]) -> dict:
+        if name:
+            acc = next((a for a in p.accounts if a["name"] == name), None)
+            if not acc:
+                raise NotFound("нет такого ключа")
+        else:
+            payable = [a for a in p.accounts if subs.account_state(a, now_fn()) not in ("admin", "exempt")]
+            if len(payable) != 1:
+                raise BadRequest("укажите, какой ключ оплатить")
+            acc = payable[0]
+        if subs.account_state(acc, now_fn()) in ("admin", "exempt"):
+            raise Conflict("для этого ключа подписка не нужна")
+        return acc
+
+    @app.post("/v1/orders")
+    def create_order(body: OrderBody, p: Principal = Depends(current)):
+        acc = order_account(p, body.account)
+        total = subs.plan_total(body.months)
+        now = now_fn()
+        method = store.pick_payment_method(now)
+        if not method:
+            raise Conflict("оплата сейчас недоступна: нет реквизитов, напишите администратору")
+        store.cancel_open_orders(acc["id"])
+        oid = store.create_order(acc["id"], acc["email"], body.months, total, method, now)
+        log.warning("ORDER #%s %s %s мес %s руб", oid, acc["name"], body.months, total)
+        return order_view(store.get_order(oid))
+
+    @app.get("/v1/orders")
+    def my_orders(p: Principal = Depends(current)):
+        return {"orders": [order_view(o) for o in store.list_orders(p.ids, limit=50)]}
+
+    @app.post("/v1/orders/{oid}/receipt")
+    def upload_receipt(oid: int, body: ReceiptBody, p: Principal = Depends(current)):
+        """Скриншот чека = подтверждение оплаты: ключ выдаётся сразу, админ сверяет чек со счётом потом."""
+        o = store.get_order(oid)
+        if not o or o["user_id"] not in p.ids:
+            raise NotFound("нет такого заказа")
+        if o["status"] != "created":
+            raise Conflict("чек к этому заказу уже загружен" if o["status"] in ("receipt_uploaded", "verified") else "заказ закрыт")
+        data, mime, ext = subs.decode_receipt(body.image, body.mime, s.receipt_max_bytes)
+        file_name = subs.save_receipt(s.receipts_dir, oid, data, ext)
+        now = now_fn()
+        user = store.get_user_by_id(o["user_id"])
+        paid = user.get("paid_until")
+        start = paid if user["active"] and paid and paid > now else now
+        until = subs.add_months(start, o["months"])
+        store.set_order_receipt(oid, file_name, mime, now, start, until)
+        store.set_paid_until(user["name"], until)
+        store.add_event(user["id"], "paid", None, "%d мес, заказ #%d" % (o["months"], oid), "app")
+        note = subs.activate(store, runner, user, now)
+        for a in store.list_users():
+            if a["role"] == "admin" and a["active"]:
+                store.add_notification(a["id"], None, "info", "Чек на проверку: заказ #%d, %d ₽, %s" % (oid, o["amount"], user["name"]), now)
+        log.warning("RECEIPT order #%s %s до %s", oid, user["name"], until)
+        accounts = store.login_accounts_by_email(p.email)
+        return {"order": order_view(store.get_order(oid)), "note": note,
+                "user": {"email": p.email, "role": p.role, "accounts": [public_account(a) for a in accounts]}}
 
     @app.post("/v1/auth/logout")
     def auth_logout(p: Principal = Depends(current)):
@@ -686,9 +851,106 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     # ---------- суперадмин: пользователи ----------
     @app.get("/v1/admin/users")
     def admin_users(_p: Principal = Depends(admin)):
-        iso = lambda v: v.isoformat() + "Z" if v else None
-        return {"users": [dict(u, active=bool(u["active"]), revoked_at=iso(u["revoked_at"]), created_at=iso(u["created_at"]))
+        now = now_fn()
+        return {"users": [dict(u, active=bool(u["active"]), revoked_at=iso(u["revoked_at"]), created_at=iso(u["created_at"]),
+                               subscription_exempt=bool(u.get("subscription_exempt")), paid_until=iso(u.get("paid_until")),
+                               reminded_at=iso(u.get("reminded_at")), subscription=subs.subscription_view(u, now))
                           for u in store.list_users()]}
+
+    # ---------- суперадмин: заказы подписки и чеки ----------
+    @app.get("/v1/admin/orders")
+    def admin_orders(status: Optional[str] = None, limit: int = 200, _p: Principal = Depends(admin)):
+        if status and status not in ("created", "receipt_uploaded", "verified", "rejected", "cancelled"):
+            raise BadRequest("нет такого статуса")
+        return {"orders": [order_view(o, full=True) for o in store.list_orders(None, status, max(1, min(limit, 500)))]}
+
+    @app.get("/v1/admin/orders/{oid}/receipt")
+    def admin_receipt(oid: int, _p: Principal = Depends(admin)):
+        o = store.get_order(oid)
+        path = subs.receipt_path(s.receipts_dir, o["receipt_file"]) if o else None
+        if not path:
+            raise NotFound("чека нет")
+        with open(path, "rb") as f:
+            return Response(f.read(), media_type=o["receipt_mime"] or "application/octet-stream",
+                            headers={"Cache-Control": "no-store"})
+
+    @app.post("/v1/admin/orders/{oid}/verify")
+    def admin_verify_order(oid: int, p: Principal = Depends(admin)):
+        o = store.get_order(oid)
+        if not o:
+            raise NotFound("нет такого заказа")
+        if o["status"] != "receipt_uploaded":
+            raise Conflict("подтвердить можно только заказ с загруженным чеком")
+        store.set_order_checked(oid, "verified", p.email, now_fn())
+        log.warning("ORDER #%s verified by %s", oid, p.email)
+        return order_view(store.get_order(oid), full=True)
+
+    @app.post("/v1/admin/orders/{oid}/reject")
+    def admin_reject_order(oid: int, body: RejectBody, p: Principal = Depends(admin)):
+        """Чек не сошёлся со счётом: срок заказа снимается, и если оплаченного срока не осталось - ключ отключается.
+        Вход в приложение остаётся: при действиях с ключом человек попадает на выбор подписки и оплату."""
+        o = store.get_order(oid)
+        if not o:
+            raise NotFound("нет такого заказа")
+        if o["status"] not in ("receipt_uploaded", "verified"):
+            raise Conflict("отклонить можно только заказ с загруженным чеком")
+        now = now_fn()
+        reason = body.reason.strip() or "чек не совпал со счётом"
+        store.set_order_checked(oid, "rejected", p.email, now, reason)
+        user = store.get_user_by_id(o["user_id"])
+        if user:
+            paid = user.get("paid_until")
+            if paid and o["period_until"] and paid > o["period_until"] and o["period_from"]:
+                new_until = paid - (o["period_until"] - o["period_from"])   # потом продлевали: снимаем только срок этого заказа
+            else:
+                new_until = o["period_from"] if o["period_from"] and o["period_from"] > now else None
+            store.set_paid_until(user["name"], new_until)
+            fresh = store.get_user_by_id(user["id"])
+            if fresh["active"] and subs.account_state(fresh, now) not in subs.ALLOWED_STATES:
+                subs.suspend(store, runner, fresh["name"], fresh["id"], "payment_rejected", now)
+            mailer.send_text(user["email"], "vampn: оплата не подтверждена",
+                             "Оплата по заказу #%d не подтвердилась: %s.\n\nКлюч «%s» отключён. Оформить подписку снова можно в приложении vampn.\n"
+                             % (oid, reason, user["name"]))
+        log.warning("ORDER #%s rejected by %s: %s", oid, p.email, reason)
+        return order_view(store.get_order(oid), full=True)
+
+    @app.get("/v1/admin/payment-methods")
+    def admin_methods(_p: Principal = Depends(admin)):
+        return {"methods": [method_view(m) for m in store.list_payment_methods()]}
+
+    @app.post("/v1/admin/payment-methods")
+    def admin_method_create(body: MethodBody, p: Principal = Depends(admin)):
+        card, phone = clean_card(body.card_number), clean_phone(body.sbp_phone)
+        if not card and not phone:
+            raise BadRequest("нужен номер карты или телефон для СБП")
+        mid = store.create_payment_method(body.bank.strip(), body.holder_name.strip(), card, phone, body.active)
+        log.warning("PAYMENT METHOD #%s added by %s", mid, p.email)
+        return method_view(store.get_payment_method(mid))
+
+    @app.patch("/v1/admin/payment-methods/{mid}")
+    def admin_method_patch(mid: int, body: MethodPatch, p: Principal = Depends(admin)):
+        m = store.get_payment_method(mid)
+        if not m:
+            raise NotFound("нет таких реквизитов")
+        fields = {}
+        sent = body.model_dump(exclude_unset=True)
+        if "bank" in sent and body.bank:
+            fields["bank"] = body.bank.strip()
+        if "holder_name" in sent and body.holder_name:
+            fields["holder_name"] = body.holder_name.strip()
+        if "card_number" in sent:
+            fields["card_number"] = clean_card(body.card_number)
+        if "sbp_phone" in sent:
+            fields["sbp_phone"] = clean_phone(body.sbp_phone)
+        if "active" in sent and body.active is not None:
+            fields["active"] = 1 if body.active else 0
+        card = fields.get("card_number", m["card_number"])
+        phone = fields.get("sbp_phone", m["sbp_phone"])
+        if not card and not phone:
+            raise BadRequest("нужен номер карты или телефон для СБП")
+        store.update_payment_method(mid, fields)
+        log.warning("PAYMENT METHOD #%s changed by %s", mid, p.email)
+        return method_view(store.get_payment_method(mid))
 
     @app.get("/v1/admin/events")
     def admin_events(name: Optional[str] = None, _p: Principal = Depends(admin)):
@@ -749,6 +1011,10 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
                 raise Conflict("нельзя снять роль с последнего суперадмина")
             store.set_role(name, body.role)
             store.add_event(u["id"], "role_changed", u["role"], body.role, "app")
+        if body.subscription_exempt is not None and bool(u.get("subscription_exempt")) != body.subscription_exempt:
+            store.set_exempt(name, body.subscription_exempt)
+            store.add_event(u["id"], "exempt_changed", str(bool(u.get("subscription_exempt"))).lower(),
+                            str(body.subscription_exempt).lower(), "app")
         if body.active is not None and bool(u["active"]) != body.active:
             if not body.active:
                 if u["role"] == "admin" and len([x for x in store.list_users() if x["role"] == "admin" and x["active"]]) <= 1:

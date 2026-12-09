@@ -2,6 +2,7 @@ import {Alert, View} from 'react-native';
 
 import {useAuth} from '../auth';
 import {roleLabel} from '../format';
+import {canPay, subscriptionLabel} from '../purchase';
 import {ServerUrlEditor} from '../ServerUrlEditor';
 import type {ThemeMode} from '../theme';
 import {Body, Btn, Card, KV, Label, Page, Pill, Segmented} from '../ui';
@@ -25,9 +26,21 @@ export function SettingsScreen() {
           <Pill text={roleLabel(user?.role ?? 'user')} tone={user?.role === 'admin' ? 'signal' : 'muted'} />
         </View>
         {user && user.accounts.length > 0 ? (
-          <View style={{marginTop: 4}}>
+          <View style={{marginTop: 4, gap: 12}}>
             {user.accounts.map(a => (
-              <KV key={a.name} k="ключ" v={a.name} mono />
+              <View key={a.name} style={{gap: 6}} testID={`sub-${a.name}`}>
+                <KV k="ключ" v={a.name} mono />
+                {a.subscription ? <Body muted>{subscriptionLabel(a.subscription)}</Body> : null}
+                {canPay(a) ? (
+                  <Btn
+                    small
+                    kind={a.subscription?.state === 'active' ? 'ghost' : 'signal'}
+                    title={a.subscription?.state === 'active' ? 'продлить подписку' : 'оплатить подписку'}
+                    onPress={() => auth.openPaywall(a.name)}
+                    testID={`pay-${a.name}`}
+                  />
+                ) : null}
+              </View>
             ))}
           </View>
         ) : null}

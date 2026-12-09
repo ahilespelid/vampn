@@ -99,14 +99,14 @@ const statsDetail = {
   issued: [{at: '2026-01-02T00:00:00Z', reason: 'created'}],
 };
 
-function mockServer(role: 'admin' | 'user') {
+function mockServer(role: 'admin' | 'user', extra: Record<string, Route | ((body: unknown) => Route)> = {}) {
   streams = [];
   (globalThis as unknown as {XMLHttpRequest: unknown}).XMLHttpRequest = function () {
     const xhr = new StreamXhr();
     streams.push(xhr);
     return xhr;
   };
-  const log: {path: string; method: string; auth?: string}[] = [];
+  const log: {path: string; method: string; auth?: string; body?: string}[] = [];
   const accounts = [{name: role === 'admin' ? 'ahilespelid' : 'griga', role}];
   const routes: Record<string, Route> = {
     'POST /v1/auth/request': {body: {ok: true}},
@@ -128,8 +128,12 @@ function mockServer(role: 'admin' | 'user') {
     const path = String(url).replace('https://vamp.new.litewms.ru', '');
     const method = init.method ?? 'GET';
     const headers = (init.headers ?? {}) as Record<string, string>;
-    log.push({path, method, auth: headers.Authorization});
-    const route = routes[`${method} ${path.split('?')[0]}`] ?? {status: 404, body: {error: 'not_found', message: 'нет'}};
+    log.push({path, method, auth: headers.Authorization, body: init.body ? String(init.body) : undefined});
+    const key = `${method} ${path.split('?')[0]}`;
+    const custom = extra[key];
+    const route =
+      (typeof custom === 'function' ? custom(init.body ? JSON.parse(String(init.body)) : undefined) : custom) ??
+      routes[key] ?? {status: 404, body: {error: 'not_found', message: 'нет'}};
     const status = route.status ?? 200;
     return {
       ok: status < 300,
@@ -1532,3 +1536,180 @@ test('проверка почты: ограничение «раз в минут
   expect(textOf(renderer.toJSON())).toContain('SMTP отказал');
   await act(async () => renderer.unmount());
 });
+
+// ---------- подписка ----------
+const SUB_ORDER = {
+  id: 77,
+  account: 'amber-fox',
+  months: 3,
+  amount: 600,
+  status: 'created',
+  requisites: {bank: 'Т-Банк', holder: 'Анна П.', card: '2200700012345678', phone: '+79123456789'},
+  receipt: false,
+  created_at: '2026-12-09T10:00:00Z',
+  receipt_at: null,
+  period_from: null,
+  period_until: null,
+  checked_at: null,
+  reject_reason: null,
+};
+const pending = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'pending', paid_until: null, exempt: false}}]};
+const paidUser = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'active', paid_until: '2027-03-09T10:00:00Z', exempt: false}}]};
+
+test('покупка с экрана входа: тариф, код на почту, реквизиты, скриншот чека - и приложение открывается', async () => {
+  let paid = false;
+  const log = mockServer('user', {
+    'POST /v1/buy/request': {body: {ok: true}},
+    'POST /v1/buy/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: pending}},
+    'GET /v1/me': () => ({body: paid ? paidUser : pending}),
+    'POST /v1/orders': {body: SUB_ORDER},
+    'POST /v1/orders/77/receipt': () => {
+      paid = true;
+      return {body: {order: {...SUB_ORDER, status: 'receipt_uploaded', receipt: true}, note: 'ключ отправлен на почту', user: paidUser}};
+    },
+  });
+  const renderer = await mount();
+  await act(async () => {
+    byTestId(renderer, 'login-buy', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('180 ₽');
+  await act(async () => {
+    byTestId(renderer, 'plan-3', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    byTestId(renderer, 'buy-email', 'onChangeText').props.onChangeText('new@example.com');
+  });
+  await act(async () => {
+    byTestId(renderer, 'buy-send', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.path === '/v1/buy/request' && c.body?.includes('new@example.com'))).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'buy-code', 'onChangeText').props.onChangeText('4821');
+  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await act(async () => {
+    byTestId(renderer, 'buy-verify', 'onPress').props.onPress();
+  });
+  await flush();
+  await flush();
+  // почта подтверждена, ключа ещё нет: сразу экран оплаты с выбранным тарифом, а не приложение
+  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3}))).toBe(true);
+  expect(hasTestId(renderer, 'tab-settings')).toBe(false);
+  const shown = textOf(renderer.toJSON());
+  expect(shown).toContain('600 ₽');
+  expect(shown).toContain('+7 912 345-67-89');
+  expect(shown).toContain('2200 7000 1234 5678');
+  jest.requireMock('react-native-image-picker').launchImageLibrary.mockResolvedValueOnce({
+    assets: [{base64: 'iVBORw0KGgo=', type: 'image/png', uri: 'file:///receipt.png', fileSize: 8}],
+  });
+  await act(async () => {
+    byTestId(renderer, 'receipt-pick', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'receipt-upload', 'onPress').props.onPress();
+  });
+  await flush();
+  await flush();
+  const upload = log.find(c => c.path === '/v1/orders/77/receipt');
+  expect(upload?.body).toBe(JSON.stringify({image: 'iVBORw0KGgo=', mime: 'image/png'}));
+  expect(upload?.auth).toBe('Bearer tok-new');
+  expect(hasTestId(renderer, 'tab-settings')).toBe(true);                 // приложение открылось
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('ключ без подписки: ответ 402 открывает окно выбора подписки и оплаты', async () => {
+  const unpaid = {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user', subscription: {state: 'suspended', paid_until: null, exempt: false}}]};
+  mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: unpaid}},
+    'GET /v1/me': {body: unpaid},
+    'POST /v1/keys/griga/link': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
+    'POST /v1/keys/griga/reissue': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);              // вход есть, приложение открыто
+  await act(async () => {
+    byTestId(renderer, 'tab-settings', 'onPress').props.onPress();
+  });
+  expect(textOf(renderer.toJSON())).toContain('ключ отключён');
+  await act(async () => {
+    byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'key-link-griga', 'onPress').props.onPress();          // «показать ключ» -> сервер ответил 402
+  });
+  await flush();
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
+  expect(hasTestId(renderer, 'plan-12')).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'purchase-close', 'onPress').props.onPress();
+  });
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
+  // из личного кабинета то же окно открывается кнопкой «оплатить подписку»
+  await act(async () => {
+    byTestId(renderer, 'tab-settings', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    byTestId(renderer, 'pay-griga', 'onPress').props.onPress();
+  });
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+test('админ: оплаты - чек на проверке подтверждается; отметка «без подписки» уходит в таблицу пользователей', async () => {
+  const uploaded = {...SUB_ORDER, status: 'receipt_uploaded', receipt: true, email: 'new@example.com', receipt_at: '2026-12-09T10:05:00Z'};
+  const log = mockServer('admin', {
+    'GET /v1/admin/orders': {body: {orders: [uploaded]}},
+    'GET /v1/admin/payment-methods': {body: {methods: [{id: 3, bank: 'Т-Банк', holder_name: 'Анна П.', card_number: null, sbp_phone: '+79123456789', active: true, last_used_at: null}]}},
+    'POST /v1/admin/orders/77/verify': {body: {...uploaded, status: 'verified'}},
+    'GET /v1/admin/users': {body: {users: [{id: 5, name: 'legacy', email: 'legacy@example.com', role: 'user', active: true, revoked_at: null, revoked_reason: null, created_at: '2026-01-01T00:00:00Z', subscription_exempt: false, paid_until: null, subscription: {state: 'unpaid', paid_until: null, exempt: false}}]}},
+    'PATCH /v1/admin/users/legacy': {body: {ok: true}},
+    'GET /v1/admin/events': {body: {events: []}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-users', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('подписка не оплачена');
+  await act(async () => {
+    byTestId(renderer, 'user-legacy', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'user-exempt', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.method === 'PATCH' && c.path === '/v1/admin/users/legacy' && c.body === JSON.stringify({subscription_exempt: true}))).toBe(true);
+  await act(async () => renderer.unmount());
+
+  const second = await mount();
+  await act(async () => {
+    byTestId(second, 'tab-users', 'onPress').props.onPress();
+  });
+  await flush();
+  const seg = second.root.findAll(n => typeof n.props.onChange === 'function' && Array.isArray(n.props.options) && n.props.options.some((o: {value: string}) => o.value === 'payments'));
+  await act(async () => {
+    seg[0].props.onChange('payments');
+  });
+  await flush();
+  expect(textOf(second.toJSON())).toMatch(/№\s+77\s+·\s+amber-fox/);
+  expect(textOf(second.toJSON())).toContain('чек загружен, ждёт проверки');
+  await act(async () => {
+    byTestId(second, 'order-77', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    byTestId(second, 'order-verify', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/admin/orders/77/verify')).toBe(true);
+  await act(async () => second.unmount());
+});
+

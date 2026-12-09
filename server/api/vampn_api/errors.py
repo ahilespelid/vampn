@@ -46,3 +46,14 @@ class BadRequest(ApiError):
 class CommandFailed(ApiError):
     status = 502
     code = "command_failed"
+
+
+class PaymentRequired(ApiError):
+    """Действие с ключом без оплаченной подписки: приложение открывает окно выбора подписки и оплаты."""
+    status = 402
+    code = "subscription_required"
+
+
+class TooLarge(ApiError):
+    status = 413
+    code = "too_large"

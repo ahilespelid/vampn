@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS users (
   revoked_reason VARCHAR(64)  NULL,
   in_file        TINYINT(1)   NOT NULL DEFAULT 0,
   file_email     VARCHAR(255) NULL,
+  subscription_exempt TINYINT(1) NOT NULL DEFAULT 0,  -- отметка админа: окно подписки и оплаты не показывается никогда
+  paid_until     TIMESTAMP    NULL,                    -- до какого момента оплачена подписка (NULL - не оплачивалась)
+  reminded_at    TIMESTAMP    NULL,                    -- когда ушло письмо «подписка скоро закончится» для текущего срока
   created_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -165,3 +168,49 @@ CREATE TABLE IF NOT EXISTS key_events (     -- подключения и пер�
   KEY ix_kev_key (key_name, ts),
   KEY ix_kev_ts (ts)
 ) ENGINE=InnoDB;
+
+-- ---------- подписка ----------
+-- Реквизиты для оплаты переводом: карта и/или телефон для СБП. Покупателю показываются по очереди (кто давно не выдавался).
+CREATE TABLE IF NOT EXISTS payment_methods (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  bank         VARCHAR(64)  NOT NULL,
+  holder_name  VARCHAR(128) NOT NULL,          -- имя получателя, как его видит отправитель перевода
+  card_number  VARCHAR(32)  NULL,
+  sbp_phone    VARCHAR(32)  NULL,
+  active       TINYINT(1)   NOT NULL DEFAULT 1,
+  last_used_at TIMESTAMP    NULL,
+  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB;
+
+-- Заказы подписки. Реквизиты копируются в заказ: правка таблицы реквизитов не меняет уже выданный счёт.
+-- Статусы: created - заказ создан, ждёт оплаты; receipt_uploaded - чек загружен, ключ выдан, ждёт проверки;
+-- verified - админ сверил чек со счётом; rejected - чек не подтвердился, ключ отозван; cancelled - заказ заменён новым.
+CREATE TABLE IF NOT EXISTS orders (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id       INT UNSIGNED NOT NULL,
+  email         VARCHAR(255) NOT NULL,
+  months        TINYINT UNSIGNED NOT NULL,
+  amount        INT UNSIGNED NOT NULL,              -- рублей к оплате
+  status        ENUM('created','receipt_uploaded','verified','rejected','cancelled') NOT NULL DEFAULT 'created',
+  method_id     INT UNSIGNED NULL,
+  pay_bank      VARCHAR(64)  NULL,
+  pay_holder    VARCHAR(128) NULL,
+  pay_card      VARCHAR(32)  NULL,
+  pay_phone     VARCHAR(32)  NULL,
+  receipt_file  VARCHAR(255) NULL,                  -- имя файла в RECEIPTS_DIR
+  receipt_mime  VARCHAR(32)  NULL,
+  receipt_at    TIMESTAMP    NULL,
+  period_from   TIMESTAMP    NULL,                  -- какой срок дал этот заказ
+  period_until  TIMESTAMP    NULL,
+  checked_by    VARCHAR(255) NULL,                  -- почта админа, проверившего чек
+  checked_at    TIMESTAMP    NULL,
+  reject_reason VARCHAR(255) NULL,
+  created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY ix_orders_user (user_id),
+  KEY ix_orders_status (status, id)
+) ENGINE=InnoDB;
+

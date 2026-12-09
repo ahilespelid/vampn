@@ -1,0 +1,11 @@
+# /etc/systemd/system/vampn-subs.timer: каждые 15 минут.
+[Unit]
+Description=vampn: проверка сроков подписки
+
+[Timer]
+OnCalendar=*:07/15
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

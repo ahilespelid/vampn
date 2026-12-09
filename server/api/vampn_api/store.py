@@ -7,6 +7,12 @@ from pymysql.constants import CLIENT
 from pymysql.cursors import DictCursor
 
 NOTIF_FIELDS = ("email_sent_at", "push_sent_at", "delivered_at", "read_at")
+# Причины отзыва, при которых человек остаётся в приложении: ключа нет, но можно войти и оплатить подписку.
+PAY_REASONS = ("awaiting_payment", "payment_rejected", "subscription_expired")
+USER_SUB_FIELDS = "subscription_exempt,paid_until,reminded_at"
+ORDER_FIELDS = ("id,user_id,email,months,amount,status,method_id,pay_bank,pay_holder,pay_card,pay_phone,receipt_file,receipt_mime,"
+                "receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at")
+METHOD_FIELDS = "id,bank,holder_name,card_number,sbp_phone,active,last_used_at,created_at"
 
 
 def utcnow() -> datetime:
@@ -52,14 +58,108 @@ class MySQLStore:
     def accounts_by_email(self, email):
         return self._all("SELECT id,name,email,role,active FROM users WHERE email=%s AND active=1 ORDER BY id", (email,))
 
+    def login_accounts_by_email(self, email):
+        """Учётки, с которыми можно войти: активные и те, у кого ключ отключён только из-за оплаты."""
+        return self._all("SELECT id,name,email,role,active,revoked_reason," + USER_SUB_FIELDS + " FROM users "
+                         "WHERE email=%s AND (active=1 OR revoked_reason IN (" + _in(len(PAY_REASONS)) + ")) ORDER BY id",
+                         (email, *PAY_REASONS))
+
     def get_user(self, name):
-        return self._one("SELECT id,name,email,role,active,revoked_at,revoked_reason FROM users WHERE name=%s", (name,))
+        return self._one("SELECT id,name,email,role,active,revoked_at,revoked_reason,created_at," + USER_SUB_FIELDS +
+                         " FROM users WHERE name=%s", (name,))
 
     def get_user_by_id(self, uid):
-        return self._one("SELECT id,name,email,role,active FROM users WHERE id=%s", (uid,))
+        return self._one("SELECT id,name,email,role,active,revoked_reason," + USER_SUB_FIELDS + " FROM users WHERE id=%s", (uid,))
 
     def list_users(self):
-        return self._all("SELECT id,name,email,role,active,revoked_at,revoked_reason,created_at FROM users ORDER BY id")
+        return self._all("SELECT id,name,email,role,active,revoked_at,revoked_reason,created_at," + USER_SUB_FIELDS +
+                         " FROM users ORDER BY id")
+
+    def name_taken(self, name):
+        return self._one("SELECT id FROM users WHERE name=%s", (name,)) is not None
+
+    def create_pending_user(self, name, email, now):
+        """Покупатель подтвердил почту: учётка есть, ключа нет до загрузки чека."""
+        return self._exec("INSERT INTO users (name,email,role,active,in_file,revoked_at,revoked_reason) "
+                          "VALUES (%s,%s,'user',0,0,%s,'awaiting_payment')", (name, email, now))
+
+    def set_paid_until(self, name, paid_until):
+        self._exec("UPDATE users SET paid_until=%s,reminded_at=NULL WHERE name=%s", (paid_until, name))
+
+    def set_exempt(self, name, exempt):
+        self._exec("UPDATE users SET subscription_exempt=%s WHERE name=%s", (1 if exempt else 0, name))
+
+    def mark_reminded(self, user_id, now):
+        self._exec("UPDATE users SET reminded_at=%s WHERE id=%s", (now, user_id))
+
+    def subscriptions_to_remind(self, now, until):
+        return self._all("SELECT id,name,email,paid_until FROM users WHERE active=1 AND role='user' AND subscription_exempt=0 "
+                         "AND paid_until IS NOT NULL AND paid_until>%s AND paid_until<=%s AND reminded_at IS NULL ORDER BY paid_until",
+                         (now, until))
+
+    def subscriptions_expired(self, now):
+        return self._all("SELECT id,name,email,paid_until FROM users WHERE active=1 AND role='user' AND subscription_exempt=0 "
+                         "AND paid_until IS NOT NULL AND paid_until<=%s ORDER BY paid_until", (now,))
+
+    # ---------- реквизиты для оплаты ----------
+    def list_payment_methods(self):
+        return self._all("SELECT " + METHOD_FIELDS + " FROM payment_methods ORDER BY id")
+
+    def create_payment_method(self, bank, holder_name, card_number, sbp_phone, active):
+        return self._exec("INSERT INTO payment_methods (bank,holder_name,card_number,sbp_phone,active) VALUES (%s,%s,%s,%s,%s)",
+                          (bank, holder_name, card_number, sbp_phone, 1 if active else 0))
+
+    def get_payment_method(self, mid):
+        return self._one("SELECT " + METHOD_FIELDS + " FROM payment_methods WHERE id=%s", (mid,))
+
+    def update_payment_method(self, mid, fields):
+        cols = [k for k in ("bank", "holder_name", "card_number", "sbp_phone", "active") if k in fields]
+        if cols:
+            self._exec("UPDATE payment_methods SET " + ",".join(c + "=%s" for c in cols) + " WHERE id=%s",
+                       (*[fields[c] for c in cols], mid))
+
+    def pick_payment_method(self, now):
+        """Активные реквизиты, которые дольше всех не выдавались; отметка о выдаче ставится сразу."""
+        m = self._one("SELECT " + METHOD_FIELDS + " FROM payment_methods WHERE active=1 "
+                      "ORDER BY last_used_at IS NOT NULL, last_used_at, id LIMIT 1")
+        if m:
+            self._exec("UPDATE payment_methods SET last_used_at=%s WHERE id=%s", (now, m["id"]))
+        return m
+
+    # ---------- заказы ----------
+    def create_order(self, user_id, email, months, amount, method, now):
+        m = method or {}
+        return self._exec("INSERT INTO orders (user_id,email,months,amount,status,method_id,pay_bank,pay_holder,pay_card,pay_phone,created_at) "
+                          "VALUES (%s,%s,%s,%s,'created',%s,%s,%s,%s,%s,%s)",
+                          (user_id, email, months, amount, m.get("id"), m.get("bank"), m.get("holder_name"),
+                           m.get("card_number"), m.get("sbp_phone"), now))
+
+    def cancel_open_orders(self, user_id):
+        self._exec("UPDATE orders SET status='cancelled' WHERE user_id=%s AND status='created'", (user_id,))
+
+    def get_order(self, oid):
+        return self._one("SELECT " + ORDER_FIELDS + " FROM orders WHERE id=%s", (oid,))
+
+    def list_orders(self, user_ids=None, status=None, limit=200):
+        where, args = [], []
+        if user_ids is not None:
+            if not user_ids:
+                return []
+            where.append("user_id IN (" + _in(len(user_ids)) + ")")
+            args += list(user_ids)
+        if status:
+            where.append("status=%s")
+            args.append(status)
+        sql = "SELECT " + ORDER_FIELDS + " FROM orders" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT %s"
+        return self._all(sql, (*args, limit))
+
+    def set_order_receipt(self, oid, file_name, mime, now, period_from, period_until):
+        self._exec("UPDATE orders SET status='receipt_uploaded',receipt_file=%s,receipt_mime=%s,receipt_at=%s,"
+                   "period_from=%s,period_until=%s WHERE id=%s", (file_name, mime, now, period_from, period_until, oid))
+
+    def set_order_checked(self, oid, status, by, now, reason=None):
+        self._exec("UPDATE orders SET status=%s,checked_by=%s,checked_at=%s,reject_reason=%s WHERE id=%s",
+                   (status, by, now, reason, oid))
 
     def create_user(self, name, email, role):
         return self._exec("INSERT INTO users (name,email,role,active,in_file) VALUES (%s,%s,%s,1,0)", (name, email, role))

@@ -13,7 +13,8 @@ def test_known_email_gets_four_digit_code(env):
 
 def test_login_flow_and_me(env):
     h, body = env.login("griga@example.com")
-    assert body["user"]["role"] == "user" and body["user"]["accounts"] == [{"name": "griga", "role": "user"}]
+    assert body["user"]["role"] == "user" and body["user"]["accounts"] == [
+        {"name": "griga", "role": "user", "subscription": {"state": "exempt", "paid_until": None, "exempt": True}}]
     r = env.client.get("/v1/me", headers=h)
     assert r.status_code == 200 and r.json()["role"] == "user"
 

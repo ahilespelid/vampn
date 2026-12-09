@@ -10,7 +10,9 @@ import {KeyActions} from '../KeyActions';
 import {cellChoice} from '../servers';
 import {useTheme} from '../theme';
 import {useReconnect} from '../useReconnect';
-import {Body, Btn, Card, Empty, ErrorNote, Field, Label, Notice, Page, Pill, Segmented, Sheet} from '../ui';
+import {subscriptionLabel} from '../purchase';
+import {Body, Btn, Card, Empty, ErrorNote, Field, Label, Notice, Page, Pill, Segmented, Sheet, Toggle} from '../ui';
+import {PaymentsAdmin} from './PaymentsAdmin';
 
 function AddUser({onDone}: {onDone: () => void}) {
   const {api} = useAuth();
@@ -110,7 +112,7 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
       .catch(() => undefined);
   }, [api, user.name]);
 
-  const patch = async (body: {email?: string; role?: Role; active?: boolean}, done: string) => {
+  const patch = async (body: {email?: string; role?: Role; active?: boolean; subscription_exempt?: boolean}, done: string) => {
     setBusy(true);
     setError('');
     setNote('');
@@ -162,6 +164,26 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
           {value: 'admin', label: 'суперадмин'},
         ]}
       />
+      {user.role !== 'admin' ? (
+        <View style={{gap: 6}}>
+          <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12}}>
+            <View style={{flex: 1}}>
+              <Body weight="600">без подписки</Body>
+              <Body muted style={{fontSize: 12, lineHeight: 18}}>
+                окно оплаты этому человеку не показывается никогда
+              </Body>
+            </View>
+            <Toggle
+              value={!!user.subscription_exempt}
+              onValueChange={next => patch({subscription_exempt: next}, next ? 'Отмечен «без подписки»' : 'Отметка «без подписки» снята')}
+              label="без подписки"
+              disabled={busy}
+              testID="user-exempt"
+            />
+          </View>
+          {user.subscription ? <Body muted>{subscriptionLabel(user.subscription)}</Body> : null}
+        </View>
+      ) : null}
       {user.active ? <KeyActions name={user.name} /> : null}
       {user.active ? (
         moving ? (
@@ -287,6 +309,7 @@ export function UsersScreen() {
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [section, setSection] = useState<'people' | 'payments'>('people');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -328,6 +351,11 @@ export function UsersScreen() {
           <Body muted style={{fontSize: 12, lineHeight: 18}}>
             {roleLabel(u.role)} · {u.email}
           </Body>
+          {u.role !== 'admin' && u.subscription ? (
+            <Body muted mono style={{fontSize: 12}}>
+              {subscriptionLabel(u.subscription)}
+            </Body>
+          ) : null}
           {!u.active ? (
             <Body muted mono style={{fontSize: 12}}>
               отозван {formatDate(u.revoked_at)}
@@ -346,18 +374,32 @@ export function UsersScreen() {
       refreshing={loading}
       onRefresh={load}
       right={<Btn small title="добавить" onPress={() => setAdding(true)} testID="add-user" />}>
-      {error ? <ErrorNote text={error} /> : null}
-      <Field testID="users-search" label="Найти пользователя" value={query} onChangeText={setQuery} placeholder="имя или почта" />
-      <Label>
-        активных · {activeTotal}
-        {needle ? ` · найдено ${shown.length}` : ''}
-      </Label>
-      <MailAll count={activeTotal} />
-      {active.map(renderUser)}
-      {users.length === 0 && !loading && !error ? <Empty text="Список пуст" /> : null}
-      {users.length > 0 && shown.length === 0 ? <Empty text="Никого не нашлось" /> : null}
-      {revoked.length > 0 ? <Label>отозванные · {revoked.length}</Label> : null}
-      {revoked.map(renderUser)}
+      <Segmented
+        value={section}
+        onChange={setSection}
+        options={[
+          {value: 'people', label: 'люди'},
+          {value: 'payments', label: 'оплаты'},
+        ]}
+      />
+      {section === 'payments' ? (
+        <PaymentsAdmin />
+      ) : (
+        <>
+        {error ? <ErrorNote text={error} /> : null}
+        <Field testID="users-search" label="Найти пользователя" value={query} onChangeText={setQuery} placeholder="имя или почта" />
+        <Label>
+          активных · {activeTotal}
+          {needle ? ` · найдено ${shown.length}` : ''}
+        </Label>
+        <MailAll count={activeTotal} />
+        {active.map(renderUser)}
+        {users.length === 0 && !loading && !error ? <Empty text="Список пуст" /> : null}
+        {users.length > 0 && shown.length === 0 ? <Empty text="Никого не нашлось" /> : null}
+        {revoked.length > 0 ? <Label>отозванные · {revoked.length}</Label> : null}
+        {revoked.map(renderUser)}
+        </>
+      )}
 
       <Sheet visible={adding} onClose={() => setAdding(false)} title="Новый пользователь">
         <AddUser onDone={load} />

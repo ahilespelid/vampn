@@ -57,6 +57,9 @@ export function describeError(error: unknown): string {
     if (error.code === 'command_failed') {
       return 'Команда на сервере не выполнилась.';
     }
+    if (error.code === 'subscription_required') {
+      return 'Для этого ключа нужна подписка: откройте оплату.';
+    }
     return error.message;
   }
   return error instanceof Error ? error.message : 'Что-то пошло не так';
@@ -89,6 +92,10 @@ export function eventLabel(event: string): string {
       return 'роль изменена';
     case 'conflict':
       return 'конфликт';
+    case 'paid':
+      return 'оплачено';
+    case 'exempt_changed':
+      return 'отметка «без подписки»';
     default:
       return event;
   }

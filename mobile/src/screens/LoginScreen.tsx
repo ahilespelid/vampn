@@ -7,6 +7,7 @@ import {cleanCode, describeError, validEmail} from '../format';
 import {ServerUrlEditor} from '../ServerUrlEditor';
 import {useTheme} from '../theme';
 import {Body, Btn, Field, Label, Logo, Notice, Sheet} from '../ui';
+import {PurchaseScreen} from './PurchaseScreen';
 
 const RESEND_COOLDOWN = 30;
 
@@ -25,6 +26,7 @@ export function LoginScreen() {
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [serverOpen, setServerOpen] = useState(false);
+  const [buying, setBuying] = useState(false);
 
   useEffect(() => {
     if (cooldown <= 0) {
@@ -74,6 +76,10 @@ export function LoginScreen() {
     setCode('');
     setError('');
   };
+
+  if (buying) {
+    return <PurchaseScreen mode="guest" onClose={() => setBuying(false)} />;
+  }
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{flex: 1, backgroundColor: t.bg}}>
@@ -138,6 +144,13 @@ export function LoginScreen() {
             </>
           )}
         </View>
+
+        {step === 'email' ? (
+          <View style={{gap: 10, marginTop: 8}}>
+            <Body muted>Нет доступа? Оформите подписку: от 180 ₽ в месяц, ключ приходит сразу после оплаты.</Body>
+            <Btn testID="login-buy" kind="signal" title="купить подписку" onPress={() => setBuying(true)} />
+          </View>
+        ) : null}
 
         <View style={{flex: 1}} />
 

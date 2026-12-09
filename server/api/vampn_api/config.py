@@ -38,6 +38,9 @@ class Settings:
     stream_heartbeat_seconds: float = 15.0
     stream_recheck_seconds: float = 30.0
     stream_max_seconds: float = 1800.0
+    # подписка: куда класть скриншоты чеков (только для админа), предельный размер картинки
+    receipts_dir: str = "/var/lib/vampn-api/receipts"
+    receipt_max_bytes: int = 8 * 1024 * 1024
     # публичная ссылка на приложение/магазин не нужна; поле для будущего
     extra: dict = field(default_factory=dict)
 
@@ -70,4 +73,6 @@ def load_settings(env=None) -> Settings:
         stream_heartbeat_seconds=_float(env, "STREAM_HEARTBEAT_SECONDS", 15.0),
         stream_recheck_seconds=_float(env, "STREAM_RECHECK_SECONDS", 30.0),
         stream_max_seconds=_float(env, "STREAM_MAX_SECONDS", 1800.0),
+        receipts_dir=env.get("RECEIPTS_DIR", "/var/lib/vampn-api/receipts"),
+        receipt_max_bytes=_int(env, "RECEIPT_MAX_BYTES", 8 * 1024 * 1024),
     )
