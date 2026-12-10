@@ -5,7 +5,6 @@ from datetime import timedelta
 
 from . import security
 from .errors import InvalidCode, Locked, Unauthorized
-from .subscriptions import can_log_in
 
 log = logging.getLogger("vampn_api.auth")
 
@@ -116,8 +115,9 @@ class AuthService:
         if not sess:
             raise Unauthorized("сессия недействительна")
         user = self.store.get_user_by_id(sess["user_id"])
-        if not can_log_in(user):
+        if not user:
             raise Unauthorized("доступ отозван")
+        # вход - по почте: ключ, на котором открыта сессия, мог быть заменён новым, а у человека остались другие ключи
         accounts = self.store.login_accounts_by_email(user["email"])
         if not accounts:
             raise Unauthorized("доступ отозван")

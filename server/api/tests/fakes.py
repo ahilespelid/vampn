@@ -21,7 +21,7 @@ class FakeStore:
         self.users, self.events, self.codes, self.locks = [], [], [], {}
         self.sessions, self.devices, self.keys, self.notifs, self.metrics = [], [], [], [], []
         self.key_stats, self.key_traffic, self.key_events = {}, [], []
-        self.methods, self.orders = [], []
+        self.methods, self.orders, self.shares = [], [], []
         self._id = 0
 
     def _next(self):
@@ -55,6 +55,53 @@ class FakeStore:
     def set_exempt(self, name, exempt):
         self.get_user(name)["subscription_exempt"] = 1 if exempt else 0
 
+    def set_exempt_email(self, email, exempt):
+        for u in self.users:
+            if u["email"] == email:
+                u["subscription_exempt"] = 1 if exempt else 0
+
+    def set_paid_until_email(self, email, paid_until):
+        for u in self.users:
+            if u["email"] == email and (u["active"] or u["revoked_reason"] in PAY_REASONS):
+                u.update(paid_until=paid_until, reminded_at=None)
+
+    # ключи человека
+    def keys_by_email(self, email):
+        rows = [u for u in self.users if u["email"] == email]
+        return [dict(u) for u in sorted(rows, key=lambda u: (u["created_at"], u["id"]), reverse=True)]
+
+    def create_key_user(self, name, email, now, exempt, paid_until):
+        return self.add(name, email, active=False, revoked_at=now, revoked_reason="awaiting_payment", created_at=now,
+                        subscription_exempt=1 if exempt else 0, paid_until=paid_until)["id"]
+
+    # передача ключа
+    def create_share(self, key_user_id, owner_email, to_email, via, token_hash, token_expires_at, now):
+        sh = dict(id=self._next(), key_user_id=key_user_id, owner_email=owner_email, to_email=to_email, via=via, status="offered",
+                  token_hash=token_hash, token_expires_at=token_expires_at, created_at=now, accepted_at=None, ended_at=None)
+        self.shares.append(sh)
+        return sh["id"]
+
+    def _share_row(self, sh):
+        return {k: v for k, v in sh.items() if k != "token_hash"} if sh else None
+
+    def get_share(self, sid):
+        return self._share_row(next((sh for sh in self.shares if sh["id"] == sid), None))
+
+    def share_by_token(self, token_hash):
+        return self._share_row(next((sh for sh in self.shares if sh["token_hash"] and sh["token_hash"] == token_hash), None))
+
+    def live_shares_for_keys(self, key_user_ids):
+        return [self._share_row(sh) for sh in self.shares if sh["key_user_id"] in key_user_ids and sh["status"] in ("offered", "accepted")]
+
+    def shares_to(self, email):
+        return [self._share_row(sh) for sh in reversed(self.shares) if sh["to_email"] == email and sh["status"] in ("offered", "accepted")]
+
+    def accept_share(self, sid, to_email, now):
+        next(sh for sh in self.shares if sh["id"] == sid).update(status="accepted", to_email=to_email, accepted_at=now, token_hash=None)
+
+    def end_share(self, sid, status, now):
+        next(sh for sh in self.shares if sh["id"] == sid).update(status=status, ended_at=now, token_hash=None)
+
     def mark_reminded(self, user_id, now):
         self.get_user_by_id(user_id)["reminded_at"] = now
 
@@ -71,11 +118,14 @@ class FakeStore:
     def list_payment_methods(self):
         return list(self.methods)
 
-    def create_payment_method(self, bank, holder_name, card_number, sbp_phone, active):
-        m = dict(id=self._next(), bank=bank, holder_name=holder_name, card_number=card_number, sbp_phone=sbp_phone,
-                 active=1 if active else 0, last_used_at=None, created_at=datetime(2026, 11, 24))
+    def create_payment_method(self, bank, holder_name, card_number, sbp_phone, active, kind="transfer", alipay_account=None):
+        m = dict(id=self._next(), kind=kind, bank=bank, holder_name=holder_name, card_number=card_number, sbp_phone=sbp_phone,
+                 alipay_account=alipay_account, active=1 if active else 0, last_used_at=None, created_at=datetime(2026, 11, 24))
         self.methods.append(m)
         return m["id"]
+
+    def active_payment_kinds(self):
+        return sorted({m["kind"] for m in self.methods if m["active"]}, reverse=True)
 
     def get_payment_method(self, mid):
         return next((m for m in self.methods if m["id"] == mid), None)
@@ -83,8 +133,8 @@ class FakeStore:
     def update_payment_method(self, mid, fields):
         self.get_payment_method(mid).update(fields)
 
-    def pick_payment_method(self, now):
-        act = [m for m in self.methods if m["active"]]
+    def pick_payment_method(self, now, kind="transfer"):
+        act = [m for m in self.methods if m["active"] and m["kind"] == kind]
         if not act:
             return None
         m = sorted(act, key=lambda m: (m["last_used_at"] is not None, m["last_used_at"] or now, m["id"]))[0]
@@ -94,8 +144,8 @@ class FakeStore:
     def create_order(self, user_id, email, months, amount, method, now):
         m = method or {}
         o = dict(id=self._next(), user_id=user_id, email=email, months=months, amount=amount, status="created",
-                 method_id=m.get("id"), pay_bank=m.get("bank"), pay_holder=m.get("holder_name"), pay_card=m.get("card_number"),
-                 pay_phone=m.get("sbp_phone"), receipt_file=None, receipt_mime=None, receipt_at=None, period_from=None,
+                 method_id=m.get("id"), pay_kind=m.get("kind") or "transfer", pay_bank=m.get("bank"), pay_holder=m.get("holder_name"),
+                 pay_card=m.get("card_number"), pay_phone=m.get("sbp_phone"), pay_alipay=m.get("alipay_account"), receipt_file=None, receipt_mime=None, receipt_at=None, period_from=None,
                  period_until=None, checked_by=None, checked_at=None, reject_reason=None, created_at=now)
         self.orders.append(o)
         return o["id"]

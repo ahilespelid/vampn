@@ -123,6 +123,24 @@ function mockServer(role: 'admin' | 'user', extra: Record<string, Route | ((body
     'GET /v1/stats': {body: {metric: 'users_online', points: []}},
     'GET /v1/stats/keys': {body: statsKeys},
     'GET /v1/stats/keys/griga': {body: statsDetail},
+    'GET /v1/keys': {body: {keys: []}},
+    'GET /v1/keys/mine': {
+      body: {
+        limit: role === 'admin' ? null : 3,
+        count: accounts.length,
+        keys: accounts.map(a => ({
+          name: a.name,
+          active: true,
+          in_pool: true,
+          state: role === 'admin' ? 'admin' : 'exempt',
+          created_at: '2026-12-10T10:00:00Z',
+          revoked_at: null,
+          revoked_reason: null,
+          share: null,
+        })),
+        incoming: [],
+      },
+    },
   };
   (globalThis as {fetch: typeof fetch}).fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
     const path = String(url).replace('https://vamp.new.litewms.ru', '');
@@ -1595,7 +1613,7 @@ test('покупка с экрана входа: тариф, код на поч�
   await flush();
   await flush();
   // почта подтверждена, ключа ещё нет: сразу экран оплаты с выбранным тарифом, а не приложение
-  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3}))).toBe(true);
+  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3, kind: 'transfer'}))).toBe(true);
   expect(hasTestId(renderer, 'tab-settings')).toBe(false);
   const shown = textOf(renderer.toJSON());
   expect(shown).toContain('600 ₽');
@@ -1713,3 +1731,334 @@ test('админ: оплаты - чек на проверке подтвержд
   await act(async () => second.unmount());
 });
 
+
+// ---------- ключи: до трёх, перевыпуск с заменой, передача другу, ключ друга, Alipay ----------
+
+function mineOf(keys: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) {
+  const pool = keys.filter(k => k.in_pool !== false);
+  return {limit: 3, count: pool.length, keys, incoming: [], ...extra};
+}
+
+function myKey(name: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {name, active: true, in_pool: true, state: 'exempt', created_at: new Date().toISOString(), revoked_at: null, revoked_reason: null, share: null, ...over};
+}
+
+function segmentedWith(renderer: ReactTestRenderer.ReactTestRenderer, value: string) {
+  return renderer.root.findAll(
+    n => typeof n.props.onChange === 'function' && Array.isArray(n.props.options) && n.props.options.some((o: {value: string}) => o.value === value),
+  )[0];
+}
+
+/** Нажать кнопку в Alert с этим текстом (Alert в тестах подменён). */
+function pressAlert(alert: jest.SpyInstance, text: string) {
+  const buttons = alert.mock.calls[alert.mock.calls.length - 1][2] as {text: string; onPress?: () => void}[];
+  buttons.find(b => b.text === text)?.onPress?.();
+}
+
+test('ключи: даты над списком, новый ключ, при трёх - выбор, какой заменить; заменённый остаётся в истории', async () => {
+  let keys = [myKey('griga'), myKey('old-key', {in_pool: false, active: false, created_at: '2025-11-24T10:00:00Z', revoked_at: '2025-12-01T10:00:00Z', revoked_reason: 'replaced'})];
+  const log = mockServer('user', {
+    'GET /v1/keys/mine': () => ({body: mineOf(keys)}),
+    'POST /v1/keys/new': (body: unknown) => {
+      const replace = (body as {replace?: string}).replace;
+      if (replace) {
+        keys = keys.map(k => (k.name === replace ? {...k, in_pool: false, active: false, revoked_reason: 'replaced'} : k));
+      }
+      keys = [myKey(replace ? 'swift-lynx' : 'calm-otter'), ...keys];
+      return {body: {name: replace ? 'swift-lynx' : 'calm-otter', note: '', replaced: replace ?? null, user: {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}]}}};
+    },
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
+  });
+  await flush();
+  let shown = textOf(renderer.toJSON());
+  expect(shown).toContain('сегодня');
+  expect(shown).toContain('24 ноября 2025');
+  expect(shown).toContain('заменён');
+  expect(shown).toContain('1 из 3');
+  expect(shown).not.toContain('your network');
+  await act(async () => {
+    byTestId(renderer, 'key-new', 'onPress').props.onPress();
+  });
+  await flush();
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === '{}')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('Новый ключ «calm-otter»');
+  // третий ключ, затем «заменить ключ»: выбор, какой отозвать
+  keys = [myKey('third'), ...keys];
+  await act(async () => {
+    byTestId(renderer, 'tab-service', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
+  });
+  await flush();
+  shown = textOf(renderer.toJSON());
+  expect(shown).toContain('3 из 3');
+  expect(shown).toContain('Заменить ключ');
+  await act(async () => {
+    byTestId(renderer, 'key-new', 'onPress').props.onPress();
+  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await act(async () => {
+    byTestId(renderer, 'replace-griga', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    pressAlert(alert, 'Заменить');
+  });
+  await flush();
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === JSON.stringify({replace: 'griga'}))).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('Ключ «griga» заменён новым: «swift-lynx»');
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('поделиться ключом: QR-код, по почте; забрать ключ у друга', async () => {
+  let share: Record<string, unknown> | null = null;
+  const future = new Date(Date.now() + 9 * 60000).toISOString();
+  const log = mockServer('user', {
+    'GET /v1/keys/mine': () => ({body: mineOf([myKey('griga', {share})])}),
+    'POST /v1/keys/griga/share': (body: unknown) => {
+      const b = body as {qr?: boolean; email?: string};
+      return b.qr
+        ? {body: {id: 5, status: 'offered', via: 'qr', to_email: null, created_at: null, accepted_at: null, expires_at: future, qr: 'vampn://share/AbC_def-1234567890xyz'}}
+        : {body: {id: 6, status: 'offered', via: 'email', to_email: b.email, created_at: null, accepted_at: null, expires_at: null}};
+    },
+    'POST /v1/keys/griga/recall': () => {
+      share = null;
+      return {body: {ok: true, reissued: true}};
+    },
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'share-griga', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({qr: true}))).toBe(true);
+  expect(hasTestId(renderer, 'key-qr')).toBe(true);
+  expect(textOf(renderer.toJSON())).toMatch(/действует\s+(9|8):\d\d/);
+  await act(async () => {
+    segmentedWith(renderer, 'email').props.onChange('email');
+  });
+  await act(async () => {
+    byTestId(renderer, 'share-email', 'onChangeText').props.onChangeText('friend@example.com');
+  });
+  await act(async () => {
+    byTestId(renderer, 'share-email-send', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({email: 'friend@example.com'}))).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('другу пришло письмо');
+  // друг принял: у владельца ключ «у друга», его можно забрать
+  share = {id: 6, status: 'accepted', via: 'email', to_email: 'friend@example.com', created_at: null, accepted_at: '2026-12-10T10:00:00Z', expires_at: null};
+  await act(async () => {
+    byTestId(renderer, 'tab-service', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('У друга: friend@example.com');
+  expect(hasTestId(renderer, 'key-link-griga')).toBe(false);                 // пока ключ у друга, самому его не взять
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await act(async () => {
+    byTestId(renderer, 'recall-griga', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    pressAlert(alert, 'Забрать');
+  });
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga/recall')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('снова ваш');
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+const guestHeld = {id: 9, status: 'accepted', name: 'calm-otter', owner_email: 'friend@example.com', active: true, created_at: null, accepted_at: '2026-12-10T10:00:00Z'};
+
+test('ключ друга без подписки: принять на экране оплаты, кабинет только с кнопкой VPN и статистикой, вернуть ключ', async () => {
+  let accepted = false;
+  const offered = {...guestHeld, status: 'offered', accepted_at: null};
+  const log = mockServer('user', {
+    'POST /v1/buy/request': {body: {ok: true}},
+    'POST /v1/buy/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: {...pending, offers: 1}}},
+    'GET /v1/me': () => ({body: accepted ? {...pending, shared_key: guestHeld, offers: 0} : {...pending, offers: 1}}),
+    'GET /v1/keys/mine': () => ({body: mineOf([], {incoming: accepted ? [guestHeld] : [offered]})}),
+    'POST /v1/shares/9/accept': () => {
+      accepted = true;
+      return {body: guestHeld};
+    },
+    'POST /v1/shares/9/return': {body: {ok: true}},
+    'GET /v1/stats/keys/calm-otter': {body: {...statsDetail, name: 'calm-otter'}},
+  });
+  const renderer = await mount();
+  await act(async () => {
+    byTestId(renderer, 'login-friend', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    byTestId(renderer, 'buy-email', 'onChangeText').props.onChangeText('new@example.com');
+  });
+  await act(async () => {
+    byTestId(renderer, 'buy-send', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'buy-code', 'onChangeText').props.onChangeText('4821');
+  });
+  await act(async () => {
+    byTestId(renderer, 'buy-verify', 'onPress').props.onPress();
+  });
+  await flush();
+  await flush();
+  // вошёл по почте: подписки нет, на экране оплаты - ключ, который передал друг
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
+  expect(log.some(c => c.path === '/v1/orders')).toBe(false);
+  expect(textOf(renderer.toJSON())).toMatch(/friend@example\.com\s+передаёт вам ключ/);
+  await act(async () => {
+    byTestId(renderer, 'friend-accept-9', 'onPress').props.onPress();
+  });
+  await flush();
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/shares/9/accept')).toBe(true);
+  // кабинет гостя: без ключей и людей, без управления сервером
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
+  expect(hasTestId(renderer, 'tab-service')).toBe(true);
+  expect(hasTestId(renderer, 'tab-keys')).toBe(false);
+  expect(hasTestId(renderer, 'rotate')).toBe(false);
+  expect(textOf(renderer.toJSON())).toMatch(/ключ друга ·\s+friend@example\.com/);
+  await act(async () => {
+    byTestId(renderer, 'tab-stats', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.path === '/v1/stats/keys/calm-otter')).toBe(true);
+  expect(log.some(c => c.path === '/v1/stats/keys')).toBe(false);            // своих ключей у гостя нет
+  expect(hasTestId(renderer, 'stat-key-calm-otter')).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'tab-service', 'onPress').props.onPress();
+  });
+  await flush();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await act(async () => {
+    byTestId(renderer, 'foreign-return', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    pressAlert(alert, 'Вернуть');
+  });
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/shares/9/return')).toBe(true);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('QR друга на экране оплаты: камера читает чужой код - ошибка; код из сообщения - ключ принят', async () => {
+  let accepted = false;
+  const log = mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: pending}},
+    'GET /v1/me': () => ({body: accepted ? {...pending, shared_key: guestHeld} : pending}),
+    'POST /v1/shares/redeem': () => {
+      accepted = true;
+      return {body: guestHeld};
+    },
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'friend-scan', 'onPress').props.onPress();
+  });
+  await flush();
+  const camera = renderer.root.findAll(n => n.props.testID === 'camera-kit' && typeof n.props.onReadCode === 'function')[0];
+  await act(async () => {
+    camera.props.onReadCode({nativeEvent: {codeStringValue: 'https://example.com/promo', codeFormat: 'qr'}});
+  });
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('Это не QR-код ключа vampn');
+  expect(log.some(c => c.path === '/v1/shares/redeem')).toBe(false);
+  await act(async () => {
+    byTestId(renderer, 'share-code', 'onChangeText').props.onChangeText('vampn://share/AbC_def-1234567890xyz');
+  });
+  await act(async () => {
+    byTestId(renderer, 'share-code-send', 'onPress').props.onPress();
+  });
+  await flush();
+  await flush();
+  expect(log.some(c => c.path === '/v1/shares/redeem' && c.body === JSON.stringify({code: 'AbC_def-1234567890xyz'}))).toBe(true);
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);                // ключ друга у меня: приложение открылось
+  await act(async () => renderer.unmount());
+});
+
+test('оплата на Alipay: выбор способа, счёт Alipay и сумма в рублях', async () => {
+  const alipayOrder = {...SUB_ORDER, id: 78, months: 1, amount: 250, requisites: {kind: 'alipay', bank: 'Alipay', holder: 'ZHANG SAN', card: null, phone: null, alipay: '+86 138 0013 8000'}};
+  const log = mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: pending}},
+    'GET /v1/me': {body: pending},
+    'GET /v1/plans': {body: {plans: [{months: 1, per_month: 250, total: 250}], currency: 'RUB', methods: ['transfer', 'alipay']}},
+    'POST /v1/orders': (body: unknown) => ({body: (body as {kind: string}).kind === 'alipay' ? alipayOrder : {...SUB_ORDER, months: 1, amount: 250}}),
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('на Alipay');
+  await act(async () => {
+    byTestId(renderer, 'plan-1', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 1, kind: 'transfer'}))).toBe(true);
+  await act(async () => {
+    segmentedWith(renderer, 'alipay').props.onChange('alipay');
+  });
+  await flush();
+  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 1, kind: 'alipay'}))).toBe(true);
+  const shown = textOf(renderer.toJSON());
+  expect(shown).toContain('+86 138 0013 8000');
+  expect(shown).toContain('ZHANG SAN');
+  expect(shown).toContain('Т-Банка или СберБанк Онлайн');
+  expect(shown).toContain('250 ₽');
+  await act(async () => renderer.unmount());
+});
+
+test('админ: реквизиты Alipay', async () => {
+  const log = mockServer('admin', {
+    'GET /v1/admin/orders': {body: {orders: []}},
+    'GET /v1/admin/payment-methods': {body: {methods: []}},
+    'POST /v1/admin/payment-methods': {body: {id: 4, kind: 'alipay', bank: 'Alipay', holder_name: 'ZHANG SAN', card_number: null, sbp_phone: null, alipay_account: 'zhang@example.com', active: true, last_used_at: null}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-users', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    segmentedWith(renderer, 'payments').props.onChange('payments');
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'pm-add', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    segmentedWith(renderer, 'alipay').props.onChange('alipay');
+  });
+  await act(async () => {
+    byTestId(renderer, 'pm-alipay', 'onChangeText').props.onChangeText('zhang@example.com');
+  });
+  await act(async () => {
+    byTestId(renderer, 'pm-holder', 'onChangeText').props.onChangeText('ZHANG SAN');
+  });
+  await act(async () => {
+    byTestId(renderer, 'pm-save', 'onPress').props.onPress();
+  });
+  await flush();
+  const sent = log.find(c => c.method === 'POST' && c.path === '/v1/admin/payment-methods');
+  expect(JSON.parse(sent?.body ?? '{}')).toEqual({holder_name: 'ZHANG SAN', alipay_account: 'zhang@example.com', kind: 'alipay', active: true});
+  await act(async () => renderer.unmount());
+});

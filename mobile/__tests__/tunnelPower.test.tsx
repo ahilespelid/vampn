@@ -13,7 +13,7 @@ type MockTunnel = {
 let mockModule: MockTunnel | null = null;
 let mockState = 'down';
 let mockHandshake = 0;
-const mockApi = {keyLink: jest.fn()};
+const mockApi = {keyLink: jest.fn(), shareConf: jest.fn()};
 
 jest.mock('../specs/NativeVampnTunnel', () => ({
   getNativeVampnTunnel: () => mockModule,
@@ -46,15 +46,17 @@ function makeModule(): MockTunnel {
 type Power = ReturnType<typeof useTunnelPower>;
 let power: Power;
 
-function Probe({names, known = true}: {names: string[]; known?: boolean}) {
-  power = useTunnelPower(names, known);
+type Foreign = {id: number; name: string} | null;
+
+function Probe({names, known = true, foreign = null, lent = []}: {names: string[]; known?: boolean; foreign?: Foreign; lent?: string[]}) {
+  power = useTunnelPower(names, known, foreign, lent);
   return power.visible ? <PowerButton phase={power.phase} onPress={power.press} /> : null;
 }
 
-async function mount(names: string[], known = true) {
+async function mount(names: string[], known = true, foreign: Foreign = null, lent: string[] = []) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
-    tree = ReactTestRenderer.create(<Probe names={names} known={known} />);
+    tree = ReactTestRenderer.create(<Probe names={names} known={known} foreign={foreign} lent={lent} />);
   });
   return tree;
 }
@@ -65,6 +67,8 @@ beforeEach(async () => {
   mockHandshake = 0;
   mockApi.keyLink.mockReset();
   mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: '[Interface]\nPrivateKey = x'});
+  mockApi.shareConf.mockReset();
+  mockApi.shareConf.mockResolvedValue({name: 'anna', link: null, conf: '[Interface]\nPrivateKey = friend'});
   await AsyncStorage.clear();
 });
 
@@ -162,5 +166,49 @@ test('пока пользователь не загружен, пустой сп
   mockHandshake = Date.now();
   const tree = await mount([], false);
   expect(mockModule.disconnect).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
+test('ключ друга: кнопка берёт настройки через передачу, а не как свой ключ', async () => {
+  mockModule = makeModule();
+  const tree = await mount(['anna'], true, {id: 41, name: 'anna'});
+  await act(async () => {
+    await power.press();
+  });
+  expect(mockApi.shareConf).toHaveBeenCalledWith(41);
+  expect(mockApi.keyLink).not.toHaveBeenCalled();
+  expect(mockModule.connect).toHaveBeenCalledWith('anna', '[Interface]\nPrivateKey = friend');
+  await act(async () => tree.unmount());
+});
+
+test('ключ ушёл к другу: туннель на нём разрывается, на другом своём ключе - нет', async () => {
+  mockModule = makeModule();
+  mockState = 'up';
+  mockHandshake = Date.now();
+  // туннель поднят на anna (см. makeModule), anna теперь у друга
+  let tree = await mount(['boris'], true, null, ['anna']);
+  expect(mockModule.disconnect).toHaveBeenCalledTimes(1);
+  await act(async () => tree.unmount());
+  mockState = 'up';
+  mockHandshake = Date.now();
+  mockModule.disconnect.mockClear();
+  tree = await mount(['anna', 'boris'], true, null, []);
+  expect(mockModule.disconnect).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
+test('чужой ключ забрали: туннель на нём разрывается', async () => {
+  mockModule = makeModule();
+  mockState = 'up';
+  mockHandshake = Date.now();
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(<Probe names={['anna']} foreign={{id: 41, name: 'anna'}} />);
+  });
+  expect(mockModule.disconnect).not.toHaveBeenCalled();
+  await act(async () => {
+    tree.update(<Probe names={['boris']} foreign={null} />);
+  });
+  expect(mockModule.disconnect).toHaveBeenCalled();
   await act(async () => tree.unmount());
 });

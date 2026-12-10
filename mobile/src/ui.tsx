@@ -382,6 +382,18 @@ function TopBar({right}: {right?: ReactNode}) {
   );
 }
 
+/** Дата посреди списка, как в мессенджерах: тонкая черта, по центру маленькая дата. */
+export function DayDivider({label, testID}: {label: string; testID?: string}) {
+  const t = useTheme();
+  return (
+    <View testID={testID} style={{flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4}}>
+      <View style={{flex: 1, height: 1, backgroundColor: t.border}} />
+      <Text style={{color: t.muted, fontFamily: t.font.mono, fontSize: 11, letterSpacing: 1}}>{label}</Text>
+      <View style={{flex: 1, height: 1, backgroundColor: t.border}} />
+    </View>
+  );
+}
+
 /**
  * Экран со своей прокруткой, отступом под вырез и вытягиванием для обновления.
  * Сверху знак VAMPN и круг аккаунта, ниже красная метка, заголовок и подпись, как в макете.
@@ -423,9 +435,6 @@ export function Page({
           ) : null}
         </View>
         <View style={{gap: 20}}>{children}</View>
-        <Text style={{color: t.muted, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 2, textAlign: 'center', textTransform: 'uppercase', marginTop: 32}}>
-          your network. your rules.
-        </Text>
       </ScrollView>
     </View>
   );

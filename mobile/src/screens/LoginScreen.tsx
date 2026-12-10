@@ -26,7 +26,7 @@ export function LoginScreen() {
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [serverOpen, setServerOpen] = useState(false);
-  const [buying, setBuying] = useState(false);
+  const [buying, setBuying] = useState<'' | 'buy' | 'friend'>('');
 
   useEffect(() => {
     if (cooldown <= 0) {
@@ -78,7 +78,7 @@ export function LoginScreen() {
   };
 
   if (buying) {
-    return <PurchaseScreen mode="guest" onClose={() => setBuying(false)} />;
+    return <PurchaseScreen mode={buying === 'friend' ? 'friend' : 'guest'} onClose={() => setBuying('')} />;
   }
 
   return (
@@ -148,7 +148,8 @@ export function LoginScreen() {
         {step === 'email' ? (
           <View style={{gap: 10, marginTop: 8}}>
             <Body muted>Нет доступа? Оформите подписку: от 180 ₽ в месяц, ключ приходит сразу после оплаты.</Body>
-            <Btn testID="login-buy" kind="signal" title="купить подписку" onPress={() => setBuying(true)} />
+            <Btn testID="login-buy" kind="signal" title="купить подписку" onPress={() => setBuying('buy')} />
+            <Btn testID="login-friend" kind="ghost" title="у меня ключ друга" onPress={() => setBuying('friend')} />
           </View>
         ) : null}
 

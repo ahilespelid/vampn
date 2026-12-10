@@ -11,9 +11,17 @@ import {useTunnel} from './useTunnel';
 
 /**
  * Большая кнопка VPN на главном экране: включает встроенный туннель ключом пользователя и выключает его.
- * names - «мои ключи» (аккаунты пользователя); без ключей кнопки нет, а поднятый туннель разрывается.
+ * names - ключи, которыми можно подключаться (свои, кроме отданных друзьям, и чужой, если он у меня);
+ * без ключей кнопки нет, а поднятый туннель разрывается.
+ * foreign - чужой ключ (переданный другом): его настройки берутся через передачу, а не как свой ключ.
+ * lent - свои ключи, которые сейчас у друзей: если туннель поднят на таком ключе, он разрывается.
  */
-export function useTunnelPower(names: string[], namesKnown: boolean) {
+export function useTunnelPower(
+  names: string[],
+  namesKnown: boolean,
+  foreign: {id: number; name: string} | null = null,
+  lent: string[] = [],
+) {
   const {api} = useAuth();
   const tunnel = useTunnel();
   const {available, status, busy, error, setError, connect, disconnect, upSince} = tunnel;
@@ -53,9 +61,57 @@ export function useTunnelPower(names: string[], namesKnown: boolean) {
     }
   }, [noKeys, tunnelLive, busy, disconnect]);
 
+  // Ключ ушёл к другу или чужой ключ забрали: туннель на нём не остаётся (одновременно ключ работает только у одного).
+  const lastForeign = useRef<string | null>(null);
+  const foreignName = foreign?.name ?? null;
+  const lentKey = lent.join(',');
+  useEffect(() => {
+    if (foreignName) {
+      lastForeign.current = foreignName;
+    }
+    const current = status.name;
+    if (!namesKnown || !tunnelLive || busy !== '' || !current || names.includes(current)) {
+      return;
+    }
+    if (lentKey.split(',').includes(current) || current === lastForeign.current) {
+      disconnect();
+    }
+  }, [foreignName, lentKey, names, namesKnown, tunnelLive, busy, status.name, disconnect]);
+
   const keyName = pickTunnelKey(names, last);
   // VPN в системе включён, а рукопожатия с сервером так и нет
   const stalled = phase === 'starting' && !!tunnelWarning(status, upSince, now);
+
+  // Подключиться ключом name: свой ключ - через «показать ключ», чужой (друга) - через передачу.
+  const start = useCallback(
+    async (name: string) => {
+      const mine = ++attempt.current;
+      setFetching(true);
+      setError('');
+      try {
+        const token = foreign && name === foreign.name ? await api.shareConf(foreign.id) : await api.keyLink(name);
+        if (mine !== attempt.current) {
+          return;
+        }
+        const conf = (token.conf ?? '').trim();
+        if (!conf) {
+          setError(`Сервер не отдал файл настроек ключа «${name}». Откройте ключ на вкладке «ключи».`);
+          return;
+        }
+        setFetching(false);
+        await connect(name, conf);
+      } catch (e) {
+        if (mine === attempt.current) {
+          setError(describeError(e));
+        }
+      } finally {
+        if (mine === attempt.current) {
+          setFetching(false);
+        }
+      }
+    },
+    [api, connect, foreign, setError],
+  );
 
   const press = useCallback(async () => {
     if (phase === 'stopping') {
@@ -67,34 +123,23 @@ export function useTunnelPower(names: string[], namesKnown: boolean) {
       await disconnect();
       return;
     }
-    if (!keyName) {
-      return;
+    if (keyName) {
+      await start(keyName);
     }
-    const mine = ++attempt.current;
-    setFetching(true);
-    setError('');
-    try {
-      const token = await api.keyLink(keyName);
-      if (mine !== attempt.current) {
-        return;
-      }
-      const conf = (token.conf ?? '').trim();
-      if (!conf) {
-        setError(`Сервер не отдал файл настроек ключа «${keyName}». Откройте ключ на вкладке «ключи».`);
-        return;
-      }
-      setFetching(false);
-      await connect(keyName, conf);
-    } catch (e) {
-      if (mine === attempt.current) {
-        setError(describeError(e));
-      }
-    } finally {
-      if (mine === attempt.current) {
+  }, [disconnect, keyName, phase, start]);
+
+  /** Подключиться именно этим ключом (например, ключом друга, когда есть и свои): прежний туннель сначала закрывается. */
+  const connectWith = useCallback(
+    async (name: string) => {
+      if (phase === 'on' || phase === 'starting') {
+        attempt.current += 1;
         setFetching(false);
+        await disconnect();
       }
-    }
-  }, [api, connect, disconnect, keyName, phase, setError]);
+      await start(name);
+    },
+    [disconnect, phase, start],
+  );
 
   return {
     visible: available && !!keyName,
@@ -104,6 +149,7 @@ export function useTunnelPower(names: string[], namesKnown: boolean) {
     stalled,
     error: error || (status.state === 'error' ? status.error : ''),
     press,
+    connectWith,
   };
 }
 

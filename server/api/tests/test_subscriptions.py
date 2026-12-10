@@ -105,7 +105,8 @@ def test_order_needs_payment_methods_and_shows_requisites_round_robin(sub):
     m2 = sub.method(bank="Сбер", holder_name="Иван С.", card_number=None, sbp_phone="+7 900 000 00 00")
     o1 = sub.client.post("/v1/orders", json={"months": 3}, headers=h).json()
     assert o1["amount"] == 600 and o1["months"] == 3 and o1["status"] == "created"
-    assert o1["requisites"] == {"bank": "Т-Банк", "holder": "Анна П.", "card": "2200700012345678", "phone": "+79123456789"}
+    assert o1["requisites"] == {"kind": "transfer", "bank": "Т-Банк", "holder": "Анна П.", "card": "2200700012345678",
+                                "phone": "+79123456789", "alipay": None}
     sub.clock.advance(minutes=1)
     o2 = sub.client.post("/v1/orders", json={"months": 12}, headers=h).json()
     assert o2["requisites"]["bank"] == "Сбер" and o2["amount"] == 2160        # следующие по очереди реквизиты

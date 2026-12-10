@@ -4,6 +4,7 @@ import Svg, {Circle, Path} from 'react-native-svg';
 
 import {useAuth} from '../auth';
 import {describeError} from '../format';
+import {isGuest, powerKeys} from '../keysModel';
 import {cabinetState, parseCabinets, parseEmergency, parseStatus, type Cabinet, type ServiceState} from '../serviceStatus';
 import {fontStyle, useTheme} from '../theme';
 import {ServersCard} from '../ServersCard';
@@ -52,12 +53,68 @@ function StatusPill({state, loaded}: {state: ServiceState; loaded: boolean}) {
   );
 }
 
+/** Чужой ключ (переданный другом): кто дал, работает ли, и вернуть его владельцу. */
+function ForeignKeyCard({guest, onConnect, connected}: {guest: boolean; onConnect: (name: string) => void; connected: boolean}) {
+  const {api, user, refreshUser} = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const held = user?.shared_key;
+  if (!held || held.status !== 'accepted') {
+    return null;
+  }
+  const giveBack = () =>
+    Alert.alert('Вернуть ключ владельцу?', `Ключ «${held.name}» перестанет работать у вас.`, [
+      {text: 'Отмена', style: 'cancel'},
+      {
+        text: 'Вернуть',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          setError('');
+          try {
+            await api.returnShare(held.id);
+            await refreshUser();
+          } catch (e) {
+            setError(describeError(e));
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+  return (
+    <Card style={{gap: 12}}>
+      <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
+        <IconBadge name="key" />
+        <View style={{flex: 1}}>
+          <Body weight="700" mono>
+            {held.name}
+          </Body>
+          <Label style={{marginTop: 2}}>ключ друга · {held.owner_email}</Label>
+        </View>
+      </View>
+      {!held.active ? <Notice kind="error" text="Ключ сейчас отключён у владельца: подключиться не получится, пока он не продлит подписку." /> : null}
+      <Body muted>
+        {guest
+          ? 'Вы пользуетесь ключом друга: доступны кнопка VPN и статистика этого ключа. Управление сервером и свои ключи - с собственной подпиской.'
+          : 'Ключ друга работает рядом с вашими: большая кнопка включает тот ключ, которым вы подключались последним.'}
+      </Body>
+      {error ? <Notice kind="error" text={error} /> : null}
+      {!guest && held.active && !connected && held.name ? (
+        <Btn small title="подключиться ключом друга" onPress={() => onConnect(held.name as string)} disabled={busy} testID="foreign-connect" />
+      ) : null}
+      <Btn kind="ghost" small title="вернуть ключ владельцу" onPress={giveBack} busy={busy} disabled={busy} testID="foreign-return" />
+    </Card>
+  );
+}
+
 export function HomeScreen() {
   const t = useTheme();
-  const {api, user, refreshUser} = useAuth();
+  const {api, user, refreshUser, openPaywall} = useAuth();
   const isAdmin = user?.role === 'admin';
-  const keyNames = useMemo(() => (user?.accounts ?? []).map(a => a.name), [user]);
-  const power = useTunnelPower(keyNames, !!user);
+  const guest = isGuest(user);
+  const keys = useMemo(() => powerKeys(user), [user]);
+  const power = useTunnelPower(keys.names, !!user, keys.foreign, user?.lent ?? []);
   const [status, setStatus] = useState('');
   const [emergency, setEmergency] = useState('');
   const [loading, setLoading] = useState(false);
@@ -215,7 +272,19 @@ export function HomeScreen() {
         />
       ) : null}
 
-      {multi ? (
+      <ForeignKeyCard
+        guest={guest}
+        onConnect={name => {
+          power.connectWith(name);
+        }}
+        connected={power.phase === 'on' && power.keyName === user?.shared_key?.name}
+      />
+
+      {guest ? (
+        <Btn kind="signal" title="оформить свою подписку" onPress={() => openPaywall()} testID="guest-subscribe" />
+      ) : null}
+
+      {multi && !guest ? (
         <Card style={{gap: 14}}>
           <Label>кабинеты хостинга</Label>
           {cabinets.map((c, index) => {
@@ -267,44 +336,46 @@ export function HomeScreen() {
         </Card>
       ) : null}
 
-      <Card style={{gap: 16}}>
-        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
-          <IconBadge name="refresh" tone="signal" />
-          <View style={{flex: 1}}>
-            <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 24}}>Новый адрес. Тот же доступ.</Text>
-            <Label style={{marginTop: 2}}>смена IP-адреса</Label>
+      {guest ? null : (
+        <Card style={{gap: 16}}>
+          <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
+            <IconBadge name="refresh" tone="signal" />
+            <View style={{flex: 1}}>
+              <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 24}}>Новый адрес. Тот же доступ.</Text>
+              <Label style={{marginTop: 2}}>смена IP-адреса</Label>
+            </View>
           </View>
-        </View>
-        <Body muted>VPN перестал работать? Смените IP вручную или доверьтесь автоматическому сторожу: обычно он делает это сам.</Body>
-        {isAdmin ? (
-          <Segmented
-            value={mode}
-            onChange={setMode}
-            options={[
-              {value: 'rotate', label: 'если заблокирован'},
-              {value: 'force', label: 'принудительно'},
-            ]}
+          <Body muted>VPN перестал работать? Смените IP вручную или доверьтесь автоматическому сторожу: обычно он делает это сам.</Body>
+          {isAdmin ? (
+            <Segmented
+              value={mode}
+              onChange={setMode}
+              options={[
+                {value: 'rotate', label: 'если заблокирован'},
+                {value: 'force', label: 'принудительно'},
+              ]}
+            />
+          ) : null}
+          <Btn
+            testID="rotate"
+            kind="signal"
+            icon="refresh"
+            arrow
+            title={busy === 'rotate' ? 'Меняю IP, ждём сервер…' : chosen ? `Сменить IP: ${chosen.label}` : 'Сменить IP-адрес'}
+            onPress={rotate}
+            busy={busy === 'rotate'}
+            disabled={!!busy}
           />
-        ) : null}
-        <Btn
-          testID="rotate"
-          kind="signal"
-          icon="refresh"
-          arrow
-          title={busy === 'rotate' ? 'Меняю IP, ждём сервер…' : chosen ? `Сменить IP: ${chosen.label}` : 'Сменить IP-адрес'}
-          onPress={rotate}
-          busy={busy === 'rotate'}
-          disabled={!!busy}
-        />
-        <View style={{flexDirection: 'row', gap: 8}}>
-          <View style={{flex: 1}}>
-            <Btn kind="ghost" title="Перезагрузить" onPress={reboot} busy={busy === 'reboot'} disabled={!!busy} />
+          <View style={{flexDirection: 'row', gap: 8}}>
+            <View style={{flex: 1}}>
+              <Btn kind="ghost" title="Перезагрузить" onPress={reboot} busy={busy === 'reboot'} disabled={!!busy} />
+            </View>
+            <View style={{flex: 1}}>
+              <Btn kind="ghost" arrow title="О сервере" onPress={showServer} busy={busy === 'server'} disabled={!!busy} />
+            </View>
           </View>
-          <View style={{flex: 1}}>
-            <Btn kind="ghost" arrow title="О сервере" onPress={showServer} busy={busy === 'server'} disabled={!!busy} />
-          </View>
-        </View>
-      </Card>
+        </Card>
+      )}
 
       {isAdmin ? (
         <Card style={{gap: 16}}>
@@ -335,16 +406,18 @@ export function HomeScreen() {
 
       {isAdmin ? <ServersCard /> : null}
 
-      <Card style={{gap: 8}}>
-        <Label>состояние</Label>
-        {status ? (
-          <Body mono selectable>
-            {status}
-          </Body>
-        ) : (
-          <Body muted>{loading ? 'Загрузка…' : 'Нет данных'}</Body>
-        )}
-      </Card>
+      {guest ? null : (
+        <Card style={{gap: 8}}>
+          <Label>состояние</Label>
+          {status ? (
+            <Body mono selectable>
+              {status}
+            </Body>
+          ) : (
+            <Body muted>{loading ? 'Загрузка…' : 'Нет данных'}</Body>
+          )}
+        </Card>
+      )}
     </Page>
   );
 }

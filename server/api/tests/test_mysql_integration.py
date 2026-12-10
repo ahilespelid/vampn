@@ -3,6 +3,7 @@ VAMPN_TEST_DB=127.0.0.1:3399:vampn:testpw:vampn_test pytest tests/test_mysql_int
 Без переменной тест пропускается. База должна быть пустой тестовой (таблицы очищаются!)."""
 import importlib.util
 import os
+import tempfile
 import time
 from datetime import datetime, timezone
 
@@ -22,17 +23,19 @@ pytestmark = pytest.mark.skipif(not DSN, reason="VAMPN_TEST_DB не задана
 @pytest.fixture
 def db():
     host, port, user, pw, name = DSN.split(":")
-    s = Settings(db_host=host, db_port=int(port), db_user=user, db_password=pw, db_name=name, secret="itest")
+    s = Settings(db_host=host, db_port=int(port), db_user=user, db_password=pw, db_name=name, secret="itest",
+                 receipts_dir=tempfile.mkdtemp(prefix="vampn-receipts-"))
     conn = pymysql.connect(host=host, port=int(port), user=user, password=pw, database=name, autocommit=True)
     cur = conn.cursor()
     cur.execute("SET FOREIGN_KEY_CHECKS=0")
     for t in ("user_events", "notifications", "`keys`", "sessions", "devices", "login_codes", "login_attempts", "metrics",
-              "key_stats", "key_traffic", "key_events", "users"):
+              "key_stats", "key_traffic", "key_events", "key_shares", "orders", "payment_methods", "users"):
         cur.execute("TRUNCATE TABLE " + t)
     cur.execute("SET FOREIGN_KEY_CHECKS=1")
-    for n, e, r in (("ahilespelid", "boss@example.com", "admin"), ("griga", "griga@example.com", "user"),
-                    ("mio", "shared@example.com", "user"), ("andrey", "shared@example.com", "user")):
-        cur.execute("INSERT INTO users (name,email,role) VALUES (%s,%s,%s)", (n, e, r))
+    # griga, mio, andrey отмечены «без подписки», как существующие пользователи, которым платить не нужно
+    for n, e, r, ex in (("ahilespelid", "boss@example.com", "admin", 0), ("griga", "griga@example.com", "user", 1),
+                        ("mio", "shared@example.com", "user", 1), ("andrey", "shared@example.com", "user", 1)):
+        cur.execute("INSERT INTO users (name,email,role,subscription_exempt) VALUES (%s,%s,%s,%s)", (n, e, r, ex))
     mailer, runner, push = FakeMailer(), FakeRunner(), FakePush()
     app = create_app(s, MySQLStore(s), mailer, runner, push)
     c = TestClient(app)
@@ -53,7 +56,9 @@ def db():
 def test_full_flow_on_real_database(db):
     c, cur, login, mailer, runner, push = db
     hg, body = login("griga@example.com", {"platform": "android", "name": "Pixel", "push_token": "tok-real-1"})
-    assert body["user"]["accounts"] == [{"name": "griga", "role": "user"}]
+    assert body["user"]["accounts"] == [{"name": "griga", "role": "user",
+                                         "subscription": {"state": "exempt", "paid_until": None, "exempt": True}}]
+    assert body["user"]["shared_key"] is None and body["user"]["offers"] == 0 and body["user"]["lent"] == []
     assert c.get("/v1/me", headers=hg).json()["email"] == "griga@example.com"
 
     # повторный вход с тем же push_token не создаёт второе устройство
@@ -95,6 +100,74 @@ def test_admin_flow_and_soft_revoke_on_real_database(db):
     assert c.post("/v1/admin/users", headers=hb, json={"name": "griga", "email": "griga@example.com"}).status_code == 200
     events = [e["event"] for e in c.get("/v1/admin/events?name=griga", headers=hb).json()["events"]]
     assert events == ["restored", "revoked"]
+
+
+def test_key_pool_sharing_and_alipay_on_real_database(db):
+    """Новый ключ, замена, передача по почте и QR, возврат, Alipay - настоящий SQL."""
+    c, cur, login, mailer, runner, push = db
+    hs, _ = login("shared@example.com")                                  # у почты два ключа: mio и andrey
+    mine = c.get("/v1/keys/mine", headers=hs).json()
+    assert mine["limit"] == 3 and mine["count"] == 2
+    r = c.post("/v1/keys/new", json={}, headers=hs)
+    assert r.status_code == 200, r.text
+    third = r.json()["name"]
+    cur.execute("SELECT active, subscription_exempt, revoked_reason FROM users WHERE name=%s", (third,))
+    assert cur.fetchone() == (1, 1, None)
+    assert c.post("/v1/keys/new", json={}, headers=hs).status_code == 409
+    r = c.post("/v1/keys/new", json={"replace": "mio"}, headers=hs)
+    assert r.status_code == 200 and r.json()["replaced"] == "mio"
+    cur.execute("SELECT active, revoked_reason FROM users WHERE name='mio'")
+    assert cur.fetchone() == (0, "replaced")
+    assert c.get("/v1/me", headers=hs).status_code == 200               # сессия была на mio: вход остаётся
+    keys = c.get("/v1/keys/mine", headers=hs).json()["keys"]
+    assert len(keys) == 4 and [k["in_pool"] for k in keys].count(True) == 3
+
+    # передача по почте griga, принятие, настройки, возврат
+    hg, _ = login("griga@example.com")
+    sid = c.post("/v1/keys/andrey/share", json={"email": "griga@example.com"}, headers=hs).json()["id"]
+    assert c.get("/v1/me", headers=hg).json()["offers"] == 1
+    assert c.post("/v1/shares/%d/accept" % sid, headers=hg).json()["status"] == "accepted"
+    assert c.post("/v1/keys/andrey/link", headers=hs).status_code == 409
+    assert c.post("/v1/shares/%d/conf" % sid, headers=hg).status_code == 200
+    assert c.post("/v1/shares/%d/return" % sid, headers=hg).status_code == 200
+    cur.execute("SELECT status, ended_at IS NOT NULL, token_hash FROM key_shares WHERE id=%s", (sid,))
+    assert cur.fetchone() == ("returned", 1, None)
+
+    # QR: код хранится только хэшем, одноразовый
+    qr = c.post("/v1/keys/andrey/share", json={"qr": True}, headers=hs).json()
+    cur.execute("SELECT via, status, LENGTH(token_hash), token_expires_at > UTC_TIMESTAMP() FROM key_shares WHERE id=%s", (qr["id"],))
+    assert cur.fetchone() == ("qr", "offered", 64, 1)
+    assert c.post("/v1/shares/redeem", json={"code": qr["qr"]}, headers=hg).json()["name"] == "andrey"
+    assert c.post("/v1/shares/redeem", json={"code": qr["qr"]}, headers=hg).status_code == 404
+    assert c.post("/v1/keys/andrey/recall", headers=hs).json()["reissued"] is True
+
+    # Alipay: реквизиты и заказ
+    hb, _ = login("boss@example.com")
+    m = c.post("/v1/admin/payment-methods", headers=hb, json={"kind": "alipay", "holder_name": "ZHANG SAN", "alipay_account": "zhang@example.com"})
+    assert m.status_code == 200 and m.json()["kind"] == "alipay"
+    assert c.get("/v1/plans").json()["methods"] == ["alipay"]
+    cur.execute("INSERT INTO users (name,email,role) VALUES ('payer','payer@example.com','user')")
+    hp, _ = login("payer@example.com")
+    o = c.post("/v1/orders", json={"months": 1, "kind": "alipay"}, headers=hp).json()
+    assert o["requisites"]["kind"] == "alipay" and o["requisites"]["alipay"] == "zhang@example.com" and o["amount"] == 250
+
+
+def test_receipt_and_exempt_events_on_real_database(db):
+    """Чек и отметка «без подписки» пишут события paid и exempt_changed: их должен принимать ENUM в базе."""
+    import base64
+    c, cur, login, *_ = db
+    hb, _ = login("boss@example.com")
+    c.post("/v1/admin/payment-methods", headers=hb, json={"bank": "Т-Банк", "holder_name": "Анна", "card_number": "2200700012345678"})
+    cur.execute("INSERT INTO users (name,email,role) VALUES ('buyer','buyer@example.com','user')")
+    assert c.patch("/v1/admin/users/buyer", headers=hb, json={"subscription_exempt": True}).status_code == 200
+    assert c.patch("/v1/admin/users/buyer", headers=hb, json={"subscription_exempt": False}).status_code == 200
+    hp, _ = login("buyer@example.com")
+    o = c.post("/v1/orders", json={"months": 1}, headers=hp).json()
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    r = c.post("/v1/orders/%d/receipt" % o["id"], json={"image": base64.b64encode(png).decode(), "mime": "image/png"}, headers=hp)
+    assert r.status_code == 200, r.text
+    cur.execute("SELECT e.event FROM user_events e JOIN users u ON u.id=e.user_id WHERE u.name='buyer' ORDER BY e.id")
+    assert [x[0] for x in cur.fetchall()] == ["exempt_changed", "exempt_changed", "paid"]
 
 
 def load_collector():

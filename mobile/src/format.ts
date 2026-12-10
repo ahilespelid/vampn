@@ -29,6 +29,58 @@ export function formatDate(iso?: string | null): string {
   )}`;
 }
 
+/** Только время: «14:05». */
+export function formatTime(iso?: string | null): string {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) {
+    return '—';
+  }
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const MONTHS_GENITIVE = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+function localDayKey(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Подпись дня над группой, как в мессенджерах: «сегодня», «вчера», «8 декабря», «8 декабря 2025». */
+export function dayLabel(iso: string, now: number = Date.now()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return 'без даты';
+  }
+  const today = new Date(now);
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const key = localDayKey(date);
+  if (key === localDayKey(today)) {
+    return 'сегодня';
+  }
+  if (key === localDayKey(yesterday)) {
+    return 'вчера';
+  }
+  const base = `${date.getDate()} ${MONTHS_GENITIVE[date.getMonth()]}`;
+  return date.getFullYear() === today.getFullYear() ? base : `${base} ${date.getFullYear()}`;
+}
+
+/** Делит список (уже по порядку) на дни: подряд идущие записи одного дня попадают в одну группу. */
+export function groupByDay<T>(items: T[], at: (item: T) => string | null | undefined, now: number = Date.now()): {key: string; label: string; items: T[]}[] {
+  const groups: {key: string; label: string; items: T[]}[] = [];
+  for (const item of items) {
+    const iso = at(item);
+    const date = iso ? new Date(iso) : null;
+    const valid = !!date && !Number.isNaN(date.getTime());
+    const key = valid ? localDayKey(date as Date) : 'none';
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) {
+      last.items.push(item);
+    } else {
+      groups.push({key, label: valid ? dayLabel(iso as string, now) : 'без даты', items: [item]});
+    }
+  }
+  return groups;
+}
+
 export function lockMessage(seconds?: number): string {
   if (!seconds || seconds <= 0) {
     return 'Слишком много попыток. Повторите позже.';
@@ -96,6 +148,8 @@ export function eventLabel(event: string): string {
       return 'оплачено';
     case 'exempt_changed':
       return 'отметка «без подписки»';
+    case 'replaced':
+      return 'заменён новым ключом';
     default:
       return event;
   }
@@ -193,6 +247,8 @@ export function removedReasonLabel(reason: string | null | undefined): string {
       return 'убран из файла пользователей';
     case 'revoked_in_db':
       return 'отозван в базе';
+    case 'replaced':
+      return 'заменён новым ключом';
     default:
       return reason ?? '';
   }

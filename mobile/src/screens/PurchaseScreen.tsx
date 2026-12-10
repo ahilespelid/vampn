@@ -2,20 +2,80 @@ import {useCallback, useEffect, useState} from 'react';
 import {Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
-import type {Order, Plan} from '../api';
+import type {IncomingKey, Order, PayKind, Plan} from '../api';
 import {useAuth} from '../auth';
 import {cleanCode, describeError, validEmail} from '../format';
 import {DEFAULT_PLANS, formatCard, formatPhone, monthsLabel, rub, setDraftMonths, takeDraftMonths} from '../purchase';
+import {QrScanner} from '../QrScanner';
 import {pickReceipt, type PickedReceipt} from '../receiptPicker';
 import {fontStyle, useTheme} from '../theme';
-import {Body, Btn, Card, Field, Heading, KV, Label, Logo, Notice} from '../ui';
+import {Body, Btn, Card, Field, Heading, KV, Label, Logo, Notice, Segmented} from '../ui';
 
 /**
  * guest - с экрана входа: тариф, почта и код, затем оплата;
- * forced - почта подтверждена, а ключа ещё нет: оплата до загрузки чека, приложение откроется после неё;
+ * friend - с экрана входа, «у меня ключ друга»: почта и код, затем приём ключа друга (подписка не нужна);
+ * forced - почта подтверждена, а ключа ещё нет: оплата до загрузки чека, приложение откроется после неё
+ *          (или после того, как человек примет ключ друга);
  * renew - вошедший пользователь продлевает (окно оплаты из личного кабинета или после ответа 402).
  */
-type Mode = 'guest' | 'forced' | 'renew';
+type Mode = 'guest' | 'friend' | 'forced' | 'renew';
+
+const PAY_KINDS: {value: PayKind; label: string}[] = [
+  {value: 'transfer', label: 'карта или СБП'},
+  {value: 'alipay', label: 'Alipay'},
+];
+
+/** Ключ от друга до оплаты: отсканировать QR или принять ключ, переданный по почте. */
+function FriendKeyBlock() {
+  const {api, user, refreshUser} = useAuth();
+  const [scanning, setScanning] = useState(false);
+  const [offers, setOffers] = useState<IncomingKey[]>([]);
+  const [busy, setBusy] = useState(0);
+  const [error, setError] = useState('');
+  const count = user?.offers ?? 0;
+
+  useEffect(() => {
+    if (!count) {
+      setOffers([]);
+      return;
+    }
+    api
+      .myKeys()
+      .then(out => setOffers(out.incoming.filter(k => k.status === 'offered')))
+      .catch(() => undefined);
+  }, [api, count]);
+
+  const accept = async (item: IncomingKey) => {
+    setBusy(item.id);
+    setError('');
+    try {
+      await api.acceptShare(item.id);
+      await refreshUser(); // ключ друга у меня: приложение откроется без оплаты
+    } catch (e) {
+      setError(describeError(e));
+    } finally {
+      setBusy(0);
+    }
+  };
+
+  return (
+    <Card style={{gap: 12}}>
+      <Label>ключ от друга</Label>
+      <Body muted>Друг может поделиться своим ключом: тогда подписка не нужна, работают кнопка VPN и статистика этого ключа.</Body>
+      {error ? <Notice kind="error" text={error} /> : null}
+      {offers.map(item => (
+        <View key={item.id} style={{gap: 8}}>
+          <Body>
+            {item.owner_email} передаёт вам ключ «{item.name}».
+          </Body>
+          <Btn title="принять ключ" onPress={() => accept(item)} busy={busy === item.id} disabled={!!busy} testID={`friend-accept-${item.id}`} />
+        </View>
+      ))}
+      <Btn kind="ghost" title="отсканировать QR друга" onPress={() => setScanning(true)} disabled={!!busy} testID="friend-scan" />
+      <QrScanner visible={scanning} onClose={() => setScanning(false)} onAccepted={() => undefined} />
+    </Card>
+  );
+}
 type Step = 'plans' | 'email' | 'code' | 'pay';
 
 const RESEND_COOLDOWN = 30;
@@ -59,7 +119,9 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   const auth = useAuth();
   const {api} = auth;
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
-  const [step, setStep] = useState<Step>('plans');
+  const [methods, setMethods] = useState<PayKind[]>([]);
+  const [kind, setKind] = useState<PayKind>('transfer');
+  const [step, setStep] = useState<Step>(mode === 'friend' ? 'email' : 'plans');
   const [months, setMonths] = useState<number | null>(null);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -72,7 +134,16 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   useEffect(() => {
     api
       .plans()
-      .then(out => (out.plans.length ? setPlans(out.plans) : undefined))
+      .then(out => {
+        if (out.plans.length) {
+          setPlans(out.plans);
+        }
+        const kinds = out.methods ?? [];
+        setMethods(kinds);
+        if (kinds.length && !kinds.includes('transfer')) {
+          setKind(kinds[0]); // переводом по карте платить нельзя: сразу другой способ
+        }
+      })
       .catch(() => undefined);
   }, [api]);
 
@@ -85,12 +156,12 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   }, [cooldown]);
 
   const makeOrder = useCallback(
-    async (m: number) => {
+    async (m: number, how?: PayKind) => {
       setMonths(m);
       setBusy('order');
       setError('');
       try {
-        const created = await api.createOrder(m, account || undefined);
+        const created = await api.createOrder(m, account || undefined, how ?? kind);
         setOrder(created);
         setPicked(null);
         setStep('pay');
@@ -101,19 +172,28 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
         setBusy('');
       }
     },
-    [account, api],
+    [account, api, kind],
   );
 
   // после подтверждения почты (или из окна 402 с уже выбранным тарифом) сразу к оплате
   useEffect(() => {
-    if (mode === 'guest') {
+    if (mode === 'guest' || mode === 'friend') {
       return;
     }
     const draft = takeDraftMonths();
     if (draft) {
       makeOrder(draft);
     }
-  }, [makeOrder, mode]);
+    // только при открытии: смена способа оплаты счёт пересоздаёт сама
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  const switchKind = (next: PayKind) => {
+    setKind(next);
+    if (months) {
+      makeOrder(months, next);
+    }
+  };
 
   const choose = (m: number) => {
     if (mode === 'guest') {
@@ -153,9 +233,12 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     setBusy('verify');
     setError('');
     try {
-      // после входа экран сменится: новый покупатель продолжит оплату, а уже знакомый - в окне продления
+      // после входа экран сменится: новый покупатель продолжит оплату, а уже знакомый - в окне продления;
+      // с ключом друга окно оплаты не нужно: после входа его можно принять
       await auth.buyVerify(email, code);
-      auth.openPaywall();
+      if (mode !== 'friend') {
+        auth.openPaywall();
+      }
     } catch (e) {
       setError(describeError(e));
       setCode('');
@@ -198,13 +281,16 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   };
 
   const plansBest = plans.reduce((acc, p) => (p.per_month < acc ? p.per_month : acc), Number.POSITIVE_INFINITY);
+  const ways = methods.includes('alipay') ? (methods.includes('transfer') ? 'по СБП, на карту или на Alipay' : 'на Alipay') : 'по СБП или на карту';
   const lead =
     step === 'plans'
       ? mode === 'forced'
-        ? 'Почта подтверждена. Выберите срок подписки: ключ придёт сразу после загрузки чека.'
-        : 'Выберите срок подписки. Оплата переводом по СБП или на карту, ключ приходит сразу после загрузки чека.'
+        ? `Почта подтверждена. Выберите срок подписки: оплата переводом ${ways}, ключ придёт сразу после загрузки чека. Или примите ключ друга.`
+        : `Выберите срок подписки. Оплата переводом ${ways}, ключ приходит сразу после загрузки чека.`
       : step === 'email'
-      ? `Подписка на ${monthsLabel(months ?? 1)}. Введите почту: на неё придёт код, а потом ключ.`
+      ? mode === 'friend'
+        ? 'Введите почту: на неё придёт код. После входа примите ключ друга - отсканируйте его QR-код. Подписка не нужна.'
+        : `Подписка на ${monthsLabel(months ?? 1)}. Введите почту: на неё придёт код, а потом ключ.`
       : step === 'code'
       ? `Код отправлен на ${email.trim()}. Он действует 10 минут.`
       : 'Переведите сумму по реквизитам и загрузите скриншот чека.';
@@ -218,7 +304,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
         <View style={{gap: 14}}>
           <Logo />
           <Label>подписка vampn</Label>
-          <Heading size={30}>{step === 'pay' ? 'Оплата.' : 'Доступ без лишних движений.'}</Heading>
+          <Heading size={30}>{step === 'pay' ? 'Оплата.' : mode === 'friend' ? 'Ключ друга.' : 'Доступ без лишних движений.'}</Heading>
           <Body muted>{lead}</Body>
         </View>
 
@@ -230,6 +316,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
               <PlanCard key={p.months} plan={p} best={p.per_month === plansBest && plans.length > 1} onPress={() => choose(p.months)} />
             ))}
             {busy === 'order' ? <Body muted>Готовим счёт…</Body> : null}
+            {mode === 'forced' ? <FriendKeyBlock /> : null}
           </View>
         ) : null}
 
@@ -247,7 +334,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
               onSubmitEditing={sendCode}
             />
             <Btn testID="buy-send" title="получить код" onPress={sendCode} busy={busy === 'code'} />
-            <Btn kind="ghost" small title="другой срок" onPress={() => setStep('plans')} disabled={!!busy} />
+            {mode === 'friend' ? null : <Btn kind="ghost" small title="другой срок" onPress={() => setStep('plans')} disabled={!!busy} />}
           </View>
         ) : null}
 
@@ -293,17 +380,36 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
               {order.account ? <KV k="ключ" v={order.account} mono /> : null}
               <KV k="счёт" v={`№ ${order.id}`} mono />
             </Card>
-            <Card style={{gap: 14}}>
-              <Label>куда перевести</Label>
-              {order.requisites.phone ? <Requisite label="телефон для СБП" value={formatPhone(order.requisites.phone)} testID="pay-phone" /> : null}
-              {order.requisites.card ? <Requisite label="или на карту" value={formatCard(order.requisites.card)} testID="pay-card" /> : null}
-              <KV k="банк" v={order.requisites.bank ?? '—'} />
-              <KV k="получатель" v={order.requisites.holder ?? '—'} />
-              <Body muted>Номер и карту можно выделить и скопировать долгим нажатием.</Body>
-            </Card>
-            <Body muted>
-              {`1. Переведите ровно ${rub(order.amount)}.\n2. Сделайте скриншот чека в приложении банка.\n3. Загрузите его сюда: ключ придёт сразу.\nАдминистратор потом сверит чек со счётом. Если перевод не найдётся, ключ отключится.`}
-            </Body>
+            {methods.length > 1 ? (
+              <Segmented value={(order.requisites.kind ?? 'transfer') as PayKind} onChange={switchKind} options={PAY_KINDS.filter(k => methods.includes(k.value))} />
+            ) : null}
+            {order.requisites.kind === 'alipay' ? (
+              <>
+                <Card style={{gap: 14}}>
+                  <Label>куда перевести: Alipay</Label>
+                  <Requisite label="счёт Alipay получателя" value={order.requisites.alipay ?? '—'} testID="pay-alipay" />
+                  <KV k="имя получателя" v={order.requisites.holder ?? '—'} />
+                  <Body muted>Счёт можно выделить и скопировать долгим нажатием.</Body>
+                </Card>
+                <Body muted>
+                  {`1. В приложении Т-Банка или СберБанк Онлайн выберите перевод за рубеж: Китай, на Alipay.\n2. Укажите счёт Alipay получателя и сумму к списанию ровно ${rub(order.amount)}: сколько придёт в юанях, считает банк.\n3. Сделайте скриншот чека и загрузите его сюда: ключ придёт сразу.\nАдминистратор потом сверит чек со счётом. Если перевод не найдётся, ключ отключится.`}
+                </Body>
+              </>
+            ) : (
+              <>
+                <Card style={{gap: 14}}>
+                  <Label>куда перевести</Label>
+                  {order.requisites.phone ? <Requisite label="телефон для СБП" value={formatPhone(order.requisites.phone)} testID="pay-phone" /> : null}
+                  {order.requisites.card ? <Requisite label="или на карту" value={formatCard(order.requisites.card)} testID="pay-card" /> : null}
+                  <KV k="банк" v={order.requisites.bank ?? '—'} />
+                  <KV k="получатель" v={order.requisites.holder ?? '—'} />
+                  <Body muted>Номер и карту можно выделить и скопировать долгим нажатием.</Body>
+                </Card>
+                <Body muted>
+                  {`1. Переведите ровно ${rub(order.amount)}.\n2. Сделайте скриншот чека в приложении банка.\n3. Загрузите его сюда: ключ придёт сразу.\nАдминистратор потом сверит чек со счётом. Если перевод не найдётся, ключ отключится.`}
+                </Body>
+              </>
+            )}
             {picked ? (
               <Card style={{gap: 12, alignItems: 'center'}}>
                 {picked.uri ? (
@@ -328,7 +434,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
           <Btn
             kind="ghost"
             small
-            title={mode === 'guest' ? 'назад ко входу' : 'закрыть'}
+            title={mode === 'guest' || mode === 'friend' ? 'назад ко входу' : 'закрыть'}
             onPress={() => {
               setDraftMonths(null);
               onClose?.();

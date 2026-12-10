@@ -10,9 +10,13 @@ NOTIF_FIELDS = ("email_sent_at", "push_sent_at", "delivered_at", "read_at")
 # Причины отзыва, при которых человек остаётся в приложении: ключа нет, но можно войти и оплатить подписку.
 PAY_REASONS = ("awaiting_payment", "payment_rejected", "subscription_expired")
 USER_SUB_FIELDS = "subscription_exempt,paid_until,reminded_at"
-ORDER_FIELDS = ("id,user_id,email,months,amount,status,method_id,pay_bank,pay_holder,pay_card,pay_phone,receipt_file,receipt_mime,"
-                "receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at")
-METHOD_FIELDS = "id,bank,holder_name,card_number,sbp_phone,active,last_used_at,created_at"
+ORDER_FIELDS = ("id,user_id,email,months,amount,status,method_id,pay_kind,pay_bank,pay_holder,pay_card,pay_phone,pay_alipay,"
+                "receipt_file,receipt_mime,receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at")
+METHOD_FIELDS = "id,kind,bank,holder_name,card_number,sbp_phone,alipay_account,active,last_used_at,created_at"
+KEY_FIELDS = "id,name,email,role,active,revoked_at,revoked_reason,created_at," + USER_SUB_FIELDS
+SHARE_FIELDS = "id,key_user_id,owner_email,to_email,via,status,token_expires_at,created_at,accepted_at,ended_at"
+# передача ключа другу: живые состояния (предложен или принят), остальные - история
+SHARE_LIVE = ("offered", "accepted")
 
 
 def utcnow() -> datetime:
@@ -89,6 +93,53 @@ class MySQLStore:
     def set_exempt(self, name, exempt):
         self._exec("UPDATE users SET subscription_exempt=%s WHERE name=%s", (1 if exempt else 0, name))
 
+    def set_exempt_email(self, email, exempt):
+        """«Без подписки» - про человека: отметка ставится на все его ключи."""
+        self._exec("UPDATE users SET subscription_exempt=%s WHERE email=%s", (1 if exempt else 0, email))
+
+    def set_paid_until_email(self, email, paid_until):
+        """Подписка - про человека: срок один на все его ключи (кроме отозванных насовсем)."""
+        self._exec("UPDATE users SET paid_until=%s,reminded_at=NULL WHERE email=%s AND (active=1 OR revoked_reason IN ("
+                   + _in(len(PAY_REASONS)) + "))", (paid_until, email, *PAY_REASONS))
+
+    # ---------- ключи человека (до трёх активных) ----------
+    def keys_by_email(self, email):
+        """Все ключи человека, и действующие, и отозванные (история), новые сверху."""
+        return self._all("SELECT " + KEY_FIELDS + " FROM users WHERE email=%s ORDER BY created_at DESC, id DESC", (email,))
+
+    def create_key_user(self, name, email, now, exempt, paid_until):
+        """Новый ключ человека: строка ждёт vampn add (как у покупателя), срок и «без подписки» - как у его ключей."""
+        return self._exec("INSERT INTO users (name,email,role,active,in_file,revoked_at,revoked_reason,subscription_exempt,paid_until,created_at) "
+                          "VALUES (%s,%s,'user',0,0,%s,'awaiting_payment',%s,%s,%s)", (name, email, now, 1 if exempt else 0, paid_until, now))
+
+    # ---------- передача ключа другому человеку ----------
+    def create_share(self, key_user_id, owner_email, to_email, via, token_hash, token_expires_at, now):
+        return self._exec("INSERT INTO key_shares (key_user_id,owner_email,to_email,via,status,token_hash,token_expires_at,created_at) "
+                          "VALUES (%s,%s,%s,%s,'offered',%s,%s,%s)", (key_user_id, owner_email, to_email, via, token_hash, token_expires_at, now))
+
+    def get_share(self, sid):
+        return self._one("SELECT " + SHARE_FIELDS + " FROM key_shares WHERE id=%s", (sid,))
+
+    def share_by_token(self, token_hash):
+        return self._one("SELECT " + SHARE_FIELDS + " FROM key_shares WHERE token_hash=%s", (token_hash,))
+
+    def live_shares_for_keys(self, key_user_ids):
+        if not key_user_ids:
+            return []
+        return self._all("SELECT " + SHARE_FIELDS + " FROM key_shares WHERE key_user_id IN (" + _in(len(key_user_ids)) +
+                         ") AND status IN ('offered','accepted') ORDER BY id", tuple(key_user_ids))
+
+    def shares_to(self, email):
+        """Что передали этому человеку: ждут ответа или приняты."""
+        return self._all("SELECT " + SHARE_FIELDS + " FROM key_shares WHERE to_email=%s AND status IN ('offered','accepted') ORDER BY id DESC",
+                         (email,))
+
+    def accept_share(self, sid, to_email, now):
+        self._exec("UPDATE key_shares SET status='accepted',to_email=%s,accepted_at=%s,token_hash=NULL WHERE id=%s", (to_email, now, sid))
+
+    def end_share(self, sid, status, now):
+        self._exec("UPDATE key_shares SET status=%s,ended_at=%s,token_hash=NULL WHERE id=%s", (status, now, sid))
+
     def mark_reminded(self, user_id, now):
         self._exec("UPDATE users SET reminded_at=%s WHERE id=%s", (now, user_id))
 
@@ -105,23 +156,27 @@ class MySQLStore:
     def list_payment_methods(self):
         return self._all("SELECT " + METHOD_FIELDS + " FROM payment_methods ORDER BY id")
 
-    def create_payment_method(self, bank, holder_name, card_number, sbp_phone, active):
-        return self._exec("INSERT INTO payment_methods (bank,holder_name,card_number,sbp_phone,active) VALUES (%s,%s,%s,%s,%s)",
-                          (bank, holder_name, card_number, sbp_phone, 1 if active else 0))
+    def create_payment_method(self, bank, holder_name, card_number, sbp_phone, active, kind="transfer", alipay_account=None):
+        return self._exec("INSERT INTO payment_methods (kind,bank,holder_name,card_number,sbp_phone,alipay_account,active) "
+                          "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                          (kind, bank, holder_name, card_number, sbp_phone, alipay_account, 1 if active else 0))
+
+    def active_payment_kinds(self):
+        return [r["kind"] for r in self._all("SELECT DISTINCT kind FROM payment_methods WHERE active=1 ORDER BY kind DESC")]
 
     def get_payment_method(self, mid):
         return self._one("SELECT " + METHOD_FIELDS + " FROM payment_methods WHERE id=%s", (mid,))
 
     def update_payment_method(self, mid, fields):
-        cols = [k for k in ("bank", "holder_name", "card_number", "sbp_phone", "active") if k in fields]
+        cols = [k for k in ("bank", "holder_name", "card_number", "sbp_phone", "alipay_account", "active") if k in fields]
         if cols:
             self._exec("UPDATE payment_methods SET " + ",".join(c + "=%s" for c in cols) + " WHERE id=%s",
                        (*[fields[c] for c in cols], mid))
 
-    def pick_payment_method(self, now):
-        """Активные реквизиты, которые дольше всех не выдавались; отметка о выдаче ставится сразу."""
-        m = self._one("SELECT " + METHOD_FIELDS + " FROM payment_methods WHERE active=1 "
-                      "ORDER BY last_used_at IS NOT NULL, last_used_at, id LIMIT 1")
+    def pick_payment_method(self, now, kind="transfer"):
+        """Активные реквизиты нужного вида, которые дольше всех не выдавались; отметка о выдаче ставится сразу."""
+        m = self._one("SELECT " + METHOD_FIELDS + " FROM payment_methods WHERE active=1 AND kind=%s "
+                      "ORDER BY last_used_at IS NOT NULL, last_used_at, id LIMIT 1", (kind,))
         if m:
             self._exec("UPDATE payment_methods SET last_used_at=%s WHERE id=%s", (now, m["id"]))
         return m
@@ -129,10 +184,10 @@ class MySQLStore:
     # ---------- заказы ----------
     def create_order(self, user_id, email, months, amount, method, now):
         m = method or {}
-        return self._exec("INSERT INTO orders (user_id,email,months,amount,status,method_id,pay_bank,pay_holder,pay_card,pay_phone,created_at) "
-                          "VALUES (%s,%s,%s,%s,'created',%s,%s,%s,%s,%s,%s)",
-                          (user_id, email, months, amount, m.get("id"), m.get("bank"), m.get("holder_name"),
-                           m.get("card_number"), m.get("sbp_phone"), now))
+        return self._exec("INSERT INTO orders (user_id,email,months,amount,status,method_id,pay_kind,pay_bank,pay_holder,pay_card,"
+                          "pay_phone,pay_alipay,created_at) VALUES (%s,%s,%s,%s,'created',%s,%s,%s,%s,%s,%s,%s,%s)",
+                          (user_id, email, months, amount, m.get("id"), m.get("kind") or "transfer", m.get("bank"), m.get("holder_name"),
+                           m.get("card_number"), m.get("sbp_phone"), m.get("alipay_account"), now))
 
     def cancel_open_orders(self, user_id):
         self._exec("UPDATE orders SET status='cancelled' WHERE user_id=%s AND status='created'", (user_id,))

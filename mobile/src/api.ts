@@ -16,7 +16,17 @@ export type Subscription = {state: SubscriptionState; paid_until: string | null;
 export type Account = {name: string; role: Role; subscription?: Subscription};
 export type Plan = {months: number; per_month: number; total: number};
 export type OrderStatus = 'created' | 'receipt_uploaded' | 'verified' | 'rejected' | 'cancelled';
-export type Requisites = {bank: string | null; holder: string | null; card: string | null; phone: string | null};
+/** Как платить: transfer - перевод по карте или СБП, alipay - перевод на Alipay из Т-Банка или Сбера. */
+export type PayKind = 'transfer' | 'alipay';
+export type Requisites = {
+  kind?: PayKind;
+  bank: string | null;
+  holder: string | null;
+  card: string | null;
+  phone: string | null;
+  /** Alipay: телефон с кодом страны, почта или ID получателя. */
+  alipay?: string | null;
+};
 export type Order = {
   id: number;
   account: string | null;
@@ -38,6 +48,8 @@ export type Order = {
 };
 export type PaymentMethod = {
   id: number;
+  kind?: PayKind;
+  alipay_account?: string | null;
   bank: string;
   holder_name: string;
   card_number: string | null;
@@ -45,9 +57,63 @@ export type PaymentMethod = {
   active: boolean;
   last_used_at: string | null;
 };
-export type PaymentMethodInput = {bank?: string; holder_name?: string; card_number?: string | null; sbp_phone?: string | null; active?: boolean};
+export type PaymentMethodInput = {
+  kind?: PayKind;
+  bank?: string;
+  holder_name?: string;
+  card_number?: string | null;
+  sbp_phone?: string | null;
+  alipay_account?: string | null;
+  active?: boolean;
+};
 export type ReceiptResult = {order: Order; note: string; user: SessionUser};
-export type SessionUser = {email: string; role: Role; accounts: Account[]};
+
+/** Ключ, который мне передал друг: им можно только пользоваться (туннель и статистика). */
+export type IncomingKey = {
+  id: number;
+  status: 'offered' | 'accepted';
+  name: string | null;
+  owner_email: string;
+  /** Ключ работает у владельца (не отключён за неоплату). */
+  active: boolean;
+  created_at: string | null;
+  accepted_at: string | null;
+};
+export type SessionUser = {
+  email: string;
+  role: Role;
+  accounts: Account[];
+  /** Чужой ключ, которым человек пользуется сейчас (переданный другом). */
+  shared_key?: IncomingKey | null;
+  /** Сколько ключей предложили и ещё не приняты. */
+  offers?: number;
+  /** Мои ключи, которые сейчас у друзей: их не включаю сам. */
+  lent?: string[];
+};
+
+/** Передача моего ключа другу. via: email - по почте, qr - QR-кодом (expires_at - до какого момента код действует). */
+export type KeyShare = {
+  id: number;
+  status: 'offered' | 'accepted';
+  via: 'email' | 'qr';
+  to_email: string | null;
+  created_at: string | null;
+  accepted_at: string | null;
+  expires_at: string | null;
+};
+/** Мой ключ: действующий (in_pool) или в истории (заменён, отозван). */
+export type MyKey = {
+  name: string;
+  active: boolean;
+  in_pool: boolean;
+  state: SubscriptionState;
+  created_at: string | null;
+  revoked_at: string | null;
+  revoked_reason: string | null;
+  share: KeyShare | null;
+};
+/** limit: сколько ключей можно держать (null - без ограничения, у суперадмина). */
+export type MyKeys = {limit: number | null; count: number; keys: MyKey[]; incoming: IncomingKey[]};
 export type LoginResult = {token: string; expires_at: string; user: SessionUser};
 
 export type KeyRecord = {
@@ -73,7 +139,7 @@ export type AppNotification = {
 };
 
 /** Ключ пользователя: link - строка vpn:// (в приложении называется «ключ (токен)»), conf - для QR. */
-export type KeyToken = {name: string; link: string; conf?: string | null};
+export type KeyToken = {name: string; link: string | null; conf?: string | null};
 
 export type ManagedUser = {
   id: number;
@@ -423,7 +489,7 @@ export class ApiClient {
 
   // ---------- подписка ----------
   plans() {
-    return this.request<{plans: Plan[]; currency: string}>('GET', '/v1/plans', {auth: false});
+    return this.request<{plans: Plan[]; currency: string; methods?: PayKind[]}>('GET', '/v1/plans', {auth: false});
   }
 
   /** Код на почту для покупки: приходит и на почту, которой ещё нет в списке. */
@@ -436,8 +502,8 @@ export class ApiClient {
     return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device}});
   }
 
-  createOrder(months: number, account?: string) {
-    return this.request<Order>('POST', '/v1/orders', {body: account ? {months, account} : {months}});
+  createOrder(months: number, account?: string, kind: PayKind = 'transfer') {
+    return this.request<Order>('POST', '/v1/orders', {body: account ? {months, account, kind} : {months, kind}});
   }
 
   myOrders() {
@@ -572,6 +638,56 @@ export class ApiClient {
 
   keyResend(name: string) {
     return this.request<{ok: boolean}>('POST', `/v1/keys/${encodeURIComponent(name)}/resend`, {timeoutMs: 60000});
+  }
+
+  // ---------- мои ключи (до трёх) и передача ключа другу ----------
+  myKeys() {
+    return this.request<MyKeys>('GET', '/v1/keys/mine');
+  }
+
+  /** Новый ключ (пока их меньше трёх) или перевыпуск: replace - какой ключ заменить новым. vampn add идёт до трёх минут. */
+  newKey(replace?: string) {
+    return this.request<{name: string; note: string; replaced: string | null; user: SessionUser}>('POST', '/v1/keys/new', {
+      body: replace ? {replace} : {},
+      timeoutMs: 240000,
+      command: replace ? `vampn add + vampn del ${replace}` : 'vampn add',
+    });
+  }
+
+  /** Передать ключ: по почте (друг уже есть в приложении) или QR-кодом (в ответе qr - строка для QR). */
+  shareKey(name: string, to: {email: string} | {qr: true}) {
+    return this.request<KeyShare & {qr?: string}>('POST', `/v1/keys/${encodeURIComponent(name)}/share`, {body: to});
+  }
+
+  /** Забрать ключ у друга: ключ перевыпускается, копия у друга перестаёт работать. */
+  recallKey(name: string) {
+    return this.request<{ok: boolean; reissued: boolean}>('POST', `/v1/keys/${encodeURIComponent(name)}/recall`, {
+      timeoutMs: 90000,
+      command: `vampn reissue ${name}`,
+    });
+  }
+
+  /** Что прочитал сканер QR: ключ друга сразу у меня. */
+  redeemShare(code: string) {
+    return this.request<IncomingKey>('POST', '/v1/shares/redeem', {body: {code}, timeoutMs: 90000});
+  }
+
+  acceptShare(id: number) {
+    return this.request<IncomingKey>('POST', `/v1/shares/${id}/accept`, {timeoutMs: 90000});
+  }
+
+  declineShare(id: number) {
+    return this.request<{ok: boolean}>('POST', `/v1/shares/${id}/decline`);
+  }
+
+  /** Вернуть чужой ключ владельцу (он перевыпускается у владельца). */
+  returnShare(id: number) {
+    return this.request<{ok: boolean}>('POST', `/v1/shares/${id}/return`, {timeoutMs: 90000});
+  }
+
+  /** Настройки туннеля для чужого ключа: только встроенному туннелю (без ссылки и QR). */
+  shareConf(id: number) {
+    return this.request<KeyToken>('POST', `/v1/shares/${id}/conf`, {timeoutMs: 60000});
   }
 
   keyReissue(name: string) {

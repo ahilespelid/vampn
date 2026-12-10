@@ -45,3 +45,11 @@ jest.mock('react-native-image-picker', () => ({
   launchImageLibrary: jest.fn(async () => ({didCancel: true})),
   launchCamera: jest.fn(async () => ({didCancel: true})),
 }));
+
+// Камера для QR-кода ключа друга: в тестах вместо камеры заглушка, код читает тест через props.onReadCode.
+jest.mock('react-native-camera-kit', () => {
+  const React = require('react');
+  const {View} = require('react-native');
+  const Camera = props => React.createElement(View, {testID: 'camera-kit', ...props});
+  return {Camera, CameraType: {Back: 'back', Front: 'front'}};
+});

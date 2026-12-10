@@ -149,29 +149,50 @@ def receipt_path(directory, file_name):
     return path if os.path.isfile(path) else None
 
 
-def remind_text(name, paid_until):
-    return ("Подписка vampn для ключа «%s» заканчивается %s (UTC).\n\n"
+def _keys_word(names):
+    return ("ключа «%s»" if len(names) == 1 else "ключей «%s»") % "», «".join(names)
+
+
+def remind_text(names, paid_until):
+    if isinstance(names, str):
+        names = [names]
+    return ("Подписка vampn для %s заканчивается %s (UTC).\n\n"
             "Продлить можно в приложении vampn: экран ключей, «продлить подписку». "
-            "После окончания срока ключ отключится, а после оплаты заработает снова.\n" % (name, paid_until.strftime("%d.%m.%Y %H:%M")))
+            "После окончания срока %s, а после оплаты заработает снова.\n"
+            % (_keys_word(names), paid_until.strftime("%d.%m.%Y %H:%M"), "ключ отключится" if len(names) == 1 else "ключи отключатся"))
 
 
-def expired_text(name):
-    return ("Подписка vampn для ключа «%s» закончилась, ключ отключён.\n\n"
-            "Продлить подписку можно в приложении vampn: после оплаты ключ придёт снова.\n" % name)
+def expired_text(names):
+    if isinstance(names, str):
+        names = [names]
+    return ("Подписка vampn для %s закончилась, %s.\n\n"
+            "Продлить подписку можно в приложении vampn: после оплаты ключ придёт снова.\n"
+            % (_keys_word(names), "ключ отключён" if len(names) == 1 else "ключи отключены"))
+
+
+def _by_email(rows):
+    groups = {}
+    for u in rows:
+        groups.setdefault(u["email"], []).append(u)
+    return groups
 
 
 def tick(store, runner, mailer, now, max_revokes=20):
-    """Письма за REMIND_DAYS дней до конца срока и отключение ключей с истёкшим сроком. Возвращает (напомнили, отключили)."""
+    """Письма за REMIND_DAYS дней до конца срока и отключение ключей с истёкшим сроком. Возвращает (напомнили, отключили).
+
+    Подписка - про человека (почту): одно письмо на почту, даже если ключей у него несколько."""
     reminded = 0
-    for u in store.subscriptions_to_remind(now, now + timedelta(days=REMIND_DAYS)):
-        mailer.send_text(u["email"], "vampn: подписка скоро закончится", remind_text(u["name"], u["paid_until"]))
-        store.mark_reminded(u["id"], now)
+    for email, rows in _by_email(store.subscriptions_to_remind(now, now + timedelta(days=REMIND_DAYS))).items():
+        mailer.send_text(email, "vampn: подписка скоро закончится", remind_text([u["name"] for u in rows], min(u["paid_until"] for u in rows)))
+        for u in rows:
+            store.mark_reminded(u["id"], now)
         reminded += 1
     revoked = 0
-    for u in store.subscriptions_expired(now)[:max_revokes]:
-        suspend(store, runner, u["name"], u["id"], "subscription_expired", now)
-        mailer.send_text(u["email"], "vampn: подписка закончилась", expired_text(u["name"]))
-        revoked += 1
+    for email, rows in _by_email(store.subscriptions_expired(now)[:max_revokes]).items():
+        for u in rows:
+            suspend(store, runner, u["name"], u["id"], "subscription_expired", now)
+            revoked += 1
+        mailer.send_text(email, "vampn: подписка закончилась", expired_text([u["name"] for u in rows]))
     return reminded, revoked
 
 

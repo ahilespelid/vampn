@@ -13,6 +13,7 @@ export const TABS: TabDef[] = [
   {id: 'settings', label: 'настройки', adminOnly: false, icon: 'sliders'},
 ];
 
-export function tabsFor(role: Role): TabDef[] {
-  return TABS.filter(tab => !tab.adminOnly || role === 'admin');
+/** guest - пользуется только чужим ключом (переданным другом): ключи и люди ему недоступны. */
+export function tabsFor(role: Role, guest = false): TabDef[] {
+  return TABS.filter(tab => (!tab.adminOnly || role === 'admin') && !(guest && (tab.id === 'keys' || tab.id === 'users')));
 }

@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS metrics (
 CREATE TABLE IF NOT EXISTS user_events (
   id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id    INT UNSIGNED NOT NULL,
-  event      ENUM('created','email_changed','revoked','restored','role_changed','conflict') NOT NULL,
+  event      ENUM('created','email_changed','revoked','restored','role_changed','conflict','paid','exempt_changed','replaced') NOT NULL,
   old_value  VARCHAR(255) NULL,
   new_value  VARCHAR(255) NULL,
   source     ENUM('file','db','app','system') NOT NULL DEFAULT 'system',
@@ -170,13 +170,16 @@ CREATE TABLE IF NOT EXISTS key_events (     -- подключения и пер�
 ) ENGINE=InnoDB;
 
 -- ---------- подписка ----------
--- Реквизиты для оплаты переводом: карта и/или телефон для СБП. Покупателю показываются по очереди (кто давно не выдавался).
+-- Реквизиты для оплаты: перевод по карте и/или по СБП (transfer) или перевод на Alipay из Т-Банка или Сбера (alipay).
+-- Покупателю показываются по очереди (кто давно не выдавался), среди реквизитов того вида, который он выбрал.
 CREATE TABLE IF NOT EXISTS payment_methods (
   id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  kind         ENUM('transfer','alipay') NOT NULL DEFAULT 'transfer',
   bank         VARCHAR(64)  NOT NULL,
   holder_name  VARCHAR(128) NOT NULL,          -- имя получателя, как его видит отправитель перевода
   card_number  VARCHAR(32)  NULL,
   sbp_phone    VARCHAR(32)  NULL,
+  alipay_account VARCHAR(64) NULL,             -- Alipay: телефон с кодом страны, почта или ID получателя
   active       TINYINT(1)   NOT NULL DEFAULT 1,
   last_used_at TIMESTAMP    NULL,
   created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -195,10 +198,12 @@ CREATE TABLE IF NOT EXISTS orders (
   amount        INT UNSIGNED NOT NULL,              -- рублей к оплате
   status        ENUM('created','receipt_uploaded','verified','rejected','cancelled') NOT NULL DEFAULT 'created',
   method_id     INT UNSIGNED NULL,
+  pay_kind      ENUM('transfer','alipay') NOT NULL DEFAULT 'transfer',
   pay_bank      VARCHAR(64)  NULL,
   pay_holder    VARCHAR(128) NULL,
   pay_card      VARCHAR(32)  NULL,
   pay_phone     VARCHAR(32)  NULL,
+  pay_alipay    VARCHAR(64)  NULL,
   receipt_file  VARCHAR(255) NULL,                  -- имя файла в RECEIPTS_DIR
   receipt_mime  VARCHAR(32)  NULL,
   receipt_at    TIMESTAMP    NULL,
@@ -214,3 +219,27 @@ CREATE TABLE IF NOT EXISTS orders (
   KEY ix_orders_status (status, id)
 ) ENGINE=InnoDB;
 
+-- ---------- передача ключа другому человеку ----------
+-- У человека (почта) до трёх действующих ключей; ключ можно передать другу по почте или по QR-коду.
+-- Одновременно ключ работает только у одного: пока он у друга, владелец его не включает.
+-- Статусы: offered - предложен (по почте) или показан QR; accepted - друг принял и пользуется;
+-- declined - друг отказался; returned - друг вернул; recalled - владелец забрал; revoked - ключ отозван;
+-- expired - QR не отсканировали вовремя; cancelled - владелец передумал до ответа.
+CREATE TABLE IF NOT EXISTS key_shares (
+  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  key_user_id      INT UNSIGNED NOT NULL,               -- ключ: строка users владельца
+  owner_email      VARCHAR(255) NOT NULL,
+  to_email         VARCHAR(255) NULL,                   -- кому; у QR - кто отсканировал
+  via              ENUM('email','qr') NOT NULL,
+  status           ENUM('offered','accepted','declined','returned','recalled','revoked','expired','cancelled') NOT NULL DEFAULT 'offered',
+  token_hash       CHAR(64)     NULL,                   -- QR: хэш одноразового кода, сам код не хранится
+  token_expires_at TIMESTAMP    NULL,
+  created_at       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  accepted_at      TIMESTAMP    NULL,
+  ended_at         TIMESTAMP    NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_shares_token (token_hash),
+  KEY ix_shares_key (key_user_id, status),
+  KEY ix_shares_to (to_email, status),
+  CONSTRAINT fk_shares_key FOREIGN KEY (key_user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

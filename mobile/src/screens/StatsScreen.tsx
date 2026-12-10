@@ -6,6 +6,7 @@ import {useAuth} from '../auth';
 import {describeError, formatAgo, formatBytes, formatDate} from '../format';
 import {KeyStatsDetail, TrafficRows} from '../KeyStatsDetail';
 import {hasData, isRemoved, PERIODS, periodTraffic, sortKeys, trackedSince, type Period} from '../keyStats';
+import {isGuest} from '../keysModel';
 import {useTheme} from '../theme';
 import {useReconnect} from '../useReconnect';
 import {Body, Card, Empty, ErrorNote, KV, Label, Notice, Page, Segmented, Sheet} from '../ui';
@@ -88,6 +89,10 @@ export function StatsScreen() {
   const [chartError, setChartError] = useState('');
   const [keyError, setKeyError] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
+  // ключ друга: его статистика видна тому, у кого он сейчас
+  const held = user?.shared_key?.status === 'accepted' ? user.shared_key : null;
+  const guest = isGuest(user);
+  const [foreign, setForeign] = useState<KeyStats | null>(null);
 
   const loadChart = useCallback(async () => {
     setLoadingChart(true);
@@ -102,30 +107,37 @@ export function StatsScreen() {
     }
   }, [api, range]);
 
+  const heldName = held?.name ?? null;
   const loadKeys = useCallback(async () => {
     setLoadingKeys(true);
     setKeyError('');
     try {
-      setKeyData(await api.keyStats());
+      const [own, other] = await Promise.all([guest ? Promise.resolve(null) : api.keyStats(), heldName ? api.keyStatsDetail(heldName) : Promise.resolve(null)]);
+      setKeyData(own);
+      setForeign(other);
     } catch (err) {
       setKeyError(describeError(err));
     } finally {
       setLoadingKeys(false);
     }
-  }, [api]);
+  }, [api, guest, heldName]);
 
   useEffect(() => {
-    loadChart();
-  }, [loadChart]);
+    if (!guest) {
+      loadChart();
+    }
+  }, [guest, loadChart]);
 
   useEffect(() => {
     loadKeys();
   }, [loadKeys]);
 
   const reload = useCallback(() => {
-    loadChart();
+    if (!guest) {
+      loadChart();
+    }
     loadKeys();
-  }, [loadChart, loadKeys]);
+  }, [guest, loadChart, loadKeys]);
 
   useReconnect(reload);
 
@@ -134,7 +146,7 @@ export function StatsScreen() {
   const removed = keys.filter(isRemoved);
   const totals = keyData?.totals;
   const since = keyData ? trackedSince(keyData.keys) : null;
-  const current = keyData?.keys.find(k => k.name === selected) ?? null;
+  const current = (foreign && foreign.name === selected ? foreign : keyData?.keys.find(k => k.name === selected)) ?? null;
 
   const bars = downsample(points);
   const peak = bars.length ? Math.max(...bars, 1) : 1;
@@ -144,85 +156,96 @@ export function StatsScreen() {
   return (
     <Page
       title="Всё в цифрах."
-      subtitle={admin ? 'Каждый ключ: сколько прошло, откуда и куда.' : 'Ваш ключ: сколько прошло, откуда и куда.'}
+      subtitle={admin ? 'Каждый ключ: сколько прошло, откуда и куда.' : guest ? 'Ключ друга: сколько прошло, откуда и куда.' : 'Ваш ключ: сколько прошло, откуда и куда.'}
       refreshing={loadingChart || loadingKeys}
       onRefresh={reload}>
       {keyError ? <ErrorNote text={keyError} /> : null}
-      {keyData && totals && !hasData(totals, keyData.keys) ? (
-        <Notice kind="info" text="Учёт ключей только начался: мегабайты и подключения копятся с первого запуска сборщика на сервере, раньше ничего не сохранялось." />
+      {foreign ? (
+        <>
+          <Label>ключ друга · {held?.owner_email}</Label>
+          <KeyRow k={foreign} period={period} onPress={() => setSelected(foreign.name)} />
+          {guest ? <Segmented value={period} onChange={setPeriod} options={PERIODS} /> : null}
+        </>
       ) : null}
+      {guest ? null : (
+        <>
+          {keyData && totals && !hasData(totals, keyData.keys) ? (
+            <Notice kind="info" text="Учёт ключей только начался: мегабайты и подключения копятся с первого запуска сборщика на сервере, раньше ничего не сохранялось." />
+          ) : null}
 
-      {totals ? (
-        <Card style={{gap: 14}}>
-          <Label>{admin ? 'итого по всем ключам' : 'итого'}</Label>
-          <TrafficRows
-            rows={[
-              {label: 'сутки', up: totals.up_24h, down: totals.down_24h},
-              {label: '7 дней', up: totals.up_7d, down: totals.down_7d},
-              {label: '30 дней', up: totals.up_30d, down: totals.down_30d},
-              {label: 'всего', up: totals.up_total, down: totals.down_total},
-            ]}
-          />
-          <View style={{borderTopWidth: 1, borderTopColor: t.border, paddingTop: 12}}>
-            <KV k="онлайн сейчас" v={`${totals.online} из ${totals.keys}`} mono />
-            <KV k="подключений всего" v={String(totals.connections)} mono />
-            <KV k="учёт ведётся с" v={formatDate(since)} mono />
-          </View>
-        </Card>
-      ) : null}
+          {totals ? (
+            <Card style={{gap: 14}}>
+              <Label>{admin ? 'итого по всем ключам' : 'итого'}</Label>
+              <TrafficRows
+                rows={[
+                  {label: 'сутки', up: totals.up_24h, down: totals.down_24h},
+                  {label: '7 дней', up: totals.up_7d, down: totals.down_7d},
+                  {label: '30 дней', up: totals.up_30d, down: totals.down_30d},
+                  {label: 'всего', up: totals.up_total, down: totals.down_total},
+                ]}
+              />
+              <View style={{borderTopWidth: 1, borderTopColor: t.border, paddingTop: 12}}>
+                <KV k="онлайн сейчас" v={`${totals.online} из ${totals.keys}`} mono />
+                <KV k="подключений всего" v={String(totals.connections)} mono />
+                <KV k="учёт ведётся с" v={formatDate(since)} mono />
+              </View>
+            </Card>
+          ) : null}
 
-      <Label>{admin ? `ключи · ${alive.length}` : 'ваши ключи'}</Label>
-      <Segmented value={period} onChange={setPeriod} options={PERIODS} />
-      {alive.map(k => (
-        <KeyRow key={k.name} k={k} period={period} onPress={() => setSelected(k.name)} />
-      ))}
-      {keyData && keys.length === 0 ? <Empty text="Ключей пока нет" /> : null}
-      {!keyData && !keyError ? <Empty text={loadingKeys ? 'Загрузка…' : 'Нет данных.'} /> : null}
-      {removed.length > 0 ? <Label>удалённые · {removed.length}</Label> : null}
-      {removed.map(k => (
-        <KeyRow key={k.name} k={k} period={period} onPress={() => setSelected(k.name)} />
-      ))}
+          <Label>{admin ? `ключи · ${alive.length}` : 'ваши ключи'}</Label>
+          <Segmented value={period} onChange={setPeriod} options={PERIODS} />
+          {alive.map(k => (
+            <KeyRow key={k.name} k={k} period={period} onPress={() => setSelected(k.name)} />
+          ))}
+          {keyData && keys.length === 0 ? <Empty text="Ключей пока нет" /> : null}
+          {!keyData && !keyError ? <Empty text={loadingKeys ? 'Загрузка…' : 'Нет данных.'} /> : null}
+          {removed.length > 0 ? <Label>удалённые · {removed.length}</Label> : null}
+          {removed.map(k => (
+            <KeyRow key={k.name} k={k} period={period} onPress={() => setSelected(k.name)} />
+          ))}
 
-      <Label>активность сервера</Label>
-      <Segmented value={range} onChange={setRange} options={RANGES.map(r => ({value: r.value, label: r.label}))} />
-      {chartError ? <ErrorNote text={chartError} /> : null}
-      <Card style={{gap: 16}}>
-        <Label>подключено одновременно</Label>
-        {bars.length === 0 ? (
-          <Empty text={loadingChart ? 'Загрузка…' : chartError ? 'Не удалось загрузить данные.' : 'Данных пока нет: сервер ещё не накопил метрики.'} />
-        ) : (
-          <>
-            <View style={{flexDirection: 'row', alignItems: 'flex-end', height: CHART_HEIGHT, gap: 3}}>
-              {bars.map((value, index) => (
-                <View
-                  key={index}
-                  style={{
-                    flex: 1,
-                    height: Math.max(4, (value / peak) * CHART_HEIGHT),
-                    backgroundColor: index === bars.length - 1 ? t.signal : t.text,
-                    opacity: index === bars.length - 1 ? 1 : 0.85,
-                    borderRadius: 1,
-                  }}
-                />
-              ))}
-            </View>
-            <View style={{flexDirection: 'row', justifyContent: 'space-between'}}>
-              <Body mono muted style={{fontSize: 12}}>
-                начало периода
-              </Body>
-              <Body mono muted style={{fontSize: 12}}>
-                сейчас
-              </Body>
-            </View>
-            <View style={{borderTopWidth: 1, borderTopColor: t.border, paddingTop: 12}}>
-              <KV k="сейчас" v={String(last.value)} mono />
-              <KV k="максимум" v={String(Math.max(...values))} mono />
-              <KV k="минимум" v={String(Math.min(...values))} mono />
-              <KV k="последний замер" v={formatDate(last.ts)} mono />
-            </View>
-          </>
-        )}
-      </Card>
+          <Label>активность сервера</Label>
+          <Segmented value={range} onChange={setRange} options={RANGES.map(r => ({value: r.value, label: r.label}))} />
+          {chartError ? <ErrorNote text={chartError} /> : null}
+          <Card style={{gap: 16}}>
+            <Label>подключено одновременно</Label>
+            {bars.length === 0 ? (
+              <Empty text={loadingChart ? 'Загрузка…' : chartError ? 'Не удалось загрузить данные.' : 'Данных пока нет: сервер ещё не накопил метрики.'} />
+            ) : (
+              <>
+                <View style={{flexDirection: 'row', alignItems: 'flex-end', height: CHART_HEIGHT, gap: 3}}>
+                  {bars.map((value, index) => (
+                    <View
+                      key={index}
+                      style={{
+                        flex: 1,
+                        height: Math.max(4, (value / peak) * CHART_HEIGHT),
+                        backgroundColor: index === bars.length - 1 ? t.signal : t.text,
+                        opacity: index === bars.length - 1 ? 1 : 0.85,
+                        borderRadius: 1,
+                      }}
+                    />
+                  ))}
+                </View>
+                <View style={{flexDirection: 'row', justifyContent: 'space-between'}}>
+                  <Body mono muted style={{fontSize: 12}}>
+                    начало периода
+                  </Body>
+                  <Body mono muted style={{fontSize: 12}}>
+                    сейчас
+                  </Body>
+                </View>
+                <View style={{borderTopWidth: 1, borderTopColor: t.border, paddingTop: 12}}>
+                  <KV k="сейчас" v={String(last.value)} mono />
+                  <KV k="максимум" v={String(Math.max(...values))} mono />
+                  <KV k="минимум" v={String(Math.min(...values))} mono />
+                  <KV k="последний замер" v={formatDate(last.ts)} mono />
+                </View>
+              </>
+            )}
+          </Card>
+        </>
+      )}
       <Body muted>
         Цифры собираются на сервере раз в минуту. «Скачано» - то, что пришло на устройство, «отдано» - то, что с него ушло. Учёт идёт с первого запуска сборщика.
       </Body>

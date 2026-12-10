@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {Alert, Image, Pressable, View} from 'react-native';
 
-import type {Order, OrderStatus, PaymentMethod} from '../api';
+import type {Order, OrderStatus, PayKind, PaymentMethod, PaymentMethodInput} from '../api';
 import {useAuth} from '../auth';
 import {describeError, formatDate} from '../format';
 import {formatCard, formatPhone, monthsLabel, ORDER_STATUS, rub} from '../purchase';
@@ -80,7 +80,17 @@ function OrderDetail({order, onChanged}: {order: Order; onChanged: () => void}) 
       <KV k="срок" v={monthsLabel(order.months)} />
       <KV k="ключ" v={order.account ?? '—'} mono />
       <KV k="почта" v={order.email ?? '—'} />
-      <KV k="перевод на" v={[order.requisites.bank, formatPhone(order.requisites.phone), formatCard(order.requisites.card)].filter(Boolean).join(' · ') || '—'} />
+      <KV
+        k="перевод на"
+        v={
+          (order.requisites.kind === 'alipay'
+            ? ['Alipay', order.requisites.alipay]
+            : [order.requisites.bank, formatPhone(order.requisites.phone), formatCard(order.requisites.card)]
+          )
+            .filter(Boolean)
+            .join(' · ') || '—'
+        }
+      />
       <KV k="получатель" v={order.requisites.holder ?? '—'} />
       <KV k="счёт выставлен" v={formatDate(order.created_at)} />
       <KV k="чек загружен" v={formatDate(order.receipt_at)} />
@@ -102,26 +112,32 @@ function OrderDetail({order, onChanged}: {order: Order; onChanged: () => void}) 
 
 function MethodForm({method, onDone}: {method: PaymentMethod | null; onDone: () => void}) {
   const {api} = useAuth();
+  // вид реквизитов выбирается только при добавлении: перевод по карте/СБП или Alipay (из Т-Банка и Сбера)
+  const [kind, setKind] = useState<PayKind>(method?.kind ?? 'transfer');
   const [bank, setBank] = useState(method?.bank ?? '');
   const [holder, setHolder] = useState(method?.holder_name ?? '');
   const [card, setCard] = useState(method?.card_number ?? '');
   const [phone, setPhone] = useState(method?.sbp_phone ?? '');
+  const [alipay, setAlipay] = useState(method?.alipay_account ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const save = async () => {
-    if (!bank.trim() || !holder.trim() || (!card.trim() && !phone.trim())) {
-      setError('Нужны банк, получатель и номер карты или телефон для СБП');
+    if (kind === 'alipay' ? !holder.trim() || !alipay.trim() : !bank.trim() || !holder.trim() || (!card.trim() && !phone.trim())) {
+      setError(kind === 'alipay' ? 'Нужны имя получателя и счёт Alipay' : 'Нужны банк, получатель и номер карты или телефон для СБП');
       return;
     }
     setBusy(true);
     setError('');
-    const body = {bank: bank.trim(), holder_name: holder.trim(), card_number: card.trim() || null, sbp_phone: phone.trim() || null};
+    const body: PaymentMethodInput =
+      kind === 'alipay'
+        ? {holder_name: holder.trim(), alipay_account: alipay.trim()}
+        : {bank: bank.trim(), holder_name: holder.trim(), card_number: card.trim() || null, sbp_phone: phone.trim() || null};
     try {
       if (method) {
         await api.patchPaymentMethod(method.id, body);
       } else {
-        await api.createPaymentMethod({...body, active: true});
+        await api.createPaymentMethod({...body, kind, active: true});
       }
       onDone();
     } catch (e) {
@@ -134,10 +150,30 @@ function MethodForm({method, onDone}: {method: PaymentMethod | null; onDone: () 
   return (
     <View style={{gap: 12}}>
       {error ? <Notice kind="error" text={error} /> : null}
-      <Field label="Банк" value={bank} onChangeText={setBank} placeholder="Т-Банк" testID="pm-bank" />
-      <Field label="Получатель (как видно при переводе)" value={holder} onChangeText={setHolder} placeholder="Анна П." testID="pm-holder" />
-      <Field label="Телефон для СБП" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+7 900 000-00-00" testID="pm-phone" />
-      <Field label="Номер карты" value={card} onChangeText={setCard} keyboardType="number-pad" placeholder="2200 0000 0000 0000" testID="pm-card" />
+      {method ? null : (
+        <Segmented<PayKind>
+          value={kind}
+          onChange={setKind}
+          options={[
+            {value: 'transfer', label: 'карта или СБП'},
+            {value: 'alipay', label: 'Alipay'},
+          ]}
+        />
+      )}
+      {kind === 'alipay' ? (
+        <>
+          <Body muted>Покупатель переводит рубли из Т-Банка или Сбера на этот Alipay: банк сам меняет их на юани по своему курсу.</Body>
+          <Field label="Счёт Alipay: телефон с кодом страны, почта или ID" value={alipay} onChangeText={setAlipay} placeholder="+86 138 0000 0000" testID="pm-alipay" />
+          <Field label="Имя получателя (как в Alipay)" value={holder} onChangeText={setHolder} placeholder="ZHANG SAN" testID="pm-holder" />
+        </>
+      ) : (
+        <>
+          <Field label="Банк" value={bank} onChangeText={setBank} placeholder="Т-Банк" testID="pm-bank" />
+          <Field label="Получатель (как видно при переводе)" value={holder} onChangeText={setHolder} placeholder="Анна П." testID="pm-holder" />
+          <Field label="Телефон для СБП" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+7 900 000-00-00" testID="pm-phone" />
+          <Field label="Номер карты" value={card} onChangeText={setCard} keyboardType="number-pad" placeholder="2200 0000 0000 0000" testID="pm-card" />
+        </>
+      )}
       <Btn title={method ? 'сохранить' : 'добавить реквизиты'} onPress={save} busy={busy} testID="pm-save" />
     </View>
   );
@@ -226,6 +262,7 @@ export function PaymentsAdmin() {
               <Body weight="700">
                 {m.bank} · {m.holder_name}
               </Body>
+              {m.alipay_account ? <Body mono>{m.alipay_account}</Body> : null}
               {m.sbp_phone ? <Body mono>{formatPhone(m.sbp_phone)}</Body> : null}
               {m.card_number ? <Body mono>{formatCard(m.card_number)}</Body> : null}
               <Body muted style={{fontSize: 12}}>
@@ -239,7 +276,7 @@ export function PaymentsAdmin() {
       ))}
       <Btn small title="добавить реквизиты" onPress={() => setEditing('new')} testID="pm-add" />
       <Body muted style={{color: t.muted}}>
-        Покупателю выдаются активные реквизиты по очереди: те, что дольше всех не выдавались. В счёте они сохраняются, поэтому правка не меняет уже выставленные счета.
+        Покупателю выдаются активные реквизиты выбранного им способа (карта или СБП, Alipay) по очереди: те, что дольше всех не выдавались. В счёте они сохраняются, поэтому правка не меняет уже выставленные счета.
       </Body>
 
       <Sheet visible={!!current} onClose={() => setSelected(null)} title={current ? `Заказ № ${current.id}` : ''}>

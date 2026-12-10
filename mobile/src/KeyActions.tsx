@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react';
 import {Alert, Linking, Share, View} from 'react-native';
 
+import {ApiError} from './api';
 import {useAuth} from './auth';
 import {describeError} from './format';
 import {QrCode} from './QrCode';
@@ -17,10 +18,10 @@ type Props = {
   only?: 'link';
 };
 
-/** Показать ключ (токен vpn://) и QR-код, выслать ключ на почту или перевыпустить его. */
+/** Показать ключ (токен vpn://) и QR-код, выслать ключ на почту или перевыпустить его (заменить новым). */
 export function KeyActions({name, notificationId, onChanged, only}: Props) {
   const t = useTheme();
-  const {api} = useAuth();
+  const {api, applyUser} = useAuth();
   const [busy, setBusy] = useState<'' | 'link' | 'resend' | 'reissue'>('');
   const [link, setLink] = useState('');
   const [conf, setConf] = useState('');
@@ -42,7 +43,7 @@ export function KeyActions({name, notificationId, onChanged, only}: Props) {
   const getLink = () =>
     run('link', async () => {
       const result = await api.keyLink(name, notificationId);
-      setLink(result.link);
+      setLink(result.link ?? '');
       setConf(result.conf ?? '');
       onChanged?.();
     });
@@ -53,16 +54,27 @@ export function KeyActions({name, notificationId, onChanged, only}: Props) {
       setMessage({kind: 'info', text: 'Ключ отправлен на почту.'});
     });
 
+  // Перевыпуск = замена: вместо этого ключа выпускается новый (с новым именем), а этот уходит в историю отозванным.
   const reissue = () =>
-    Alert.alert('Перевыпустить ключ?', `Старый ключ «${name}» перестанет работать, новый придёт на почту и в приложение.`, [
+    Alert.alert('Перевыпустить ключ?', `Ключ «${name}» будет заменён новым: он перестанет работать и останется в истории. Новый придёт на почту и в приложение.`, [
       {text: 'Отмена', style: 'cancel'},
       {
         text: 'Перевыпустить',
         style: 'destructive',
         onPress: () =>
           run('reissue', async () => {
-            await api.keyReissue(name);
-            setMessage({kind: 'info', text: 'Новый ключ выпущен, он придёт на почту и в уведомления.'});
+            try {
+              const out = await api.newKey(name);
+              applyUser(out.user);
+              setMessage({kind: 'info', text: `Новый ключ «${out.name}» выпущен вместо «${name}», он придёт на почту и в уведомления.`});
+            } catch (e) {
+              if (!(e instanceof ApiError && e.code === 'http_404')) {
+                throw e;
+              }
+              // старый сервер: перевыпуск того же ключа
+              await api.keyReissue(name);
+              setMessage({kind: 'info', text: 'Новый ключ выпущен, он придёт на почту и в уведомления.'});
+            }
             onChanged?.();
           }),
       },

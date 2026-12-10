@@ -1,4 +1,5 @@
 import type {Account, OrderStatus, Plan, SessionUser, Subscription} from './api';
+import {isGuest} from './keysModel';
 
 /** Тарифы на случай, если сервер их не отдал (те же цены, что в API). */
 export const DEFAULT_PLANS: Plan[] = [
@@ -69,9 +70,12 @@ export function canPay(account: Account): boolean {
   return !!state && state !== 'admin' && state !== 'exempt';
 }
 
-/** Новый покупатель (все ключи ждут оплаты): вместо приложения сразу экран оплаты, до загрузки чека. */
+/**
+ * Новый покупатель (все ключи ждут оплаты): вместо приложения сразу экран оплаты, до загрузки чека.
+ * Кто пользуется ключом друга, попадает в приложение и без оплаты (только кнопка VPN и статистика).
+ */
 export function mustPayFirst(user: SessionUser | null): boolean {
-  return !!user && user.accounts.length > 0 && user.accounts.every(a => a.subscription?.state === 'pending');
+  return !!user && user.accounts.length > 0 && user.accounts.every(a => a.subscription?.state === 'pending') && !isGuest(user);
 }
 
 export const ORDER_STATUS: Record<OrderStatus, string> = {

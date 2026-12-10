@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import timedelta
 from typing import List, Optional
 
@@ -6,7 +7,7 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import cells, commands, emergency as em, security, subscriptions as subs
+from . import cells, commands, emergency as em, keypool, security, subscriptions as subs
 from .auth_service import AuthService, Principal
 from .config import Settings, load_settings
 from .errors import ApiError, BadRequest, CommandFailed, Conflict, Forbidden, Locked, NotFound, PaymentRequired
@@ -55,7 +56,21 @@ class UserPatch(BaseModel):
 
 class OrderBody(BaseModel):
     months: int
-    account: Optional[str] = Field(default=None, max_length=32)   # какой ключ оплачивается, если их у почты несколько
+    account: Optional[str] = Field(default=None, max_length=32)   # к какому ключу привязать заказ (срок всё равно общий на все ключи)
+    kind: str = Field(default="transfer", pattern="^(transfer|alipay)$")   # перевод по карте/СБП или на Alipay
+
+
+class NewKeyBody(BaseModel):
+    replace: Optional[str] = Field(default=None, max_length=32)   # перевыпуск: какой ключ отозвать взамен нового
+
+
+class ShareBody(BaseModel):
+    email: Optional[str] = Field(default=None, max_length=255)    # передать человеку, который уже есть в приложении
+    qr: bool = False                                               # или показать QR-код: друг отсканирует его в своём приложении
+
+
+class RedeemBody(BaseModel):
+    code: str = Field(max_length=200)                              # что прочитал сканер QR
 
 
 class ReceiptBody(BaseModel):
@@ -68,10 +83,12 @@ class RejectBody(BaseModel):
 
 
 class MethodBody(BaseModel):
-    bank: str = Field(min_length=1, max_length=64)
+    kind: str = Field(default="transfer", pattern="^(transfer|alipay)$")
+    bank: Optional[str] = Field(default=None, max_length=64)      # у Alipay не нужен
     holder_name: str = Field(min_length=1, max_length=128)
     card_number: Optional[str] = Field(default=None, max_length=32)
     sbp_phone: Optional[str] = Field(default=None, max_length=32)
+    alipay_account: Optional[str] = Field(default=None, max_length=64)
     active: bool = True
 
 
@@ -80,7 +97,21 @@ class MethodPatch(BaseModel):
     holder_name: Optional[str] = Field(default=None, min_length=1, max_length=128)
     card_number: Optional[str] = Field(default=None, max_length=32)
     sbp_phone: Optional[str] = Field(default=None, max_length=32)
+    alipay_account: Optional[str] = Field(default=None, max_length=64)
     active: Optional[bool] = None
+
+
+ALIPAY_BANK = "Alipay"
+
+
+def clean_alipay(value):
+    """Счёт Alipay: телефон с кодом страны, почта или ID (латиница, цифры, + @ . _ -)."""
+    if value is None or not value.strip():
+        return None
+    value = " ".join(value.split())
+    if not re.fullmatch(r"[A-Za-z0-9+@._ -]{3,64}", value):
+        raise BadRequest("счёт Alipay: телефон с кодом страны, почта или ID")
+    return value
 
 
 def clean_card(value):
@@ -247,18 +278,146 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     def public_account(a):
         return {"name": a["name"], "role": a["role"], "subscription": subs.subscription_view(a, now_fn())}
 
-    def login_view(email, token, expires, accounts):
+    def user_view(email, accounts):
+        """Кто вошёл: учётки (ключи), чужой ключ, которым он сейчас пользуется, и сколько ключей ему предложили."""
+        email = security.normalize_email(email)
         role = "admin" if any(a["role"] == "admin" for a in accounts) else "user"
-        return {"token": token, "expires_at": expires.isoformat() + "Z",
-                "user": {"email": security.normalize_email(email), "role": role,
-                         "accounts": [public_account(a) for a in accounts]}}
+        incoming = live_incoming(email)
+        held = next((sh for sh in incoming if sh["status"] == "accepted"), None)
+        now = now_fn()
+        # свои ключи, которые сейчас у друзей: владелец их не включает (одновременно ключ работает только у одного)
+        lent = [a["name"] for a in accounts if a["active"] and held_by_friend(a["id"], now)]
+        return {"email": email, "role": role, "accounts": [public_account(a) for a in accounts],
+                "shared_key": incoming_view(held) if held else None,
+                "offers": len([sh for sh in incoming if sh["status"] == "offered"]), "lent": lent}
+
+    def login_view(email, token, expires, accounts):
+        return {"token": token, "expires_at": expires.isoformat() + "Z", "user": user_view(email, accounts)}
+
+    # ---------- ключи человека и передача ключа другу ----------
+    def live_incoming(email):
+        """Что передали этому человеку (живое): устаревшие QR сюда не попадают, их ищут только по коду."""
+        return [sh for sh in store.shares_to(email) if sh["status"] in keypool.LIVE]
+
+    def share_view(sh):
+        return {"id": sh["id"], "status": sh["status"], "via": sh["via"], "to_email": sh["to_email"],
+                "created_at": iso(sh["created_at"]), "accepted_at": iso(sh["accepted_at"]),
+                "expires_at": iso(sh["token_expires_at"]) if sh["via"] == "qr" and sh["status"] == "offered" else None}
+
+    def incoming_view(sh):
+        key = store.get_user_by_id(sh["key_user_id"])
+        return {"id": sh["id"], "status": sh["status"], "name": key["name"] if key else None, "owner_email": sh["owner_email"],
+                "active": bool(key and key["active"]), "created_at": iso(sh["created_at"]), "accepted_at": iso(sh["accepted_at"])}
+
+    def live_share(key_id, now):
+        """Живая передача ключа: просроченный QR закрывается здесь же."""
+        for sh in store.live_shares_for_keys([key_id]):
+            if keypool.live_qr_expired(sh, now):
+                store.end_share(sh["id"], "expired", now)
+                continue
+            return sh
+        return None
+
+    def held_by_friend(key_id, now):
+        sh = live_share(key_id, now)
+        return sh if sh and sh["status"] == "accepted" else None
+
+    def own_key(p: Principal, name: str) -> dict:
+        """Свой ключ по имени (из действующих). Чужие ключи - только через передачу, даже у суперадмина."""
+        if not security.valid_name(name):
+            raise BadRequest("плохое имя")
+        key = next((k for k in store.keys_by_email(p.email) if k["name"] == name and keypool.in_pool(k)), None)
+        if not key:
+            raise NotFound("нет такого ключа")
+        return key
+
+    def notify_person(email, title, push_body="Откройте приложение vampn"):
+        accs = store.login_accounts_by_email(email)
+        if not accs:
+            return None
+        now = now_fn()
+        nid = store.add_notification(accs[0]["id"], None, "info", title, now)
+        devices = store.devices_by_email(email)
+        if devices and push.send(devices, title, push_body) > 0:
+            store.mark_notification(nid, [accs[0]["id"]], "push_sent_at", now_fn())
+        return nid
+
+    def reissue_key(acc, issued_by):
+        """Перевыпуск того же ключа (новые ключи шифрования): vampn сам отправляет новый ключ на почту владельца."""
+        runner.run_ok("reissue", acc["name"])
+        now = now_fn()
+        # при отправке письма vampn сам заводит ключ и уведомление в базе (хук в его почтовой части): второе не создаём
+        recent = store.recent_key_notification(acc["id"], now - timedelta(minutes=2))
+        if recent:
+            key_id, nid = recent["key_id"], recent["id"]
+        else:
+            key_id = store.add_key(acc["id"], acc["name"], "reissued", issued_by, now)
+            nid = store.add_notification(acc["id"], key_id, "key", "Новый ключ VPN", now)
+            store.mark_notification(nid, [acc["id"]], "email_sent_at", now)
+        devices = store.devices_by_email(acc["email"])
+        if devices and push.send(devices, "Новый ключ VPN", "Откройте приложение, чтобы получить ключ") > 0:
+            store.mark_notification(nid, [acc["id"]], "push_sent_at", now_fn())
+        return key_id, nid
+
+    def finish_share(sh, status, issued_by):
+        """Закрыть передачу. Если ключ был у друга, он возвращается владельцу перевыпущенным: копия у друга перестаёт работать."""
+        now = now_fn()
+        store.end_share(sh["id"], status, now)
+        key = store.get_user_by_id(sh["key_user_id"])
+        name = key["name"] if key else "?"
+        if sh["status"] == "accepted" and key and key["active"] and status != "revoked":
+            try:
+                reissue_key(key, issued_by)
+            except ApiError as exc:
+                log.warning("SHARE #%s: перевыпуск %s не прошёл: %s", sh["id"], name, exc.message)
+        to_friend = {"recalled": "Владелец забрал ключ VPN «%s»", "revoked": "Ключ VPN «%s» отозван владельцем",
+                     "cancelled": "Владелец отменил передачу ключа VPN «%s»"}
+        to_owner = {"returned": "Друг вернул ключ VPN «%s», ключ перевыпущен", "declined": "Друг не принял ключ VPN «%s»"}
+        if status in to_friend and sh["to_email"]:
+            notify_person(sh["to_email"], to_friend[status] % name)
+        elif status in to_owner:
+            notify_person(sh["owner_email"], to_owner[status] % name)
+        log.warning("SHARE #%s %s: %s", sh["id"], status, name)
+
+    def retire_key(key, reason, now):
+        """Отозвать ключ насовсем (остаётся в истории): передача закрывается, строка уходит из users.conf."""
+        sh = live_share(key["id"], now)
+        if sh:
+            finish_share(sh, "revoked", "system")
+        try:
+            runner.run_ok("del", key["name"], timeout=180)
+        except ApiError as exc:
+            log.warning("vampn del %s не прошёл (%s): ключ уберёт синхронизация", key["name"], exc.message)
+        store.revoke_user(key["name"], reason, now)
+        store.add_event(key["id"], "revoked", None, reason, "app")
+
+    def accept_share(sh, p: Principal):
+        """Друг принял ключ. Чужой ключ у человека один: прежний принятый возвращается владельцу."""
+        for other in live_incoming(p.email):
+            if other["status"] == "accepted" and other["id"] != sh["id"]:
+                finish_share(other, "returned", p.email)
+        store.accept_share(sh["id"], p.email, now_fn())
+        key = store.get_user_by_id(sh["key_user_id"])
+        notify_person(sh["owner_email"], "Ключ VPN «%s» принят: %s" % (key["name"] if key else "?", p.email))
+        log.warning("SHARE #%s accepted by %s", sh["id"], p.email)
+        return incoming_view(store.get_share(sh["id"]))
+
+    def my_share(p: Principal, sid: int) -> dict:
+        sh = store.get_share(sid)
+        if not sh or sh["to_email"] != security.normalize_email(p.email):
+            raise NotFound("нет такой передачи")
+        return sh
+
+    def has_own_key(p: Principal) -> bool:
+        return p.is_admin or any(a["active"] for a in p.accounts)
 
     def order_view(o, full=False):
         u = store.get_user_by_id(o["user_id"])
         view = {
             "id": o["id"], "account": u["name"] if u else None, "months": o["months"], "amount": o["amount"],
             "status": o["status"],
-            "requisites": {"bank": o["pay_bank"], "holder": o["pay_holder"], "card": o["pay_card"], "phone": o["pay_phone"]},
+            "requisites": {"kind": o.get("pay_kind") or "transfer", "bank": o["pay_bank"], "holder": o["pay_holder"],
+                           "card": o["pay_card"], "phone": o["pay_phone"], "alipay": o.get("pay_alipay")},
             "receipt": bool(o["receipt_file"]), "created_at": iso(o["created_at"]), "receipt_at": iso(o["receipt_at"]),
             "period_from": iso(o["period_from"]), "period_until": iso(o["period_until"]),
             "checked_at": iso(o["checked_at"]), "reject_reason": o["reject_reason"],
@@ -269,8 +428,9 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         return view
 
     def method_view(m):
-        return {"id": m["id"], "bank": m["bank"], "holder_name": m["holder_name"], "card_number": m["card_number"],
-                "sbp_phone": m["sbp_phone"], "active": bool(m["active"]), "last_used_at": iso(m["last_used_at"])}
+        return {"id": m["id"], "kind": m.get("kind") or "transfer", "bank": m["bank"], "holder_name": m["holder_name"],
+                "card_number": m["card_number"], "sbp_phone": m["sbp_phone"], "alipay_account": m.get("alipay_account"),
+                "active": bool(m["active"]), "last_used_at": iso(m["last_used_at"])}
 
     # ---------- служебное ----------
     @app.get("/health")
@@ -292,7 +452,8 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     # ---------- покупка подписки (с экрана входа) ----------
     @app.get("/v1/plans")
     def plans():
-        return {"plans": subs.plans_view(), "currency": "RUB"}
+        # methods - чем сейчас можно оплатить: transfer (карта, СБП) и/или alipay; пусто - реквизитов нет
+        return {"plans": subs.plans_view(), "currency": "RUB", "methods": store.active_payment_kinds()}
 
     @app.post("/v1/buy/request")
     def buy_request(body: RequestCode, request: Request):
@@ -320,9 +481,10 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
             if not acc:
                 raise NotFound("нет такого ключа")
         else:
+            # подписка одна на человека: заказ привязывается к первому ключу, срок получают все его ключи
             payable = [a for a in p.accounts if subs.account_state(a, now_fn()) not in ("admin", "exempt")]
-            if len(payable) != 1:
-                raise BadRequest("укажите, какой ключ оплатить")
+            if not payable:
+                raise BadRequest("платить не за что: подписка не нужна")
             acc = payable[0]
         if subs.account_state(acc, now_fn()) in ("admin", "exempt"):
             raise Conflict("для этого ключа подписка не нужна")
@@ -333,9 +495,10 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         acc = order_account(p, body.account)
         total = subs.plan_total(body.months)
         now = now_fn()
-        method = store.pick_payment_method(now)
+        method = store.pick_payment_method(now, body.kind)
         if not method:
-            raise Conflict("оплата сейчас недоступна: нет реквизитов, напишите администратору")
+            raise Conflict("оплата сейчас недоступна: нет реквизитов, напишите администратору" if body.kind == "transfer"
+                           else "оплата на Alipay сейчас недоступна, выберите перевод")
         store.cancel_open_orders(acc["id"])
         oid = store.create_order(acc["id"], acc["email"], body.months, total, method, now)
         log.warning("ORDER #%s %s %s мес %s руб", oid, acc["name"], body.months, total)
@@ -357,20 +520,24 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         file_name = subs.save_receipt(s.receipts_dir, oid, data, ext)
         now = now_fn()
         user = store.get_user_by_id(o["user_id"])
-        paid = user.get("paid_until")
-        start = paid if user["active"] and paid and paid > now else now
+        # подписка одна на человека: срок считается от самого дальнего оплаченного у его работающих ключей
+        keys = keypool.pool(store.keys_by_email(user["email"]))
+        paid = max((k["paid_until"] for k in keys if k["active"] and k.get("paid_until")), default=None)
+        start = paid if paid and paid > now else now
         until = subs.add_months(start, o["months"])
         store.set_order_receipt(oid, file_name, mime, now, start, until)
-        store.set_paid_until(user["name"], until)
+        store.set_paid_until_email(user["email"], until)
         store.add_event(user["id"], "paid", None, "%d мес, заказ #%d" % (o["months"], oid), "app")
-        note = subs.activate(store, runner, user, now)
+        note = subs.activate(store, runner, store.get_user_by_id(user["id"]), now)
+        for k in keys:   # остальные ключи человека, отключённые за неоплату, включаются тоже
+            if k["id"] != user["id"] and not k["active"]:
+                subs.activate(store, runner, store.get_user_by_id(k["id"]), now)
         for a in store.list_users():
             if a["role"] == "admin" and a["active"]:
                 store.add_notification(a["id"], None, "info", "Чек на проверку: заказ #%d, %d ₽, %s" % (oid, o["amount"], user["name"]), now)
         log.warning("RECEIPT order #%s %s до %s", oid, user["name"], until)
         accounts = store.login_accounts_by_email(p.email)
-        return {"order": order_view(store.get_order(oid)), "note": note,
-                "user": {"email": p.email, "role": p.role, "accounts": [public_account(a) for a in accounts]}}
+        return {"order": order_view(store.get_order(oid)), "note": note, "user": user_view(p.email, accounts)}
 
     @app.post("/v1/auth/logout")
     def auth_logout(p: Principal = Depends(current)):
@@ -379,7 +546,7 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
 
     @app.get("/v1/me")
     def me(p: Principal = Depends(current)):
-        return {"email": p.email, "role": p.role, "accounts": [public_account(a) for a in p.accounts]}
+        return user_view(p.email, p.accounts)
 
     @app.post("/v1/devices")
     def register_device(body: Device, p: Principal = Depends(current)):
@@ -397,8 +564,14 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     def server(_p: Principal = Depends(current)):
         return {"text": runner.run_ok("server")}
 
+    def own_key_required(p: Principal):
+        """Сменить IP или перезагрузить сервер может только тот, у кого есть свой ключ (а не только чужой, переданный другом)."""
+        if not has_own_key(p):
+            raise Forbidden("управление сервером доступно только со своим ключом")
+
     @app.post("/v1/control/rotate")
     def rotate(body: RotateBody, p: Principal = Depends(current)):
+        own_key_required(p)
         if body.force and not p.is_admin:
             raise Forbidden("--force только для суперадмина")
         if body.server is not None and not p.is_admin:
@@ -416,6 +589,7 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
 
     @app.post("/v1/control/reboot")
     def reboot(body: RebootBody, p: Principal = Depends(current)):
+        own_key_required(p)
         log.info("reboot hard=%s by %s", body.hard, p.email)
         return {"text": runner.run_ok("reboot", "hard" if body.hard else "")}
 
@@ -490,8 +664,10 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         now = now_fn()
         user = next((u for u in store.list_users() if u["name"] == name), None)
         st = next(iter(store.key_stats_list([name])), None)
-        if name not in {a["name"] for a in p.accounts} and not (p.is_admin and (user or st)):
-            raise NotFound("нет такого ключа")  # чужой ключ и несуществующий неотличимы
+        held = next((sh for sh in live_incoming(p.email) if sh["status"] == "accepted"), None)
+        held_name = (store.get_user_by_id(held["key_user_id"]) or {}).get("name") if held else None
+        if name not in {a["name"] for a in p.accounts} and name != held_name and not (p.is_admin and (user or st)):
+            raise NotFound("нет такого ключа")  # чужой ключ и несуществующий неотличимы (кроме ключа, переданного другом)
         view = key_view(name, user, st, traffic_sums([name], now), now)
         view["days"] = [{"day": r["day"].isoformat(), "up": int(r["up"]), "down": int(r["down"])}
                         for r in store.key_traffic_daily(name, hour_floor(now - timedelta(days=30)))]
@@ -510,9 +686,15 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         ids = None if (all and p.is_admin) else p.ids
         return {"keys": [dict(k, issued_at=k["issued_at"].isoformat() + "Z") for k in store.list_keys(ids)]}
 
+    def not_with_friend(acc):
+        sh = held_by_friend(acc["id"], now_fn())
+        if sh:
+            raise Conflict("ключ сейчас у друга (%s): сначала заберите его" % sh["to_email"], shared_to=sh["to_email"])
+
     @app.post("/v1/keys/{name}/link")
     def key_link(name: str, notification_id: Optional[int] = None, p: Principal = Depends(current)):
         acc = account_for(p, name)
+        not_with_friend(acc)
         link = commands.extract_link(runner.run_ok("link", acc["name"]))
         try:  # .conf нужен приложению для QR; если его нет, остаётся одна ссылка
             conf = runner.run_ok("keyconf", acc["name"]).strip() or None
@@ -525,26 +707,176 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
     @app.post("/v1/keys/{name}/resend")
     def key_resend(name: str, p: Principal = Depends(current)):
         acc = account_for(p, name)
+        not_with_friend(acc)
         runner.run_ok("resend", acc["name"])
         return {"ok": True}
 
     @app.post("/v1/keys/{name}/reissue")
     def key_reissue(name: str, p: Principal = Depends(current)):
+        """Тот же ключ с новыми ключами шифрования (старые версии приложения и суперадмин). Новое приложение
+        перевыпускает через /v1/keys/new с replace: старый ключ уходит в историю, вместо него - новый."""
         acc = account_for(p, name)
-        runner.run_ok("reissue", acc["name"])  # vampn сам отправляет новый ключ на почту
-        now = now_fn()
-        # при отправке письма vampn сам заводит ключ и уведомление в базе (хук в его почтовой части): второе не создаём
-        recent = store.recent_key_notification(acc["id"], now - timedelta(minutes=2))
-        if recent:
-            key_id, nid = recent["key_id"], recent["id"]
-        else:
-            key_id = store.add_key(acc["id"], acc["name"], "reissued", p.accounts[0]["name"], now)
-            nid = store.add_notification(acc["id"], key_id, "key", "Новый ключ VPN", now)
-            store.mark_notification(nid, [acc["id"]], "email_sent_at", now)
-        devices = store.devices_by_email(acc["email"])
-        if devices and push.send(devices, "Новый ключ VPN", "Откройте приложение, чтобы получить ключ") > 0:
-            store.mark_notification(nid, [acc["id"]], "push_sent_at", now_fn())
+        sh = held_by_friend(acc["id"], now_fn())
+        if sh:   # копия у друга после перевыпуска не работает: передача закрывается
+            store.end_share(sh["id"], "recalled", now_fn())
+            notify_person(sh["to_email"], "Владелец забрал ключ VPN «%s»" % acc["name"])
+        key_id, nid = reissue_key(acc, p.accounts[0]["name"])
         return {"key_id": key_id, "notification_id": nid}
+
+    @app.get("/v1/keys/mine")
+    def keys_mine(p: Principal = Depends(current)):
+        """Мои ключи (действующие и история), лимит и что мне передали друзья."""
+        now = now_fn()
+        keys = store.keys_by_email(p.email)
+        live = {}
+        for k in keys:
+            sh = live_share(k["id"], now) if keypool.in_pool(k) else None
+            if sh:
+                live[k["id"]] = sh
+        out = []
+        for k in keys:
+            sh = live.get(k["id"])
+            out.append({"name": k["name"], "active": bool(k["active"]), "in_pool": keypool.in_pool(k),
+                        "state": subs.account_state(k, now), "created_at": iso(k["created_at"]),
+                        "revoked_at": iso(k["revoked_at"]) if not k["active"] else None,
+                        "revoked_reason": k["revoked_reason"] if not k["active"] else None,
+                        "share": share_view(sh) if sh else None})
+        lim = keypool.limit_for(p.is_admin)
+        return {"limit": lim, "count": len(keypool.pool(keys)), "keys": out,
+                "incoming": [incoming_view(sh) for sh in live_incoming(p.email)]}
+
+    @app.post("/v1/keys/new")
+    def key_new(body: NewKeyBody, p: Principal = Depends(current)):
+        """Новый ключ: пока ключей меньше трёх - добавляется; перевыпуск (replace) - заменяет выбранный, старый уходит в историю."""
+        now = now_fn()
+        keys = store.keys_by_email(p.email)
+        live = keypool.pool(keys)
+        if not p.is_admin and not any(subs.account_state(k, now) in subs.ALLOWED_STATES for k in live):
+            state = subs.account_state(live[0], now) if live else "pending"
+            raise PaymentRequired("нужна подписка", name=live[0]["name"] if live else None, state=state)
+        old = None
+        if body.replace:
+            old = next((k for k in live if k["name"] == body.replace), None)
+            if not old:
+                raise NotFound("нет такого ключа")
+        else:
+            lim = keypool.limit_for(p.is_admin)
+            if lim is not None and len(live) >= lim:
+                raise Conflict("у вас уже %d ключа: выберите, какой из них заменить новым" % lim, limit=lim)
+        exempt, paid = keypool.inherited_subscription(keys)
+        name = subs.pretty_name(store.name_taken)
+        uid = store.create_key_user(name, p.email, now, exempt, paid)
+        store.add_event(uid, "created", None, p.email, "app")
+        note = subs.activate(store, runner, store.get_user_by_id(uid), now)
+        if old:
+            retire_key(old, "replaced", now)
+            store.add_event(old["id"], "replaced", old["name"], name, "app")
+        log.warning("KEY NEW %s for %s%s", name, p.email, (" вместо " + old["name"]) if old else "")
+        return {"name": name, "note": note, "replaced": old["name"] if old else None,
+                "user": user_view(p.email, store.login_accounts_by_email(p.email))}
+
+    @app.post("/v1/keys/{name}/share")
+    def key_share(name: str, body: ShareBody, p: Principal = Depends(current)):
+        """Передать ключ другу: по почте (друг уже есть в приложении) или QR-кодом, который друг отсканирует."""
+        key = own_key(p, name)
+        acc = account_for(p, key["name"])   # без подписки делиться нельзя: ключ всё равно не работает
+        if not acc["active"]:
+            raise Conflict("ключ отключён")
+        now = now_fn()
+        sh = live_share(key["id"], now)
+        if sh and sh["status"] == "accepted":
+            raise Conflict("ключ сейчас у друга (%s): сначала заберите его" % sh["to_email"], shared_to=sh["to_email"])
+        if sh:
+            finish_share(sh, "cancelled", p.email)
+        if body.qr:
+            token, digest = keypool.new_token()
+            sid = store.create_share(key["id"], p.email, None, "qr", digest, now + keypool.QR_TTL, now)
+            log.warning("SHARE #%s qr %s by %s", sid, name, p.email)
+            return dict(share_view(store.get_share(sid)), qr=keypool.QR_PREFIX + token)
+        email = security.normalize_email(body.email or "")
+        if not security.valid_email(email):
+            raise BadRequest("укажите почту друга или выберите QR-код")
+        if email == security.normalize_email(p.email):
+            raise BadRequest("это ваша почта")
+        if not store.login_accounts_by_email(email):
+            raise NotFound("в приложении vampn нет человека с такой почтой: пусть войдёт в приложение или отсканирует QR-код")
+        sid = store.create_share(key["id"], p.email, email, "email", None, None, now)
+        notify_person(email, "Вам передали ключ VPN «%s» (%s)" % (name, p.email), "Откройте приложение vampn, чтобы принять ключ")
+        mailer.send_text(email, "vampn: вам передали ключ",
+                         "%s передаёт вам ключ VPN «%s».\n\nОткройте приложение vampn, чтобы принять его.\n" % (p.email, name))
+        log.warning("SHARE #%s email %s -> %s", sid, name, email)
+        return share_view(store.get_share(sid))
+
+    @app.post("/v1/keys/{name}/recall")
+    def key_recall(name: str, p: Principal = Depends(current)):
+        """Забрать ключ у друга (или отменить передачу, пока её не приняли). Принятый ключ перевыпускается."""
+        key = own_key(p, name)
+        sh = live_share(key["id"], now_fn())
+        if not sh:
+            raise Conflict("ключ никому не передан")
+        finish_share(sh, "recalled" if sh["status"] == "accepted" else "cancelled", p.email)
+        return {"ok": True, "reissued": sh["status"] == "accepted"}
+
+    @app.get("/v1/shares")
+    def shares_incoming(p: Principal = Depends(current)):
+        return {"incoming": [incoming_view(sh) for sh in live_incoming(p.email)]}
+
+    @app.post("/v1/shares/redeem")
+    def share_redeem(body: RedeemBody, p: Principal = Depends(current)):
+        """Друг отсканировал QR-код в своём приложении: ключ сразу у него."""
+        token = keypool.token_from_text(body.code)
+        if not token:
+            raise BadRequest("это не QR-код ключа vampn")
+        sh = store.share_by_token(keypool.token_hash(token))
+        if not sh or sh["status"] != "offered" or sh["via"] != "qr":
+            raise NotFound("код не найден или уже использован: попросите показать новый")
+        now = now_fn()
+        if keypool.live_qr_expired(sh, now):
+            store.end_share(sh["id"], "expired", now)
+            raise Conflict("код устарел: попросите показать новый")
+        if sh["owner_email"] == security.normalize_email(p.email):
+            raise Conflict("это ваш ключ")
+        key = store.get_user_by_id(sh["key_user_id"])
+        if not key or not key["active"]:
+            raise Conflict("ключ отключён у владельца")
+        return accept_share(sh, p)
+
+    @app.post("/v1/shares/{sid}/accept")
+    def share_accept(sid: int, p: Principal = Depends(current)):
+        sh = my_share(p, sid)
+        if sh["status"] != "offered":
+            raise Conflict("эта передача уже закрыта")
+        return accept_share(sh, p)
+
+    @app.post("/v1/shares/{sid}/decline")
+    def share_decline(sid: int, p: Principal = Depends(current)):
+        sh = my_share(p, sid)
+        if sh["status"] != "offered":
+            raise Conflict("эта передача уже закрыта")
+        finish_share(sh, "declined", p.email)
+        return {"ok": True}
+
+    @app.post("/v1/shares/{sid}/return")
+    def share_return(sid: int, p: Principal = Depends(current)):
+        sh = my_share(p, sid)
+        if sh["status"] != "accepted":
+            raise Conflict("ключ уже не у вас")
+        finish_share(sh, "returned", p.email)
+        return {"ok": True}
+
+    @app.post("/v1/shares/{sid}/conf")
+    def share_conf(sid: int, p: Principal = Depends(current)):
+        """Настройки туннеля для чужого ключа: только встроенному туннелю, без ссылки и QR (переслать дальше нельзя)."""
+        sh = my_share(p, sid)
+        if sh["status"] != "accepted":
+            raise Conflict("ключ уже не у вас")
+        key = store.get_user_by_id(sh["key_user_id"])
+        if not key or not key["active"]:
+            raise Conflict("ключ сейчас отключён у владельца")
+        conf = runner.run_ok("keyconf", key["name"]).strip()
+        if not conf:
+            raise CommandFailed("vampn не отдал настройки ключа")
+        return {"name": key["name"], "conf": conf, "link": None}
 
     # ---------- уведомления ----------
     @app.get("/v1/notifications")
@@ -904,13 +1236,16 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
                 new_until = paid - (o["period_until"] - o["period_from"])   # потом продлевали: снимаем только срок этого заказа
             else:
                 new_until = o["period_from"] if o["period_from"] and o["period_from"] > now else None
-            store.set_paid_until(user["name"], new_until)
-            fresh = store.get_user_by_id(user["id"])
-            if fresh["active"] and subs.account_state(fresh, now) not in subs.ALLOWED_STATES:
-                subs.suspend(store, runner, fresh["name"], fresh["id"], "payment_rejected", now)
-            mailer.send_text(user["email"], "vampn: оплата не подтверждена",
-                             "Оплата по заказу #%d не подтвердилась: %s.\n\nКлюч «%s» отключён. Оформить подписку снова можно в приложении vampn.\n"
-                             % (oid, reason, user["name"]))
+            store.set_paid_until_email(user["email"], new_until)   # срок общий на все ключи человека
+            off = []
+            for k in keypool.pool(store.keys_by_email(user["email"])):
+                if k["active"] and subs.account_state(k, now) not in subs.ALLOWED_STATES:
+                    subs.suspend(store, runner, k["name"], k["id"], "payment_rejected", now)
+                    off.append(k["name"])
+            if off:
+                mailer.send_text(user["email"], "vampn: оплата не подтверждена",
+                                 "Оплата по заказу #%d не подтвердилась: %s.\n\n%s «%s» отключён. Оформить подписку снова можно в приложении vampn.\n"
+                                 % (oid, reason, "Ключ" if len(off) == 1 else "Ключи", "», «".join(off)))
         log.warning("ORDER #%s rejected by %s: %s", oid, p.email, reason)
         return order_view(store.get_order(oid), full=True)
 
@@ -920,6 +1255,15 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
 
     @app.post("/v1/admin/payment-methods")
     def admin_method_create(body: MethodBody, p: Principal = Depends(admin)):
+        if body.kind == "alipay":
+            account = clean_alipay(body.alipay_account)
+            if not account:
+                raise BadRequest("нужен счёт Alipay: телефон с кодом страны, почта или ID")
+            mid = store.create_payment_method(ALIPAY_BANK, body.holder_name.strip(), None, None, body.active, "alipay", account)
+            log.warning("PAYMENT METHOD #%s (alipay) added by %s", mid, p.email)
+            return method_view(store.get_payment_method(mid))
+        if not (body.bank or "").strip():
+            raise BadRequest("укажите банк")
         card, phone = clean_card(body.card_number), clean_phone(body.sbp_phone)
         if not card and not phone:
             raise BadRequest("нужен номер карты или телефон для СБП")
@@ -942,12 +1286,21 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
             fields["card_number"] = clean_card(body.card_number)
         if "sbp_phone" in sent:
             fields["sbp_phone"] = clean_phone(body.sbp_phone)
+        if "alipay_account" in sent:
+            fields["alipay_account"] = clean_alipay(body.alipay_account)
         if "active" in sent and body.active is not None:
             fields["active"] = 1 if body.active else 0
-        card = fields.get("card_number", m["card_number"])
-        phone = fields.get("sbp_phone", m["sbp_phone"])
-        if not card and not phone:
-            raise BadRequest("нужен номер карты или телефон для СБП")
+        if (m.get("kind") or "transfer") == "alipay":
+            for f in ("card_number", "sbp_phone", "bank"):
+                fields.pop(f, None)
+            if not fields.get("alipay_account", m.get("alipay_account")):
+                raise BadRequest("нужен счёт Alipay: телефон с кодом страны, почта или ID")
+        else:
+            fields.pop("alipay_account", None)
+            card = fields.get("card_number", m["card_number"])
+            phone = fields.get("sbp_phone", m["sbp_phone"])
+            if not card and not phone:
+                raise BadRequest("нужен номер карты или телефон для СБП")
         store.update_payment_method(mid, fields)
         log.warning("PAYMENT METHOD #%s changed by %s", mid, p.email)
         return method_view(store.get_payment_method(mid))
@@ -1012,7 +1365,7 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
             store.set_role(name, body.role)
             store.add_event(u["id"], "role_changed", u["role"], body.role, "app")
         if body.subscription_exempt is not None and bool(u.get("subscription_exempt")) != body.subscription_exempt:
-            store.set_exempt(name, body.subscription_exempt)
+            store.set_exempt_email(u["email"], body.subscription_exempt)   # отметка про человека: на все его ключи
             store.add_event(u["id"], "exempt_changed", str(bool(u.get("subscription_exempt"))).lower(),
                             str(body.subscription_exempt).lower(), "app")
         if body.active is not None and bool(u["active"]) != body.active:

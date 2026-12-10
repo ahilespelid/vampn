@@ -4,6 +4,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from './auth';
 import {Icon} from './icons';
+import {isGuest} from './keysModel';
 import {NavContext} from './nav';
 import {OfflineBar} from './OfflineBar';
 import {HomeScreen} from './screens/HomeScreen';
@@ -20,7 +21,7 @@ export function Shell() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const {api, user, link, checkLink} = useAuth();
-  const tabs = tabsFor(user?.role ?? 'user');
+  const tabs = tabsFor(user?.role ?? 'user', isGuest(user));
   const [active, setActive] = useState<TabId>('service');
   const [checking, setChecking] = useState(false);
   const notes = useNotifications(api, true);
