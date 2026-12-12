@@ -8,6 +8,12 @@ use Tests\TestCase;
 
 class VotesTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['vampn.votes.alert_percent' => 30]);   // проверки написаны под порог 30%
+    }
+
     /** Ячейка 2: 10 активных за сутки; ячейка 1: 1 активный. */
     private function population(): void
     {

@@ -1,12 +1,12 @@
-# vampn backend: Laravel + Octane на FrankenPHP, PHP 8.5. Образ vampn:image, контейнер vampn (docker-compose.yml рядом).
+# vampn backend: Laravel + Octane на FrankenPHP, PHP 8.5. Образ vampn:image, контейнер vampn (server/docker-compose.yml).
 FROM composer:2 AS vendor
 WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --ignore-platform-req=ext-*
 
-FROM dunglas/frankenphp:1-php8.5
-ARG APP_UID=1000
-ARG APP_GID=1000
+FROM dunglas/frankenphp:1-php8.5-trixie
+ARG APP_UID=61000
+ARG APP_GID=61000
 RUN install-php-extensions pdo_mysql intl zip opcache pcntl bcmath \
  && groupadd -g ${APP_GID} app 2>/dev/null || true \
  && useradd -u ${APP_UID} -g ${APP_GID} -M -d /app app 2>/dev/null || true

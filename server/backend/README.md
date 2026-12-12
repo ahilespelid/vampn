@@ -11,7 +11,7 @@
   Файл `JOBS_DIR/wake` будит исполнителя сразу.
 - **Голоса** (таблицы `vote_rounds`, `votes`). Обычный пользователь не меняет IP, не перезагружает сервер и не
   включает аварийный: нажатие записывается как просьба по ячейке его ключа. Процент = разные люди, нажавшие
-  за это действие, от активных на ячейке за сутки (по `key_stats`). Дошло до порога (`VOTE_ALERT_PERCENT`, 30%) -
+  за это действие, от активных на ячейке за сутки (по `key_stats`). Дошло до порога (`VOTE_ALERT_PERCENT`, 20%) -
   уведомление суперадмину в приложении, push и Telegram (`tg notify alerts` через журнал заданий). Решает
   суперадмин: «выполнить» ставит задание (rotate/reboot для ячейки, emergency on), «отклонить» - нет.
 - **Тест VPN** (таблица `vpn_tests`, `POST /v1/tests`): результаты проверки из приложения, подробно.
@@ -32,7 +32,7 @@
 Исполнитель заданий: `python3 ../jobs/test_jobs.py` (нужна таблица `jobs`), белый список: `vampn jobs selftest`.
 
 ## Запуск на homeserv (после подтверждения каждого шага)
-Каталог `/var/www/vampn/backend`, образ `vampn:image`, контейнер `vampn`, своя сеть `vampn` (в неё же
-`vampn_percona` и `caddy`), секреты в `.env` (образец `.env.example`), каталоги хоста `/var/lib/vampn/jobs`
-и `/var/lib/vampn-api/receipts`. Миграции: `docker exec vampn php artisan migrate --force`.
+Каталог `/var/www/vampn/backend`, сервис `vampn` в `/var/www/vampn/docker-compose.yml` (в репо `server/docker-compose.yml`,
+рядом с `vampn_percona`), образ `vampn:image`, сеть проекта `vampn_net` (к ней подключается и `caddy`: `reverse_proxy vampn:8000`),
+секреты в `backend/.env` (образец `.env.example`), каталоги хоста `/var/lib/vampn/jobs` и `/var/lib/vampn-api/receipts`. Миграции: `docker exec vampn php artisan migrate --force`.
 Подписки раз в день: `docker exec vampn php artisan vampn:subscriptions` (вместо `python3 -m vampn_api.subscriptions`).

@@ -41,7 +41,7 @@ return [
     // голоса пользователей за действия с сервером (сменить IP, аварийный, перезагрузка)
     'votes' => [
         'window_minutes' => (int) env('VOTE_WINDOW_MINUTES', 15),     // сколько длится сбор голосов с первого нажатия
-        'alert_percent' => (int) env('VOTE_ALERT_PERCENT', 30),       // критическая масса: доля голосовавших от активных на ячейке
+        'alert_percent' => (int) env('VOTE_ALERT_PERCENT', 20),       // критическая масса: доля голосовавших от активных на ячейке (выбрал пользователь)
         'active_hours' => (int) env('VOTE_ACTIVE_HOURS', 24),         // активные = подключались за последние N часов
         'press_pause_seconds' => (int) env('VOTE_PRESS_PAUSE', 20),   // повторное нажатие того же человека не чаще
     ],

@@ -1,0 +1,66 @@
+# /var/www/vampn/docker-compose.yml на homeserv (проект vampn): база vampn_percona и бэкенд vampn (server/backend).
+# Секреты: ./.env (база) и ./backend/.env (бэкенд), права 600. Наружу порты не публикуются: Caddy ходит по имени vampn
+# в сети vampn_net; база открыта только на localhost хоста (127.0.0.1:3307) для сборщиков и синхронизации на хосте.
+name: vampn
+
+services:
+  vampn_percona:
+    image: percona/percona-server:8.4
+    container_name: vampn_percona
+    restart: unless-stopped
+    mem_limit: 1g
+    memswap_limit: 1g
+    env_file: ./.env
+    environment:
+      TZ: Europe/Moscow
+    command:
+      - mysqld
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --innodb-buffer-pool-size=256M
+    ports:
+      # только localhost хоста: наружу порт не открыт, удалённый клиент подключается через SSH-туннель
+      - "127.0.0.1:3307:3306"
+    volumes:
+      # именованный том: лежит под root в /var/lib/docker/volumes, другим пользователям хоста недоступен
+      - vampn_percona:/var/lib/mysql
+    networks:
+      - vampn_net
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -uroot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # бэкенд: Laravel + Octane на FrankenPHP (API приложения, голоса, журнал заданий, веб-админка /admin)
+  vampn:
+    image: vampn:image
+    build:
+      context: ./backend
+      args:
+        APP_UID: 61000   # пользователь vampn на хосте: чеки в /var/lib/vampn-api/receipts принадлежат ему
+        APP_GID: 61000
+    container_name: vampn
+    restart: unless-stopped
+    mem_limit: 768m
+    env_file: ./backend/.env
+    depends_on:
+      vampn_percona:
+        condition: service_healthy
+    volumes:
+      # журнал заданий: wake и секреты ID.in для исполнителя vampn jobs на хосте
+      - /var/lib/vampn/jobs:/var/lib/vampn/jobs
+      - /var/lib/vampn-api/receipts:/var/lib/vampn-api/receipts
+    networks:
+      - vampn_net
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  vampn_percona:
+    name: vampn_percona
+
+networks:
+  vampn_net:
+    name: vampn_net
