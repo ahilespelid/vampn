@@ -22,4 +22,4 @@ RUN rm -f .env && composer dump-autoload --optimize --no-dev \
 USER ${APP_UID}:${APP_GID}
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD curl -fsS http://127.0.0.1:8000/health || exit 1
-CMD ["php", "artisan", "octane:frankenphp", "--host=0.0.0.0", "--port=8000", "--workers=24", "--max-requests=2000", "--log-level=warning"]
+CMD ["php", "artisan", "octane:frankenphp", "--host=0.0.0.0", "--port=8000", "--workers=24", "--max-requests=2000", "--log-level=warn"]
