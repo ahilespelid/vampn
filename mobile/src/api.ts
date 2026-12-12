@@ -266,6 +266,9 @@ export type KeyIssue = {at: string; reason: 'created' | 'reissued' | 'resent' | 
 export type KeyStatsDetail = KeyStats & {days: KeyDay[]; client_ips: KeyClientIp[]; events: KeyEvent[]; issued: KeyIssue[]};
 
 /** Просьба пользователей по ячейке: сменить IP, аварийный сервер, перезагрузка (обычные пользователи сервер не трогают). */
+/** Эпиграф для экрана «Сервис» (пишет суперадмин в веб-админке). lines: '' - разрыв строфы. */
+export type Epigraph = {title: string; author: string; lines: string[]; updated_at: string | null};
+
 export type VoteAction = 'rotate' | 'emergency' | 'reboot';
 export type VoteStatus = 'open' | 'alerted' | 'approved' | 'rejected' | 'expired';
 export type Vote = {
@@ -680,6 +683,18 @@ export class ApiClient {
 
   // ---------- просьбы пользователей (голоса): обычный пользователь просит, суперадмин решает ----------
   /** Живые просьбы на ячейках моих ключей. Старый сервер (без голосов) отвечает 404 - тогда список пуст. */
+  /** Эпиграф: null - выключен или пуст; на старом сервере без него - тоже null. */
+  async epigraph(): Promise<Epigraph | null> {
+    try {
+      return (await this.request<{epigraph: Epigraph | null}>('GET', '/v1/epigraph')).epigraph ?? null;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        return null;
+      }
+      throw e;
+    }
+  }
+
   async votes() {
     try {
       return (await this.request<{votes: Vote[]}>('GET', '/v1/votes')).votes;
