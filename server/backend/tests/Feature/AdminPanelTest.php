@@ -51,4 +51,25 @@ class AdminPanelTest extends TestCase
         $this->assertSame('approved', DB::table('vote_rounds')->where('id', $rid)->value('status'));
         $this->assertSame(['rotate', '', 2], array_slice(end($this->vampn->enqueued), 0, 3));
     }
+
+    public function test_pulse_for_night_scene(): void
+    {
+        $boss = $this->user('boss', 'boss@example.com', ['role' => 'admin']);
+        $ivan = $this->user('ivan', 'ivan@example.com', ['cell' => 2]);
+        DB::table('key_stats')->insert(['key_name' => 'ivan', 'last_seen_at' => Time::db(Time::now()->subMinute())]);
+        DB::table('vote_rounds')->insert(['cell' => 2, 'action' => 'reboot', 'status' => 'open', 'presses' => 3, 'voters' => 2,
+            'active_users' => 5, 'percent' => 40, 'alert_percent' => 20, 'window_minutes' => 15, 'opened_at' => Time::db(Time::now()), 'last_press_at' => Time::db(Time::now())]);
+        DB::table('jobs')->insert(['sub' => 'notify', 'status' => 'failed', 'created_at' => Time::db(Time::now())]);
+        DB::table('vpn_tests')->insert(['email' => 'ivan@example.com', 'platform' => 'android', 'target_kind' => 'app', 'target' => 'org.telegram.messenger',
+            'target_label' => 'Telegram', 'verdict' => 'ok', 'details' => '{}', 'created_at' => Time::db(Time::now())]);
+        $this->get('/admin/pulse')->assertRedirect();
+        $this->actingAs(User::find($ivan))->get('/admin/pulse')->assertForbidden();
+        $r = $this->actingAs(User::find($boss))->get('/admin/pulse')->assertOk()->json();
+        $this->assertSame(1, $r['online']);
+        $this->assertSame(['reboot', 2], [$r['votes'][0]['action'], $r['votes'][0]['cell']]);
+        $this->assertEqualsCanonicalizing(['id', 'cell', 'action', 'title', 'status', 'presses', 'voters', 'active', 'percent', 'last_press_at'], array_keys($r['votes'][0]));
+        $this->assertSame(['telegram', 'failed'], [$r['jobs'][0]['sub'], $r['jobs'][0]['status']]);
+        $this->assertSame('Telegram', $r['tests'][0]['target']);
+        $this->get('/admin')->assertSee('Пульс ночи')->assertSee('vampn/night.js', false)->assertSee('pulse: "http', false);
+    }
 }

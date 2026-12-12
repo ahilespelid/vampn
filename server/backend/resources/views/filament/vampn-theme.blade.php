@@ -1,4 +1,20 @@
 {{-- Оформление веб-админки vampn: ночь, кровь и золото. Без сборки: обычный CSS поверх Filament. --}}
+@php
+    $vpPage = request()->routeIs('filament.admin.auth.login') ? 'login' : (request()->routeIs('filament.admin.pages.dashboard') ? 'dashboard' : 'inner');
+    $vpPulse = auth()->check() ? route('admin.pulse') : null;
+@endphp
+<script>
+  window.VAMPN_NIGHT = {page: @json($vpPage), pulse: @json($vpPulse)};
+  (function () {
+    var play = false;
+    try {
+      var seen = sessionStorage.getItem('vp-intro-seen');
+      play = @json($vpPage) === 'login' || (@json($vpPage) === 'dashboard' && !seen);
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { play = false; }
+    } catch (e) {}
+    if (play) { document.documentElement.classList.add('vp-intro'); }
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.bunny.net">
 <link href="https://fonts.bunny.net/css?family=cormorant-garamond:500,600,700&display=swap" rel="stylesheet" />
 <style>
@@ -78,9 +94,75 @@
   .vp-muted { color: rgba(240,220,205,.62); }
   .vp-pre { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; line-height: 1.45;
     background: rgba(0,0,0,.45); border: 1px solid var(--vp-line); border-radius: .6rem; padding: .8rem 1rem; max-height: 32rem; overflow: auto; }
-  /* летящая лисица над страницей (тихо, раз в минуту) */
-  .vp-flight { position: fixed; top: 12%; left: -160px; width: 120px; opacity: .0; pointer-events: none; z-index: 1; animation: vp-fly 60s linear infinite; }
-  @keyframes vp-fly { 0%, 82% { transform: translateX(0) translateY(0); opacity: 0; } 84% { opacity: .22; }
-    92% { transform: translateX(70vw) translateY(-40px) scale(.8); opacity: .18; } 100% { transform: translateX(130vw) translateY(10px) scale(.6); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .vp-flight, .vp-card.vp-hot { animation: none; } }
+  /* ---------- ночная сцена (three.js) под страницей ---------- */
+  #vp-stage { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  #vp-stage canvas { display: block; width: 100% !important; height: 100% !important; }
+  html.vp-night-on, html.vp-night-on body.fi-body, html.vp-night-on .fi-simple-layout { background: #040205 !important; }
+  html.vp-night-on body.fi-body { background: transparent !important; }
+  .fi-layout, .fi-simple-layout { position: relative; z-index: 1; }
+  html.vp-night-on .fi-simple-layout { background: transparent !important; }
+  html.vp-night-on .fi-main-ctn, html.vp-night-on .fi-body > div { background: transparent !important; }
+  html.vp-night-on .fi-sidebar { background: linear-gradient(180deg, rgba(14,3,8,.78), rgba(6,1,4,.86)) !important; backdrop-filter: blur(10px); }
+  html.vp-night-on .fi-topbar, html.vp-night-on .fi-topbar nav { background: rgba(10,2,6,.55) !important; backdrop-filter: blur(12px); }
+  html.vp-night-on .fi-section, html.vp-night-on .fi-ta-ctn, html.vp-night-on .fi-wi-stats-overview-stat, html.vp-night-on .fi-simple-main {
+    background: rgba(16,4,9,.8) !important; backdrop-filter: blur(10px) saturate(1.2);
+  }
+  /* вход: пока крылан летит, страницы не видно; потом она поднимается из тумана */
+  #vp-intro { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 9vh; opacity: 0; pointer-events: none; transition: opacity 1.1s ease; cursor: pointer; }
+  html.vp-intro #vp-intro { opacity: 1; pointer-events: auto; }
+  #vp-intro .vp-intro-title { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: clamp(3.4rem, 11vw, 9rem); letter-spacing: .22em;
+    padding-left: .22em; line-height: 1.1; filter: drop-shadow(0 0 26px rgba(196,30,58,.6)); perspective: 600px; }
+  #vp-intro .vp-intro-title span { display: inline-block; opacity: 0; transform: translateY(40px) rotateX(70deg); animation: vp-letter 1.2s cubic-bezier(.2,.9,.2,1) forwards;
+    background: linear-gradient(180deg, #fff1c4 0%, #e2b14a 45%, #8a5a14 80%, #4a2c06); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #vp-intro .vp-intro-sub { margin-top: 1.2rem; letter-spacing: .6em; text-transform: uppercase; font-size: .78rem; color: rgba(240,210,170,.75); opacity: 0;
+    animation: vp-fade 1.4s 4.4s forwards; }
+  #vp-intro .vp-intro-skip { position: absolute; bottom: 2.2rem; font-size: .72rem; letter-spacing: .3em; text-transform: uppercase; color: rgba(240,220,205,.4);
+    animation: vp-blink 2.4s 1.5s infinite; }
+  @keyframes vp-letter { to { opacity: 1; transform: none; } }
+  @keyframes vp-fade { to { opacity: 1; } }
+  @keyframes vp-blink { 50% { opacity: .2; } }
+  html.vp-intro .fi-layout, html.vp-intro .fi-topbar-ctn, html.vp-intro .fi-topbar, html.vp-intro .fi-simple-main, html.vp-intro .fi-simple-layout header { opacity: 0; transform: translateY(30px) scale(.985); filter: blur(14px); }
+  .fi-layout, .fi-topbar-ctn, .fi-topbar, .fi-simple-main { transition: opacity 1.4s ease, transform 1.6s cubic-bezier(.2,.8,.2,1), filter 1.6s ease; }
+  /* страница: всё входит волной */
+  @keyframes vp-rise { from { opacity: 0; transform: translateY(26px) scale(.98); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes vp-slide { from { opacity: 0; transform: translateX(-30px); } to { opacity: 1; transform: none; } }
+  .fi-main .fi-header, .fi-main .fi-wi-widget, .fi-main .fi-section, .fi-main .fi-ta-ctn, .fi-wi-stats-overview-stat { animation: vp-rise .9s cubic-bezier(.2,.8,.2,1) both; }
+  .fi-wi-stats-overview-stat:nth-child(2) { animation-delay: .08s; } .fi-wi-stats-overview-stat:nth-child(3) { animation-delay: .16s; } .fi-wi-stats-overview-stat:nth-child(4) { animation-delay: .24s; }
+  .fi-main .fi-wi-widget:nth-child(2) { animation-delay: .18s; } .fi-main .fi-wi-widget:nth-child(3) { animation-delay: .3s; } .fi-main .fi-wi-widget:nth-child(4) { animation-delay: .42s; } .fi-main .fi-wi-widget:nth-child(5) { animation-delay: .54s; }
+  .fi-sidebar-item { animation: vp-slide .7s cubic-bezier(.2,.8,.2,1) both; }
+  .fi-sidebar-item:nth-child(2) { animation-delay: .06s; } .fi-sidebar-item:nth-child(3) { animation-delay: .12s; } .fi-sidebar-item:nth-child(4) { animation-delay: .18s; }
+  html.vp-intro .fi-main .fi-wi-widget, html.vp-intro .fi-main .fi-section, html.vp-intro .fi-wi-stats-overview-stat, html.vp-intro .fi-sidebar-item { animation-play-state: paused; }
+  .fi-header-heading { background-size: 200% 100% !important; animation: vp-shimmer 7s linear infinite; }
+  @keyframes vp-shimmer { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+  html.dark .fi-header-heading { background-image: linear-gradient(100deg, #b8892a 0%, #f6e0a0 25%, #b8892a 50%, #f6e0a0 75%, #b8892a 100%) !important; }
+  .fi-wi-stats-overview-stat, .vp-card { transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s; }
+  .fi-wi-stats-overview-stat:hover, .vp-card:hover { transform: translateY(-4px); box-shadow: 0 0 0 1px rgba(212,175,55,.35), 0 26px 60px -24px rgba(196,30,58,.7) !important; }
+  /* крыло рядом с камерой и критическая масса */
+  #vp-stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+    background: radial-gradient(ellipse at center, transparent 35%, rgba(120,0,20,.55) 100%); }
+  html.vp-wingpass #vp-stage::after { opacity: 1; }
+  html.vp-heartbeat body::after { content: ''; position: fixed; inset: 0; z-index: 30; pointer-events: none; box-shadow: inset 0 0 120px 20px rgba(220,20,50,.0);
+    animation: vp-beat 1.1s ease-in-out infinite; }
+  @keyframes vp-beat { 0%, 100% { box-shadow: inset 0 0 80px 0 rgba(220,20,50,.0); } 15% { box-shadow: inset 0 0 140px 30px rgba(220,20,50,.55); } 30% { box-shadow: inset 0 0 70px 0 rgba(220,20,50,.15); } 45% { box-shadow: inset 0 0 120px 20px rgba(220,20,50,.45); } }
+  /* пульс ночи: лента событий */
+  .vp-pulse { display: grid; gap: 1rem; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 800px) { .vp-pulse { grid-template-columns: 1fr; } }
+  .vp-pulse-online { text-align: center; padding: 1rem; border: 1px solid var(--vp-line); border-radius: 1rem; background: radial-gradient(circle at 50% 30%, rgba(196,30,58,.25), transparent 70%); }
+  .vp-pulse-online b { display: block; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 4rem; line-height: 1; color: #f3d98c; text-shadow: 0 0 24px rgba(243,217,140,.45); }
+  .vp-heart { width: 54px; height: 54px; margin: .2rem auto .4rem; border-radius: 50%; background: radial-gradient(circle, #ff3b55 0%, #8e0f25 60%, transparent 70%);
+    animation: vp-heart 1.6s ease-in-out infinite; box-shadow: 0 0 30px rgba(255,40,70,.6); }
+  @keyframes vp-heart { 0%, 100% { transform: scale(.85); } 12% { transform: scale(1.08); } 24% { transform: scale(.92); } 36% { transform: scale(1.03); } }
+  #vp-pulse-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; max-height: 22rem; overflow: hidden;
+    mask-image: linear-gradient(180deg, #000 75%, transparent); -webkit-mask-image: linear-gradient(180deg, #000 75%, transparent); }
+  #vp-pulse-feed li { display: grid; grid-template-columns: 1.8rem 1fr auto; gap: .6rem; align-items: center; padding: .45rem .7rem; border-radius: .7rem;
+    background: rgba(255,255,255,.03); border: 1px solid rgba(212,175,55,.08); font-size: .85rem; color: rgba(240,225,210,.85); }
+  #vp-pulse-feed li.vp-new { animation: vp-in .9s cubic-bezier(.2,.9,.2,1); }
+  @keyframes vp-in { from { opacity: 0; transform: translateX(-28px); background: rgba(196,30,58,.35); } to { opacity: 1; transform: none; } }
+  #vp-pulse-feed li time { font-family: ui-monospace, monospace; font-size: .72rem; color: rgba(240,220,205,.45); }
+  .vp-feed-i { text-align: center; }
+  #vp-pulse-feed .vp-feed-alert { border-color: rgba(255,60,80,.5); background: rgba(160,10,30,.25); }
+  #vp-pulse-feed .vp-feed-vote .vp-feed-t { color: #ffb3bf; }
+  #vp-pulse-feed .vp-feed-job .vp-feed-t { color: #f3d98c; }
+  @media (prefers-reduced-motion: reduce) { .vp-card.vp-hot, .vp-heart, .fi-header-heading { animation: none; } }
 </style>

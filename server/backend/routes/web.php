@@ -11,3 +11,7 @@ Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class.':admin'
     abort_unless($path, 404);
     return response()->file($path, ['Content-Type' => $o->receipt_mime ?: 'application/octet-stream', 'Cache-Control' => 'no-store']);
 })->whereNumber('oid')->name('admin.receipt');
+
+// ночная сцена веб-админки: события для анимаций (только вошедшему суперадмину)
+Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class.':admin'])->get('/admin/pulse', \App\Http\Controllers\AdminPulseController::class)
+    ->name('admin.pulse');

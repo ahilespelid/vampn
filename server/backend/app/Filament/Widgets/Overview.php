@@ -34,7 +34,7 @@ class Overview extends StatsOverviewWidget
         }
 
         return [
-            Stat::make('в сети сейчас', $online)->description("за сутки подключались {$day} из {$users}")->color('success')->chart($hourly),
+            Stat::make('в сети сейчас', $online)->description("за сутки подключались {$day} из {$users}")->color('warning')->chart($hourly),
             Stat::make('просьбы пользователей', $live)->description($hot ? "критическая масса: {$hot}" : 'критической массы нет')
                 ->color($hot ? 'danger' : 'gray'),
             Stat::make('задания vampn', $queued ? "{$queued} в работе" : $jobsDay)
