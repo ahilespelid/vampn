@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Services;
+
+use App\Support\ApiError;
+use App\Support\Subs;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Log;
+
+/** Включение и отключение ключа за оплату и ежедневный обход сроков (tick из subscriptions.py). */
+class Subscriptions
+{
+    public function __construct(private Store $store, private Vampn $vampn, private Mailer $mailer) {}
+
+    /** Отключить ключ за неоплату, оставив вход в приложение (vampn del сразу; не вышло - отключит синхронизация). */
+    public function suspend(string $name, int $userId, string $reason, CarbonImmutable $now): void
+    {
+        try {
+            $this->vampn->runOk('del', $name, timeout: 180);
+        } catch (ApiError $e) {
+            Log::warning("vampn del {$name} не прошёл ({$e->getMessage()}): ключ отключит синхронизация");
+        }
+        $this->store->revokeUser($name, $reason, $now);
+        $this->store->addEvent($userId, 'revoked', null, $reason, 'app');
+    }
+
+    /** Включить ключ после оплаты: vampn add (ключ уходит на почту сразу), иначе - пометка в базе для синхронизации. */
+    public function activate(array $user, CarbonImmutable $now): string
+    {
+        $note = '';
+        if (empty($user['active'])) {
+            try {
+                $note = trim($this->vampn->runOk('add', $user['name'].' '.$user['email'], timeout: 180));
+            } catch (ApiError $e) {
+                Log::warning("vampn add {$user['name']} не прошёл ({$e->getMessage()}): ключ добавит синхронизация");
+            }
+            $this->store->restoreUser($user['name'], $user['email']);
+            $this->store->addEvent((int) $user['id'], 'restored', null, $user['email'], 'app');
+        }
+        return $note !== '' ? $note : 'ключ придёт на почту в течение минуты';
+    }
+
+    private static function byEmail(array $rows): array
+    {
+        $g = [];
+        foreach ($rows as $u) {
+            $g[$u['email']][] = $u;
+        }
+        return $g;
+    }
+
+    /** Письма за REMIND_DAYS дней до конца срока и отключение ключей с истёкшим сроком; одно письмо на почту. */
+    public function tick(CarbonImmutable $now, int $maxRevokes = 20): array
+    {
+        $reminded = 0;
+        foreach (self::byEmail($this->store->subscriptionsToRemind($now, $now->addDays(Subs::REMIND_DAYS))) as $email => $rows) {
+            $min = min(array_map(fn ($u) => $u['paid_until'], $rows));
+            $this->mailer->sendText($email, 'vampn: подписка скоро закончится', Subs::remindText(array_column($rows, 'name'), $min));
+            foreach ($rows as $u) {
+                $this->store->markReminded((int) $u['id'], $now);
+            }
+            $reminded++;
+        }
+        $revoked = 0;
+        foreach (self::byEmail(array_slice($this->store->subscriptionsExpired($now), 0, $maxRevokes)) as $email => $rows) {
+            foreach ($rows as $u) {
+                $this->suspend($u['name'], (int) $u['id'], 'subscription_expired', $now);
+                $revoked++;
+            }
+            $this->mailer->sendText($email, 'vampn: подписка закончилась', Subs::expiredText(array_column($rows, 'name')));
+        }
+        return [$reminded, $revoked];
+    }
+}

@@ -1,0 +1,27 @@
+# vampn backend на homeserv: /var/www/vampn/backend, секреты в .env рядом (права 600).
+# Сеть vampn - своя у проекта; в неё же подключаются vampn_percona (база) и caddy (прокси для vamp.new.litewms.ru).
+# Каталоги хоста: /var/lib/vampn/jobs - журнал заданий (wake и секреты ID.in для vampn jobs), /var/lib/vampn-api/receipts - чеки.
+services:
+  vampn:
+    image: vampn:image
+    build:
+      context: .
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    container_name: vampn
+    restart: unless-stopped
+    env_file: .env
+    networks: [vampn]
+    volumes:
+      - /var/lib/vampn/jobs:/var/lib/vampn/jobs
+      - /var/lib/vampn-api/receipts:/var/lib/vampn-api/receipts
+      - ./storage/logs:/app/storage/logs
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+networks:
+  vampn:
+    name: vampn
+    external: true

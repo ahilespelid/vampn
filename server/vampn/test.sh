@@ -914,6 +914,9 @@ METRICS_FILE=$(dirname "$(readlink -f "$FILE")")/../metrics/vampn-metrics.py
 USERSYNC_FILE=$(dirname "$(readlink -f "$FILE")")/../users-sync/vampn-users-sync.py
 ok "встроенный в vampn сборщик метрик совпадает с server/metrics/vampn-metrics.py (если нет - bash embed.sh)" '[[ $(metrics_py | sha256sum) == $(sha256sum < "$METRICS_FILE") ]]'
 ok "встроенная синхронизация пользователей совпадает с server/users-sync/vampn-users-sync.py (если нет - bash embed.sh)" '[[ $(usersync_py | sha256sum) == $(sha256sum < "$USERSYNC_FILE") ]]'
+JOBS_FILE=$(dirname "$(readlink -f "$FILE")")/../jobs/vampn-jobs.py
+ok "встроенный исполнитель заданий совпадает с server/jobs/vampn-jobs.py (если нет - bash embed.sh)" '[[ $(jobs_py | sha256sum) == $(sha256sum < "$JOBS_FILE") ]]'
+ok "исполнитель заданий: белый список (vampn jobs selftest)" 'VAMPN_SELF=/usr/local/sbin/vampn python3 -c "$(jobs_py)" selftest >/dev/null'
 ok "vampn metrics --selftest проходит из встроенного кода" 'out=$(metrics_main --selftest 2>&1); rc=$?; [[ $rc == 0 ]] && grep -q "все проверки пройдены" <<<"$out"'
 ok "vampn metrics с лишним параметром печатает использование под новым именем" 'out=$(metrics_main --nope 2>&1); [[ $? == 2 ]] && grep -q "использование: vampn metrics" <<<"$out"'
 ok "vampn users sync --selftest проходит из встроенного кода" 'out=$(usersync_main --selftest 2>&1); rc=$?; [[ $rc == 0 ]]'

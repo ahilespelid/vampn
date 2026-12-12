@@ -3,6 +3,7 @@
 #   install.sh                         -> install_sh()   (команда `vampn spawn` отдаёт его новому серверу)
 #   ../metrics/vampn-metrics.py        -> metrics_py()   (команда `vampn metrics`)
 #   ../users-sync/vampn-users-sync.py  -> usersync_py()  (команда `vampn users sync`)
+#   ../jobs/vampn-jobs.py              -> jobs_py()      (команда `vampn jobs`)
 # Запускать после правки любого из этих файлов:  bash embed.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -12,6 +13,7 @@ BLOCKS = [  # (файл, имя функции, разделитель heredoc, 
     ('install.sh', 'install_sh', 'INSTALL_EOF', 'install.sh'),
     ('../metrics/vampn-metrics.py', 'metrics_py', 'METRICS_EOF', 'vampn-metrics.py'),
     ('../users-sync/vampn-users-sync.py', 'usersync_py', 'USERSYNC_EOF', 'vampn-users-sync.py'),
+    ('../jobs/vampn-jobs.py', 'jobs_py', 'JOBS_EOF', 'vampn-jobs.py'),
 ]
 s = open('vampn', encoding='utf-8').read()
 for path, func, eof, label in BLOCKS:
@@ -32,4 +34,4 @@ for path, func, eof, label in BLOCKS:
         s = s[:k + 1] + block + '\n' + s[k + 1:]
 open('vampn', 'w', encoding='utf-8').write(s)
 PY
-bash -n vampn && echo "встроено: install.sh $(sha256sum install.sh | cut -c1-12), vampn-metrics.py $(sha256sum ../metrics/vampn-metrics.py | cut -c1-12), vampn-users-sync.py $(sha256sum ../users-sync/vampn-users-sync.py | cut -c1-12)"
+bash -n vampn && echo "встроено: install.sh $(sha256sum install.sh | cut -c1-12), vampn-metrics.py $(sha256sum ../metrics/vampn-metrics.py | cut -c1-12), vampn-users-sync.py $(sha256sum ../users-sync/vampn-users-sync.py | cut -c1-12), vampn-jobs.py $(sha256sum ../jobs/vampn-jobs.py | cut -c1-12)"
