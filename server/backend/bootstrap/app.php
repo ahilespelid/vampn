@@ -19,7 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias(['vampn.auth' => ApiAuth::class]);
         $middleware->appendToGroup('api', \App\Http\Middleware\JsonUnicode::class);
-        $middleware->trustProxies(at: ['127.0.0.1', '172.16.0.0/12']);   // Caddy в Docker
+        // Caddy в Docker: сети проектов бывают и 172.16/12, и 192.168/16 (vampn_net на homeserv - 192.168.48.0/20)
+        $middleware->trustProxies(at: ['127.0.0.1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $isApi = fn (Request $r) => $r->is('v1/*') || $r->is('health');
