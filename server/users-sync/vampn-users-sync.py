@@ -68,6 +68,23 @@ def parse_extras(text):
     return out
 
 
+def file_cells(F, extras):
+    """{имя: ячейка} по users.conf. Ячейка - третье поле строки (ИМЯ ПОЧТА ЯЧЕЙКА); нет его - ячейка 1, как считает vampn."""
+    out = {}
+    for name in F:
+        tail = (extras.get(name) or "").split()
+        out[name] = int(tail[0]) if len(tail) == 1 and tail[0].isdigit() and 1 <= int(tail[0]) <= 255 else 1
+    return out
+
+
+def plan_cells(cells, db_cells):
+    """-> [(имя, ячейка)] там, где в базе ячейка другая или ещё не занесена. Ячейка в базе нужна приложению:
+    имя ключа там «vampnЯЧЕЙКА-ИМЯ», как профиль в AmneziaVPN. db_cells None - в базе нет столбца cell: ничего не делаем."""
+    if db_cells is None:
+        return []
+    return [(n, c) for n, c in sorted(cells.items()) if n in db_cells and db_cells[n] != c]
+
+
 # ---------- логика слияния (чистая функция) ----------
 def plan(F, D, max_removals=MAX_REMOVALS):
     """F: {name: email} из файла. D: {name: {id,email,active,in_file,file_email,n_events}} из базы."""
@@ -195,6 +212,19 @@ def load_db():
     return D
 
 
+def load_cells():
+    """{имя: ячейка (0 - не занесена)}; None - в базе ещё нет столбца cell (миграция не прошла)."""
+    try:
+        rows = sql("SELECT name,IFNULL(cell,0) FROM users", fetch=True)
+    except RuntimeError:
+        return None
+    return {r[0]: int(r[1]) for r in rows if len(r) > 1 and r[1].isdigit()}
+
+
+def cells_sql(updates):
+    return "".join("UPDATE users SET cell=%d WHERE name=%s;" % (int(c), q(n)) for n, c in updates)
+
+
 def event_sql(name, event, old, new, source):
     return ("INSERT INTO user_events (user_id,event,old_value,new_value,source) "
             "SELECT id,%s,%s,%s,%s FROM users WHERE name=%s;" % (q(event), q(old), q(new), q(source), q(name)))
@@ -315,6 +345,11 @@ def run(conf_path, dry):
         alert(msg, dry)
         print("ОСТАНОВЛЕНО:", "; ".join(P["aborts"]))
         return 2
+    cell_updates = plan_cells(file_cells(F, parse_extras(text)), load_cells())
+    for n, c in cell_updates:
+        print("ячейка в базе: %s -> %d" % (n, c))
+    if cell_updates and not dry:
+        sql(cells_sql(cell_updates))
     write_needed = file_needs_write(F, P["final"])
     print("запись в базу: %s; перезапись файла: %s; обновить базовое состояние: %d"
           % ("да" if any(True for _ in P["actions"]) else "нет", "да" if write_needed else "нет", len(P["bases"])))
@@ -474,6 +509,12 @@ def selftest():
     P = plan(Fb(), D)
     check("почту сменили в приложении -> файл обновится, второе событие не пишется",
           skip(P) == [("db_email", "a", True)] and dict(P["final"])["a"] == "dbnew@x.ru")
+    cells = file_cells({"a": "a@x.ru", "b": "b@x.ru", "c": "c@x.ru", "d": "d@x.ru"}, {"a": "2", "b": "", "c": "x", "d": "3 лишнее"})
+    check("ячейка из users.conf: третье поле, иначе 1 (как в vampn)", cells == {"a": 2, "b": 1, "c": 1, "d": 1})
+    check("ячейка в базу: только где другая или пустая, чужих имён нет",
+          plan_cells({"a": 2, "b": 1, "z": 4}, {"a": 2, "b": 0}) == [("b", 1)])
+    check("в базе нет столбца cell - ячейки не трогаем", plan_cells({"a": 2}, None) == [])
+    check("SQL ячейки: число и имя", cells_sql([("a", 2)]) == "UPDATE users SET cell=2 WHERE name='a';")
     print("selftest: %s" % ("все проверки пройдены" if not fails else "ОШИБКИ: %d" % len(fails)))
     return 0 if not fails else 1
 

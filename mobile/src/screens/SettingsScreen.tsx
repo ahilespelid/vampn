@@ -1,6 +1,7 @@
 import {Alert, View} from 'react-native';
 
 import {useAuth} from '../auth';
+import {keyTitle} from '../keysModel';
 import {roleLabel} from '../format';
 import {canPay, subscriptionLabel} from '../purchase';
 import {ServerUrlEditor} from '../ServerUrlEditor';
@@ -29,7 +30,7 @@ export function SettingsScreen() {
           <View style={{marginTop: 4, gap: 12}}>
             {user.accounts.map(a => (
               <View key={a.name} style={{gap: 6}} testID={`sub-${a.name}`}>
-                <KV k="ключ" v={a.name} mono />
+                <KV k="ключ" v={keyTitle(a)} mono />
                 {a.subscription ? <Body muted>{subscriptionLabel(a.subscription)}</Body> : null}
                 {canPay(a) ? (
                   <Btn

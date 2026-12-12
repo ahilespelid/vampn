@@ -13,6 +13,8 @@ BEGIN
 END //
 DELIMITER ;
 
+-- ячейка ключа (из users.conf, её заносит vampn users sync): имя ключа в приложении «vampnЯЧЕЙКА-ИМЯ», как профиль в AmneziaVPN
+CALL vampn_add_column('users', 'cell', 'cell TINYINT UNSIGNED NULL AFTER file_email');
 -- реквизиты: вид (перевод по карте/СБП или Alipay) и счёт Alipay; уже заведённые реквизиты остаются переводом
 CALL vampn_add_column('payment_methods', 'kind', 'kind ENUM(''transfer'',''alipay'') NOT NULL DEFAULT ''transfer'' AFTER id');
 CALL vampn_add_column('payment_methods', 'alipay_account', 'alipay_account VARCHAR(64) NULL AFTER sbp_phone');

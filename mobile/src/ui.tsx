@@ -435,6 +435,9 @@ export function Page({
           ) : null}
         </View>
         <View style={{gap: 20}}>{children}</View>
+        <Text style={{color: t.muted, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 2, textAlign: 'center', textTransform: 'uppercase', marginTop: 32}}>
+          your network.
+        </Text>
       </ScrollView>
     </View>
   );

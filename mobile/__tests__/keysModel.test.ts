@@ -106,3 +106,11 @@ test('сколько живёт QR-код', () => {
   expect(leftLabel('2026-12-10T11:59:00Z', now)).toBe('0:00');
   expect(leftLabel(null, now)).toBe('0:00');
 });
+
+test('имя ключа в приложении: «ячейка-пользователь», пока ячейки нет - имя', () => {
+  const {keyTitle} = require('../src/keysModel');
+  expect(keyTitle({name: 'ahilespelid', profile: 'vampn1-ahilespelid'})).toBe('vampn1-ahilespelid');
+  expect(keyTitle({name: 'amber-fox', profile: null})).toBe('amber-fox');
+  expect(keyTitle({name: 'amber-fox'})).toBe('amber-fox');
+  expect(keyTitle(null)).toBe('—');
+});

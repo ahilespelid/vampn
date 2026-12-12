@@ -6,7 +6,7 @@ import {useAuth} from '../auth';
 import {describeError, formatAgo, formatBytes, formatDate} from '../format';
 import {KeyStatsDetail, TrafficRows} from '../KeyStatsDetail';
 import {hasData, isRemoved, PERIODS, periodTraffic, sortKeys, trackedSince, type Period} from '../keyStats';
-import {isGuest} from '../keysModel';
+import {isGuest, keyTitle} from '../keysModel';
 import {useTheme} from '../theme';
 import {useReconnect} from '../useReconnect';
 import {Body, Card, Empty, ErrorNote, KV, Label, Notice, Page, Segmented, Sheet} from '../ui';
@@ -56,7 +56,7 @@ function KeyRow({k, period, onPress}: {k: KeyStats; period: Period; onPress: () 
         </View>
         <View style={{flex: 1, gap: 2}}>
           <Body mono weight="700">
-            {k.name}
+            {keyTitle(k)}
           </Body>
           <Body mono style={{fontSize: 13, lineHeight: 19}}>
             скачано {formatBytes(traffic.down)} · отдано {formatBytes(traffic.up)}
@@ -250,7 +250,7 @@ export function StatsScreen() {
         Цифры собираются на сервере раз в минуту. «Скачано» - то, что пришло на устройство, «отдано» - то, что с него ушло. Учёт идёт с первого запуска сборщика.
       </Body>
 
-      <Sheet visible={!!current} onClose={() => setSelected(null)} title={current?.name ?? ''}>
+      <Sheet visible={!!current} onClose={() => setSelected(null)} title={current ? keyTitle(current) : ''}>
         {current ? <KeyStatsDetail key={current.name} summary={current} /> : null}
       </Sheet>
     </Page>

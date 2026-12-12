@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   revoked_reason VARCHAR(64)  NULL,
   in_file        TINYINT(1)   NOT NULL DEFAULT 0,
   file_email     VARCHAR(255) NULL,
+  cell           TINYINT UNSIGNED NULL,               -- ячейка ключа из users.conf (заносит vampn users sync); имя в приложении vampnЯЧЕЙКА-ИМЯ
   subscription_exempt TINYINT(1) NOT NULL DEFAULT 0,  -- отметка админа: окно подписки и оплаты не показывается никогда
   paid_until     TIMESTAMP    NULL,                    -- до какого момента оплачена подписка (NULL - не оплачивалась)
   reminded_at    TIMESTAMP    NULL,                    -- когда ушло письмо «подписка скоро закончится» для текущего срока

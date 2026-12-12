@@ -21,7 +21,20 @@ export function leftLabel(expiresAt: string | null, now: number): string {
  * Передать ключ другу: QR-кодом (друг сканирует его в своём приложении vampn) или по почте (друг уже есть в приложении).
  * Ключ уходит к другу целиком: пока он у друга, сам владелец его не включает.
  */
-export function ShareKeySheet({name, visible, onClose, onChanged}: {name: string; visible: boolean; onClose: () => void; onChanged: () => void}) {
+export function ShareKeySheet({
+  name,
+  title,
+  visible,
+  onClose,
+  onChanged,
+}: {
+  name: string;
+  /** Как ключ называется в приложении (vampn1-anna); по умолчанию - имя. */
+  title?: string;
+  visible: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
   const {api} = useAuth();
   const [mode, setMode] = useState<'qr' | 'email'>('qr');
   const [qr, setQr] = useState<{text: string; expiresAt: string | null} | null>(null);
@@ -106,7 +119,7 @@ export function ShareKeySheet({name, visible, onClose, onChanged}: {name: string
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={`Поделиться ключом ${name}`}>
+    <Sheet visible={visible} onClose={onClose} title={`Поделиться ключом ${title || name}`}>
       <Body muted>
         Ключ работает только на одном устройстве: пока он у друга, вы им не пользуетесь. Забрать ключ можно в любой момент, тогда он перевыпустится.
       </Body>

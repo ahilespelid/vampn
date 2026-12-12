@@ -66,3 +66,10 @@ def token_from_text(text: str):
 
 def live_qr_expired(share, now) -> bool:
     return share["via"] == "qr" and share["status"] == "offered" and (not share["token_expires_at"] or share["token_expires_at"] <= now)
+
+
+def profile(user):
+    """Имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna), так же называется профиль в AmneziaVPN.
+    Ячейку заносит vampn users sync из users.conf; пока её нет (ключ только что выпущен) - None, показывается имя."""
+    cell = (user or {}).get("cell")
+    return "vampn%d-%s" % (int(cell), user["name"]) if cell else None

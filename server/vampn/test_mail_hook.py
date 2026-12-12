@@ -205,6 +205,34 @@ class RelayFresh(unittest.TestCase):
             self.assertTrue(NS['relay_fresh']())
 
 
+class ProfileName(unittest.TestCase):
+    """Имя профиля в AmneziaVPN, файла .conf и QR: «сервер-пользователь», сервер - ячейка."""
+
+    def name(self, user='anna', kind='', cell='', subnet=None):
+        base = tempfile.mkdtemp()
+        if subnet is not None:
+            open(base + '/server.env', 'w').write('SUBNET=%s\n' % subnet)
+        with mock.patch.dict(NS, {'KIND': kind, 'BASE': base}), mock.patch.dict(os.environ, {'VAMPN_CELL_NO': cell}):
+            return NS['profile'](user)
+
+    def test_homeserv_gives_cell_number(self):
+        self.assertEqual(self.name(cell='1'), 'vampn1-anna')
+        self.assertEqual(self.name(cell='3', subnet='10.77.0'), 'vampn3-anna')   # номер от homeserv важнее сети
+
+    def test_vpn_server_finds_cell_by_its_network(self):
+        self.assertEqual(self.name(subnet='10.77.0'), 'vampn1-anna')
+        self.assertEqual(self.name(subnet='10.77.4'), 'vampn2-anna')
+        self.assertEqual(self.name(subnet='10.77.8'), 'vampn3-anna')
+
+    def test_unknown_network_means_cell_one(self):
+        self.assertEqual(self.name(subnet='10.77.5'), 'vampn1-anna')
+        self.assertEqual(self.name(subnet='192.168.1'), 'vampn1-anna')
+        self.assertEqual(self.name(), 'vampn1-anna')
+
+    def test_emergency_server(self):
+        self.assertEqual(self.name(kind='emergency', cell='2'), 'emergency-anna')
+
+
 class RelayEntry(unittest.TestCase):
     """homeserv принимает письмо от VPN-сервера: vampn mail -> mailpy --relay."""
 

@@ -56,7 +56,7 @@ def db():
 def test_full_flow_on_real_database(db):
     c, cur, login, mailer, runner, push = db
     hg, body = login("griga@example.com", {"platform": "android", "name": "Pixel", "push_token": "tok-real-1"})
-    assert body["user"]["accounts"] == [{"name": "griga", "role": "user",
+    assert body["user"]["accounts"] == [{"name": "griga", "profile": None, "role": "user",
                                          "subscription": {"state": "exempt", "paid_until": None, "exempt": True}}]
     assert body["user"]["shared_key"] is None and body["user"]["offers"] == 0 and body["user"]["lent"] == []
     assert c.get("/v1/me", headers=hg).json()["email"] == "griga@example.com"

@@ -31,7 +31,7 @@ class FakeStore:
     def add(self, name, email, role="user", active=True, **extra):
         u = dict(id=self._next(), name=name, email=email, role=role, active=1 if active else 0,
                  revoked_at=None, revoked_reason=None, created_at=datetime(2026, 1, 1),
-                 subscription_exempt=0, paid_until=None, reminded_at=None)
+                 subscription_exempt=0, paid_until=None, reminded_at=None, cell=None)
         u.update(extra)
         self.users.append(u)
         return u

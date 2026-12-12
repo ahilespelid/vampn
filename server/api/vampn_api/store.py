@@ -9,7 +9,8 @@ from pymysql.cursors import DictCursor
 NOTIF_FIELDS = ("email_sent_at", "push_sent_at", "delivered_at", "read_at")
 # Причины отзыва, при которых человек остаётся в приложении: ключа нет, но можно войти и оплатить подписку.
 PAY_REASONS = ("awaiting_payment", "payment_rejected", "subscription_expired")
-USER_SUB_FIELDS = "subscription_exempt,paid_until,reminded_at"
+# cell - ячейка ключа из users.conf (её заносит vampn users sync): имя ключа в приложении «vampnЯЧЕЙКА-ИМЯ»
+USER_SUB_FIELDS = "subscription_exempt,paid_until,reminded_at,cell"
 ORDER_FIELDS = ("id,user_id,email,months,amount,status,method_id,pay_kind,pay_bank,pay_holder,pay_card,pay_phone,pay_alipay,"
                 "receipt_file,receipt_mime,receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at")
 METHOD_FIELDS = "id,kind,bank,holder_name,card_number,sbp_phone,alipay_account,active,last_used_at,created_at"

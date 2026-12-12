@@ -13,7 +13,9 @@ export type Role = 'admin' | 'user';
  * pending - почта подтверждена, ждём чек, suspended - ключ отключён (чек не подтвердился или срок прошёл). */
 export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'unpaid' | 'pending' | 'suspended';
 export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean};
-export type Account = {name: string; role: Role; subscription?: Subscription};
+/** profile - имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna), так же называется профиль в AmneziaVPN;
+ * пока ячейка неизвестна (ключ только что выпущен) - нет, показывается name. */
+export type Account = {name: string; profile?: string | null; role: Role; subscription?: Subscription};
 export type Plan = {months: number; per_month: number; total: number};
 export type OrderStatus = 'created' | 'receipt_uploaded' | 'verified' | 'rejected' | 'cancelled';
 /** Как платить: transfer - перевод по карте или СБП, alipay - перевод на Alipay из Т-Банка или Сбера. */
@@ -73,6 +75,7 @@ export type IncomingKey = {
   id: number;
   status: 'offered' | 'accepted';
   name: string | null;
+  profile?: string | null;
   owner_email: string;
   /** Ключ работает у владельца (не отключён за неоплату). */
   active: boolean;
@@ -104,6 +107,7 @@ export type KeyShare = {
 /** Мой ключ: действующий (in_pool) или в истории (заменён, отозван). */
 export type MyKey = {
   name: string;
+  profile?: string | null;
   active: boolean;
   in_pool: boolean;
   state: SubscriptionState;
@@ -211,6 +215,7 @@ export type StatPoint = {ts: string; value: number};
  */
 export type KeyStats = {
   name: string;
+  profile?: string | null;
   role: Role | null;
   /** null: такого пользователя в базе нет, ключ известен только по статистике. */
   active: boolean | null;

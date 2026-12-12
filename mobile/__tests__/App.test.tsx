@@ -1756,7 +1756,7 @@ function pressAlert(alert: jest.SpyInstance, text: string) {
 }
 
 test('ключи: даты над списком, новый ключ, при трёх - выбор, какой заменить; заменённый остаётся в истории', async () => {
-  let keys = [myKey('griga'), myKey('old-key', {in_pool: false, active: false, created_at: '2025-11-24T10:00:00Z', revoked_at: '2025-12-01T10:00:00Z', revoked_reason: 'replaced'})];
+  let keys = [myKey('griga', {profile: 'vampn1-griga'}), myKey('old-key', {in_pool: false, active: false, created_at: '2025-11-24T10:00:00Z', revoked_at: '2025-12-01T10:00:00Z', revoked_reason: 'replaced'})];
   const log = mockServer('user', {
     'GET /v1/keys/mine': () => ({body: mineOf(keys)}),
     'POST /v1/keys/new': (body: unknown) => {
@@ -1779,7 +1779,9 @@ test('ключи: даты над списком, новый ключ, при т
   expect(shown).toContain('24 ноября 2025');
   expect(shown).toContain('заменён');
   expect(shown).toContain('1 из 3');
-  expect(shown).not.toContain('your network');
+  expect(shown).toContain('vampn1-griga');               // ключ называется «ячейка-пользователь», как профиль в AmneziaVPN
+  expect(shown).toContain('your network.');
+  expect(shown).not.toContain('your rules');
   await act(async () => {
     byTestId(renderer, 'key-new', 'onPress').props.onPress();
   });

@@ -1,6 +1,11 @@
 import type {MyKey, MyKeys, SessionUser} from './api';
 import type {Tone} from './format';
 
+/** Как называть ключ в приложении: «ячейка-пользователь» (vampn1-anna), как профиль в AmneziaVPN; пока ячейки нет - имя. */
+export function keyTitle(key: {name: string | null; profile?: string | null} | null | undefined): string {
+  return key?.profile || key?.name || '—';
+}
+
 /** Сколько ключей держит человек: всего три (для себя и чтобы делиться), у суперадмина без ограничения. */
 export const KEY_LIMIT = 3;
 

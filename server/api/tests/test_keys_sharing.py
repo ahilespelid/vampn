@@ -323,3 +323,20 @@ def test_alipay_requisites_and_order(kp):
     assert kp.client.patch("/v1/admin/payment-methods/%d" % m.json()["id"], json={"alipay_account": ""}, headers=kp.admin).status_code == 400
     r = kp.client.patch("/v1/admin/payment-methods/%d" % m.json()["id"], json={"alipay_account": "zhang@example.com"}, headers=kp.admin)
     assert r.status_code == 200 and r.json()["alipay_account"] == "zhang@example.com"
+
+
+def test_key_name_is_cell_and_user(kp):
+    """Имя ключа в приложении - как профиль в AmneziaVPN: «vampnЯЧЕЙКА-ИМЯ»; пока ячейки нет - только имя."""
+    kp.store.get_user("owner")["cell"] = 2
+    h, body = kp.login("owner@example.com")
+    assert body["user"]["accounts"][0]["profile"] == "vampn2-owner"
+    k = kp.mine(h)["keys"][0]
+    assert k["name"] == "owner" and k["profile"] == "vampn2-owner"
+    new = kp.client.post("/v1/keys/new", json={}, headers=h).json()["name"]
+    assert next(x for x in kp.mine(h)["keys"] if x["name"] == new)["profile"] is None   # ячейку синхронизация занесёт через минуту
+    hf, _ = kp.login("friend@example.com")
+    sid = kp.client.post("/v1/keys/owner/share", json={"email": "friend@example.com"}, headers=h).json()["id"]
+    assert kp.client.post("/v1/shares/%d/accept" % sid, headers=hf).json()["profile"] == "vampn2-owner"
+    assert kp.client.get("/v1/me", headers=hf).json()["shared_key"]["profile"] == "vampn2-owner"
+    st = kp.client.get("/v1/stats/keys", headers=h).json()["keys"]
+    assert next(k for k in st if k["name"] == "owner")["profile"] == "vampn2-owner"

@@ -276,7 +276,7 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         raise NotFound("нет такого пользователя")
 
     def public_account(a):
-        return {"name": a["name"], "role": a["role"], "subscription": subs.subscription_view(a, now_fn())}
+        return {"name": a["name"], "profile": keypool.profile(a), "role": a["role"], "subscription": subs.subscription_view(a, now_fn())}
 
     def user_view(email, accounts):
         """Кто вошёл: учётки (ключи), чужой ключ, которым он сейчас пользуется, и сколько ключей ему предложили."""
@@ -306,7 +306,8 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
 
     def incoming_view(sh):
         key = store.get_user_by_id(sh["key_user_id"])
-        return {"id": sh["id"], "status": sh["status"], "name": key["name"] if key else None, "owner_email": sh["owner_email"],
+        return {"id": sh["id"], "status": sh["status"], "name": key["name"] if key else None, "profile": keypool.profile(key),
+                "owner_email": sh["owner_email"],
                 "active": bool(key and key["active"]), "created_at": iso(sh["created_at"]), "accepted_at": iso(sh["accepted_at"])}
 
     def live_share(key_id, now):
@@ -618,6 +619,7 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         seen = st.get("last_seen_at")
         view = {
             "name": name,
+            "profile": keypool.profile(user) if user else None,   # vampnЯЧЕЙКА-ИМЯ, как профиль в AmneziaVPN
             "role": user["role"] if user else None,
             "active": bool(user["active"]) if user else None,
             "added_at": iso(user["created_at"]) if user else None,
@@ -736,7 +738,7 @@ def create_app(settings: Optional[Settings] = None, store=None, mailer=None, run
         out = []
         for k in keys:
             sh = live.get(k["id"])
-            out.append({"name": k["name"], "active": bool(k["active"]), "in_pool": keypool.in_pool(k),
+            out.append({"name": k["name"], "profile": keypool.profile(k), "active": bool(k["active"]), "in_pool": keypool.in_pool(k),
                         "state": subs.account_state(k, now), "created_at": iso(k["created_at"]),
                         "revoked_at": iso(k["revoked_at"]) if not k["active"] else None,
                         "revoked_reason": k["revoked_reason"] if not k["active"] else None,

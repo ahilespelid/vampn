@@ -5,7 +5,7 @@ import {ApiError, type IncomingKey, type KeyRecord, type MyKey, type MyKeys} fro
 import {useAuth} from '../auth';
 import {describeError, formatDate, formatTime, groupByDay, keyReasonLabel, notificationStatus} from '../format';
 import {KeyActions} from '../KeyActions';
-import {keyBadge, legacyMine, retiredLabel, usableByOwner} from '../keysModel';
+import {keyBadge, keyTitle, legacyMine, retiredLabel, usableByOwner} from '../keysModel';
 import {QrScanner} from '../QrScanner';
 import {ShareKeySheet} from '../ShareKeySheet';
 import {useTheme} from '../theme';
@@ -49,7 +49,7 @@ function KeyCard({
       <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8}} testID={`mykey-${item.name}`}>
         <View style={{flexShrink: 1}}>
           <Body mono weight="700">
-            {item.name}
+            {keyTitle(item)}
           </Body>
           <Body muted mono style={{fontSize: 12, lineHeight: 17}}>
             {formatTime(item.created_at)}
@@ -111,7 +111,7 @@ function IncomingCard({item, busy, onAccept, onDecline, onReturn}: {
     <Card style={{gap: 12}}>
       <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8}} testID={`incoming-${item.id}`}>
         <Body mono weight="700" style={{flexShrink: 1}}>
-          {item.name ?? '—'}
+          {keyTitle(item)}
         </Body>
         <Pill text={item.status === 'accepted' ? (item.active ? 'у вас' : 'отключён у владельца') : 'предложен вам'} tone={item.status === 'accepted' && item.active ? 'ok' : 'muted'} />
       </View>
@@ -245,7 +245,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   const accept = (item: IncomingKey) =>
     run(`accept-${item.id}`, async () => {
       await api.acceptShare(item.id);
-      setMessage({kind: 'info', text: `Ключ «${item.name}» теперь у вас: включайте его большой кнопкой на главном экране.`});
+      setMessage({kind: 'info', text: `Ключ «${keyTitle(item)}» теперь у вас: включайте его большой кнопкой на главном экране.`});
       changed();
     });
 
@@ -256,7 +256,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     });
 
   const giveBack = (item: IncomingKey) =>
-    Alert.alert('Вернуть ключ владельцу?', `Ключ «${item.name}» перестанет работать у вас.`, [
+    Alert.alert('Вернуть ключ владельцу?', `Ключ «${keyTitle(item)}» перестанет работать у вас.`, [
       {text: 'Отмена', style: 'cancel'},
       {
         text: 'Вернуть',
@@ -415,16 +415,22 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
           {`У вас уже ${limit ?? pool.length} ключа. Выберите, какой из них отозвать: он перестанет работать и останется в истории, вместо него будет выпущен новый.`}
         </Body>
         {pool.map(k => (
-          <Btn key={k.name} kind="ghost" title={`${k.name} · ${keyBadge(k).text}`} onPress={() => replaceKey(k.name)} testID={`replace-${k.name}`} />
+          <Btn key={k.name} kind="ghost" title={`${keyTitle(k)} · ${keyBadge(k).text}`} onPress={() => replaceKey(k.name)} testID={`replace-${k.name}`} />
         ))}
       </Sheet>
 
-      <ShareKeySheet name={sharing ?? ''} visible={!!sharing} onClose={() => setSharing(null)} onChanged={changed} />
+      <ShareKeySheet
+        name={sharing ?? ''}
+        title={keyTitle((mine?.keys ?? []).find(k => k.name === sharing) ?? {name: sharing})}
+        visible={!!sharing}
+        onClose={() => setSharing(null)}
+        onChanged={changed}
+      />
       <QrScanner
         visible={scanning}
         onClose={() => setScanning(false)}
         onAccepted={key => {
-          setMessage({kind: 'info', text: `Ключ «${key.name}» теперь у вас: включайте его большой кнопкой на главном экране.`});
+          setMessage({kind: 'info', text: `Ключ «${keyTitle(key)}» теперь у вас: включайте его большой кнопкой на главном экране.`});
           changed();
         }}
       />

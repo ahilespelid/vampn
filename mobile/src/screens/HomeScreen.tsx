@@ -4,7 +4,7 @@ import Svg, {Circle, Path} from 'react-native-svg';
 
 import {useAuth} from '../auth';
 import {describeError} from '../format';
-import {isGuest, powerKeys} from '../keysModel';
+import {isGuest, keyTitle, powerKeys} from '../keysModel';
 import {cabinetState, parseCabinets, parseEmergency, parseStatus, type Cabinet, type ServiceState} from '../serviceStatus';
 import {fontStyle, useTheme} from '../theme';
 import {ServersCard} from '../ServersCard';
@@ -88,7 +88,7 @@ function ForeignKeyCard({guest, onConnect, connected}: {guest: boolean; onConnec
         <IconBadge name="key" />
         <View style={{flex: 1}}>
           <Body weight="700" mono>
-            {held.name}
+            {keyTitle(held)}
           </Body>
           <Label style={{marginTop: 2}}>ключ друга · {held.owner_email}</Label>
         </View>
