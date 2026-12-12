@@ -16,7 +16,7 @@
   })();
 </script>
 <link rel="preconnect" href="https://fonts.bunny.net">
-<link href="https://fonts.bunny.net/css?family=cormorant-garamond:500,600,700&display=swap" rel="stylesheet" />
+<link href="https://fonts.bunny.net/css?family=cormorant-garamond:500,500i,600,600i,700&display=swap" rel="stylesheet" />
 <style>
   :root {
     --vp-blood: #c41e3a; --vp-blood-deep: #5b0a16; --vp-gold: #d4af37; --vp-gold-soft: rgba(212,175,55,.28);
@@ -113,10 +113,41 @@
   html.vp-intro #vp-intro { opacity: 1; pointer-events: auto; }
   #vp-intro .vp-intro-title { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: clamp(3.4rem, 11vw, 9rem); letter-spacing: .22em;
     padding-left: .22em; line-height: 1.1; filter: drop-shadow(0 0 26px rgba(196,30,58,.6)); perspective: 600px; }
-  #vp-intro .vp-intro-title span { display: inline-block; opacity: 0; transform: translateY(40px) rotateX(70deg); animation: vp-letter 1.2s cubic-bezier(.2,.9,.2,1) forwards;
+  #vp-intro .vp-intro-title span { display: inline-block; opacity: 0; transform: translateY(40px) rotateX(70deg);
     background: linear-gradient(180deg, #fff1c4 0%, #e2b14a 45%, #8a5a14 80%, #4a2c06); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  #vp-intro .vp-intro-sub { margin-top: 1.2rem; letter-spacing: .6em; text-transform: uppercase; font-size: .78rem; color: rgba(240,210,170,.75); opacity: 0;
-    animation: vp-fade 1.4s 4.4s forwards; }
+  #vp-intro .vp-intro-sub { margin-top: 1.2rem; letter-spacing: .6em; text-transform: uppercase; font-size: .78rem; color: rgba(240,210,170,.75); opacity: 0; }
+  /* надпись vampn встаёт, когда крылан улетел и эпиграф дочитан (класс ставит сцена) */
+  html.vp-title-on #vp-intro .vp-intro-title span { animation: vp-letter 1.2s cubic-bezier(.2,.9,.2,1) var(--d) forwards; }
+  html.vp-title-on #vp-intro .vp-intro-sub { animation: vp-fade 1.4s .8s forwards; }
+  /* эпиграф: по центру над городом, строки проступают по одной; размер - чтобы всё стихотворение влезло в экран */
+  #vp-intro .vp-epi { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); width: min(720px, 88vw); text-align: center;
+    font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-weight: 500; color: #efe3cf; line-height: 1.38;
+    font-size: clamp(13px, calc(76vh / (var(--n) * 1.38 + var(--g) * .7 + var(--t) * 2.4 + 2.4)), 30px);
+    text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 22px rgba(4,2,5,.95); visibility: hidden; }
+  #vp-intro .vp-epi::before { content: ''; position: absolute; inset: -14% -22%; z-index: -1; border-radius: 50%; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(4,2,5,.62) 0%, rgba(4,2,5,.4) 42%, rgba(4,2,5,0) 70%); }
+  html.vp-epi-on #vp-intro .vp-epi { visibility: visible; }
+  html.vp-epi-on #vp-intro .vp-epi::before { animation: vp-fade 1.6s ease forwards; }
+  .vp-epi-title { font-style: normal; font-weight: 600; text-transform: uppercase; letter-spacing: .34em; font-size: .62em; color: #e2b14a;
+    display: flex; align-items: center; justify-content: center; gap: 1em; margin-bottom: 1.3em; opacity: 0; }
+  .vp-epi-title::before, .vp-epi-title::after { content: ''; height: 1px; flex: 0 1 4.5em; background: linear-gradient(90deg, rgba(226,177,74,0), rgba(226,177,74,.8)); }
+  .vp-epi-title::after { transform: scaleX(-1); }
+  .vp-epi-line, .vp-epi-author { opacity: 0; text-wrap: balance; }
+  .vp-epi-gap { height: .7em; }
+  .vp-epi-last { color: #ff4f61; font-size: 1.18em; font-weight: 600; letter-spacing: .06em; margin-top: .25em; }
+  .vp-epi-author { font-style: normal; font-weight: 600; font-size: .6em; letter-spacing: .38em; text-transform: uppercase; color: #e2b14a; margin-top: 1.6em; }
+  .vp-epi-author::before { content: '— '; }
+  html.vp-epi-on .vp-epi-title { animation: vp-fade 1.8s ease .1s forwards; }
+  html.vp-epi-on .vp-epi-line, html.vp-epi-on .vp-epi-author { animation: vp-ink 1.7s cubic-bezier(.2,.7,.2,1) calc(.9s + var(--i) * .34s) forwards; }
+  html.vp-epi-on .vp-epi-last { animation: vp-ink 1.7s cubic-bezier(.2,.7,.2,1) calc(.9s + var(--i) * .34s) forwards, vp-flare 2.4s ease calc(2.1s + var(--i) * .34s) 1 forwards; }
+  @keyframes vp-ink { 0% { opacity: 0; filter: blur(10px); transform: translateY(.55em); letter-spacing: .14em; color: #f3d98c; }
+    45% { opacity: 1; color: #f6e2a4; } 100% { opacity: 1; filter: none; transform: none; } }
+  @keyframes vp-flare { 0% { text-shadow: 0 1px 2px rgba(0,0,0,.9); } 30% { text-shadow: 0 0 18px rgba(255,40,70,.95), 0 0 46px rgba(255,40,70,.7); }
+    100% { text-shadow: 0 0 10px rgba(255,40,70,.6), 0 0 26px rgba(255,40,70,.35); } }
+  html.vp-epi-out #vp-intro .vp-epi { animation: vp-epi-out 1.6s ease forwards; }
+  @keyframes vp-epi-out { to { opacity: 0; filter: blur(8px); transform: translate(-50%, -54%) scale(.97); } }
+  html.vp-epi-on:not(.vp-epi-out) #vp-stage::before { opacity: 1; }
+  #vp-stage::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 2s ease; background: rgba(2,1,3,.26); }
   #vp-intro .vp-intro-skip { position: absolute; bottom: 2.2rem; font-size: .72rem; letter-spacing: .3em; text-transform: uppercase; color: rgba(240,220,205,.4);
     animation: vp-blink 2.4s 1.5s infinite; }
   @keyframes vp-letter { to { opacity: 1; transform: none; } }

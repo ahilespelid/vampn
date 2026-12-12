@@ -26,6 +26,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware('vampn.auth')->group(function () {
         Route::post('auth/logout', [Au::class, 'logout']);
         Route::get('me', [Au::class, 'me']);
+        Route::get('epigraph', [\App\Http\Controllers\Api\EpigraphController::class, 'show']);
         Route::post('devices', [Au::class, 'devices']);
 
         Route::post('orders', [O::class, 'create']);

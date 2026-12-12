@@ -616,12 +616,34 @@ function boot(stage) {
           nearCamera(p);
           // у камеры: медленные широкие взмахи, на броске - сильные и частые
           dog.speed = k < 0.44 ? 9 : k < 0.76 ? 5.5 : 12;
-          if (k > 0.88) {
-            reveal();
-          }
         },
+        done: afterFlight,
       },
     );
+  }
+  // крылан пролетел: проступает эпиграф (строка за строкой, как в CSS: .9 с + i × .34 с, проявление 1,7 с), его дочитывают,
+  // он тает, встаёт надпись vampn, затем открывается страница. Без эпиграфа - сразу надпись.
+  const html = document.documentElement;
+  function afterFlight() {
+    if (revealed) {
+      return;
+    }
+    const n = introEl ? Number(introEl.dataset.epi || 0) : 0;
+    if (n > 0) {
+      html.classList.add('vp-epi-on');
+      later(0.9 + (n + 1) * 0.34 + 1.7 + 2.8, () => {
+        html.classList.add('vp-epi-out', 'vp-title-on');
+        later(2.6, reveal);
+      });
+    } else {
+      html.classList.add('vp-title-on');
+      later(2.2, reveal);
+    }
+  }
+  // отложенные шаги по времени сцены (а не setTimeout): в режиме #vp-manual кадры идут по команде
+  const timers = [];
+  function later(sec, fn) {
+    timers.push({at: time + sec, fn});
   }
   let revealed = !document.documentElement.classList.contains('vp-intro');
   function reveal() {
@@ -631,9 +653,9 @@ function boot(stage) {
     revealed = true;
     introT = -1;
     starMat.uniforms.uFade.value = 1;
-    document.documentElement.classList.remove('vp-intro');
-    document.documentElement.classList.add('vp-reveal');
-    setTimeout(() => document.documentElement.classList.remove('vp-reveal'), 2600);
+    html.classList.remove('vp-intro');
+    html.classList.add('vp-reveal');
+    setTimeout(() => html.classList.remove('vp-reveal', 'vp-epi-on', 'vp-epi-out', 'vp-title-on'), 2600);
     countUp();
     try {
       sessionStorage.setItem('vp-intro-seen', '1');
@@ -709,6 +731,12 @@ function boot(stage) {
   }
   function step(dt) {
     time += dt;
+    for (let i = timers.length - 1; i >= 0; i--) {
+      if (time >= timers[i].at) {
+        const t = timers.splice(i, 1)[0];
+        t.fn();
+      }
+    }
     sky.material.uniforms.uTime.value = time;
     starMat.uniforms.uTime.value = time;
     if (introT >= 0) {
