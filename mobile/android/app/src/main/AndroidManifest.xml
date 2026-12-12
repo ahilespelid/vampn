@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- камера: отсканировать QR-код ключа, который показывает друг -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- «тестировать VPN»: название приложения по UID соединения в туннеле (список приложений с трафиком) -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application

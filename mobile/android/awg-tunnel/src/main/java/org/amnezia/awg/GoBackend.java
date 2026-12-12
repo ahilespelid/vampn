@@ -15,4 +15,12 @@ public class GoBackend {
     public static native int awgTurnOn(String ifName, int tunFd, String settings);
 
     public static native String awgVersion();
+
+    // vampn: учёт соединений в туннеле для «тестировать VPN» (tools/libwg-go/flowtrack.go)
+    public static native void awgTrackStart();
+
+    public static native void awgTrackStop();
+
+    @Nullable
+    public static native String awgTrackSnapshot();
 }

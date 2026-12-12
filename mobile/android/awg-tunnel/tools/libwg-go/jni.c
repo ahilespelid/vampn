@@ -14,6 +14,9 @@ extern int awgGetSocketV4(int handle);
 extern int awgGetSocketV6(int handle);
 extern char *awgGetConfig(int handle);
 extern char *awgVersion();
+extern void awgTrackStart();
+extern void awgTrackStop();
+extern char *awgTrackSnapshot();
 
 JNIEXPORT jint JNICALL Java_org_amnezia_awg_GoBackend_awgTurnOn(JNIEnv *env, jclass c, jstring ifname, jint tun_fd, jstring settings)
 {
@@ -67,5 +70,27 @@ JNIEXPORT jstring JNICALL Java_org_amnezia_awg_GoBackend_awgVersion(JNIEnv *env,
 		return NULL;
 	ret = (*env)->NewStringUTF(env, version);
 	free(version);
+	return ret;
+}
+
+/* vampn: учёт соединений в туннеле для «тестировать VPN» (flowtrack.go) */
+JNIEXPORT void JNICALL Java_org_amnezia_awg_GoBackend_awgTrackStart(JNIEnv *env, jclass c)
+{
+	awgTrackStart();
+}
+
+JNIEXPORT void JNICALL Java_org_amnezia_awg_GoBackend_awgTrackStop(JNIEnv *env, jclass c)
+{
+	awgTrackStop();
+}
+
+JNIEXPORT jstring JNICALL Java_org_amnezia_awg_GoBackend_awgTrackSnapshot(JNIEnv *env, jclass c)
+{
+	jstring ret;
+	char *snapshot = awgTrackSnapshot();
+	if (!snapshot)
+		return NULL;
+	ret = (*env)->NewStringUTF(env, snapshot);
+	free(snapshot);
 	return ret;
 }

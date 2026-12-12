@@ -219,6 +219,23 @@ static NSString *JsonString(NSDictionary *object)
   }];
 }
 
+// «Тестировать VPN»: на iPhone расширение не знает, какому приложению принадлежит трафик, поэтому учёта соединений нет;
+// приложение проверяет выбранный сервис своими запросами (они идут через туннель).
+- (void)trackStart:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  resolve(@NO);
+}
+
+- (void)trackStop:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  resolve(nil);
+}
+
+- (void)trackSnapshot:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  resolve(@"{\"supported\":false,\"on\":false,\"flows\":[]}");
+}
+
 - (void)log:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   // Расширение пишет журнал в свой контейнер, приложению он без общей группы (App Group) не виден.

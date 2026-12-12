@@ -2,7 +2,11 @@ package com.vampn.tunnel
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.VpnService
+import android.os.Build
+import android.system.OsConstants
 import android.util.Log
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Promise
@@ -14,6 +18,8 @@ import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 
 /**
@@ -216,6 +222,124 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
   }
 
   /** Журнал своего процесса (приложению видны только его собственные строки): сообщения AmneziaWG и этого модуля. */
+  // ---------- «тестировать VPN»: учёт соединений внутри туннеля (libwg-go/flowtrack.go) ----------
+  private val ownerCache = HashMap<String, Int>()
+  private val appCache = HashMap<Int, Pair<String, String>>()
+
+  override fun trackStart(promise: Promise) {
+    executor.execute {
+      try {
+        if (backend == null || current == null || phase != "up") {
+          promise.resolve(false)
+          return@execute
+        }
+        ownerCache.clear()
+        org.amnezia.awg.GoBackend.awgTrackStart()
+        promise.resolve(true)
+      } catch (error: Throwable) {
+        Log.w(TAG, "trackStart: ${error.message}")
+        promise.resolve(false)
+      }
+    }
+  }
+
+  override fun trackStop(promise: Promise) {
+    executor.execute {
+      try {
+        if (backend != null) {
+          org.amnezia.awg.GoBackend.awgTrackStop()
+        }
+      } catch (_: Throwable) {
+      }
+      ownerCache.clear()
+      promise.resolve(null)
+    }
+  }
+
+  /** Адрес «1.2.3.4:443» или «[fd00::1]:443» (как пишет Go) в адрес сокета; литерал IP, без DNS. */
+  private fun socketAddress(text: String): InetSocketAddress? {
+    val colon = text.lastIndexOf(':')
+    if (colon <= 0) {
+      return null
+    }
+    val host = text.substring(0, colon).removePrefix("[").removeSuffix("]")
+    val port = text.substring(colon + 1).toIntOrNull() ?: return null
+    return try {
+      InetSocketAddress(InetAddress.getByName(host), port)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /** Чьё соединение: UID приложения (Android 10+, вызывать может только владелец VPN - это мы). -1 - неизвестно. */
+  private fun ownerUid(proto: String, local: String, remote: String): Int {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      return -1
+    }
+    val key = "$proto|$local|$remote"
+    ownerCache[key]?.let { return it }
+    val uid =
+        try {
+          val cm = reactContext.getSystemService(ConnectivityManager::class.java)
+          val l = socketAddress(local)
+          val r = socketAddress(remote)
+          if (cm == null || l == null || r == null) -1
+          else cm.getConnectionOwnerUid(if (proto == "tcp") OsConstants.IPPROTO_TCP else OsConstants.IPPROTO_UDP, l, r)
+        } catch (_: Exception) {
+          -1
+        }
+    ownerCache[key] = uid
+    return uid
+  }
+
+  /** Пакет и название приложения по UID; общие UID (система) - первое имя пакета. */
+  private fun appOf(uid: Int): Pair<String, String> {
+    appCache[uid]?.let { return it }
+    val pm = reactContext.packageManager
+    val pkg = pm.getPackagesForUid(uid)?.firstOrNull() ?: ""
+    val label =
+        if (pkg.isEmpty()) ""
+        else
+            try {
+              pm.getApplicationLabel(pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))).toString()
+            } catch (_: Throwable) {
+              try {
+                @Suppress("DEPRECATION") pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+              } catch (_: Throwable) {
+                pkg
+              }
+            }
+    val out = pkg to label
+    appCache[uid] = out
+    return out
+  }
+
+  override fun trackSnapshot(promise: Promise) {
+    executor.execute {
+      try {
+        val raw = if (backend != null && current != null) org.amnezia.awg.GoBackend.awgTrackSnapshot() else null
+        val json = JSONObject(raw ?: "{\"on\":false,\"flows\":[]}")
+        json.put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val flows = json.optJSONArray("flows")
+        if (flows != null) {
+          for (i in 0 until flows.length()) {
+            val f = flows.getJSONObject(i)
+            val uid = ownerUid(f.optString("proto"), f.optString("local"), f.optString("remote"))
+            f.put("uid", uid)
+            if (uid >= 0) {
+              val (pkg, label) = appOf(uid)
+              f.put("package", pkg)
+              f.put("label", label)
+            }
+          }
+        }
+        promise.resolve(json.toString())
+      } catch (error: Throwable) {
+        promise.reject("TUNNEL_ERROR", error.message ?: error.javaClass.simpleName, error)
+      }
+    }
+  }
+
   override fun log(promise: Promise) {
     Thread {
           try {

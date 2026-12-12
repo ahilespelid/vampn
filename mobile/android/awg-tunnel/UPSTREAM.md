@@ -13,5 +13,10 @@
   (в upstream флаг -X указывал на путь без /v3 и не действовал);
 - build.gradle на Groovy вместо build.gradle.kts, версии SDK и NDK берутся из android/build.gradle.
 
-Java-файлы и Go-код моста (api-android.go, jni.c, go.mod, go.sum, патч рантайма) не менялись.
+- учёт соединений для «тестировать VPN»: tools/libwg-go/flowtrack.go (обёртка над TUN: байты, пакеты, рукопожатие TCP,
+  задержка по подтверждениям, повторы; содержимое пакетов не читается), в api-android.go TUN завёрнут в неё и добавлены
+  awgTrackStart / awgTrackStop / awgTrackSnapshot, в jni.c и GoBackend.java - их JNI-обёртки. Проверка Go на компьютере:
+  скопировать flowtrack.go и flowtrack_test.go с go.mod в отдельный каталог и запустить go test.
+
+Остальные Java-файлы, go.mod, go.sum и патч рантайма не менялись.
 Обновление: заменить файлы из свежего upstream, повторить изменения выше, проверить сборку в CI.

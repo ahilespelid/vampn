@@ -14,6 +14,18 @@ export interface Spec extends TurboModule {
   readonly status: () => Promise<string>;
   /** Последние строки журнала туннеля (сообщения AmneziaWG этого приложения) для диагностики. Ключей в журнале нет. */
   readonly log: () => Promise<string>;
+  /**
+   * «Тестировать VPN»: учёт соединений внутри туннеля (только Android; на iPhone - false).
+   * Считаются только заголовки пакетов: байты, пакеты, рукопожатие TCP, задержка по подтверждениям, повторы.
+   */
+  readonly trackStart: () => Promise<boolean>;
+  readonly trackStop: () => Promise<void>;
+  /**
+   * JSON: {"supported":bool,"on":bool,"started_ms","now_ms","flows":[{"proto":"tcp|udp","local","remote","bytes_out","bytes_in",
+   * "pkts_out","pkts_in","first_ms","last_ms","syn_rtt_ms","syn_waiting","syn_retries","rtt_ms":[...],"data_segs","retrans",
+   * "fin","rst","uid","package","label"}]}
+   */
+  readonly trackSnapshot: () => Promise<string>;
 }
 
 export function getNativeVampnTunnel(): Spec | null {

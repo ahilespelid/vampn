@@ -88,7 +88,8 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	}
 
 	logger.Verbosef("Attaching to interface %v", name)
-	device := device.NewDevice(tun, conn.NewStdNetBind(), logger)
+	// vampn: TUN в обёртке учёта соединений (flowtrack.go); пока учёт выключен, она ничего не делает
+	device := device.NewDevice(&trackedTUN{Device: tun}, conn.NewStdNetBind(), logger)
 
 	err = device.IpcSet(settings)
 	if err != nil {
@@ -222,6 +223,23 @@ func awgVersion() *C.char {
 		}
 	}
 	return C.CString("unknown")
+}
+
+// vampn: учёт соединений в туннеле для «тестировать VPN» (flowtrack.go)
+
+//export awgTrackStart
+func awgTrackStart() {
+	tracker.start()
+}
+
+//export awgTrackStop
+func awgTrackStop() {
+	tracker.stop()
+}
+
+//export awgTrackSnapshot
+func awgTrackSnapshot() *C.char {
+	return C.CString(tracker.snapshot())
 }
 
 func main() {}

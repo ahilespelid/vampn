@@ -2064,3 +2064,29 @@ test('админ: реквизиты Alipay', async () => {
   expect(JSON.parse(sent?.body ?? '{}')).toEqual({holder_name: 'ZHANG SAN', alipay_account: 'zhang@example.com', kind: 'alipay', active: true});
   await act(async () => renderer.unmount());
 });
+
+test('обычный пользователь: «сменить IP» - просьба администратору, видно сколько людей просят', async () => {
+  const vote = {id: 7, action: 'rotate', title: 'сменить IP', cell: 2, status: 'open', presses: 1, voters: 3, active: 9, percent: 33.3,
+    alert_percent: 30, window_minutes: 15, my_presses: 1, opened_at: null, last_press_at: null, alerted_at: null, decided_at: null,
+    decision_note: null, job_id: null};
+  const sent = mockServer('user', {
+    'POST /v1/control/rotate': {body: {text: 'Запрос «сменить IP» записан и передан администратору.', vote}},
+    'GET /v1/votes': {body: {votes: [vote]}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await flush();
+  let tree = textOf(renderer.toJSON());
+  expect(tree).toContain('Попросить сменить IP');
+  expect(tree).toContain('просьбы на вашем сервере');
+  expect(tree).toContain('просят 3 из 9 активных (33,3%)');
+  await act(async () => {
+    byTestId(renderer, 'rotate', 'onPress').props.onPress();
+  });
+  await flush();
+  tree = textOf(renderer.toJSON());
+  expect(tree).toContain('Просьба «сменить IP» передана администратору: просят 3 из 9 активных (33,3%).');
+  expect(sent.some(r => r.path === '/v1/control/rotate')).toBe(true);
+  expect(hasTestId(renderer, 'ask-emergency')).toBe(true);
+  await act(async () => renderer.unmount());
+});

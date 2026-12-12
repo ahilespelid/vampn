@@ -2,6 +2,7 @@ import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Alert, Text, View} from 'react-native';
 import Svg, {Circle, Path} from 'react-native-svg';
 
+import type {ControlResult, Vote} from '../api';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
 import {isGuest, keyTitle, powerKeys} from '../keysModel';
@@ -11,6 +12,7 @@ import {ServersCard} from '../ServersCard';
 import {POWER_SIZE, PowerButton, PowerPill, useTunnelPower} from '../TunnelPower';
 import {useReconnect} from '../useReconnect';
 import {Body, Btn, Card, ErrorNote, IconBadge, Label, Notice, Page, Pill, Segmented, Toggle} from '../ui';
+import {VpnTestSheet} from '../VpnTestSheet';
 
 const RADAR_RINGS = [45, 70, 95, 120, 145];
 /** Центр мишени относительно карточки (по разметке Radar: svg 288×288 со сдвигом right -70, top -40). */
@@ -108,6 +110,84 @@ function ForeignKeyCard({guest, onConnect, connected}: {guest: boolean; onConnec
   );
 }
 
+/** «4 из 9 активных (44%)». */
+export function voteLine(v: Vote): string {
+  const pct = Math.round(v.percent * 10) / 10;
+  return `просят ${v.voters} из ${v.active} активных (${String(pct).replace('.', ',')}%)`;
+}
+
+const VOTE_STATE: Record<Vote['status'], string> = {
+  open: 'собираем',
+  alerted: 'у администратора',
+  approved: 'выполнено',
+  rejected: 'отклонено',
+  expired: 'устарело',
+};
+
+/** Просьбы на ячейках пользователя: сколько людей просят то же самое; решает суперадмин. */
+function VotesCard({votes}: {votes: Vote[]}) {
+  const t = useTheme();
+  if (!votes.length) {
+    return null;
+  }
+  return (
+    <Card style={{gap: 12}}>
+      <Label>просьбы на вашем сервере</Label>
+      {votes.map(v => (
+        <View key={v.id} testID={`vote-${v.action}`} style={{gap: 6}}>
+          <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
+            <Body weight="600">{v.title}</Body>
+            <Pill text={VOTE_STATE[v.status]} tone={v.status === 'alerted' ? 'signal' : 'muted'} />
+          </View>
+          <View style={{height: 6, borderRadius: 3, backgroundColor: t.border, overflow: 'hidden'}}>
+            <View style={{width: `${Math.min(100, v.percent)}%`, height: 6, backgroundColor: t.signal}} />
+          </View>
+          <Body muted style={{fontSize: 12, lineHeight: 18}}>
+            ячейка {v.cell} · {voteLine(v)}
+            {v.my_presses ? ` · вы просили${v.my_presses > 1 ? ` ${v.my_presses} раза` : ''}` : ''}
+          </Body>
+        </View>
+      ))}
+      <Body muted style={{fontSize: 12, lineHeight: 18}}>
+        Сервер меняет только администратор: он видит, сколько человек просят, и решает.
+      </Body>
+    </Card>
+  );
+}
+
+/** Суперадмин: живые просьбы пользователей по ячейкам и решение в одно нажатие (то же, что в веб-админке). */
+function AdminVotesCard({votes, onDecide, busy}: {votes: Vote[]; onDecide: (v: Vote, approve: boolean) => void; busy: string}) {
+  if (!votes.length) {
+    return null;
+  }
+  return (
+    <Card style={{gap: 14}}>
+      <Label>просьбы пользователей</Label>
+      {votes.map(v => (
+        <View key={v.id} testID={`admin-vote-${v.id}`} style={{gap: 8}}>
+          <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
+            <Body weight="700">
+              {v.title} · ячейка {v.cell}
+            </Body>
+            <Pill text={v.status === 'alerted' ? 'критическая масса' : `порог ${v.alert_percent}%`} tone={v.status === 'alerted' ? 'signal' : 'muted'} />
+          </View>
+          <Body muted style={{fontSize: 12, lineHeight: 18}}>
+            {voteLine(v)} · нажатий {v.presses}
+          </Body>
+          <View style={{flexDirection: 'row', gap: 8}}>
+            <View style={{flex: 1}}>
+              <Btn small kind="signal" title="выполнить" busy={busy === `vote-${v.id}`} disabled={!!busy} onPress={() => onDecide(v, true)} />
+            </View>
+            <View style={{flex: 1}}>
+              <Btn small kind="ghost" title="отклонить" disabled={!!busy} onPress={() => onDecide(v, false)} />
+            </View>
+          </View>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
 export function HomeScreen() {
   const t = useTheme();
   const {api, user, refreshUser, openPaywall} = useAuth();
@@ -123,6 +203,9 @@ export function HomeScreen() {
   const [mode, setMode] = useState<'rotate' | 'force'>('rotate');
   // На каком кабинете хостинга действовать: на активном (как раньше), на основном или на запасном. Выбор только у суперадмина.
   const [target, setTarget] = useState<'auto' | '1' | '2'>('auto');
+  const [votes, setVotes] = useState<Vote[]>([]);
+  const [voteNote, setVoteNote] = useState('');
+  const [testOpen, setTestOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -133,12 +216,16 @@ export function HomeScreen() {
       const [s, e] = await Promise.all([api.status(), isAdmin ? api.emergency('status') : Promise.resolve(null)]);
       setStatus(s.text.trim());
       setEmergency(e ? e.text.trim() : '');
+      if (!guest) {
+        // просьбы пользователей: у суперадмина - все живые, у остальных - на ячейках их ключей
+        (isAdmin ? api.adminVotes('live').then(r => r.votes) : api.votes()).then(setVotes).catch(() => undefined);
+      }
     } catch (err) {
       setError(describeError(err));
     } finally {
       setLoading(false);
     }
-  }, [api, isAdmin, refreshUser]);
+  }, [api, isAdmin, guest, refreshUser]);
 
   useEffect(() => {
     load();
@@ -156,8 +243,13 @@ export function HomeScreen() {
   const act = async (id: string, job: () => Promise<unknown>) => {
     setBusy(id);
     setError('');
+    setVoteNote('');
     try {
-      await job();
+      const out = (await job()) as ControlResult | undefined;
+      // обычный пользователь сервер не трогает: его нажатие - просьба, она ушла администратору
+      if (out && typeof out === 'object' && out.vote) {
+        setVoteNote(`Просьба «${out.vote.title}» передана администратору: ${voteLine(out.vote)}.`);
+      }
       load();
     } catch (err) {
       setError(describeError(err));
@@ -202,10 +294,33 @@ export function HomeScreen() {
 
   const reboot = () => {
     const go = (hard: boolean) => act('reboot', () => api.reboot(hard));
+    if (!isAdmin) {
+      Alert.alert('Попросить перезагрузить сервер?', 'Просьба уйдёт администратору: он видит, сколько человек на вашем сервере просят то же самое, и решает.', [
+        {text: 'Отмена', style: 'cancel'},
+        {text: 'Попросить', onPress: () => go(false)},
+      ]);
+      return;
+    }
     Alert.alert('Перезагрузить VPN-сервер?', 'Подключение пропадёт на пару минут.', [
       {text: 'Отмена', style: 'cancel'},
       {text: 'Перезагрузить', style: 'destructive', onPress: () => go(false)},
-      ...(isAdmin ? [{text: 'Жёстко', style: 'destructive' as const, onPress: () => go(true)}] : []),
+      {text: 'Жёстко', style: 'destructive' as const, onPress: () => go(true)},
+    ]);
+  };
+
+  /** Обычный пользователь: попросить аварийный сервер (решает суперадмин). */
+  const askEmergency = () => {
+    Alert.alert('Попросить аварийный сервер?', 'Если VPN совсем не работает, администратор может включить запасной канал. Просьба уйдёт ему вместе с просьбами других людей на вашем сервере.', [
+      {text: 'Отмена', style: 'cancel'},
+      {text: 'Попросить', onPress: () => act('emergency', () => api.emergency('on'))},
+    ]);
+  };
+
+  const decide = (v: Vote, approve: boolean) => {
+    const go = () => act(`vote-${v.id}`, () => api.decideVote(v.id, approve));
+    Alert.alert(approve ? `Выполнить: ${v.title}?` : 'Отклонить просьбу?', `Ячейка ${v.cell}: ${voteLine(v)}.`, [
+      {text: 'Отмена', style: 'cancel'},
+      {text: approve ? 'Выполнить' : 'Отклонить', style: approve ? 'destructive' : 'default', onPress: go},
     ]);
   };
 
@@ -271,6 +386,14 @@ export function HomeScreen() {
           text="VPN в телефоне включён, но VPN-сервер не отвечает: сайты не откроются. Нажмите кнопку, чтобы отключить. Журнал туннеля — в окне ключа на вкладке «ключи»."
         />
       ) : null}
+
+      {power.visible && !guest ? (
+        <Btn kind="ghost" icon="zap" arrow title="тестировать VPN" onPress={() => setTestOpen(true)} testID="vpn-test" />
+      ) : null}
+      <VpnTestSheet visible={testOpen} onClose={() => setTestOpen(false)} keyName={power.keyName || null} tunnelUp={power.phase === 'on'} />
+
+      {voteNote ? <Notice kind="info" text={voteNote} /> : null}
+      {isAdmin ? <AdminVotesCard votes={votes} onDecide={decide} busy={busy} /> : guest ? null : <VotesCard votes={votes} />}
 
       <ForeignKeyCard
         guest={guest}
@@ -345,7 +468,11 @@ export function HomeScreen() {
               <Label style={{marginTop: 2}}>смена IP-адреса</Label>
             </View>
           </View>
-          <Body muted>VPN перестал работать? Смените IP вручную или доверьтесь автоматическому сторожу: обычно он делает это сам.</Body>
+          <Body muted>
+            {isAdmin
+              ? 'VPN перестал работать? Смените IP вручную или доверьтесь автоматическому сторожу: обычно он делает это сам.'
+              : 'VPN перестал работать? Обычно сторож сервера меняет IP сам. Если нет - попросите: администратор видит, сколько человек на вашем сервере просят того же, и решает.'}
+          </Body>
           {isAdmin ? (
             <Segmented
               value={mode}
@@ -361,19 +488,32 @@ export function HomeScreen() {
             kind="signal"
             icon="refresh"
             arrow
-            title={busy === 'rotate' ? 'Меняю IP, ждём сервер…' : chosen ? `Сменить IP: ${chosen.label}` : 'Сменить IP-адрес'}
+            title={
+              !isAdmin
+                ? busy === 'rotate'
+                  ? 'Передаю просьбу…'
+                  : 'Попросить сменить IP'
+                : busy === 'rotate'
+                ? 'Меняю IP, ждём сервер…'
+                : chosen
+                ? `Сменить IP: ${chosen.label}`
+                : 'Сменить IP-адрес'
+            }
             onPress={rotate}
             busy={busy === 'rotate'}
             disabled={!!busy}
           />
           <View style={{flexDirection: 'row', gap: 8}}>
             <View style={{flex: 1}}>
-              <Btn kind="ghost" title="Перезагрузить" onPress={reboot} busy={busy === 'reboot'} disabled={!!busy} />
+              <Btn kind="ghost" title={isAdmin ? 'Перезагрузить' : 'Попросить перезагрузку'} onPress={reboot} busy={busy === 'reboot'} disabled={!!busy} />
             </View>
             <View style={{flex: 1}}>
               <Btn kind="ghost" arrow title="О сервере" onPress={showServer} busy={busy === 'server'} disabled={!!busy} />
             </View>
           </View>
+          {isAdmin ? null : (
+            <Btn kind="ghost" title="Попросить аварийный сервер" onPress={askEmergency} busy={busy === 'emergency'} disabled={!!busy} testID="ask-emergency" />
+          )}
         </Card>
       )}
 

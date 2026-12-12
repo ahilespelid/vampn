@@ -265,6 +265,78 @@ export type KeyIssue = {at: string; reason: 'created' | 'reissued' | 'resent' | 
 
 export type KeyStatsDetail = KeyStats & {days: KeyDay[]; client_ips: KeyClientIp[]; events: KeyEvent[]; issued: KeyIssue[]};
 
+/** Просьба пользователей по ячейке: сменить IP, аварийный сервер, перезагрузка (обычные пользователи сервер не трогают). */
+export type VoteAction = 'rotate' | 'emergency' | 'reboot';
+export type VoteStatus = 'open' | 'alerted' | 'approved' | 'rejected' | 'expired';
+export type Vote = {
+  id: number;
+  action: VoteAction;
+  title: string;
+  cell: number;
+  status: VoteStatus;
+  presses: number;
+  voters: number;
+  /** Активных на ячейке за сутки (база процента). */
+  active: number;
+  percent: number;
+  alert_percent: number;
+  window_minutes: number;
+  my_presses: number;
+  opened_at: string | null;
+  last_press_at: string | null;
+  alerted_at: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  job_id: number | null;
+  voters_list?: {email: string; key: string | null; presses: number; first_at: string | null; last_at: string | null}[];
+};
+/** Ответ на нажатие «сменить IP / перезагрузить / аварийный»: у суперадмина - вывод команды, у остальных ещё и голос. */
+export type ControlResult = {text: string; vote?: Vote};
+
+export type TestService = {id: string; title: string; hosts: string[]; url: string | null};
+export type TestVerdict = 'ok' | 'slow' | 'unstable' | 'down';
+export type VpnTestInput = {
+  key?: string | null;
+  platform: 'android' | 'ios';
+  app_version?: string | null;
+  device?: string | null;
+  tunnel_on: boolean;
+  target_kind: 'app' | 'service';
+  target: string;
+  target_label?: string | null;
+  started_at?: string | null;
+  duration_ms?: number | null;
+  ping_avg_ms?: number | null;
+  ping_min_ms?: number | null;
+  ping_max_ms?: number | null;
+  jitter_ms?: number | null;
+  loss_pct?: number | null;
+  down_kbps?: number | null;
+  up_kbps?: number | null;
+  verdict?: TestVerdict | null;
+  details?: Record<string, unknown> | null;
+  note?: string | null;
+};
+export type VpnTestResult = VpnTestInput & {id: number; cell: number | null; created_at: string; email?: string};
+
+export type JobStatus = 'preparing' | 'queued' | 'running' | 'done' | 'failed' | 'expired';
+export type Job = {
+  id: number;
+  sub: string;
+  arg: string;
+  cell: number | null;
+  status: JobStatus;
+  exit_code: number | null;
+  source: 'app' | 'admin' | 'vote' | 'system';
+  requested_by: string | null;
+  vote_id: number | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  output?: string | null;
+  error?: string | null;
+};
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -574,7 +646,7 @@ export class ApiClient {
 
   /** server: кабинет хостинга (1 основной, 2 запасной), только суперадмин; без него меняется IP на активном. */
   rotate(force: boolean, server?: 1 | 2) {
-    return this.request<{text: string}>('POST', '/v1/control/rotate', {
+    return this.request<ControlResult>('POST', '/v1/control/rotate', {
       body: server ? {force, server} : {force},
       timeoutMs: CONTROL_TIMEOUT_MS,
       command: `vampn rotate${force ? ' --force' : ''}${server ? ` ${server}` : ''}`,
@@ -591,7 +663,7 @@ export class ApiClient {
   }
 
   reboot(hard: boolean) {
-    return this.request<{text: string}>('POST', '/v1/control/reboot', {
+    return this.request<ControlResult>('POST', '/v1/control/reboot', {
       body: {hard},
       timeoutMs: CONTROL_TIMEOUT_MS,
       command: `vampn reboot${hard ? ' hard' : ''}`,
@@ -600,10 +672,61 @@ export class ApiClient {
 
   /** Состояние аварийного канала приложение запрашивает само при каждой загрузке экрана, поэтому в журнал идут только включение и выключение. */
   emergency(mode: 'on' | 'off' | 'status') {
-    return this.request<{text: string}>('POST', '/v1/control/emergency', {
+    return this.request<ControlResult>('POST', '/v1/control/emergency', {
       body: {mode},
       command: mode === 'status' ? undefined : `vampn emergency ${mode}`,
     });
+  }
+
+  // ---------- просьбы пользователей (голоса): обычный пользователь просит, суперадмин решает ----------
+  /** Живые просьбы на ячейках моих ключей. Старый сервер (без голосов) отвечает 404 - тогда список пуст. */
+  async votes() {
+    try {
+      return (await this.request<{votes: Vote[]}>('GET', '/v1/votes')).votes;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        return [];
+      }
+      throw e;
+    }
+  }
+
+  vote(action: VoteAction, key?: string) {
+    return this.request<Vote>('POST', '/v1/votes', {body: key ? {action, key} : {action}});
+  }
+
+  adminVotes(status: 'live' | VoteStatus | '' = 'live') {
+    return this.request<{votes: Vote[]}>('GET', `/v1/admin/votes${status ? `?status=${status}` : ''}`);
+  }
+
+  /** Решение суперадмина: выполнить (задание в журнал vampn jobs) или отклонить. */
+  decideVote(id: number, approve: boolean, opts: {force?: boolean; hard?: boolean; note?: string} = {}) {
+    return this.request<Vote>('POST', `/v1/admin/votes/${id}/${approve ? 'approve' : 'reject'}`, {body: opts});
+  }
+
+  adminJobs(limit = 50) {
+    return this.request<{jobs: Job[]}>('GET', `/v1/admin/jobs?limit=${limit}`);
+  }
+
+  adminJob(id: number) {
+    return this.request<Job>('GET', `/v1/admin/jobs/${id}`);
+  }
+
+  // ---------- «тестировать VPN» ----------
+  testServices() {
+    return this.request<{services: TestService[]}>('GET', '/v1/tests/services');
+  }
+
+  submitTest(input: VpnTestInput) {
+    return this.request<VpnTestResult>('POST', '/v1/tests', {body: input});
+  }
+
+  myTests() {
+    return this.request<{tests: VpnTestResult[]}>('GET', '/v1/tests');
+  }
+
+  adminTests(limit = 100) {
+    return this.request<{tests: VpnTestResult[]}>('GET', `/v1/admin/tests?limit=${limit}`);
   }
 
   stats(metric = 'users_online', hours = 24) {
