@@ -918,7 +918,10 @@ twa() { echo "$2 $3 $(tr -d '\n' <<<"${4:-}")" >> "$TWLOG"
   esac; }
 ssh() { local a="$*"; echo "ssh ${a: -60}" >> "$S/ssh.log"
   case $a in
-    *install.sh*) cat > "$S/payload.tar"; [[ ${INSTALL_FAIL:-} == 1 ]] && { echo "E: boom"; return 1; }
+    *install.sh*) cat > "$S/payload.tar"
+       if [[ -n ${INSTALL_REBOOT:-} ]]; then local c; c=$(( $(cat "$S/inst.n" 2>/dev/null || echo 0) + 1 )); echo "$c" > "$S/inst.n"
+         [[ $INSTALL_REBOOT == always || $c == 1 ]] && { echo "[install] работает старое ядро"; echo "VAMPN_REBOOT=1 6.12.121+deb13-cloud-amd64"; return 75; }; fi
+       [[ ${INSTALL_FAIL:-} == 1 ]] && { echo "E: boom"; return 1; }
        echo "[install] x"; echo VAMPN_PORT=41234; echo VAMPN_SERVER_PUBKEY=SRVPUB=; echo "VAMPN_MAILRELAY_PUB=ssh-ed25519 AAAARELAY"; [[ ${INSTALL_NOOK:-} == 1 ]] || echo VAMPN_INSTALL_OK=1 ;;
     *mailrelay.pub*) echo "ssh-ed25519 AAAAFIXED vampn-mailrelay" ;;
     *server.env*) printf 'SUBNET=10.77.12\nCLIENT_LIMIT=1000\nPORT=41234\n' ;;
@@ -1008,6 +1011,11 @@ INSTALL_NOOK=1; rm -f "$CELLS_DIR"/3.*; spawn_try main
 ok "install.sh без подтверждения VAMPN_INSTALL_OK - сбой" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]]'
 INSTALL_NOOK=0; OS_STUB="debian 11"; rm -f "$CELLS_DIR"/3.* "$S/payload.tar"; spawn_try main
 ok "spawn: на сервере Debian 11 - отказ с понятной причиной, установка не начата" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && grep -q "не Debian 12+ и не Ubuntu 22.04+ (debian 11)" "$SPAWN_DIR/job.log" && [[ ! -f $S/payload.tar ]]'
+unset OS_STUB; rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf "$S/inst.n"; : > "$S/ssh.log"; INSTALL_REBOOT=once SPAWN_REBOOT_WAIT=0; spawn_try main
+ok "spawn: install.sh попросил перезагрузку (к старому ядру нет заголовков) - сервер перезагружен, установка продолжена и доведена, неудачной попыткой это не считается" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done && $(cat $S/inst.n) == 2 ]] && grep -q "systemctl reboot" $S/ssh.log && grep -q "перезагрузка vampn_[0-9]*: новое ядро 6.12.121+deb13-cloud-amd64" "$SPAWN_DIR/job.log" && ! grep -q "install.sh, попытка" "$SPAWN_DIR/job.log"'
+rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf "$S/inst.n"; sed -i "/vampn-mailrelay-3/d" "$HOME_AK"; : > "$S/ssh.log"; INSTALL_REBOOT=always; spawn_try main
+ok "spawn: и после перезагрузки старое ядро - сбой с понятной причиной, вторую перезагрузку не делает" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed && $(grep -c "systemctl reboot" $S/ssh.log) == 1 ]] && grep -q "загрузчик не выбирает новое ядро" "$SPAWN_DIR/job.log"'
+unset INSTALL_REBOOT SPAWN_REBOOT_WAIT; rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf "$S/inst.n"; sed -i "/vampn-mailrelay-3/d" "$HOME_AK"
 OS_STUB="ubuntu 20.04"; rm -f "$CELLS_DIR"/3.* "$S/payload.tar"; spawn_try main
 ok "spawn: Ubuntu 20.04 слишком старая - отказ, установка не начата" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && [[ ! -f $S/payload.tar ]]'
 OS_STUB="centos 9"; rm -f "$CELLS_DIR"/3.* "$S/payload.tar"; spawn_try main
@@ -1418,10 +1426,35 @@ ROUTE_OUT="default via 192.0.2.1 dev x;rm -rf"; ok "install.sh: странное
 unset ROUTE_OUT
 
 # -- заголовки ядра и серия PPA
-hdr() { ( OS_ID=$1; apt-cache() { return "${APT_RC:-0}"; }; uname() { echo 6.8.0-1-generic; }; dpkg() { echo amd64; }; instfn hdr_pkg; hdr_pkg ); }
-ok "install.sh: заголовки - пакет под своё ядро, если он есть в репозитории" '[[ $(hdr ubuntu) == linux-headers-6.8.0-1-generic && $(hdr debian) == linux-headers-6.8.0-1-generic ]]'
-APT_RC=100; ok "install.sh: у ядра облачного образа пакета нет - Ubuntu берёт linux-headers-generic" '[[ $(hdr ubuntu) == linux-headers-generic ]]'
-ok "install.sh: то же на Debian - общий пакет linux-headers-ПЛАТФОРМА" '[[ $(hdr debian) == linux-headers-amd64 ]]'; unset APT_RC
+hdrp() { ( OS_ID=debian; apt-cache() { [[ " ${APT_HAVE:-} " == *" $2 "* ]]; }; uname() { echo "${UNAME_R:-6.12.121+deb13-cloud-amd64}"; }; instfn hdr_pkg; hdr_pkg ); }
+APT_HAVE="linux-headers-6.12.121+deb13-cloud-amd64"; ok "install.sh: заголовки под работающее ядро, если они есть в репозитории" '[[ $(hdrp) == linux-headers-6.12.121+deb13-cloud-amd64 ]]'
+APT_HAVE=""; UNAME_R=6.12.73+deb13-cloud-amd64
+ok "install.sh: к устаревшему ядру заголовков в репозитории нет - код 1, а не чужие общие заголовки (с ними модуль собирался не под то ядро)" '! hdrp >/dev/null'; unset APT_HAVE UNAME_R
+kl() { ( OS_ID=${2:-debian}; dpkg() { echo amd64; }; instfn kern_line; kern_line "$1" ); }
+ok "install.sh: линия ядра: Debian 13 облачное и обычное, Debian 12, Ubuntu generic и kvm" '[[ $(kl 6.12.73+deb13-cloud-amd64) == cloud-amd64 && $(kl 6.12.121+deb13-amd64) == amd64 && $(kl 6.1.0-28-cloud-amd64) == cloud-amd64 && $(kl 6.8.0-45-generic ubuntu) == generic && $(kl 5.15.0-1034-kvm ubuntu) == kvm ]]'
+ok "install.sh: линия ядра: непонятная версия - общая линия системы" '[[ $(kl 6.12-custom) == amd64 && $(kl 6.12-custom ubuntu) == generic ]]'
+kn() { ( dpkg-query() { echo "$KN_DEPS"; }; instfn kern_new; kern_new x ); }
+KN_DEPS='linux-image-6.12.121+deb13-cloud-amd64 (= 6.12.121-1)'; ok "install.sh: новое ядро - из зависимостей мета-пакета (Debian)" '[[ $(kn) == 6.12.121+deb13-cloud-amd64 ]]'
+KN_DEPS='linux-image-6.8.0-90-generic, linux-modules-extra-6.8.0-90-generic, linux-firmware'; ok "install.sh: новое ядро - из зависимостей мета-пакета (Ubuntu)" '[[ $(kn) == 6.8.0-90-generic ]]'; unset KN_DEPS
+# -- установка пакетов целиком (на заглушках apt, dpkg, dkms, modprobe)
+ipk() { : > "$T/ipk.log"; ( OS_ID=debian OS_CODENAME=trixie PAYLOAD=$T/ipk-pl AMN_KEY=$T/ipk-key AMN_LIST=$T/ipk-list; mkdir -p "$PAYLOAD"; echo gpg > "$PAYLOAD/amnezia.gpg"
+  uname() { echo "$IPK_K"; }; apt-get() { echo "apt-get $*" >> "$T/ipk.log"; }; apt-cache() { [[ " $IPK_HAVE " == *" $2 "* ]]; }
+  dpkg() { [[ $1 == -s ]] && return 1; echo amd64; }; dpkg-query() { echo "linux-image-6.12.121+deb13-cloud-amd64 (= 6.12.121-1)"; }
+  dkms() { echo "dkms $*" >> "$T/ipk.log"; [[ $1 == status && -z ${IPK_NOMOD:-} ]] && echo "amneziawg/1.0.0, 6.12.121+deb13-cloud-amd64, x86_64: installed"; return 0; }
+  modprobe() { echo "modprobe $*" >> "$T/ipk.log"; [[ -n ${IPK_MOD:-} ]]; }; install() { cp "${@: -2:1}" "${@: -1}"; }
+  say() { echo "[install] $*" >&2; }; die() { echo "install.sh: $*" >&2; exit 1; }   # однострочные - instfn их не вырезает
+  PKGS=(curl jq); instfn hdr_pkg kern_line kern_new ppa_series install_packages; install_packages ) > "$T/ipk.out" 2>&1; }
+IPK_K=6.12.73+deb13-cloud-amd64 IPK_HAVE="linux-image-cloud-amd64 linux-headers-cloud-amd64"; ipk; rc=$?
+ok "install.sh: старое ядро без заголовков - ставит ядро и заголовки той же линии (cloud), не общие" '[[ $rc == 75 ]] && grep -q "install -y -qq curl jq linux-image-cloud-amd64 linux-headers-cloud-amd64$" $T/ipk.log && ! grep -q "linux-headers-amd64" $T/ipk.log'
+ok "install.sh: модуль собран под новое ядро, просит перезагрузку строкой VAMPN_REBOOT=1 и кодом 75, старое ядро модуль не грузит" 'grep -q "dkms autoinstall -k 6.12.121+deb13-cloud-amd64" $T/ipk.log && grep -qx "VAMPN_REBOOT=1 6.12.121+deb13-cloud-amd64" $T/ipk.out && grep -q "Нужна перезагрузка сервера" $T/ipk.out && ! grep -q modprobe $T/ipk.log'
+ok "install.sh: источник PPA Amnezia и ключ - как раньше (signed-by, noble)" 'grep -qx "deb \[signed-by=$T/ipk-key\] https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu noble main" $T/ipk-list && [[ $(cat $T/ipk-key) == gpg ]]'
+IPK_NOMOD=1; ipk; rc=$?; unset IPK_NOMOD
+ok "install.sh: модуль под новое ядро не собрался - отказ с причиной, перезагрузку не просит" '[[ $rc == 1 ]] && grep -q "не собрался под ядро 6.12.121+deb13-cloud-amd64" $T/ipk.out && ! grep -q VAMPN_REBOOT $T/ipk.out'
+IPK_HAVE=""; ipk; rc=$?
+ok "install.sh: старое ядро, а мета-пакетов его линии нет - отказ с подсказкой, apt ничего не ставил" '[[ $rc == 1 ]] && grep -q "поставьте свежее ядро с заголовками вручную" $T/ipk.out && ! grep -q "install -y" $T/ipk.log'
+IPK_K=6.12.121+deb13-cloud-amd64 IPK_HAVE="linux-headers-6.12.121+deb13-cloud-amd64" IPK_MOD=1; ipk; rc=$?
+ok "install.sh: свежее ядро - заголовки ровно под него, модуль грузится, перезагрузка не нужна" '[[ $rc == 0 ]] && grep -q "install -y -qq curl jq linux-headers-6.12.121+deb13-cloud-amd64$" $T/ipk.log && grep -q "modprobe amneziawg" $T/ipk.log && ! grep -q VAMPN_REBOOT $T/ipk.out'
+unset IPK_K IPK_HAVE IPK_MOD
 ppa() { ( OS_ID=$1 OS_CODENAME=$2; curl() { return "${PPA_RC:-0}"; }; instfn ppa_series; ppa_series ); }
 ok "install.sh: PPA Amnezia: Ubuntu 24.04 - noble" '[[ $(ppa ubuntu noble) == noble ]]'
 ok "install.sh: PPA Amnezia: Ubuntu 22.04 - своя серия jammy, если она есть в PPA" '[[ $(ppa ubuntu jammy) == jammy ]]'

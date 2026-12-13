@@ -299,11 +299,20 @@ EOF
 
 # ---------- то, что делается только на живом сервере ----------
 PKGS=(curl jq nftables python3 ca-certificates gnupg git make gcc build-essential dkms perl openssh-server unattended-upgrades systemd-timesyncd traceroute qrencode)
-hdr_pkg() { # заголовки ядра: пакет под работающее ядро; в репозитории его нет (облачное ядро) - общий пакет
+AMN_KEY=${VAMPN_AMN_KEY:-/usr/share/keyrings/amnezia.gpg} AMN_LIST=${VAMPN_AMN_LIST:-/etc/apt/sources.list.d/amnezia.list}   # другие пути - только в тестах
+hdr_pkg() { # заголовки под работающее ядро, если они ещё есть в репозитории; у давно не перезагружавшегося сервера их там уже нет - код 1
   local k; k=linux-headers-$(uname -r)
-  if apt-cache show "$k" >/dev/null 2>&1; then echo "$k"
-  elif [[ $OS_ID == ubuntu ]]; then echo linux-headers-generic
-  else echo "linux-headers-$(dpkg --print-architecture)"; fi
+  apt-cache show "$k" >/dev/null 2>&1 || return 1
+  echo "$k"
+}
+kern_line() { # ВЕРСИЯ_ЯДРА -> линия ядра для мета-пакетов linux-image-ЛИНИЯ и linux-headers-ЛИНИЯ (cloud-amd64, amd64, generic, kvm...)
+  if [[ $1 =~ \+deb[0-9]+-([a-z0-9-]+)$ || $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-([a-z0-9-]+)$ ]]; then echo "${BASH_REMATCH[1]}"
+  elif [[ $OS_ID == ubuntu ]]; then echo generic
+  else dpkg --print-architecture; fi
+}
+kern_new() { # ЛИНИЯ -> версия ядра, которое ставит мета-пакет linux-image-ЛИНИЯ (по его зависимостям)
+  local d; d=$(dpkg-query -W -f='${Depends}' "linux-image-$1" 2>/dev/null | grep -oE 'linux-image-[0-9][^ ,]*' | head -n1)
+  echo "${d#linux-image-}"
 }
 ppa_series() { # серия PPA Amnezia: у Ubuntu своя, если она в PPA есть; иначе noble (так же работает и на Debian)
   if [[ $OS_ID == ubuntu && -n $OS_CODENAME && $OS_CODENAME != noble ]] \
@@ -311,26 +320,48 @@ ppa_series() { # серия PPA Amnezia: у Ubuntu своя, если она в 
 }
 install_packages() {
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1   # Ubuntu: needrestart не должен спрашивать и перезапускать службы
-  local -a want=("${PKGS[@]}")
+  local -a want=("${PKGS[@]}") kern=()
+  local k line="" hdr newk
+  k=$(uname -r)
   # повторный запуск (усыновление сервера, поднятого vampn init): всё уже стоит и модуль грузится - сеть к apt не трогаем
-  if dpkg -s "${want[@]}" "linux-headers-$(uname -r)" amneziawg-dkms >/dev/null 2>&1 && { modprobe amneziawg 2>/dev/null || false; }; then say "пакеты уже стоят"; return 0; fi
+  if dpkg -s "${want[@]}" "linux-headers-$k" amneziawg-dkms >/dev/null 2>&1 && { modprobe amneziawg 2>/dev/null || false; }; then say "пакеты уже стоят"; return 0; fi
   say "пакеты"
   # у новых серверов Timeweb сеть бывает с потерями: apt сам повторяет загрузки
   local -a APT=(apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
   "${APT[@]}" update -qq
-  "${APT[@]}" install -y -qq "${want[@]}" "$(hdr_pkg)" >/dev/null
-  if [[ -f $PAYLOAD/amnezia.gpg ]]; then install -m 644 "$PAYLOAD/amnezia.gpg" /usr/share/keyrings/amnezia.gpg
-  elif [[ ! -s /usr/share/keyrings/amnezia.gpg ]]; then
+  if hdr=$(hdr_pkg); then kern=("$hdr")
+  else
+    # заголовков к работающему ядру в репозитории уже нет: сервер давно не перезагружали, ядро устарело. Ставим текущее ядро той же
+    # линии вместе с заголовками: модуль соберётся под него, а заработает после перезагрузки (её делает spawn; вручную - reboot и снова установка)
+    line=$(kern_line "$k")
+    apt-cache show "linux-image-$line" >/dev/null 2>&1 && apt-cache show "linux-headers-$line" >/dev/null 2>&1 \
+      || die "к ядру $k в репозитории нет заголовков, и нет пакетов linux-image-$line и linux-headers-$line: поставьте свежее ядро с заголовками вручную и перезагрузите сервер"
+    say "к работающему ядру $k заголовков в репозитории уже нет: ставлю текущее ядро линии $line с заголовками"
+    kern=("linux-image-$line" "linux-headers-$line")
+  fi
+  "${APT[@]}" install -y -qq "${want[@]}" "${kern[@]}" >/dev/null
+  if [[ -f $PAYLOAD/amnezia.gpg ]]; then install -m 644 "$PAYLOAD/amnezia.gpg" "$AMN_KEY"
+  elif [[ ! -s $AMN_KEY ]]; then
     # на чистом сервере ключа ещё нет (его кладёт spawn): пробуем взять с сервера ключей Ubuntu
     local g; g=$(mktemp -d); chmod 700 "$g"
     GNUPGHOME=$g gpg -q --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys 75C9DD72C799870E310542E24166F2C257290828 >/dev/null 2>&1 \
-      && GNUPGHOME=$g gpg -q --batch --export 75C9DD72C799870E310542E24166F2C257290828 > /usr/share/keyrings/amnezia.gpg 2>/dev/null || true
+      && GNUPGHOME=$g gpg -q --batch --export 75C9DD72C799870E310542E24166F2C257290828 > "$AMN_KEY" 2>/dev/null || true
     rm -rf "$g"
-    [[ -s /usr/share/keyrings/amnezia.gpg ]] || die "нет ключа PPA Amnezia: положите amnezia.gpg в /usr/share/keyrings или в --payload"
+    [[ -s $AMN_KEY ]] || die "нет ключа PPA Amnezia: положите amnezia.gpg в /usr/share/keyrings или в --payload"
   fi
-  echo 'deb [signed-by=/usr/share/keyrings/amnezia.gpg] https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu '"$(ppa_series)"' main' > /etc/apt/sources.list.d/amnezia.list
+  echo "deb [signed-by=$AMN_KEY] https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu $(ppa_series) main" > "$AMN_LIST"
   "${APT[@]}" update -qq
   "${APT[@]}" install -y -qq amneziawg-dkms >/dev/null
+  if [[ -n $line ]]; then   # поставлено новое ядро: модуль - под него, грузить его будет новое ядро после перезагрузки
+    newk=$(kern_new "$line")
+    [[ -n $newk && $newk != "$k" ]] || die "к ядру $k нет заголовков, а новое ядро линии $line не определилось (dpkg-query linux-image-$line)"
+    dkms autoinstall -k "$newk" >/dev/null 2>&1 || true
+    dkms status -k "$newk" 2>/dev/null | grep -q 'amneziawg.*installed' \
+      || die "модуль amneziawg не собрался под ядро $newk (dkms status: $(dkms status 2>&1 | head -2 | tr '\n' ' '))"
+    say "работает старое ядро $k (заголовков к нему в репозитории уже нет); поставлено ядро $newk, модуль amneziawg собран под него. Нужна перезагрузка сервера, потом установка продолжится; вручную: reboot и та же команда ещё раз"
+    echo "VAMPN_REBOOT=1 $newk"
+    exit 75
+  fi
   modprobe amneziawg 2>/dev/null || dkms autoinstall >/dev/null 2>&1 || true
   modprobe amneziawg || die "модуль amneziawg не загрузился (dkms status: $(dkms status 2>&1 | head -2 | tr '\n' ' '))"
 }
