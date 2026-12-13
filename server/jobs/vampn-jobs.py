@@ -57,7 +57,7 @@ def valid_name(name):
 # ---------- белый список: копия build_argv из server/api/vampn_api/commands.py (тот же в app/Support/VampnArgs.php) ----------
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MAX_OUTPUT = 20000
-ROTATE_ARGS = ("", "--force", "1", "2", "--force 1", "--force 2")
+ROTATE_ARGS = ("", "--force")
 ACCT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")   # имя кабинета хостинга (как в vampn account)
 CELL_MIN, CELL_MAX = 2, 30                    # ячейку 1 удалить нельзя; верхняя граница совпадает со строками sudoers
 SWAP_MIN = 1                                  # заменить сервер можно и у ячейки 1 (удалить её нельзя)
@@ -104,15 +104,10 @@ def build_argv(sub: str, arg: str = "") -> list:
             raise Refused("плохое имя пользователя")
         return [sub, arg]
     if sub == "rotate":
-        # смена IP: на активном кабинете (без номера) или на выбранном: 1 основной, 2 запасной
+        # смена IP сервера ячейки 1 (--force - без резерва и пауз по лимиту)
         if arg not in ROTATE_ARGS:
             raise Refused("недопустимый параметр")
         return [sub] + arg.split()
-    if sub == "use":
-        # перевести туннель на кабинет 1 (основной) или 2 (запасной), IP не меняется
-        if arg not in ("1", "2"):
-            raise Refused("недопустимый параметр")
-        return [sub, arg]
     if sub == "reboot":
         if arg not in ("", "hard"):
             raise Refused("недопустимый параметр")

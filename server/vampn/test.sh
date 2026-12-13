@@ -30,11 +30,11 @@ tg() { echo "tg $*" >> "$CALLS"; }
 mailpy() { echo "mailpy $*" >> "$CALLS"; cat > /dev/null; }
 tw_init() { :; }
 TIMEWEB_SERVER_ID=1
-# два сервера Timeweb: TARGETS="1 2" включает запасной; файлы ips/cands/next получают суффикс _2 (это $TSUF)
-tw_targets() { echo "${TARGETS:-1}"; }
-tw_use() { TARGET=${1:-1}; TSUF=""; [[ $TARGET == 2 ]] && TSUF=_2; TIMEWEB_SERVER_ID=$TARGET; return 0; }
-reset() { : > "$CALLS"; rm -rf "$STATE" "$T/twn"; rm -f "$T"/ips "$T"/ips_2 "$T"/cands "$T"/cands_2 "$T"/next "$T"/next_2; mkdir -p "$STATE/mirror"; touch "$STATE/mirror/server.env"
-  FAKE_NOW=1000000; TW_NOW=on; TW_NOW2=on; TW_LATE=on; TARGETS=1; TARGET=1; TSUF=""; LIMIT_JSON=""; IPS_BROKEN=""; unset PHS; echo 9.9.9.9 > "$T/ep"; }
+# у ячейки один сервер Timeweb; NO_TW=1 - ячейка без Timeweb (резервная на чужом сервере)
+tw_use() { TARGET=1; TSUF=""; TIMEWEB_SERVER_ID=1; [[ -z ${NO_TW:-} ]]; }
+tw_has() { [[ -z ${NO_TW:-} ]]; }
+reset() { : > "$CALLS"; rm -rf "$STATE" "$T/twn"; rm -f "$T"/ips "$T"/cands "$T"/next; mkdir -p "$STATE/mirror"; touch "$STATE/mirror/server.env"
+  FAKE_NOW=1000000; TW_NOW=on; TW_LATE=on; TARGET=1; TSUF=""; LIMIT_JSON=""; IPS_BROKEN=""; NO_TW=""; echo 9.9.9.9 > "$T/ep"; }
 log() { echo "LOG $*" >> "$CALLS"; }
 do_reboot() { echo "reboot ${1:-soft}" >> "$CALLS"; return 0; }
 all_ipv4() { cat "$T/ips$TSUF" 2>/dev/null; }
@@ -45,12 +45,10 @@ tun_endpoint() { cat "$T/ep" 2>/dev/null || echo 1.1.1.1; }
 mail_from_mirror() { echo "keys-mail $1" >> "$CALLS"; return "${MAIL_RC:-0}"; }
 pull_mirror() { :; }
 push_users() { :; }
-em_active() { return 1; }
 inet_ok() { return 0; }
 TW_LATE=on
-tw_status() { local n v=${TW_NOW:-on}; [[ ${TARGET:-1} == 2 ]] && v=${TW_NOW2:-on}
+tw_status() { local n v=${TW_NOW:-on}
   n=$(cat "$T/twn" 2>/dev/null || echo 0); echo $((n+1)) > "$T/twn"; if (( n >= 1 )) && [[ $TW_LATE != on ]]; then echo "$TW_LATE"; else echo "$v"; fi; }
-emergency_on() { echo emergency-on >> "$CALLS"; }
 # Timeweb: POST отдаёт адреса по очереди, DELETE пишет в журнал
 NEXT=0
 ips_json() { # список IP, как отдаёт Timeweb (первый - основной); IPS_BROKEN=1 - API отдаёт ошибку без списка
@@ -71,14 +69,12 @@ routed_list() { printf '%s\n' "$@" > "$T/routed"; }
 ip_routed() { grep -qx "$1" "$T/routed"; }
 HS=0   # когда появится "новое рукопожатие" (0 = никогда)
 wait_new_handshake() { echo "wait-hs since=$1 secs=$2" >> "$CALLS"; (( HS )); }
-# проверка нового адреса неактивного сервера на временном интерфейсе: по умолчанию отвечает как HS, PHS задаёт отдельно
-probe_handshake() { echo "probe $1 $2" >> "$CALLS"; (( ${PHS:-$HS} )); }
 notify() { echo "NOTIFY $1" >> "$CALLS"; }
 eval "$(declare -f announce_ip | sed '1s/^announce_ip/real_announce_ip/')"
 announce_ip() { echo "announce $1 $2" >> "$CALLS"; return "${ANN_RC:-0}"; }
 remote() { echo "remote $1" >> "$CALLS"; return "${REMOTE_RC:-0}"; }
 # раскатка скрипта: настоящая функция сохраняется как real_deploy_scripts (её проверяет раздел 8),
-# а check() в остальных тестах не ходит ни на аварийный сервер, ни на сервер
+# а check() в остальных тестах на сервер не ходит
 eval "$(declare -f deploy_scripts | sed '1s/^deploy_scripts/real_deploy_scripts/')"
 deploy_scripts() { :; }
 
@@ -93,9 +89,9 @@ ok "ключи разосланы ровно один раз и с новым а
 ok "ключи после ожидания нового рукопожатия" "[[ \$(grep -n 'wait-hs' $CALLS | cut -d: -f1) -lt \$(grep -n 'keys-mail' $CALLS | cut -d: -f1) ]]"
 ok "метка ожидания = момент переключения, ждёт 150 с" "grep -q 'wait-hs since=1000000 secs=150' $CALLS && [[ \$(grep -c wait-hs $CALLS) == 1 ]]"
 ok "смена записана тремя полями" "grep -q '^1000000 9.9.9.9 A1\$' $STATE/rotations"
-ok "активный сервер = 1, список пользователей и копию обновим заново" "[[ \$(get active_target) == 1 && \$(get users_pushed) == none && \$(get last_mirror) == 0 ]]"
+ok "список пользователей и копию данных обновим заново" "[[ \$(get users_pushed) == none && \$(get last_mirror) == 0 ]]"
 ok "отложенной рассылки не осталось" "[[ ! -e $STATE/keys_pending ]]"
-ok "сообщение об успехе" "grep -q 'NOTIFY туннель поднялся через основной сервер: IP 9.9.9.9 → A1' $CALLS"
+ok "сообщение об успехе" "grep -q 'NOTIFY ячейка 1: туннель поднялся, IP 9.9.9.9 → A1' $CALLS"
 ok "создание записано в счётчик суток" "[[ \$(ip_used_24h) == 1 ]]"
 
 echo "== 2. попытка: новый адрес не проходит (трасса обрывается) - убираем, попытка потрачена"
@@ -105,7 +101,7 @@ ok "attempt вернул 1 (попытка потрачена)" "[[ $rc == 1 ]]"
 ok "сделан ровно один IP, он убран, старый цел" "[[ \$(grep -c POST-ip $CALLS) == 1 ]] && grep -q 'DELETE-ip B1' $CALLS && ! grep -q 'DELETE-ip 9.9.9.9' $CALLS && [[ \$(cat $T/ips | tr '\n' ' ') == '9.9.9.9 ' ]]"
 ok "ключи не рассылались, перезагрузки VPS не было, туннель не трогали" "! grep -q keys-mail $CALLS && ! grep -q reboot $CALLS && ! grep -q '^endpoint' $CALLS"
 ok "в rotations ничего не записано" "[[ ! -s $STATE/rotations ]]"
-ok "одно сообщение о неудаче" "[[ \$(grep -c 'NOTIFY попытка 1 из 20' $CALLS) == 1 ]]"
+ok "одно сообщение о неудаче" "[[ \$(grep -c 'NOTIFY ячейка 1, попытка 1 из 20' $CALLS) == 1 ]]"
 
 echo "== 3. адрес проходит, но туннель не поднялся"
 reset; printf '9.9.9.9\n' > "$T/ips"; printf 'C1\n' > "$T/cands"; HS=0; routed_list C1
@@ -115,6 +111,15 @@ ok "ключи НЕ разосланы, рассылка отложена на C
 ok "жёсткая перезагрузка" "grep -q 'reboot hard' $CALLS"
 ok "неудача помечена fail и в суточный лимит удачных смен не идёт" "grep -q '9.9.9.9 C1 fail' $STATE/rotations && [[ \$(awk 'NF==3' $STATE/rotations | wc -l) == 0 ]]"
 ok "один проход ожидания (сервер on)" "[[ \$(grep -c wait-hs $CALLS) == 1 ]]"
+ok "адрес серверу был сообщён: метки «слепой» смены нет, дальше можно пробовать" "[[ ! -e $STATE/rot_blind ]] && grep -q 'NOTIFY ячейка 1, попытка 1 из 20: IP 9.9.9.9 → C1' $CALLS"
+echo "== 3а. сообщить серверу адрес не вышло и туннель не поднялся: больше IP за эту аварию не меняем"
+reset; printf '9.9.9.9\n' > "$T/ips"; printf 'C1\nC2\n' > "$T/cands"; HS=0; routed_list C1 C2; ANN_RC=1
+attempt >/dev/null 2>&1; rc=$?
+ok "attempt вернул 1, метка rot_blind поставлена" "[[ $rc == 1 && -e $STATE/rot_blind ]]"
+ok "сообщение: IP больше не меняю, нужна консоль или cellswap, через 15 мин люди переедут" "grep -q 'NOTIFY ячейка 1: IP 9.9.9.9 → C1.*Больше IP за эту аварию не меняю.*vampn cellswap 1 --yes.*Через 15 мин' $CALLS"
+: > "$CALLS"; FAKE_NOW=$((FAKE_NOW+600)); zebra >/dev/null 2>&1; rc=$?
+ok "следующий шаг сторожа: новых IP не создаёт" "[[ $rc == 1 ]] && ! grep -q 'POST-' $CALLS"
+ANN_RC=0
 echo "== 3б. сервер в Timeweb ещё грузится: ожидание продлевается один раз"
 reset; printf '9.9.9.9\n' > "$T/ips"; printf 'C2\n' > "$T/cands"; HS=0; routed_list C2; TW_LATE=rebooting
 attempt 1 >/dev/null 2>&1
@@ -123,7 +128,7 @@ echo "== 3в. сервер не on: попытка не начинается (н
 reset; printf '9.9.9.9\n' > "$T/ips"; printf 'D1\n' > "$T/cands"; HS=1; routed_list D1; TW_NOW=rebooting
 attempt 1 >/dev/null 2>&1; rc=$?
 ok "attempt вернул 2, IP не создавался" "[[ $rc == 2 ]] && ! grep -q POST-ip $CALLS"
-attempt 1 --force >/dev/null 2>&1; rc=$?
+attempt --force >/dev/null 2>&1; rc=$?
 ok "и ручная --force тоже ждёт статуса on" "[[ $rc == 2 ]] && ! grep -q POST-ip $CALLS"
 reset; printf '9.9.9.9\n' > "$T/ips"; printf 'D1\n' > "$T/cands"; TW_NOW=off
 attempt 1 >/dev/null 2>&1; rc=$?
@@ -179,98 +184,40 @@ ok "повторный вызов тих и не ходит в API" "! grep -q '
 ok "ручная --force резерв использует" "[[ $rc == 0 ]] && grep -q 'POST-ip R1' $CALLS"
 ok "создание записано в счётчик" "[[ \$(ip_used_24h) == 10 ]]"
 
-echo "== Z1. зебра: попытки идут по очереди на двух серверах, ритм 3 мин, потом 5 мин"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"
-printf 'X1\nX2\nX3\nX4\n' > "$T/cands"; printf 'Y1\nY2\nY3\n' > "$T/cands_2"; HS=0; routed_list none
-put active_target 1
+echo "== R1. смены IP одной ячейки: ритм 3 мин, потом 5 мин"
+reset; printf '9.9.9.9\n' > "$T/ips"; printf 'X1\nX2\nX3\nX4\n' > "$T/cands"; HS=0; routed_list none
 zebra >/dev/null 2>&1; rc=$?
-ok "минута 0: попытка на основном (X1), вернула 1" "[[ $rc == 1 ]] && grep -q 'POST-ip X1' $CALLS && [[ \$(get att_total) == 1 && \$(get att_next) == 2 ]]"
+ok "минута 0: попытка (X1), вернула 1" "[[ $rc == 1 ]] && grep -q 'POST-ip X1' $CALLS && [[ \$(get att_total) == 1 ]]"
 : > "$CALLS"; FAKE_NOW=$((FAKE_NOW+60)); zebra >/dev/null 2>&1
 ok "минута 1: ещё рано (интервал 3 минуты), ничего не делает" "! grep -q 'POST-' $CALLS"
 : > "$CALLS"; FAKE_NOW=$((1000000+180)); zebra >/dev/null 2>&1
-ok "минута 3: попытка на запасном (Y1)" "grep -q 'POST-ip Y1' $CALLS && ! grep -q 'POST-ip X' $CALLS && [[ \$(get att_total) == 2 && \$(get att_next) == 1 ]]"
+ok "минута 3: вторая попытка (X2)" "grep -q 'POST-ip X2' $CALLS && [[ \$(get att_total) == 2 ]]"
 : > "$CALLS"; FAKE_NOW=$((1000000+360)); zebra >/dev/null 2>&1
-ok "минута 6: снова основной (X2)" "grep -q 'POST-ip X2' $CALLS && [[ \$(get att_total) == 3 ]]"
+ok "минута 6: третья (X3)" "grep -q 'POST-ip X3' $CALLS && [[ \$(get att_total) == 3 ]]"
 : > "$CALLS"; FAKE_NOW=$((1000000+360+180)); zebra >/dev/null 2>&1
 ok "после 3 попыток интервал 5 минут: через 3 мин нового запроса нет" "! grep -q 'POST-' $CALLS"
 : > "$CALLS"; FAKE_NOW=$((1000000+360+300)); zebra >/dev/null 2>&1
-ok "через 5 мин - попытка на запасном (Y2)" "grep -q 'POST-ip Y2' $CALLS && [[ \$(get att_total) == 4 ]]"
-ok "потрачено: 2 IP на основном и 2 на запасном" "[[ \$(ip_used_24h) == 2 ]] && TSUF=_2 && [[ \$(ip_used_24h) == 2 ]]; TSUF=''"
+ok "через 5 мин - четвёртая (X4)" "grep -q 'POST-ip X4' $CALLS && [[ \$(get att_total) == 4 ]]"
 
-echo "== Z2. зебра: удачная попытка на запасном - он становится активным"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"
-printf 'X1\n' > "$T/cands"; printf 'Y1\n' > "$T/cands_2"; HS=1; routed_list Y1; put active_target 1; put att_next 2; put att_total 1
-zebra >/dev/null 2>&1; rc=$?
-ok "zebra вернула 0" "[[ $rc == 0 ]]"
-ok "создан Y1 на запасном, на основном ничего не создавалось" "grep -q 'POST-ip Y1' $CALLS && ! grep -q 'POST-ip X' $CALLS"
-ok "активный сервер = 2, пользователи и копия данных обновятся" "[[ \$(get active_target) == 2 && \$(get users_pushed) == none ]]"
-ok "ключи с адресом Y1, туннель на Y1" "grep -q 'keys-mail Y1' $CALLS && [[ \$(cat $T/ep) == Y1 ]]"
-ok "сначала проверка на временном интерфейсе (150 с), только потом перенос рабочего туннеля" "grep -q 'probe Y1 150' $CALLS && [[ \$(grep -n '^probe' $CALLS | cut -d: -f1 | head -1) -lt \$(grep -n '^endpoint' $CALLS | cut -d: -f1 | head -1) ]]"
-ok "счётчики попыток сброшены" "[[ ! -e $STATE/att_total && ! -e $STATE/att_next && ! -e $STATE/last_attempt ]]"
-ok "сообщение называет запасной сервер" "grep -q 'NOTIFY туннель поднялся через запасной сервер: IP 8.8.8.8 → Y1' $CALLS"
-
-echo "== Z3. зебра: неудача на запасном не оставляет туннель на его адресе"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"
-printf 'X1\n' > "$T/cands"; printf 'Y1\n' > "$T/cands_2"; HS=0; routed_list Y1; put active_target 1; put att_next 2
-zebra >/dev/null 2>&1; rc=$?
-ok "zebra вернула 1, попытка потрачена" "[[ $rc == 1 && \$(get att_total) == 1 ]]"
-ok "активным остался основной" "[[ \$(get active_target 1) == 1 ]]"
-ok "рабочий туннель вообще не трогали (ни переноса адреса, ни ожидания рукопожатия)" "! grep -q '^endpoint' $CALLS && ! grep -q 'wait-hs' $CALLS && [[ \$(cat $T/ep) == 9.9.9.9 ]]"
-ok "отложенной рассылки нет, флага аварии нет" "[[ ! -e $STATE/keys_pending && ! -e $STATE/rotated_in_outage ]]"
-ok "следующая попытка снова на основном" "[[ \$(get att_next) == 1 ]]"
-ok "сообщение: сервер не ответил на проверке, рабочий туннель не трогал" "grep -q 'NOTIFY попытка 1 из 20 (запасной сервер).*Рабочий туннель не трогал' $CALLS"
-
-echo "== Z3б. зебра: проверка прошла, а перенос рабочего туннеля нет - туннель возвращается"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"
-printf 'X1\n' > "$T/cands"; printf 'Y1\n' > "$T/cands_2"; HS=0; PHS=1; routed_list Y1; put active_target 1; put att_next 2
-zebra >/dev/null 2>&1; rc=$?
-ok "zebra вернула 1, активным остался основной" "[[ $rc == 1 && \$(get active_target 1) == 1 ]]"
-ok "туннель вернули на основной сервер, рассылки нет" "[[ \$(cat $T/ep) == 9.9.9.9 ]] && grep -q 'endpoint Y1' $CALLS && ! grep -q keys-mail $CALLS && [[ ! -e $STATE/keys_pending ]]"
-
-echo "== Z3в. зебра: сервер ещё грузится - проверка ждёт второй раз 120 с"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"
-printf 'X1\n' > "$T/cands"; printf 'Y1\n' > "$T/cands_2"; HS=0; routed_list Y1; put active_target 1; put att_next 2; TW_LATE=rebooting
-zebra >/dev/null 2>&1
-ok "две проверки: 150 и 120 с, рабочий туннель цел" "[[ \$(grep -c '^probe' $CALLS) == 2 ]] && grep -q 'probe Y1 120' $CALLS && ! grep -q '^endpoint' $CALLS"
-
-echo "== Z3г. активный сервер ведёт себя как раньше (без проверки на временном интерфейсе)"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf 'X1\n' > "$T/cands"; HS=0; routed_list X1; put active_target 1; put att_next 1
-zebra >/dev/null 2>&1
-ok "рабочий туннель переносится сразу, проверки нет, флаг аварии стоит" "grep -q 'endpoint X1' $CALLS && ! grep -q '^probe' $CALLS && [[ -e $STATE/rotated_in_outage ]]"
-
-echo "== Z4. зебра: у выбранного сервера лимит - в ту же минуту идём на другой, попытка не тратится зря"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"
-printf 'X1\n' > "$T/cands"; printf 'Y1\n' > "$T/cands_2"; HS=0; routed_list none; put active_target 1; put att_next 1
-put rot_blocked_until $((FAKE_NOW+7200))
-zebra >/dev/null 2>&1; rc=$?
-ok "основной пропущен без запросов, попытка ушла на запасной" "! grep -q 'POST-ip X' $CALLS && grep -q 'POST-ip Y1' $CALLS && [[ \$(get att_total) == 1 ]]"
-ok "лимит основного не мешает счёту запасного (счётчики раздельные)" "[[ \$(ip_used_24h) == 0 ]] && TSUF=_2 && [[ \$(ip_used_24h) == 1 ]]; TSUF=''"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"; put rot_blocked_until $((FAKE_NOW+7200)); put rot_blocked_until_2 $((FAKE_NOW+7200))
-zebra >/dev/null 2>&1; rc=$?
-ok "лимит на обоих: ни запросов, ни потраченных попыток, ни сообщений" "[[ $rc == 1 ]] && ! grep -q 'POST-' $CALLS && [[ ! -e $STATE/att_total ]] && ! grep -q NOTIFY $CALLS"
-
-echo "== Z5. зебра: потолок 20 попыток"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf 'X1\n' > "$T/cands"; HS=1; routed_list X1; put att_total 20
+echo "== R2. потолок 20 попыток и суточный предел удачных смен"
+reset; printf '9.9.9.9\n' > "$T/ips"; printf 'X1\n' > "$T/cands"; HS=1; routed_list X1; put att_total 20
 zebra >/dev/null 2>&1; rc=$?
 ok "после 20 попыток автоматика стоит: запросов нет, одно сообщение" "[[ $rc == 1 ]] && ! grep -q 'POST-' $CALLS && [[ \$(grep -c 'исчерпано 20 попыток' $CALLS) == 1 ]]"
 : > "$CALLS"; FAKE_NOW=$((FAKE_NOW+600)); zebra >/dev/null 2>&1
 ok "повторно сообщение не шлётся" "! grep -q NOTIFY $CALLS"
-
-echo "== Z6. зебра: без второго сервера работает как с одним"
-reset; printf '9.9.9.9\n' > "$T/ips"; printf 'X1\nX2\n' > "$T/cands"; HS=0; routed_list none
-zebra >/dev/null 2>&1; FAKE_NOW=$((FAKE_NOW+180)); zebra >/dev/null 2>&1
-ok "обе попытки на основном" "grep -q 'POST-ip X1' $CALLS && grep -q 'POST-ip X2' $CALLS && [[ \$(get att_total) == 2 ]]"
-
-echo "== Z7. зебра: суточный предел удачных смен"
 reset; printf '9.9.9.9\n' > "$T/ips"; printf 'X1\n' > "$T/cands"; HS=1; routed_list X1
 printf '%s a b\n%s a b\n%s a b\n%s a b\n' 999000 999100 999200 999300 > "$STATE/rotations"
 zebra >/dev/null 2>&1; rc=$?
 ok "4 удачные смены за сутки: попыток нет, одно сообщение" "[[ $rc == 1 ]] && ! grep -q 'POST-' $CALLS && [[ \$(grep -c 'удачных смен IP за сутки' $CALLS) == 1 ]]"
 
-echo "== Z8. ручное управление: use и rotate N"
-reset; TARGETS="1 2"; printf '9.9.9.9\n' > "$T/ips"; printf '8.8.8.8\n' > "$T/ips_2"; printf 'X1\n' > "$T/cands"; printf 'Y1\n' > "$T/cands_2"; HS=1; routed_list Y1
-rotate 2 >/dev/null 2>&1; rc=$?
-ok "rotate 2 меняет IP запасного, а не основного" "[[ $rc == 0 ]] && grep -q 'POST-ip Y1' $CALLS && ! grep -q 'POST-ip X' $CALLS"
+echo "== R3. ручная смена: rotate, rotate 2 и ячейка без Timeweb"
+reset; printf '9.9.9.9\n' > "$T/ips"; printf 'X1\n' > "$T/cands"; HS=1; routed_list X1
+rotate >/dev/null 2>&1; rc=$?
+ok "rotate меняет IP ячейки" "[[ $rc == 0 ]] && grep -q 'POST-ip X1' $CALLS"
+o=$( (rotate 2) 2>&1 ); rc=$?
+ok "rotate 2: запасного сервера больше нет - отказ с объяснением" "[[ $rc != 0 && \$o == *'запасного сервера больше нет'* ]]"
+o=$( (NO_TW=1; rotate) 2>&1 ); rc=$?
+ok "у резервной ячейки (без Timeweb) смены IP нет" "[[ $rc != 0 && \$o == *'нет сервера в Timeweb'* ]]"
 
 echo "== 4. отложенная рассылка в check() после настоящей связи"
 reset; echo C1 > "$T/ep"; put keys_pending C1; put fails 3
@@ -311,24 +258,56 @@ printf 'Q1\n' > "$T/cands"; rm -f "$T/next"; routed_list Q1; HS=1
 FAKE_NOW=$((FAKE_NOW+60)); check >/dev/null 2>&1
 ok "5-я минута: пошла смена IP" "grep -q 'POST-ip Q1' $CALLS"
 
-echo "== 6б. аварийный канал включается сам на 3-й минуте без связи"
-reset; printf 'P1\n' > "$T/ips"; echo P1 > "$T/ep"; : > "$T/routed"; touch "$T/em.env"
-hs_age() { echo 900; }; probe_tunnel() { return 1; }; once() { :; }; put last_reboot 1000000; put last_rotation 1000000; put fails 1
+echo "== 6б. check(): переезд людей через 15 мин, удаление неоживляемого сервера через 60 мин, резервная ячейка"
+once() { :; }
+U=$T/users.conf; export VAMPN_USERS=$U
+evacuate_cell() { echo "evacuate $*" >> "$CALLS"; [[ ${EVAC_RC:-0} == 0 ]] && echo "ячейка $1 -> 2: перенесено 2"; return "${EVAC_RC:-0}"; }
+retire_server() { echo "retire $1 | $2" >> "$CALLS"; }
+cell_live() { [[ " ${LIVE-2} " == *" $1 "* ]]; }
+cell_ids() { echo "1 2"; }
+hs_age() { echo 900; }; probe_tunnel() { return 1; }
+c6() { reset; printf 'P1\n' > "$T/ips"; echo P1 > "$T/ep"; : > "$T/routed"; put last_reboot 1000000; printf "${1:-}" > "$U"; put fails "${2:-0}"; }
+c6 'ann a@x\nbob b@x 1\ncid c@x 2\n' 13; check >/dev/null 2>&1
+ok "14-я минута: людей ещё не переносит" "! grep -q evacuate $CALLS"
 check >/dev/null 2>&1
-ok "2-я минута: аварийный канал ещё не включается" "! grep -q emergency-on $CALLS"
-check >/dev/null 2>&1
-ok "3-я минута: аварийный канал включён сам" "grep -q emergency-on $CALLS"
+ok "15-я минута: люди ячейки переносятся в живую ячейку, сообщение с итогом" "grep -q '^evacuate 1$' $CALLS && grep -q 'NOTIFY 🛟 ячейка 1 не отвечает 15 мин. ячейка 1 -> 2: перенесено 2' $CALLS && [[ -e $STATE/once_rescue ]]"
 : > "$CALLS"; check >/dev/null 2>&1
-ok "4-я минута: второй раз не включает" "! grep -q emergency-on $CALLS"
-reset; printf 'P1\n' > "$T/ips"; echo P1 > "$T/ep"; rm -f "$T/em.env"; put last_reboot 1000000; put last_rotation 1000000; put fails 5
+ok "16-я минута: второй раз не переносит" "! grep -q evacuate $CALLS"
+c6 'ann a@x\n' 20; EVAC_RC=1; check >/dev/null 2>&1; EVAC_RC=0
+ok "перенести некуда: одно сообщение, флаг не ставится (повтор не раньше чем через час)" "[[ \$(grep -c 'людей не перенёс' $CALLS) == 1 ]] && [[ ! -e $STATE/once_rescue ]]"
+c6 '' 30; check >/dev/null 2>&1
+ok "людей в ячейке нет - переносить нечего" "! grep -q evacuate $CALLS"
+c6 '' 58; touch "$STATE/rot_blind"; check >/dev/null 2>&1
+ok "59-я минута: сервер ещё не удаляется" "! grep -q '^retire' $CALLS"
 check >/dev/null 2>&1
-ok "нет emergency.env - не включает и не падает" "! grep -q emergency-on $CALLS"
-reset; printf 'P1\n' > "$T/ips"; echo P1 > "$T/ep"; touch "$T/em.env"; rm -rf "$STATE/mirror"; put last_reboot 1000000; put last_rotation 1000000; put fails 5
-check >/dev/null 2>&1
-ok "нет копии данных пользователей - не включает" "! grep -q emergency-on $CALLS"
-reset; printf 'P1\n' > "$T/ips"; echo P1 > "$T/ep"; touch "$T/em.env"; put last_reboot 1000000; put last_rotation 1000000; put fails 5; TW_NOW=off
-check >/dev/null 2>&1
-ok "аварийный канал включается и при статусе off в Timeweb" "grep -q emergency-on $CALLS"
+ok "60-я минута, людей нет, новый IP сервер не взял: удаление с причиной" "grep -q '^retire 60 | новый IP сервер не взял' $CALLS"
+c6 'ann a@x\n' 70; touch "$STATE/rot_blind"; put once_rescue 1; check >/dev/null 2>&1
+ok "люди ещё в ячейке (перенести было некуда) - сервер не трогается" "! grep -q '^retire' $CALLS"
+c6 '' 70; check >/dev/null 2>&1
+ok "оживить ещё можно (попытки есть, сервер on) - не удаляется" "! grep -q '^retire' $CALLS"
+c6 '' 70; put rot_blocked_until $((FAKE_NOW+3600)); check >/dev/null 2>&1
+ok "Timeweb не даёт новых IP: удаление" "grep -q '^retire 71 | Timeweb больше не даёт новых IP' $CALLS"
+c6 '' 70; put rot_paused_until $((FAKE_NOW+86400)); check >/dev/null 2>&1
+ok "смена IP на паузе (своя пауза по лимиту или вручную): удаление, в причине срок паузы" "grep -q '^retire 71 | смена IP на паузе до .* МСК (новых IP за сутки почти не осталось или пауза поставлена вручную)' $CALLS"
+c6 '' 70; touch "$STATE/rot_blind"; LIVE=""; check >/dev/null 2>&1; LIVE=2
+ok "ни одна другая ячейка не отвечает (лёг канал homeserv) - не удаляет, одно предупреждение" "! grep -q '^retire' $CALLS && grep -q 'похоже, дело в канале homeserv' $CALLS"
+c6 '' 70; TW_NOW=off; check >/dev/null 2>&1; TW_NOW=on
+ok "сервер в Timeweb не включается (off): удаление" "grep -q '^retire 71 | сервер в Timeweb не включается (статус off)' $CALLS"
+echo "-- ячейка без сервера в Timeweb (резервная на чужом сервере)"
+c6 'ann a@x 1\n' 0; NO_TW=1; echo R1 > "$T/ep"; check >/dev/null 2>&1
+ok "резервная: в Timeweb не ходит, перезагрузки и смены IP нет, минута записана" "! grep -q 'POST-\|reboot\|DELETE' $CALLS && [[ \$(get fails) == 1 ]]"
+put fails 14; check >/dev/null 2>&1
+ok "резервная: 15 мин без связи - людей переносит" "grep -q '^evacuate 1$' $CALLS"
+c6 '' 80; NO_TW=1; touch "$STATE/rot_blind"; check >/dev/null 2>&1
+ok "резервная: сервер чужой - не удаляется никогда" "! grep -q '^retire' $CALLS"
+NO_TW=""
+echo "-- слот ячейки 1 пуст (сервер удалён): сторожить нечего"
+c6 '' 3; echo "1000 77 1.2.3.4" > "$STATE/server_deleted"; : > "$CALLS"; check >/dev/null 2>&1
+ok "check молчит: ни Timeweb, ни перезагрузок, счётчик не растёт" "[[ ! -s $CALLS ]] && [[ \$(get fails) == 3 ]]"
+o=$(status 2>&1)
+ok "status: сервер удалён, слот пустой, подсказка cellswap" "[[ \$o == *'сервер 1.2.3.4 (Timeweb id 77) удалён сторожем'* && \$o == *'vampn cellswap 1 --yes'* ]]"
+eval "$(sed -n '/^cell_live() {/,/^}/p;/^cell_ids() {/p;/^evacuate_cell() {/,/^}/p;/^retire_server() {/,/^}/p' "$FILE")"
+unset VAMPN_USERS
 echo
 
 echo "== 7. ip_routed по трассам"
@@ -384,8 +363,7 @@ exit 0
 FS
 chmod +x "$T/fakeself"
 SELF=$T/fakeself; USERS_CONF=$T/users.conf; VAMPN_USERS=$T/users.conf; MAILLOG=$STATE/mail-status.tsv
-em_active() { [[ -n ${EMA:-} ]]; }
-mk9() { reset; EMA=; rm -f "$T"/fail_* "$T"/failfirst_* "$T/ep"; mkdir -p "$STATE/mirror/clients"; echo 1.1.1.1 > "$STATE/mirror/endpoint"
+mk9() { reset; rm -f "$T"/fail_* "$T"/failfirst_* "$T/ep"; mkdir -p "$STATE/mirror/clients"; echo 1.1.1.1 > "$STATE/mirror/endpoint"
         for u in a b c; do touch "$STATE/mirror/clients/$u.env"; done
         printf '# пользователи\na a@x.ru\nb b@x.ru\nc c@x.ru\n' > "$USERS_CONF"; MAILLOG=$STATE/mail-status.tsv; }
 jl() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$2@x.ru" key "$3" "${4:-}" >> "$STATE/mail-status.tsv"; }
@@ -407,8 +385,6 @@ ok "resend-all: b ушёл со второй попытки - итог 3 из 3,
 
 mk9; echo 2.2.2.2 > "$T/ep"; out=$(resend_all 2>&1); rc=$?
 ok "resend-all: адрес копии не совпал с туннелем - письма не шлёт" "[[ $rc != 0 && \$out == *'не совпал'* ]] && ! grep -q 'mailsend' $CALLS"
-mk9; EMA=1; out=$(resend_all 2>&1); rc=$?
-ok "resend-all: в аварийном режиме отказывается" "[[ $rc != 0 && \$out == *'аварийный'* ]] && ! grep -q 'mailsend' $CALLS"
 
 echo "-- журнал и сторож"
 mk9; touch "$T/fail_b"; jl $((FAKE_NOW-5000)) a ok; jl $((FAKE_NOW-700)) b fail "SMTPServerDisconnected: x"; jl $((FAKE_NOW-100)) c fail "timeout"
@@ -423,8 +399,6 @@ ok "сторож: после 3 повторов сдаётся и пишет о�
 jl $((FAKE_NOW+1)) b ok; jl $((FAKE_NOW+1)) c ok; mail_watch
 ok "когда всё ушло, служебные метки сброшены" "[[ ! -e $STATE/mail_alerted && ! -e $STATE/mail_retry_b && ! -e $STATE/mail_gaveup_b ]]"
 
-mk9; jl $((FAKE_NOW-900)) b fail "x"; EMA=1; mail_watch
-ok "аварийный режим: сторож сообщает, но не шлёт ключи основного сервера" "grep -q 'NOTIFY письмо с ключом не ушло: b' $CALLS && ! grep -q 'mailsend' $CALLS"
 mk9; jl $((FAKE_NOW-900)) b fail "x"; echo 3.3.3.3 > "$T/ep"; mail_watch
 ok "адрес копии не совпал с туннелем: сторож сообщает, но не шлёт" "grep -q 'NOTIFY' $CALLS && ! grep -q 'mailsend' $CALLS"
 mk9; jl $((FAKE_NOW-900)) b fail "x"; touch "$T/fail_b"; mail_watch; jl $((FAKE_NOW-1)) b fail "x"; mail_watch
@@ -585,39 +559,32 @@ ok "get: файл из одного перевода строки - значен
 ok "get: обычное значение читается как раньше" "[[ \$(get x_val) == 5 && \$(get x_txt) == 'два слова' ]]"
 ok "get: арифметика с пустым файлом не падает (как было в строке про deploy_try_em)" "(( 1000 - \$(get x_empty 0) >= 600 )) 2>/dev/null"
 
-echo "== 8. раскатка скрипта: аварийный сервер и активный VPN-сервер"
+echo "== 8. раскатка скрипта на VPN-сервер ячейки"
 srv_ssh() { echo "srv_ssh $*" >> "$CALLS"; cat > /dev/null; return "${SRV_RC:-0}"; }
-em_ssh() { echo "em_ssh $*" >> "$CALLS"; cat > /dev/null; return "${EM_RC:-0}"; }
 alive() { return "${ALIVE_RC:-0}"; }
-SSH_SRV=(srv_ssh); SELF=$T/self.sh; echo 'EM_HOST=203.0.113.5' > "$EM_ENV"
+SSH_SRV=(srv_ssh); SELF=$T/self.sh
 H() { sha256sum "$SELF" | cut -c1-16; }
 printf '#!/bin/bash\necho v1\n' > "$SELF"
-reset; ALIVE_RC=0; EM_RC=0; SRV_RC=0
+reset; ALIVE_RC=0; SRV_RC=0
 real_deploy_scripts
-ok "новый скрипт ушёл и на аварийный сервер, и на сервер (по ключу users, команда selfupdate)" "grep -q 'em_ssh selfupdate' $CALLS && grep -q 'srv_ssh .*users.key root@10.77.0.1 selfupdate' $CALLS"
-ok "запомнено, что у обоих уже такой" "[[ \$(get deployed_em) == \$(H) && \$(get deployed_srv_1) == \$(H) ]]"
+ok "новый скрипт ушёл на сервер (ключ users, команда selfupdate)" "grep -q 'srv_ssh .*users.key root@10.77.0.1 selfupdate' $CALLS"
+ok "запомнено, что у сервера уже такой" "[[ \$(get deployed_srv_1) == \$(H) ]]"
 : > "$CALLS"; real_deploy_scripts
-ok "тот же скрипт повторно не отправляется" "! grep -q 'em_ssh\|srv_ssh' $CALLS"
+ok "тот же скрипт повторно не отправляется" "! grep -q 'srv_ssh' $CALLS"
 real_deploy_scripts force
-ok "vampn deploy (force) отправляет заново обоим" "grep -q em_ssh $CALLS && grep -q srv_ssh $CALLS"
-printf '#!/bin/bash\necho v2\n' > "$SELF"; : > "$CALLS"; EM_RC=1; FAKE_NOW=1000100; put deploy_try_em 0; put deploy_try_srv 0
+ok "vampn deploy (force) отправляет заново" "grep -q srv_ssh $CALLS"
+printf '#!/bin/bash\necho v2\n' > "$SELF"; : > "$CALLS"; SRV_RC=1; FAKE_NOW=1000100; put deploy_try_srv 0
 real_deploy_scripts
-ok "скрипт изменился: сервер принял, аварийный нет - запись в журнале, метка не поставлена" "grep -q srv_ssh $CALLS && grep -q 'LOG аварийный сервер: скрипт не обновлён' $CALLS && [[ \$(get deployed_em) != \$(H) && \$(get deployed_srv_1) == \$(H) ]]"
-: > "$CALLS"; FAKE_NOW=1000200; real_deploy_scripts
-ok "неудачную отправку на аварийный сервер не повторяет раньше чем через 10 минут" "! grep -q em_ssh $CALLS"
-FAKE_NOW=1000800; EM_RC=0; real_deploy_scripts
-ok "через 10 минут повторяет, аварийный сервер принимает" "grep -q em_ssh $CALLS && [[ \$(get deployed_em) == \$(H) ]]"
+ok "сервер не принял: в журнале, метка не обновлена" "grep -q 'LOG VPN-сервер ячейки 1: скрипт не обновлён' $CALLS && [[ \$(get deployed_srv_1) != \$(H) ]]"
+: > "$CALLS"; FAKE_NOW=1000200; SRV_RC=0; real_deploy_scripts
+ok "неудачную отправку не повторяет раньше чем через 10 минут" "! grep -q srv_ssh $CALLS"
+FAKE_NOW=1000800; real_deploy_scripts
+ok "через 10 минут повторяет, сервер принимает" "grep -q srv_ssh $CALLS && [[ \$(get deployed_srv_1) == \$(H) ]]"
 printf '#!/bin/bash\necho v3\n' > "$SELF"; reset; ALIVE_RC=1; : > "$CALLS"; real_deploy_scripts
-ok "туннель мёртв: на VPN-сервер не отправляет, на аварийный сервер отправляет" "! grep -q srv_ssh $CALLS && grep -q em_ssh $CALLS"
-reset; ALIVE_RC=0; put active_target 2; put deployed_srv_1 "$(H)"; real_deploy_scripts
-ok "активный сервер 2: его скрипт считается отдельно от основного" "grep -q srv_ssh $CALLS && [[ \$(get deployed_srv_2) == \$(H) ]]"
-reset; rm -f "$EM_ENV"; real_deploy_scripts
-ok "нет настроек аварийного сервера: он пропускается" "! grep -q em_ssh $CALLS && grep -q srv_ssh $CALLS"
-reset; echo 'EM_HOST=203.0.113.5' > "$EM_ENV"; SRV_RC=1; real_deploy_scripts
-ok "сервер не принял: в журнале, метка не ставится" "grep -q 'LOG VPN-сервер (основной): скрипт не обновлён' $CALLS && [[ \$(get deployed_srv_1 none) == none ]]"
-reset; echo 'EM_HOST=203.0.113.5' > "$EM_ENV"; ALIVE_RC=0; EM_RC=0; SRV_RC=0; : > "$STATE/deploy_try_em"; : > "$STATE/deploy_try_srv"; : > "$CALLS"
+ok "туннель мёртв: не отправляет" "! grep -q srv_ssh $CALLS"
+reset; ALIVE_RC=0; : > "$STATE/deploy_try_srv"; : > "$CALLS"
 real_deploy_scripts 2> "$T/dserr"
-ok "пустые deploy_try_em и deploy_try_srv (оборванная запись): без ошибки bash, скрипт уходит на оба сервера" "[[ ! -s $T/dserr ]] && grep -q em_ssh $CALLS && grep -q srv_ssh $CALLS && [[ \$(get deployed_em) == \$(H) ]]"
+ok "пустой deploy_try_srv (оборванная запись): без ошибки bash, скрипт уходит" "[[ ! -s $T/dserr ]] && grep -q srv_ssh $CALLS && [[ \$(get deployed_srv_1) == \$(H) ]]"
 
 echo "== 8б. selfupdate на сервере: ставит только целый скрипт"
 eval "$(sed -n '/^selfupdate_main()/,/^}/p' "$FILE")"
@@ -764,16 +731,17 @@ ANN_RC=0
 alive() { return "${ALIVE_RC:-0}"; }
 remote() { echo "remote $1" >> "$CALLS"; return "${REMOTE_RC:-0}"; }
 SSH_SRV=(srv_ssh); srv_ssh() { echo "srv_ssh $*" >> "$CALLS"; return "${SRV_RC:-0}"; }
-reset; put active_target 1; n=1; ALIVE_RC=0; real_announce_ip 9.9.9.9 A1
-ok "активный: через туннель, командой expectip" "grep -q 'remote expectip A1' $CALLS && grep -q 'LOG \[основной\] серверу сообщён новый адрес A1 (через туннель)' $CALLS"
-reset; put active_target 1; n=1; ALIVE_RC=1; real_announce_ip 9.9.9.9 A1; rc=$?
-ok "активный, туннель мёртв: не вышло, в журнале причина" "[[ $rc == 1 ]] && ! grep -q 'remote expectip' $CALLS && grep -q 'сообщить не вышло' $CALLS"
-reset; put active_target 1; n=2; TSUF=_2; real_announce_ip 8.8.8.8 Y1; rc=$?; TSUF=""
-ok "неактивный: напрямую на старый адрес, HostKeyAlias как у туннельного адреса" "[[ $rc == 0 ]] && grep -q 'srv_ssh .*-o HostKeyAlias=10.77.0.1 .*root@8.8.8.8 expectip Y1' $CALLS && ! grep -q 'remote expectip' $CALLS"
-reset; put active_target 1; n=2; SRV_RC=255; real_announce_ip 8.8.8.8 Y1; rc=$?; SRV_RC=0
-ok "неактивный, порт 22 закрыт: не вышло, без паники" "[[ $rc == 1 ]] && grep -q 'сообщить не вышло' $CALLS"
-reset; put active_target 1; n=2; real_announce_ip "" Y1; rc=$?
-ok "неактивный без старого адреса: слать некуда, не вышло" "[[ $rc == 1 ]] && ! grep -q 'srv_ssh' $CALLS"
+reset; ALIVE_RC=0; real_announce_ip 9.9.9.9 A1
+ok "туннель жив: через туннель, командой expectip" "grep -q 'remote expectip A1' $CALLS && grep -q 'LOG \\[основной\\] серверу сообщён новый адрес A1 (через туннель)' $CALLS"
+reset; ALIVE_RC=1; ETC_DIR=$T/etc12; mkdir -p "$ETC_DIR"; real_announce_ip 9.9.9.9 A1; rc=$?
+ok "туннель мёртв, ключа root homeserv (spawn.key) нет: напрямую не идёт" "[[ $rc == 1 ]] && ! grep -q 'srv_ssh' $CALLS"
+reset; ALIVE_RC=1; : > "$ETC_DIR/spawn.key"; real_announce_ip 9.9.9.9 A1; rc=$?
+ok "туннель мёртв: напрямую на старый адрес ключом root (ключ users пускает только из туннеля), HostKeyAlias как у туннельного адреса" "[[ $rc == 0 ]] && grep -q \"srv_ssh .*-i $ETC_DIR/spawn.key -o HostKeyAlias=10.77.0.1 .*root@9.9.9.9 /usr/local/sbin/vampn expectip A1\" $CALLS && ! grep -q 'remote expectip' $CALLS"
+reset; ALIVE_RC=1; SRV_RC=255; real_announce_ip 9.9.9.9 A1; rc=$?; SRV_RC=0
+ok "туннель мёртв и старый адрес не отвечает: не вышло, в журнале причина" "[[ $rc == 1 ]] && grep -q 'сообщить не вышло' $CALLS"
+reset; ALIVE_RC=1; real_announce_ip "" A1; rc=$?
+ok "без старого адреса: слать некуда, не вышло" "[[ $rc == 1 ]] && ! grep -q 'srv_ssh' $CALLS"
+ALIVE_RC=0
 echo "== 13. туннель не уезжает на сервер, который написал первым; свой отпечаток у каждого сервера; unpin"
 eval "$(sed -n '/^tun_keep_endpoint()/,/^}/p' "$FILE")"
 eval "$(sed -n '/^srv_ssh_init()/,/^}/p' "$FILE")"
@@ -789,11 +757,9 @@ ok "у пира нет адреса (ещё не было связи): ниче�
 VAMPN_ETC=$T/etc; mkdir -p "$VAMPN_ETC"; echo mirror > "$VAMPN_ETC/mirror.known_hosts"
 TARGET=1; srv_ssh_init
 ok "нет своего файла отпечатков: общий mirror.known_hosts, как раньше" "[[ \"\${SSH_SRV[*]}\" == *\"UserKnownHostsFile=$VAMPN_ETC/mirror.known_hosts\"* ]]"
-echo main > "$VAMPN_ETC/known_hosts_1"; echo spare > "$VAMPN_ETC/known_hosts_2"
+echo main > "$VAMPN_ETC/known_hosts_1"
 TARGET=1; srv_ssh_init
-ok "основной: свой файл отпечатков" "[[ \"\${SSH_SRV[*]}\" == *\"UserKnownHostsFile=$VAMPN_ETC/known_hosts_1\"* ]]"
-TARGET=2; srv_ssh_init
-ok "запасной: свой файл отпечатков" "[[ \"\${SSH_SRV[*]}\" == *\"UserKnownHostsFile=$VAMPN_ETC/known_hosts_2\"* ]]"
+ok "ячейка 1: свой файл отпечатков" "[[ \"\${SSH_SRV[*]}\" == *\"UserKnownHostsFile=$VAMPN_ETC/known_hosts_1\"* ]]"
 ok "ключи ssh остаются прежними (только ключ users, без паролей и чужих ключей)" "[[ \"\${SSH_SRV[*]}\" == *'IdentitiesOnly=yes'* && \"\${SSH_SRV[*]}\" == *'BatchMode=yes'* ]]"
 TARGET=1; unset VAMPN_ETC
 
@@ -1419,7 +1385,7 @@ unset VAMPN_BACKUP_DIR; unset -f hadd
 ok "ожидание ssh нового сервера считается по часам (SPAWN_SSH_WAIT, 5 минут), а не числом попыток" 'grep -q "SECONDS - t0 < \${SPAWN_SSH_WAIT:-300}" "$FILE" && ! grep -q "i < 120" "$FILE"'
 ok "cellswapabort: есть в диспетчере и в списке служебных команд, без тайника отказ" 'grep -q "cellswapabort) swap_abort" "$FILE" && grep -q "cellswaprun cellswapabort deploy" "$FILE" && ! (SWAP_DIR=$T/nosuch; swap_abort 1) >/dev/null 2>&1'
 ok "cellswapabort работает и когда замена убрала конфиг туннеля (роль определяется без него)" 'grep -q "== cellswapabort \]\]; *then ROLE=home" "$FILE"'
-echo "== 22. install.sh: Debian 12/13 и Ubuntu 22.04+, режим аварийного сервера (функции на заглушках и render-only)"
+echo "== 22. install.sh: Debian 12/13 и Ubuntu 22.04+, резервная ячейка --open-ssh (функции на заглушках и render-only)"
 instfn() { local f; for f in "$@"; do eval "$(sed -n "/^$f() {/,/^}/p" "$INS")"; done; }
 osrel() { printf 'ID=%s\nVERSION_ID="%s"\nVERSION_CODENAME=%s\nPRETTY_NAME="%s %s"\n' "$1" "$2" "${3:-x}" "$1" "$2" > "$T/os-release"; }
 oscheck() { ( OS_RELEASE_FILE=$T/os-release; instfn os_check; os_check ) >"$T/oscheck.out" 2>&1; }
@@ -1456,290 +1422,181 @@ ok "install.sh: PPA Amnezia: Ubuntu 22.04 - своя серия jammy, если 
 PPA_RC=22; ok "install.sh: PPA Amnezia: у серии нет Release - запасной noble" '[[ $(ppa ubuntu oracular) == noble ]]'; unset PPA_RC
 ok "install.sh: PPA Amnezia: Debian всегда noble" '[[ $(ppa debian trixie) == noble ]]'
 
-# -- режим файрвола аварийного сервера
-emfw() { ( die() { echo "die: $*"; exit 1; }
-  nft() { case "$*" in "list set inet filter em_ports") return "${NFT_SET:-1}" ;; "list ruleset") echo "${NFT_RULES:-}" ;; esac; return 0; }
-  ufw() { [[ ${1:-} == status ]] && echo "${UFW_ST:-Status: inactive}"; return 0; }
-  systemctl() { return "${FWD_ACTIVE:-1}"; }
-  iptables() { echo "${IPT_INPUT:--P INPUT ACCEPT}"; }
-  EM_FW=""; instfn em_fw_detect; em_fw_detect; echo "$EM_FW" ) 2>&1; }
-ok "аварийный сервер: чужого файрвола нет - режим none" '[[ $(emfw) == none ]]'
-NFT_SET=0; ok "аварийный сервер: в nftables есть набор em_ports (прежний аварийный сервер) - режим nftset" '[[ $(emfw) == nftset ]]'; unset NFT_SET
-UFW_ST="Status: active"; ok "аварийный сервер: ufw включён - режим ufw" '[[ $(emfw) == ufw ]]'; unset UFW_ST
-FWD_ACTIVE=0; ok "аварийный сервер: работает firewalld - отказ с объяснением" '[[ $(emfw) == *"die: "*firewalld* ]]'; unset FWD_ACTIVE
-NFT_RULES=$'table inet filter {\n chain input {\n  type filter hook input priority filter; policy drop;\n }\n}'
-ok "аварийный сервер: nftables с запретом на входящие - отказ, чужие правила не трогаем" '[[ $(emfw) == *"die: "*em_ports* ]]'
-NFT_RULES=$'table ip filter {\n chain FORWARD {\n  type filter hook forward priority filter; policy drop;\n }\n}'
-ok "аварийный сервер: запрет только на пересылку (Docker) - не мешает, режим none" '[[ $(emfw) == none ]]'; unset NFT_RULES
-IPT_INPUT="-P INPUT DROP"; ok "аварийный сервер: iptables с запретом на входящие - отказ" '[[ $(emfw) == *"die: "*em_ports* ]]'; unset IPT_INPUT
-
-# -- файлы аварийного сервера (render-only)
-EP=$R/emp; rm -rf "$EP"; mkdir -p "$EP"; cp "$FILE" "$EP/vampn"
-printf '[Interface]\nAddress = 10.77.0.1/22\nListenPort = 41234\nPrivateKey = SRVPRIV=\nJc = 5\nS1 = 40\nH1 = 100-200\n' > "$EP/awg0.iface"
-EK="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE homeserv-emergency"
-einst() { WAN_IF=ens3 FAKE_BIN=$R/bin bash "$INS" --render-only --emergency --root "$R/em" --payload "$EP" --em-key "$EK" "$@" 2>&1; }
-rm -rf "$R/em"; mkdir -p "$R/em/root/.ssh"; echo "$K4" > "$R/em/root/.ssh/authorized_keys"
-out=$(einst); rc=$?
-EAK=$R/em/root/.ssh/authorized_keys
-ok "аварийный сервер: render-only отработал, роль emergency, режим файрвола записан" '[[ $rc == 0 && $(cat $R/em/etc/vampn/role) == emergency && $(cat $R/em/etc/vampn/emfw) == none ]]'
-ok "аварийный сервер: настройки [Interface] основного сервера на месте, права 600, пиров нет" 'cmp -s $EP/awg0.iface $R/em/etc/amnezia/amneziawg/awg0.conf && [[ $(stat -c %a $R/em/etc/amnezia/amneziawg/awg0.conf) == 600 ]] && ! grep -q "^\[Peer\]" $R/em/etc/amnezia/amneziawg/awg0.conf'
-ok "аварийный сервер: ключ homeserv только с одной командой (restrict, vampn remote), чужие ключи root на месте" 'grep -q "^restrict,command=\"/usr/local/sbin/vampn remote\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEEE.* homeserv-emergency$" $EAK && grep -qF "$K4" $EAK'
-ok "аварийный сервер: внешний интерфейс записан (/etc/vampn/wan), скрипт и таймер стоят" '[[ $(cat $R/em/etc/vampn/wan) == ens3 && -x $R/em/usr/local/sbin/vampn ]] && grep -q "OnUnitActiveSec=60" $R/em/etc/systemd/system/vampn.timer'
-ok "аварийный сервер: нет своего файрвола, настроек почты и данных пользователей (сервер чужой)" '[[ ! -e $R/em/etc/nftables.conf && ! -e $R/em/etc/vampn/secrets.env && ! -e $R/em/root/vampn && ! -e $R/em/etc/sysctl.d/90-vampn.conf ]] && ! grep -q "sshd_config" <(ls -R $R/em/etc/ssh 2>/dev/null)'
-einst >/dev/null
-ok "аварийный сервер: повторный запуск без дублей, ключ владельца на месте" '[[ $(grep -c homeserv-emergency $EAK) == 1 ]] && grep -qF "$K4" $EAK'
-EK2="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF homeserv-emergency"
-WAN_IF=ens3 FAKE_BIN=$R/bin bash "$INS" --render-only --emergency --root "$R/em" --payload "$EP" --em-key "$EK2" >/dev/null 2>&1
-ok "аварийный сервер: новый ключ управления заменяет прежний (одна строка homeserv-emergency)" '[[ $(grep -c homeserv-emergency $EAK) == 1 ]] && grep -q "AAAAC3NzaC1lZDI1NTE5AAAAIFFF" $EAK && ! grep -q "AAAAIEEE" $EAK'
-efail() { WAN_IF=ens3 FAKE_BIN=$R/bin bash "$INS" --render-only --emergency --root "$R/e2" "$@" 2>&1; }   # вывод отказа: проверяем и причину, не только код
-ok "аварийный сервер: без --em-key отказ с объяснением" 'o=$(efail --payload $EP); [[ $? != 0 && $o == *"--em-key: открытый ключ ssh homeserv"* ]]'
-ok "аварийный сервер: мусор вместо ключа - отказ" 'o=$(efail --payload $EP --em-key "bash -c evil"); [[ $? != 0 && $o == *"--em-key: открытый ключ ssh homeserv"* ]]'
-ok "аварийный сервер: без --payload отказ" 'o=$(efail --em-key "$EK"); [[ $? != 0 && $o == *"--payload DIR"* ]]'
-mkdir -p "$R/emp2"; cp "$FILE" "$R/emp2/vampn"; printf '[Interface]\nAddress = 10.77.0.1/22\nListenPort = 41234\nPrivateKey = K=\n\n[Peer]\nPublicKey = P=\n' > "$R/emp2/awg0.iface"
-ok "аварийный сервер: в настройках есть пиры - отказ (пользователи придут только при включении)" 'o=$(efail --payload $R/emp2 --em-key "$EK"); [[ $? != 0 && $o == *"не должно быть пиров"* ]]'
-printf '[Interface]\nAddress = 10.77.0.1/22\nListenPort = 41234\n' > "$R/emp2/awg0.iface"
-ok "аварийный сервер: в настройках нет закрытого ключа - отказ" 'o=$(efail --payload $R/emp2 --em-key "$EK"); [[ $? != 0 && $o == *"не похож на настройки сервера AmneziaWG"* ]]'
-rm -f "$R/emp2/vampn"; printf '[Interface]\nAddress = 10.77.0.1/22\nListenPort = 41234\nPrivateKey = K=\n' > "$R/emp2/awg0.iface"
-ok "аварийный сервер: в бандле нет скрипта vampn - отказ" 'o=$(efail --payload $R/emp2 --em-key "$EK"); [[ $? != 0 && $o == *"нужны скрипт vampn"* ]]'
 rm -rf "$R/r4"; out=$(WAN_IF=ens3 FAKE_BIN=$R/bin bash "$INS" --render-only --root "$R/r4" --payload "$R/pl" --net 10.77.4 --public-ip 203.0.113.7 --key-root "$K1" --key-users "$K2" --key-mirror "$K3" 2>&1)
 ok "обычный сервер на Ubuntu: файрвол и NAT смотрят на найденный интерфейс (ens3), а не на eth0" 'grep -q "^define WAN = \"ens3\"" $R/r4/etc/nftables.conf && ! grep -q "eth0" $R/r4/etc/nftables.conf && [[ $(cat $R/r4/etc/vampn/wan) == ens3 ]]'
-ok "аварийный режим не ломает обычный: у обычного сервера по-прежнему secrets.env и свой файрвол" '[[ -f $R/r4/etc/vampn/secrets.env && -f $R/r4/etc/nftables.conf ]]'
-ok "install.sh: -h печатает справку про Debian и Ubuntu и режим --emergency" 'bash "$INS" -h | grep -q "Ubuntu" && bash "$INS" -h | grep -q -- "--emergency"'
+rm -rf "$R/r5"; mkdir -p "$R/r5/root/.ssh"
+WAN_IF=ens3 FAKE_BIN=$R/bin bash "$INS" --render-only --root "$R/r5" --payload "$R/pl" --net 10.77.8 --public-ip 203.0.113.8 --key-root "$K1" --key-users "$K2" --key-mirror "$K3" --open-ssh --ssh-port 2222 >/dev/null 2>&1
+ok "резервная ячейка (--open-ssh): ssh снаружи открыт на 22 и порту хозяина, homeserv через туннель как обычно" 'grep -qF "iifname \$WAN tcp dport { 22, 2222 } accept" $R/r5/etc/nftables.conf && grep -qF "ip saddr 10.77.8.3 tcp dport 22 accept" $R/r5/etc/nftables.conf'
+ok "резервная ячейка: у root нет своего ключа - вход по паролю не отключается; sshd слушает 22 и 2222" '! grep -q "PasswordAuthentication no" $R/r5/etc/ssh/sshd_config.d/00-vampn.conf && grep -qx "Port 22" $R/r5/etc/ssh/sshd_config.d/00-vampn.conf && grep -qx "Port 2222" $R/r5/etc/ssh/sshd_config.d/00-vampn.conf'
+ok "резервная ячейка: ключи homeserv прописаны как у обычной ячейки" 'grep -q "homeserv-users$" $R/r5/root/.ssh/authorized_keys && grep -q " homeserv$" $R/r5/root/.ssh/authorized_keys'
+rm -rf "$R/r6"; mkdir -p "$R/r6/root/.ssh"; echo "$K4" > "$R/r6/root/.ssh/authorized_keys"
+WAN_IF=ens3 FAKE_BIN=$R/bin bash "$INS" --render-only --root "$R/r6" --payload "$R/pl" --net 10.77.8 --public-ip 203.0.113.8 --key-root "$K1" --key-users "$K2" --key-mirror "$K3" --open-ssh >/dev/null 2>&1
+ok "резервная ячейка: у root есть свой ключ - пароль отключается, свой ключ на месте, лишних строк Port нет" 'grep -q "PasswordAuthentication no" $R/r6/etc/ssh/sshd_config.d/00-vampn.conf && ! grep -q "^Port" $R/r6/etc/ssh/sshd_config.d/00-vampn.conf && grep -qF "$K4" $R/r6/root/.ssh/authorized_keys'
+ok "обычная ячейка: ssh снаружи закрыт (только из туннеля и с публичного адреса homeserv)" '! grep -q "iifname \$WAN tcp dport" $R/r4/etc/nftables.conf'
+ok "install.sh: -h печатает справку про Debian и Ubuntu и режим --open-ssh; режима --emergency больше нет" 'bash "$INS" -h | grep -q "Ubuntu" && bash "$INS" -h | grep -q -- "--open-ssh" && [[ $(bash "$INS" --emergency 2>&1) == *"неизвестный параметр --emergency"* ]]'
 
-echo "== 23. аварийный сервер: подключение, проба, отключение, статус (homeserv, на заглушках)"
-E=$T/em
-tg() { echo "tg $*" >> "$CALLS"; }   # выше, в тестах ботов, tg писал в другой журнал
-emreset() {
-  reset; rm -rf "$E"; mkdir -p "$E/etc" "$E/run" "$E/emj" "$STATE/mirror/clients"
-  VAMPN_ETC=$E/etc; EM_ENV=$E/etc/emergency.env; EMJ_DIR=$E/emj; EM_RUN=$E/run
-  EM_KEYFILE=$E/etc/emergency.key; EM_KNOWN=$E/etc/emergency.known_hosts; unset EM_HOST EM_SSH_PORT EM_OS EM_FW EM_ADDED
-  printf 'SUBNET=10.77.0\n' > "$STATE/mirror/server.env"
-  printf 'fake vampn script\n' > "$E/vampn"; SELF=$E/vampn
-  unset OS_STUB2 EMCONF_RC PROBE_RC EM_ON_RC EM_OFF_RC EM_STATUS_RC INSTALL_MODE KEYGEN_Y_FAIL EMFW_STUB SECRET_GIVEN; rm -f "$E/inst_n"
-  PW_EXPECT='p@ss w0rd!'; KEY_EXPECT=$'-----BEGIN OPENSSH PRIVATE KEY-----\nPRIVATEKEYBODY123\n-----END OPENSSH PRIVATE KEY-----'
-}
-OLDENV=$'EM_HOST=198.51.100.7\nEM_SSH_PORT=22\n'
-jst() { cut -d: -f1 "$EMJ_DIR/job.state" 2>/dev/null; }
-# заглушки: ssh (вход по паролю через SSH_ASKPASS или по ключу), установщик, управление аварийным сервером, проба, настройки основного сервера
+echo "== 23. аварийный сервер = резервная ячейка: подключение, перенос, удаление сервера, статус (homeserv, на заглушках)"
+E=$T/em; rm -rf "$E"; mkdir -p "$E/etc/cells" "$E/run" "$E/emj" "$E/spawn" "$E/cst" "$E/awg"
+tg() { echo "tg $*" >> "$CALLS"; }
+notify() { echo "NOTIFY $1" >> "$CALLS"; }
+ETC_DIR=$E/etc; CELLS_DIR=$E/etc/cells; EMJ_DIR=$E/emj; EM_RUN=$E/run; SPAWN_DIR=$E/spawn; VAMPN_CELLS_STATE=$E/cst; AWG_DIR=$E/awg; HOME_AK=$E/ak
+export VAMPN_USERS=$E/users.conf
+echo "ssh-ed25519 AAAASPAWNPUB vampn-spawn" > "$ETC_DIR/spawn.key.pub"; echo priv > "$ETC_DIR/spawn.key"
+# настоящие функции ячеек (выше в тестах некоторые подменялись)
+eval "$(sed -n '/^cell_ids() {/p;/^cell_slot_empty() {/p;/^cell_users() {/,/^}/p;/^cell_field() {/,/^}/p;/^cell_state() {/,/^}/p;/^cell_live() {/,/^}/p;/^cell_fails() {/,/^}/p;/^cell_down() {/,/^}/p;/^best_live_cell() {/,/^}/p;/^cell_user_names() {/,/^}/p;/^evacuate_cell() {/,/^}/p;/^reserve_cell() {/,/^}/p;/^cell_ip() {/,/^}/p;/^cells_active() {/,/^}/p' "$FILE")"
+cell_hs_age() { cat "$E/hs.$1" 2>/dev/null || echo 999999; }
+systemctl() { echo "systemctl $*" >> "$CALLS"; return 0; }
+bots_cell() { cat "$E/bots" 2>/dev/null; }
+SELF=$E/fakeself
+printf '#!/bin/bash\necho "self $* env:VAMPN_CELL=${VAMPN_CELL:-} RES=${SPAWN_RESERVE:-} PORT=${SPAWN_SSH_PORT:-} OS=${SPAWN_OS:-}" >> %s/self.log\nexit ${FAKE_SELF_RC:-0}\n' "$E" > "$SELF"; chmod +x "$SELF"
+mkcell() { # N состояние [reserve] - ячейка в cells/N.env
+  printf 'CELL_NAME=vampn_%s\nCELL_NET=10.77.%s\nCELL_LIMIT=1000\nCELL_IP=203.0.113.%s\nCELL_STATE=%s\nCELL_CREATED=2026-12-13T05:00:00+03:00\n' "$1" "$(( 4 * ($1 - 1) ))" "$1" "$2" > "$CELLS_DIR/$1.env"
+  [[ ${3:-} == reserve ]] && printf 'CELL_RESERVE=1\nCELL_OS=%q\n' "Debian GNU/Linux 13 (trixie)" >> "$CELLS_DIR/$1.env"
+  mkdir -p "$E/cst/$1"; return 0; }
+emreset() { reset; rm -rf "$CELLS_DIR" "$E/cst" "$EMJ_DIR" "$SPAWN_DIR" "$E/self.log" "$E/bots" "$E"/hs.*; mkdir -p "$CELLS_DIR" "$E/cst" "$EMJ_DIR" "$SPAWN_DIR"; : > "$VAMPN_USERS"; : > "$HOME_AK"
+  echo 10 > "$E/hs.1"; unset FAKE_SELF_RC; return 0; }
+
+echo "-- вход: пароль через SSH_ASKPASS, ключ homeserv прописывается, система читается"
+PW_EXPECT='p@ss w0rd!$x'
 ssh() { local a="$*" kh="" i prev="" kf=""
   for i in "$@"; do [[ $i == UserKnownHostsFile=* ]] && kh=${i#UserKnownHostsFile=}; [[ $prev == -i ]] && kf=$i; prev=$i; done
-  echo "ssh ${a: -70}" >> "$CALLS"
+  printf '%s\n' "$a" > "$E/ssh.last"; echo "ssh-call" >> "$CALLS"
   case $a in
     *PubkeyAuthentication=no*) [[ ${SSH_ASKPASS_REQUIRE:-} == force && -x ${SSH_ASKPASS:-/нет} && $("$SSH_ASKPASS") == "$PW_EXPECT" ]] \
-        || { echo "root@192.0.2.10: Permission denied (publickey,password)." >&2; return 255; } ;;
-    *IdentitiesOnly=yes*) [[ $(cat "$kf" 2>/dev/null) == "$KEY_EXPECT" ]] || { echo "root@192.0.2.10: Permission denied (publickey)." >&2; return 255; } ;;
+        || { echo "root@192.0.2.10: Permission denied (publickey,password)."; return 255; } ;;
+    *IdentitiesOnly=yes*) grep -q KEYBODY "$kf" 2>/dev/null || { echo "root@192.0.2.10: Permission denied (publickey)."; return 255; } ;;
   esac
+  [[ -n ${SSH_DOWN:-} ]] && { echo "ssh: connect to host 192.0.2.10 port 22: Connection timed out"; return 255; }
   [[ -n $kh ]] && echo "192.0.2.10 ssh-ed25519 AAAAHOSTKEY" >> "$kh"
-  case $a in
-    *vampn-ok*) echo vampn-ok ;;
-    *os-release*) echo "${OS_STUB2:-debian 13}|Debian GNU/Linux 13 (trixie)" ;;
-    *install.sh*) cat > "$E/payload.tar"; printf '%s\n' "$a" > "$E/install.cmd"
-       case ${INSTALL_MODE:-ok} in
-         refuse) echo "install.sh: на этом сервере уже есть настроенный VPN (роль «server»): аварийным его не делаю" >&2; return 1 ;;
-         flaky)  n=$(( $(cat "$E/inst_n" 2>/dev/null || echo 0) + 1 )); echo $n > "$E/inst_n"; (( n <= 2 )) && { echo "E: Temporary failure resolving" >&2; return 1; } ;;
-       esac
-       echo "[install] x"; echo "VAMPN_EM_PORT=41234"; echo "VAMPN_EM_FW=${EMFW_STUB:-none}"; [[ ${INSTALL_MODE:-ok} == badout ]] || echo "VAMPN_EM_OK=1" ;;
-    *) return 0 ;;
-  esac; }
-em_ssh() { echo "em_ssh[$EM_HOST:${EM_SSH_PORT:-22}|$EM_KEYFILE|$EM_KNOWN] $*" >> "$CALLS"
-  case ${1:-} in
-    status) if [[ ${EM_STATUS_RC:-0} == 0 ]]; then echo "режим        : обычный (VPN выключен)"; else echo "ssh: connect to host 192.0.2.10 port 22: Connection timed out"; return 255; fi ;;
-    on)  cat > "$E/on.tar"; return "${EM_ON_RC:-0}" ;;
-    off) return "${EM_OFF_RC:-0}" ;;
-    *)   cat > /dev/null ;;
-  esac; }
-probe_handshake() { echo "probe $*" >> "$CALLS"; return "${PROBE_RC:-0}"; }
-remote() { echo "remote $*" >> "$CALLS"
-  if [[ $1 == emconf ]]; then
-    [[ ${EMCONF_RC:-0} == 0 ]] || { echo "vampn: команда не разрешена: emconf" >&2; return 1; }
-    printf '[Interface]\nAddress = 10.77.0.1/22\nListenPort = 41234\nPrivateKey = SRVPRIV=\n'; fi; }
-ssh-keygen() { local f="" y=0; while [[ $# -gt 0 ]]; do case $1 in -f) f=$2; shift ;; -y) y=1 ;; esac; shift; done
-  if (( y )); then [[ ${KEYGEN_Y_FAIL:-} == 1 ]] && return 1; echo "ssh-ed25519 AAAAPUBOFROOT"; return 0; fi
-  echo FAKEEMPRIV > "$f"; echo "ssh-ed25519 AAAAEMPUB homeserv-emergency" > "$f.pub"; }
-eval "$(sed -n '/^em_active() /p' "$FILE")"
-cell_ids() { echo "1 2"; }; cell_field() { [[ $1 == 2 && $2 == CELL_IP ]] && echo 203.0.113.9; return 0; }
-EM_RETRY_WAIT=0
-addrun() { # ВИД [ПОРТ] - положить секрет, как это делает команда add, и выполнить задачу подключения
-  local kind=$1 sport=${2:-22} sec
-  if [[ $kind == key ]]; then sec=${SECRET_GIVEN:-$KEY_EXPECT}; else sec=${SECRET_GIVEN:-$PW_EXPECT}; fi
-  mkdir -p "$EM_RUN"; chmod 700 "$EM_RUN"; ( umask 077; printf '%s\n' "$sec" > "$EM_RUN/secret" ); echo "$kind" > "$EM_RUN/kind"
-  ( export EM_ADD_HOST=192.0.2.10 EM_ADD_PORT=$sport; em_add_run ) >/dev/null 2>&1
-}
+  echo "vampn-ok ${OS_STUB:-debian 13}|${OS_PRETTY:-Debian GNU/Linux 13 (trixie)}"; }
+ssh-keygen() { local f="" y=0; while (( $# )); do case $1 in -f) f=$2; shift ;; -y) y=1 ;; esac; shift; done
+  (( y )) && { grep -q KEYBODY "$f" 2>/dev/null && echo "ssh-ed25519 AAAAOWN" && return 0; return 1; }; echo x > "$f"; echo "ssh-ed25519 AAAANEW x" > "$f.pub"; }
+emreset; printf '%s\n' "$PW_EXPECT" > "$E/sec"; o=$(em_login password "$E/sec" 192.0.2.10 22 "$E/kh"); rc=$?
+ok "em_login: пароль через askpass принят, напечатана система" "[[ $rc == 0 && \$o == 'vampn-ok debian 13|Debian GNU/Linux 13 (trixie)' ]]"
+ok "em_login: на сервере в authorized_keys дописывается ключ homeserv (если его там ещё нет)" "grep -qF \"grep -qF 'ssh-ed25519 AAAASPAWNPUB' /root/.ssh/authorized_keys || echo 'ssh-ed25519 AAAASPAWNPUB homeserv' >> /root/.ssh/authorized_keys\" $E/ssh.last"
+ok "em_login: вход по паролю - без ключей, одна попытка пароля; отпечаток сервера записан" "grep -q 'PubkeyAuthentication=no' $E/ssh.last && grep -q 'NumberOfPasswordPrompts=1' $E/ssh.last && grep -q AAAAHOSTKEY $E/kh"
+ok "em_login: временные файлы (askpass) убраны" "[[ -z \$(ls -A $EM_RUN) ]]"
+printf 'wrong\n' > "$E/sec"; o=$(em_login password "$E/sec" 192.0.2.10 22 "$E/kh"); rc=$?
+ok "em_login: неверный пароль - код ошибки и Permission denied (его разбирает em_ssh_error)" "[[ $rc != 0 && \$o == *'Permission denied'* && \$(em_ssh_error \"\$o\" password) == *'не принял пароль root'* ]]"
+printf 'KEYBODY\n' > "$E/sec"; o=$(em_login key "$E/sec" 192.0.2.10 2222 "$E/kh"); rc=$?
+ok "em_login: вход по приватному ключу, порт 2222" "[[ $rc == 0 && \$o == vampn-ok* ]] && grep -q -- '-p 2222' $E/ssh.last && grep -q 'IdentitiesOnly=yes' $E/ssh.last"
+printf 'GARBAGE\n' > "$E/sec"; o=$(em_login key "$E/sec" 192.0.2.10 22 "$E/kh"); rc=$?
+ok "em_login: ключ не читается - отказ до входа" "[[ $rc != 0 && \$o == *'не читается'* ]]"
 
-echo "-- подключение: пароль root, прежний аварийный сервер заменяется"
-emreset; printf '%s' "$OLDENV" > "$EM_ENV"; addrun password
-ok "add: сервер подключён, состояние ok" '[[ $(jst) == ok ]]'
-ok "add: emergency.env: новый адрес, порт ssh, режим файрвола, система, время; права 600" 'grep -q "^EM_HOST=192.0.2.10$" $EM_ENV && grep -q "^EM_SSH_PORT=22$" $EM_ENV && grep -q "^EM_FW=none$" $EM_ENV && grep -q "^EM_OS=" $EM_ENV && grep -q "^EM_ADDED=" $EM_ENV && [[ $(stat -c %a $EM_ENV) == 600 ]]'
-ok "add: прежний аварийный сервер заменён, в журнале запись об этом" '! grep -q 198.51.100.7 $EM_ENV && grep -q "прежний аварийный сервер 198.51.100.7 отключён" $EMJ_DIR/job.log'
-ok "add: ключ управления, его открытая часть и отпечаток сервера установлены (ключ 600)" '[[ $(cat $VAMPN_ETC/emergency.key) == FAKEEMPRIV && $(stat -c %a $VAMPN_ETC/emergency.key) == 600 ]] && grep -q "ssh-ed25519 AAAAEMPUB" $VAMPN_ETC/emergency.key.pub && grep -q "^192.0.2.10 ssh-ed25519 AAAAHOSTKEY$" $VAMPN_ETC/emergency.known_hosts'
-ok "add: пароль нигде не остался: ни в журнале, ни в состоянии, ни в вызовах, ни в /etc/vampn, ни в /run" '! grep -rq "p@ss" "$EMJ_DIR" "$CALLS" "$VAMPN_ETC" && [[ -z $(ls -A "$EM_RUN") ]]'
-ok "add: на сервер ушёл бандл (vampn, install.sh, настройки основного сервера), установка с --emergency и ключом управления" 'tar -tf $E/payload.tar | grep -q "^./vampn$" && tar -tf $E/payload.tar | grep -q "^./install.sh$" && tar -tf $E/payload.tar | grep -q "^./awg0.iface$" && grep -q -- "--emergency" $E/install.cmd && grep -q "AAAAEMPUB" $E/install.cmd'
-ok "add: каталог с настройками (в них закрытый ключ сервера) удаляется на сервере после установки" 'grep -qF "rc=\$?; rm -rf /root/vampn-bundle" $E/install.cmd'
-ok "add: настройки основного сервера запрошены командой emconf" 'grep -q "^remote emconf" $CALLS && grep -q "^PrivateKey" <(tar -xOf $E/payload.tar ./awg0.iface)'
-ok "add: управление проверено новым ключом, VPN пробно включён, рукопожатие ждали 60 с, VPN выключен - именно в таком порядке" 'grep -q "em_ssh\[192.0.2.10:22|.*/em_key|.*/known_hosts\] status" $CALLS && awk "/em_ssh.* on\$/{a=NR} /^probe 192.0.2.10 60\$/{b=NR} /em_ssh.* off\$/{c=NR} END{exit !(a && b && c && a<b && b<c)}" $CALLS'
-ok "add: в пробу ушли данные пользователей (server.env и clients)" 'tar -tzf $E/on.tar | grep -q "^server.env$" && tar -tzf $E/on.tar | grep -q "^clients/\?$"'
-ok "add: скрипт на сервере считается актуальным, последняя проба успешна" '[[ $(get deployed_em) == $(sha256sum "$SELF" | cut -c1-16) ]] && [[ $(cut -f2 $EMJ_DIR/last_test) == ok ]] && [[ $(get em_ok) == 0 ]]'
-ok "add: тревога об успехе ушла в Telegram" 'grep -q "^tg notify alerts.*192.0.2.10 подключён" $CALLS'
+echo "-- emergency add (пароль на stdin, без терминала): проверка сразу, установка - в фоне"
+addf() { ( VAMPN_NO_SYSTEMD=1 em_add_main "$@" ) 2>&1; }
+waitself() { local i; for i in $(seq 50); do [[ -s $E/self.log ]] && return 0; command sleep 0.1; done; return 1; }
+emreset; o=$(printf '%s\n' "$PW_EXPECT" | addf 192.0.2.10); rc=$?; waitself
+ok "add: пароль принят, ключ homeserv прописан, сказано где смотреть ход" "[[ $rc == 0 && \$o == *'вход есть (пароль)'* && \$o == *'Ход: vampn emergency status'* ]]"
+ok "add: в фоне запущена установка резервной ячейки с адресом, портом и системой" "grep -q 'self spawnrun reserve env:VAMPN_CELL= RES=192.0.2.10 PORT=22 OS=Debian GNU/Linux 13 (trixie)' $E/self.log"
+ok "add: метка задачи - reserve, состояние queued, пароль нигде не остался" "[[ \$(cat $SPAWN_DIR/kind) == reserve ]] && grep -q '^queued' $SPAWN_DIR/job.state && ! grep -rqF 'p@ss' $EM_RUN $EMJ_DIR $SPAWN_DIR $CALLS"
+emreset; o=$(printf 'wrong\n' | addf 192.0.2.10); rc=$?
+ok "add: неверный пароль - отказ сразу, в фон ничего не ушло" "[[ $rc != 0 && \$o == *'не принял пароль root'* && ! -e $E/self.log ]]"
+emreset; o=$(printf '%s\r\n' '-----BEGIN OPENSSH PRIVATE KEY-----' KEYBODY '-----END OPENSSH PRIVATE KEY-----' | addf 192.0.2.10 --port 2222); rc=$?
+ok "add: приватный ключ со stdin и порт 2222" "[[ $rc == 0 && \$o == *'вход есть (ключ)'* ]] && waitself && grep -q 'PORT=2222' $E/self.log"
+emreset; SSH_DOWN=1; o=$(printf '%s\n' "$PW_EXPECT" | addf 192.0.2.10); rc=$?; unset SSH_DOWN
+ok "add: сервер не отвечает - понятная причина" "[[ $rc != 0 && \$o == *'не отвечает по ssh'* ]]"
+emreset; OS_STUB="debian 11" OS_PRETTY="Debian 11"; o=$(printf '%s\n' "$PW_EXPECT" | OS_STUB="debian 11" OS_PRETTY="Debian 11" addf 192.0.2.10); rc=$?; unset OS_STUB OS_PRETTY
+ok "add: Debian 11 - отказ, на сервере только ключ homeserv" "[[ $rc != 0 && \$o == *'поддерживаются Debian 12+'* && ! -e $E/self.log ]]"
+emreset; mkcell 2 активна
+ok "add: адрес сервера, который уже ячейка, - отказ" "o=\$(printf 'x\n' | addf 203.0.113.2); [[ \$o == *'уже сервер ячейки 2'* ]]"
+ok "add: плохие адреса и порты отклоняются, пустой stdin - отказ" "o1=\$(printf 'x\n' | addf 127.0.0.1); o2=\$(printf 'x\n' | addf 192.0.2.10 --port 0); o3=\$(addf 192.0.2.10 </dev/null); [[ \$o1 == *'IPv4'* && \$o2 == *'1-65535'* && \$o3 == *'на stdin пусто'* ]]"
+ok "add: у ячейки не 1 команды нет" "o=\$( (CELL=2; printf 'x\n' | em_add_main 192.0.2.10) 2>&1 ); [[ \$o == *'без VAMPN_CELL'* ]]"
+( exec 7>"$SPAWN_DIR/lock"; flock -n 7; printf 'x\n' | addf 192.0.2.10 > "$E/busy.out" )
+ok "add: идёт аренда или замена - отказ" "grep -q 'сейчас идёт аренда' $E/busy.out"
 
-echo "-- подключение: отказы, прежнее не портится"
-emreset; printf '%s' "$OLDENV" > "$EM_ENV"; SECRET_GIVEN='wrong'; addrun password
-ok "add: неверный пароль - отказ с причиной, прежний аварийный сервер на месте, установки не было" '[[ $(jst) == failed ]] && grep -q "не принял пароль root" "$EMJ_DIR/job.state" && [[ $(cat $EM_ENV) == "${OLDENV%$'"'"'\n'"'"'}" ]] && [[ ! -f $E/payload.tar ]]'
-ok "add: при отказе пароль и временные файлы убраны, ушла тревога" '[[ -z $(ls -A "$EM_RUN") ]] && ! grep -rq wrong "$EMJ_DIR" "$CALLS" && grep -q "^tg notify alerts.*подключение - сбой" $CALLS'
-emreset; addrun key
-ok "add: вход по приватному ключу работает, ключ в логах не остался" '[[ $(jst) == ok ]] && ! grep -rq PRIVATEKEYBODY123 "$EMJ_DIR" "$CALLS" "$VAMPN_ETC" && [[ -z $(ls -A "$EM_RUN") ]]'
-emreset; SECRET_GIVEN=$'-----BEGIN OPENSSH PRIVATE KEY-----\nOTHER\n-----END OPENSSH PRIVATE KEY-----'; addrun key
-ok "add: чужой ключ - отказ с причиной про ключ" '[[ $(jst) == failed ]] && grep -q "не принял этот ключ" "$EMJ_DIR/job.state"'
-emreset; KEYGEN_Y_FAIL=1; addrun key
-ok "add: ключ не читается (парольная фраза или мусор) - отказ до подключения" '[[ $(jst) == failed ]] && grep -q "не читается" "$EMJ_DIR/job.state" && ! grep -q "^ssh" $CALLS'
-emreset; OS_STUB2="debian 11"; addrun password
-ok "add: Debian 11 - отказ, ничего на сервере не менялось, к системе не подключён" '[[ $(jst) == failed ]] && grep -q "поддерживаются Debian 12+ и Ubuntu 22.04+" "$EMJ_DIR/job.state" && [[ ! -f $E/payload.tar && ! -f $EM_ENV ]]'
-emreset; OS_STUB2="ubuntu 24.04"; addrun password
-ok "add: Ubuntu 24.04 принимается" '[[ $(jst) == ok && -f $EM_ENV ]]'
-emreset; EMCONF_RC=1; addrun password
-ok "add: на основном сервере старая vampn (нет emconf) - отказ с подсказкой про vampn deploy, ничего не ставилось" '[[ $(jst) == failed ]] && grep -q "vampn deploy" "$EMJ_DIR/job.state" && [[ ! -f $E/payload.tar && ! -f $EM_ENV ]]'
-emreset; INSTALL_MODE=refuse; addrun password
-ok "add: установщик отказал (на сервере уже свой VPN) - причина дословно, без повторов" '[[ $(jst) == failed ]] && grep -q "уже есть настроенный VPN" "$EMJ_DIR/job.state" && ! grep -q "попытка" "$EMJ_DIR/job.log" && [[ ! -f $EM_ENV ]]'
-emreset; INSTALL_MODE=flaky; addrun password
-ok "add: обрыв связи при установке - повтор, на третьей попытке готово" '[[ $(jst) == ok && $(grep -c "установка, попытка" "$EMJ_DIR/job.log") == 2 ]]'
-emreset; INSTALL_MODE=badout; addrun password
-ok "add: установщик не подтвердил установку - отказ, к системе не подключён" '[[ $(jst) == failed && ! -f $EM_ENV ]]'
-emreset; EMFW_STUB=ufw; addrun password
-ok "add: режим файрвола, который выбрал установщик (ufw), записан в emergency.env" 'grep -q "^EM_FW=ufw$" $EM_ENV'
-emreset; EMFW_STUB=weird; addrun password
-ok "add: установщик вернул непонятный режим файрвола - отказ" '[[ $(jst) == failed && ! -f $EM_ENV ]]'
-emreset; printf '%s' "$OLDENV" > "$EM_ENV"; PROBE_RC=1; addrun password
-ok "add: рукопожатия нет (UDP не доходит) - отказ, прежний аварийный сервер остаётся, VPN на сервере выключен" '[[ $(jst) == failed ]] && grep -q "рукопожатия нет" "$EMJ_DIR/job.state" && grep -q "прежний аварийный сервер остался" "$EMJ_DIR/job.state" && grep -q "198.51.100.7" $EM_ENV && ! grep -q 192.0.2.10 $EM_ENV && grep -q "em_ssh.* off" $CALLS'
-emreset; EM_ON_RC=1; addrun password
-ok "add: сервер не смог включить VPN - отказ" '[[ $(jst) == failed ]] && grep -q "сервер не включил VPN" "$EMJ_DIR/job.state" && ! grep -q "^probe" $CALLS'
-emreset; EM_OFF_RC=1; addrun password
-ok "add: проба прошла, но выключить VPN не удалось - подключено, но в журнале предупреждение" '[[ $(jst) == ok ]] && grep -q "остался включённым" "$EMJ_DIR/job.log"'
-emreset; rm -f "$STATE/mirror/server.env"; addrun password
-ok "add: нет копии данных пользователей - отказ на пробе" '[[ $(jst) == failed ]] && grep -q "нет копии данных пользователей" "$EMJ_DIR/job.state"'
-emreset; touch "$STATE/emergency_on"; addrun password
-ok "add: посреди подключения включился аварийный режим - проба отменена, ничего не подключено" '[[ $(jst) == failed && ! -f $EM_ENV ]]'; rm -f "$STATE/emergency_on"
-emreset; ( export EM_ADD_HOST=192.0.2.10; em_add_run ) >/dev/null 2>&1
-ok "add: нет секрета (задача запущена без пароля) - отказ с понятным текстом" '[[ $(jst) == failed ]] && grep -q "нет пароля или ключа" "$EMJ_DIR/job.state"'
-emreset; addrun password 2222
-ok "add: нестандартный порт ssh сохраняется и используется для управления" 'grep -q "^EM_SSH_PORT=2222$" $EM_ENV && grep -q "em_ssh\[192.0.2.10:2222|" $CALLS'
+echo "-- готовая резервная ячейка: прежние пустые резервные отключаются, люди лежащих ячеек переезжают сразу"
+emreset; mkcell 2 активна; mkcell 4 активна reserve; mkcell 5 активна reserve; mkcell 6 активна reserve
+printf 'ann a@x 2\nbob b@x 2\ncid c@x\ndan d@x 5\n' > "$VAMPN_USERS"
+echo 9 > "$E/cst/2/fails"; echo 20 > "$E/hs.6"; echo 30 > "$E/hs.5"
+o=$(reserve_after 6)
+ok "reserve_after: лежащая ячейка 2 (9 мин) переселена в новую резервную 6, живая ячейка 1 не тронута" "grep -q 'self move ann bob 6' $E/self.log && ! grep -q 'move cid' $E/self.log && [[ \$o == *'ячейка 2 -> 6: перенесено 2 (ann bob)'* ]]"
+ok "reserve_after: прежняя пустая резервная 4 отключена (файлы убраны, туннель и сторож остановлены)" "[[ ! -e $CELLS_DIR/4.env ]] && grep -q 'systemctl disable --now vampn-cell@4.timer awg-quick@vampn4' $CALLS"
+ok "reserve_after: прежняя непустая резервная 5 остаётся обычной ячейкой (метка снята)" "[[ -e $CELLS_DIR/5.env ]] && ! grep -q CELL_RESERVE $CELLS_DIR/5.env"
+ok "reserve_cell: резервная теперь 6" "[[ \$(reserve_cell) == 6 ]]"
 
-echo "-- команда add: проверки перед запуском фоновой задачи"
-emreset; emj_start() { echo "emj_start $*" >> "$CALLS"; }
-mainf() { ( em_add_main "$@" ) 2>&1; }
-ok "add: плохие адреса отклоняются (не IPv4, 127.*, 0.*, мультикаст), задача не стартует" 'n=0; for a in 999.1.1.1 abc 10.0.0.256 127.0.0.1 0.1.2.3 224.0.0.1 1.2.3 1.2.3.4.5 "1.2.3.4;rm" ""; do echo x | mainf "$a" >/dev/null && n=$((n+1)); done; [[ $n == 0 ]] && ! grep -q emj_start $CALLS'
-ok "add: плохой адрес - сообщение про IPv4" 'o=$(echo x | mainf abc); [[ $o == *"нужен IPv4-адрес"* ]]'
-ok "add: плохой порт и лишний параметр отклоняются" 'n=0; for p in "--port 0" "--port 70000" "--port ab" "--port 22x" "--bogus 1" "--port"; do echo x | mainf 192.0.2.10 $p >/dev/null && n=$((n+1)); done; [[ $n == 0 ]] && ! grep -q emj_start $CALLS'
-ok "add: адрес основного VPN-сервера и сервера ячейки 2 - отказ" 'o1=$(echo x | mainf 9.9.9.9); o2=$(echo x | mainf 203.0.113.9); [[ $o1 == *"адрес основного VPN-сервера"* && $o2 == *"ячейки 2"* ]]'
-ok "add: пустой stdin и stdin из пробелов - отказ" 'o=$(mainf 192.0.2.10 </dev/null); o2=$(printf "  \n" | mainf 192.0.2.10); [[ $o == *"на stdin пусто"* && $o2 == *"на stdin пусто"* ]]'
-ok "add: у ячейки не 1 аварийного сервера нет" 'o=$( ( CELL=2; echo x | em_add_main 192.0.2.10 ) 2>&1 ); [[ $o == *"только у ячейки 1"* ]]'
-touch "$STATE/emergency_on"; ok "add: сейчас аварийный режим - отказ" 'o=$(echo x | mainf 192.0.2.10); [[ $o == *"сначала vampn emergency off"* ]]'; rm -f "$STATE/emergency_on"
-mv "$STATE/mirror/server.env" "$E/se"; ok "add: нет копии данных пользователей - отказ" 'o=$(echo x | mainf 192.0.2.10); [[ $o == *"нет копии данных пользователей"* ]]'; mv "$E/se" "$STATE/mirror/server.env"
-: > "$CALLS"; o=$(printf 'p@ss w0rd!\n' | mainf 192.0.2.10)
-ok "add: пароль со stdin: секрет в /run (600), вид password, состояние queued, задача addrun с адресом и портом" '[[ $(cat $EM_RUN/secret) == "p@ss w0rd!" && $(stat -c %a $EM_RUN/secret) == 600 && $(cat $EM_RUN/kind) == password ]] && [[ $(jst) == queued ]] && grep -q "^emj_start addrun EM_ADD_HOST=192.0.2.10 EM_ADD_PORT=22$" $CALLS && [[ $o == *"Ход: vampn emergency status"* ]]'
-ok "add: пароль не попал в вызовы и в журнал" '! grep -rq "p@ss" "$CALLS" "$EMJ_DIR" && [[ $o != *"p@ss"* ]]'
-printf 'pw1\nextra\n' | mainf 192.0.2.10 >/dev/null
-ok "add: у пароля берётся только первая строка" '[[ $(cat $EM_RUN/secret) == pw1 ]]'
-printf '%s\r\n' '-----BEGIN OPENSSH PRIVATE KEY-----' 'BODYBODY' '-----END OPENSSH PRIVATE KEY-----' | mainf 192.0.2.10 --port 2222 >/dev/null
-ok "add: ключ со stdin (с переводами строк Windows): вид key, три строки без CR, порт 2222 уходит в задачу" '[[ $(cat $EM_RUN/kind) == key && $(wc -l < $EM_RUN/secret) == 3 && ! $(cat $EM_RUN/secret) == *$'"'"'\r'"'"'* ]] && grep -q "EM_ADD_PORT=2222$" $CALLS'
-( exec 8>"$EMJ_DIR/lock"; flock -n 8; echo x | mainf 192.0.2.10 > "$E/busy.out" ) ; 
-ok "add: подключение или проба уже идут - второй запуск отказ" 'grep -q "уже идёт подключение или проба" $E/busy.out'
-unset -f emj_start; eval "$(sed -n '/^emj_start() {/,/^}/p' "$FILE")"
-printf '#!/bin/bash\necho "$* host=$EM_ADD_HOST port=$EM_ADD_PORT" > %s/fake.out\n' "$E" > "$E/fakeself"; chmod +x "$E/fakeself"; rm -f "$E/fake.out"
-( SELF=$E/fakeself VAMPN_NO_SYSTEMD=1 emj_start addrun EM_ADD_HOST=192.0.2.10 EM_ADD_PORT=22 ); for i in $(seq 50); do [[ -s $E/fake.out ]] && break; command sleep 0.1; done
-ok "emj_start без systemd: запускает vampn emergency addrun в фоне с нужными переменными" '[[ $(cat $E/fake.out) == "emergency addrun host=192.0.2.10 port=22" ]]'
+echo "-- перенос: куда (самая свободная живая), боты вслед за людьми, переносить некуда"
+emreset; mkcell 2 активна; mkcell 3 активна; echo 10 > "$E/hs.2"; echo 10 > "$E/hs.3"
+printf 'a1 a@x\na2 b@x\nb1 c@x 2\nb2 d@x 2\nb3 e@x 2\nc1 f@x 3\n' > "$VAMPN_USERS"; echo 2 > "$E/bots"
+o=$(evacuate_cell 2)
+ok "evacuate: в самую свободную живую ячейку (3: 1 чел. против 2 у ячейки 1)" "grep -q 'self move b1 b2 b3 3' $E/self.log && [[ \$o == *'ячейка 2 -> 3: перенесено 3'* ]]"
+ok "evacuate: боты шли через лежащую ячейку - переведены туда же" "grep -q 'self bots 3' $E/self.log && [[ \$o == *'боты (Telegram) тоже переведены на ячейку 3'* ]]"
+emreset; mkcell 2 активна; printf 'b1 c@x 2\n' > "$VAMPN_USERS"; echo 999999 > "$E/hs.1"
+o=$(evacuate_cell 2); rc=$?
+ok "evacuate: живых ячеек нет - не переносит, говорит куда смотреть" "[[ $rc != 0 && \$o == *'некуда'* && ! -e $E/self.log ]]"
+emreset; mkcell 2 активна; mkcell 3 ошибка; echo 10 > "$E/hs.3"; printf 'b1 c@x 2\n' > "$VAMPN_USERS"; echo 999999 > "$E/hs.1"
+ok "evacuate: ячейка не в состоянии «активна» живой не считается" "! evacuate_cell 2 >/dev/null"
+emreset; mkcell 2 активна; echo 10 > "$E/hs.2"; echo "1000 77 1.2.3.4" > "$STATE/server_deleted"
+ok "cells_active и cell_live: у ячейки 1 с удалённым сервером слот пустой - она не готова" "! cell_live 1 && [[ \$(cells_active | tr '\n' ' ') == '2 ' ]]"
+rm -f "$STATE/server_deleted"
 
-echo "-- проба: vampn emergency test"
-emreset; printf 'EM_HOST=192.0.2.10\nEM_SSH_PORT=22\nEM_FW=none\nEM_OS=Debian\\ 13\nEM_ADDED=1700000000\n' > "$EM_ENV"; emj_start() { echo "emj_start $*" >> "$CALLS"; }
-ok "test: запуск ставит задачу testrun в очередь" 'o=$( (em_test_main) 2>&1 ); grep -q "^emj_start testrun$" $CALLS && [[ $(jst) == queued ]] && [[ $o == *"Ход: vampn emergency status"* ]]'
-ok "test: не подключён - отказ" 'mv $EM_ENV $E/envbak; o=$( (em_test_main) 2>&1 ); mv $E/envbak $EM_ENV; [[ $o == *"аварийный сервер не подключён"* ]]'
-touch "$STATE/emergency_on"; ok "test: аварийный режим включён - проба не нужна" 'o=$( (em_test_main) 2>&1 ); [[ $o == *"проба не нужна"* ]]'; rm -f "$STATE/emergency_on"
-ok "test: идёт другая задача - отказ" '( exec 8>"$EMJ_DIR/lock"; flock -n 8; (em_test_main) > $E/busy.out 2>&1 ); grep -q "уже идёт подключение или проба" $E/busy.out'
-: > "$CALLS"; ( em_test_run ) >/dev/null 2>&1
-ok "test: проба прошла - состояние ok, последняя проба ok, VPN на сервере включён и выключен, пользователям ничего не ушло" '[[ $(jst) == ok && $(cut -f2 $EMJ_DIR/last_test) == ok ]] && grep -q "^probe 192.0.2.10 60$" $CALLS && grep -q "em_ssh.* on$" $CALLS && grep -q "em_ssh.* off$" $CALLS && ! grep -q "mailpy\|mailsend" $CALLS'
-ok "test: успешная проба тревог не шлёт" '! grep -q "^tg notify" $CALLS'
-ok "test: проба идёт постоянным ключом и отпечатком из /etc/vampn" 'grep -q "em_ssh\[192.0.2.10:22|$E/etc/emergency.key|$E/etc/emergency.known_hosts\] status" $CALLS'
-: > "$CALLS"; PROBE_RC=1; ( em_test_run ) >/dev/null 2>&1
-ok "test: рукопожатия нет - failed, проба записана как неудачная, тревога ушла, VPN на сервере выключен" '[[ $(jst) == failed && $(cut -f2 $EMJ_DIR/last_test) == fail ]] && grep -q "^tg notify alerts.*проба - сбой" $CALLS && grep -q "em_ssh.* off$" $CALLS'
-: > "$CALLS"; unset PROBE_RC; EM_STATUS_RC=255; ( em_test_run ) >/dev/null 2>&1
-ok "test: сервер не отвечает по ssh - failed, до пробы дело не дошло" '[[ $(jst) == failed && $(cut -f2 $EMJ_DIR/last_test) == fail ]] && grep -q "не отвечает по ssh" "$EMJ_DIR/job.state" && ! grep -q "^probe" $CALLS'; unset EM_STATUS_RC
-
-echo "-- отключение: vampn emergency del"
-emreset; ok "del: не подключён - отказ" 'o=$( (em_del_main) 2>&1 ); [[ $o == *"не подключён"* ]]'
-printf 'EM_HOST=192.0.2.10\nEM_SSH_PORT=22\n' > "$EM_ENV"; touch "$VAMPN_ETC/emergency.key" "$VAMPN_ETC/emergency.key.pub" "$VAMPN_ETC/emergency.known_hosts"
-put deployed_em abc; put deploy_try_em 5; put em_ok 2; touch "$STATE/once_em_auto"; printf '1\tok\tx\n' > "$EMJ_DIR/last_test"; echo "ok: x" > "$EMJ_DIR/job.state"
-touch "$STATE/emergency_on"; ok "del: аварийный режим включён - отказ, ничего не удалено" 'o=$( (em_del_main) 2>&1 ); [[ $o == *"сначала vampn emergency off"* && -f $EM_ENV && -f $VAMPN_ETC/emergency.key ]]'; rm -f "$STATE/emergency_on"
-ok "del: идёт подключение - отказ" '( exec 8>"$EMJ_DIR/lock"; flock -n 8; (em_del_main) > $E/busy.out 2>&1 ); grep -q "идёт подключение или проба" $E/busy.out && [[ -f $EM_ENV ]]'
-o=$( (em_del_main) 2>&1 )
-ok "del: файлы доступа и состояние раздачи убраны, система больше не считает сервер подключённым" '[[ ! -e $EM_ENV && ! -e $VAMPN_ETC/emergency.key && ! -e $VAMPN_ETC/emergency.key.pub && ! -e $VAMPN_ETC/emergency.known_hosts && ! -e $STATE/deployed_em && ! -e $STATE/deploy_try_em && ! -e $STATE/em_ok && ! -e $STATE/once_em_auto && ! -e $EMJ_DIR/last_test && ! -e $EMJ_DIR/job.state ]] && ! em_connected'
-ok "del: сказано, что на самом сервере ничего не удалено" '[[ $o == *"192.0.2.10 отключён от системы"* && $o == *"ничего не удалено"* ]]'
-ok "del: после отключения сторож не включает аварийный канал и не ходит на сервер (нет env - нет раздачи, нет автоматического включения)" '! em_connected && ( emergency_on() { :; }; eval "$(sed -n "/^emergency_on() {/,/^}/p" "$FILE")"; o=$( (emergency_on) 2>&1 ); [[ $o == *"аварийный сервер не подключён"* ]] )'
+echo "-- emergency on / test / del"
+emreset; mkcell 2 активна; mkcell 3 активна reserve; echo 10 > "$E/hs.3"; echo 5 > "$E/cst/2/fails"; printf 'b1 c@x 2\n' > "$VAMPN_USERS"
+o=$( (em_on_main) 2>&1 )
+ok "on: люди лежащей ячейки переносятся в резервную сейчас, сообщение" "grep -q 'self move b1 3' $E/self.log && grep -q 'NOTIFY 🛟 emergency on' $CALLS"
+emreset; mkcell 3 активна reserve; echo 10 > "$E/hs.3"
+ok "on: лежащих ячеек нет - так и сказано" "o=\$( (em_on_main) 2>&1 ); [[ \$o == *'переносить некого'* ]]"
+emreset; mkcell 3 активна reserve
+ok "on: резервная сама не отвечает - отказ" "o=\$( (em_on_main) 2>&1 ); [[ \$o == *'сама сейчас не отвечает'* ]]"
+emreset; ok "on/test/del: резервной ячейки нет - отказ с подсказкой" "o1=\$( (em_on_main) 2>&1 ); o2=\$( (em_test_main) 2>&1 ); o3=\$( (em_del_main) 2>&1 ); [[ \$o1 == *'emergency add'* && \$o2 == *'emergency add'* && \$o3 == *'нет'* ]]"
+emreset; mkcell 3 активна reserve; echo 10 > "$E/hs.3"; ssh-keyscan() { echo "10.77.8.1 ssh-ed25519 AAAA"; }
+o=$( (em_test_main) 2>&1 )
+ok "test: туннель и sshd через туннель отвечают - ok, последняя проверка ok" "[[ \$o == *'проверка прошла'* && \$(cut -f2 $EMJ_DIR/last_test) == ok ]]"
+echo 999999 > "$E/hs.3"; o=$( (em_test_main) 2>&1 ); rc=$?
+ok "test: туннеля нет - не прошла" "[[ $rc != 0 && \$o == *'НЕ прошла'* && \$(cut -f2 $EMJ_DIR/last_test) == fail ]]"
+unset -f ssh-keyscan
+emreset; mkcell 3 активна reserve; printf 'x x@x 3\n' > "$VAMPN_USERS"
+ok "del: в резервной люди - отказ, ничего не удалено" "o=\$( (em_del_main) 2>&1 ); [[ \$o == *'сначала перенесите'* && -e $CELLS_DIR/3.env ]]"
+: > "$VAMPN_USERS"; echo "ssh-ed25519 AAAAM vampn-mailrelay-3" > "$HOME_AK"; o=$( (em_del_main) 2>&1 )
+ok "del: пустая - отключена: файлы ячейки, ключ почты её сервера, сторож и туннель" "[[ ! -e $CELLS_DIR/3.env && ! -s $HOME_AK ]] && grep -q 'disable --now vampn-cell@3.timer' $CALLS && [[ \$o == *'ничего не удалено'* ]]"
 
 echo "-- статус для приложения: vampn emergency status --json"
 emreset; js=$(emergency_status --json)
-ok "status --json: сервер не подключён - connected false, пустая задача, пустая проба" 'jq -e ".connected == false and .host == null and .active == false and .job.state == \"idle\" and .last_test == null and .script_current == null" <<<"$js" >/dev/null'
-ok "status: текст без подключённого сервера объясняет, как подключить, и что без него всё работает" 'o=$(emergency_status 2>&1); [[ $o == *"не подключён"* && $o == *"vampn emergency add"* && $(head -1 <<<"$o") == "аварийный режим: нет"* ]]'
-printf 'EM_HOST=192.0.2.10\nEM_SSH_PORT=2222\nEM_FW=ufw\nEM_OS=Ubuntu\\ 24.04\\ LTS\nEM_ADDED=1700000000\n' > "$EM_ENV"; put deployed_em "$(sha256sum "$SELF" | cut -c1-16)"
+ok "status --json: резервной ячейки нет - connected false, задачи нет" "jq -e '.connected == false and .host == null and .active == false and .job.state == \"idle\" and .mode == \"reserve_cell\"' <<<\"\$js\" >/dev/null"
+ok "status: первая строка «аварийный режим: нет» и подсказка" "o=\$(emergency_status); [[ \$(head -1 <<<\"\$o\") == 'аварийный режим: нет'* && \$o == *'vampn emergency add'* ]]"
+mkcell 3 активна reserve; echo 10 > "$E/hs.3"
 js=$(emergency_status --json)
-ok "status --json: подключён - адрес, порт ssh, система, файрвол, время, скрипт актуален" 'jq -e ".connected == true and .host == \"192.0.2.10\" and .ssh_port == 2222 and .os == \"Ubuntu 24.04 LTS\" and .firewall == \"ufw\" and .added == 1700000000 and .active == false and .script_current == true" <<<"$js" >/dev/null'
-put deployed_em old; ok "status --json: скрипт на сервере ещё старый - script_current false" 'jq -e ".script_current == false" <<<"$(emergency_status --json)" >/dev/null'
-touch "$STATE/emergency_on"; ok "status --json: аварийный режим включён - active true" 'jq -e ".active == true" <<<"$(emergency_status --json)" >/dev/null'; rm -f "$STATE/emergency_on"
-echo 'running: установка на сервер' > "$EMJ_DIR/job.state"; echo add > "$EMJ_DIR/kind"
-ok "status --json: задача идёт (замок держит работающая задача) - running, вид add, шаг в message" '( exec 8>"$EMJ_DIR/lock"; flock -n 8; emergency_status --json > $E/st.json ); jq -e ".job.state == \"running\" and .job.kind == \"add\" and .job.message == \"установка на сервер\"" $E/st.json >/dev/null'
-ok "status --json: задача числится идущей, а замка никто не держит - считается прерванной (failed)" 'jq -e ".job.state == \"failed\" and (.job.message | contains(\"прервана\"))" <<<"$(emergency_status --json)" >/dev/null'
-echo 'failed: проба: рукопожатия нет за 60 с: "UDP" \ не доходит' > "$EMJ_DIR/job.state"
-ok "status --json: неудача - шаг и причина разобраны, кавычки и обратные слэши не ломают JSON" 'jq -e ".job.state == \"failed\" and .job.step == \"проба\" and .job.message == \"рукопожатия нет за 60 с: \\\"UDP\\\" \\\\ не доходит\"" <<<"$(emergency_status --json)" >/dev/null'
-echo 'ok: проба прошла' > "$EMJ_DIR/job.state"; printf '1700000100\tok\tрукопожатие есть\n' > "$EMJ_DIR/last_test"
-ok "status --json: успех и последняя проба (время, результат, текст)" 'jq -e ".job.state == \"ok\" and .last_test.ts == 1700000100 and .last_test.ok == true and .last_test.message == \"рукопожатие есть\" and (.job.updated | type) == \"number\"" <<<"$(emergency_status --json)" >/dev/null'
-printf '1700000200\tfail\tнет рукопожатия\n' > "$EMJ_DIR/last_test"
-ok "status --json: неудачная проба - ok false" 'jq -e ".last_test.ok == false" <<<"$(emergency_status --json)" >/dev/null'
-ok "status: первая строка текста - «аварийный режим: выключен» (так её разбирает приложение), у отключённого сервера - «аварийный режим: нет»" 'o=$(emergency_status 2>&1); [[ $(head -1 <<<"$o") == "аварийный режим: выключен" ]]'
-ok "status: текст для подключённого сервера: адрес, порт, система, файрвол, режим, последняя проба" 'o=$(emergency_status 2>&1); [[ $o == *"192.0.2.10 (ssh-порт 2222)"* && $o == *"Ubuntu 24.04 LTS"* && $o == *"файрвол: ufw"* && $o == *"выключен"* && $o == *"НЕ ПРОШЛА"* ]]'
-ok "status: одна строка JSON (приложению удобно разбирать)" '[[ $(emergency_status --json | wc -l) == 1 ]]'
+ok "status --json: резервная ячейка - адрес, номер, система, людей 0, active false" "jq -e '.connected == true and .host == \"203.0.113.3\" and .cell == 3 and .users == 0 and .active == false and .os == \"Debian GNU/Linux 13 (trixie)\" and (.added | type) == \"number\"' <<<\"\$js\" >/dev/null"
+ok "status: «аварийный режим: выключен (...пустая, ждёт)»" "[[ \$(emergency_status | head -1) == 'аварийный режим: выключен'* ]]"
+printf 'x x@x 3\n' > "$VAMPN_USERS"
+ok "status: в резервной люди - active true и «аварийный режим: ВКЛЮЧЁН»" "jq -e '.active == true and .users == 1' <<<\"\$(emergency_status --json)\" >/dev/null && [[ \$(emergency_status | head -1) == 'аварийный режим: ВКЛЮЧЁН'* ]]"
+echo reserve > "$SPAWN_DIR/kind"; echo 'running: установка на vampn_7 (192.0.2.10): AmneziaWG' > "$SPAWN_DIR/job.state"
+ok "status --json: идёт установка (замок держит задача) - running" "( exec 7>\"$SPAWN_DIR/lock\"; flock -n 7; emergency_status --json > $E/st.json ); jq -e '.job.state == \"running\" and .job.kind == \"add\"' $E/st.json >/dev/null"
+ok "status --json: числится идущей, а замка нет - прервана" "jq -e '.job.state == \"failed\" and (.job.message | contains(\"прервана\"))' <<<\"\$(emergency_status --json)\" >/dev/null"
+echo 'done: ячейка 7 (vampn_7) 192.0.2.10' > "$SPAWN_DIR/job.state"
+ok "status --json: установка закончилась - ok" "jq -e '.job.state == \"ok\"' <<<\"\$(emergency_status --json)\" >/dev/null"
+echo 'failed: установка: install.sh завершился с ошибкой: "x" \\ y' > "$SPAWN_DIR/job.state"
+ok "status --json: неудача - шаг и причина, кавычки и слэши не ломают JSON" "jq -e '.job.state == \"failed\" and .job.step == \"установка\"' <<<\"\$(emergency_status --json)\" >/dev/null"
+ok "status: одна строка JSON" "[[ \$(emergency_status --json | wc -l) == 1 ]]"
 
-echo "-- сервер: вход em_ssh, режимы файрвола, emconf"
-ok "em_ssh: порт, ключ, отпечаток и адрес берутся из настроек (EM_SSH_PORT, EM_KEYFILE, EM_KNOWN)" 'o=$( eval "$(sed -n "/^em_ssh() {/,/^}/p" "$FILE")"; ssh() { echo "$*"; }; EM_HOST=192.0.2.10 EM_SSH_PORT=2222 EM_KEYFILE=/k EM_KNOWN=/kh; em_ssh status ); [[ $o == *"-p 2222"* && $o == *"-i /k"* && $o == *"UserKnownHostsFile=/kh"* && $o == *"IdentitiesOnly=yes"* && $o == *"root@192.0.2.10 status" ]]'
-ok "em_ssh: порт по умолчанию 22" 'o=$( eval "$(sed -n "/^em_ssh() {/,/^}/p" "$FILE")"; ssh() { echo "$*"; }; EM_HOST=192.0.2.10 EM_KEYFILE=/k EM_KNOWN=/kh; em_ssh status ); [[ $o == *"-p 22 "* ]]'
-emsrv() { ( BASE=$E/srvbase; STATE=$E/srvstate; SRV_CONF=$E/awg0.conf; VAMPN_ETC=$E/srvetc; mkdir -p "$BASE" "$STATE" "$VAMPN_ETC"
-   [[ -f $BASE/server.env ]] || printf 'SUBNET=10.77.4\nSUBNET_CIDR=22\n' > "$BASE/server.env"
-   printf '[Interface]\nListenPort = 41234\n' > "$SRV_CONF"
-   rm -f "$VAMPN_ETC/emfw"; [[ -n ${FWMODE:-} ]] && echo "$FWMODE" > "$VAMPN_ETC/emfw"
-   wan_if() { echo ens3; }
-   nft() { echo "nft $*" >> "$E/fw.log"; [[ $1 == -f ]] && cat > "$E/nat.nft"; case "$*" in "list table ip vampnem") return "${NAT_PRESENT:-1}" ;; "list set inet filter em_ports") echo "${EMSET:-}" ;; esac; return 0; }
-   ufw() { echo "ufw $*" >> "$E/fw.log"; [[ ${1:-} == status ]] && echo "${UFW_LINES:-}"; return 0; }
-   iptables() { echo "iptables $*" >> "$E/fw.log"; case "$*" in "-S FORWARD") echo "${IPT_FWD:--P FORWARD ACCEPT}" ;; "-C "*) return 1 ;; esac; return 0; }
-   sysctl() { echo "sysctl $*" >> "$E/fw.log"; [[ ${1:-} == -n ]] && echo "${FWD_PREV:-0}"; return 0; }
-   systemctl() { echo "systemctl $*" >> "$E/fw.log"; return 0; }
-   ip() { [[ $* == "link show awg0" ]] && return "${AWG_LINK:-0}"; return 0; }
-   em_log() { :; }
-   eval "$(sed -n '/^em_port() {/,/^em_on() {/p' "$FILE" | sed '$d')"
-   "$@" ); }
-fwl() { cat "$E/fw.log" 2>/dev/null; }
-rm -rf "$E/srvbase" "$E/srvstate" "$E/srvetc"; : > "$E/fw.log"
-ok "em_fw_mode: нет файла - nftset (прежний аварийный сервер), ufw и none читаются, мусор - nftset" '[[ $(emsrv em_fw_mode) == nftset && $(FWMODE=ufw emsrv em_fw_mode) == ufw && $(FWMODE=none emsrv em_fw_mode) == none && $(FWMODE=bogus emsrv em_fw_mode) == nftset ]]'
-: > "$E/fw.log"; emsrv em_up >/dev/null 2>&1
-ok "nftset (прежний аварийный сервер): порт в наборе em_ports и больше ничего - ни ufw, ни NAT, ни пересылки" 'grep -q "^nft add element inet filter em_ports { 41234 }" <<<"$(fwl)" && ! grep -q "ufw\|vampnem\|iptables\|ip_forward" <<<"$(fwl)"'
-: > "$E/fw.log"; emsrv em_down >/dev/null 2>&1
-ok "nftset: при выключении порт убирается из набора, ничего лишнего" 'grep -q "^nft delete element inet filter em_ports { 41234 }" <<<"$(fwl)" && ! grep -q "ufw\|vampnem" <<<"$(fwl)"'
-rm -rf "$E/srvstate"; : > "$E/fw.log"; FWMODE=ufw FWD_PREV=0 emsrv em_up >/dev/null 2>&1
-ok "ufw: порт открыт правилом ufw allow ПОРТ/udp с пометкой vampn-emergency" 'grep -q "^ufw allow 41234/udp comment vampn-emergency" <<<"$(fwl)"'
-ok "ufw: свой NAT (таблица vampnem): подсеть из server.env, внешний интерфейс определён, MSS для awg0" 'grep -q "ip saddr 10.77.4.0/22 oifname \"ens3\" masquerade" $E/nat.nft && grep -q "iifname \"awg0\" tcp flags syn tcp option maxseg size set rt mtu" $E/nat.nft && grep -q "table ip vampnem" $E/nat.nft'
-ok "ufw: пересылка включена, прежнее значение запомнено; iptables не трогался (запрета на пересылку нет)" 'grep -q "sysctl -qw net.ipv4.ip_forward=1" <<<"$(fwl)" && [[ $(cat $E/srvstate/ipfwd_prev) == 0 ]] && ! grep -q "iptables -I" <<<"$(fwl)"'
-: > "$E/fw.log"; FWMODE=ufw FWD_PREV=0 emsrv em_down >/dev/null 2>&1
-ok "ufw: при выключении правило ufw, NAT и пересылка возвращены как были" 'grep -q "^ufw delete allow 41234/udp" <<<"$(fwl)" && grep -q "^nft delete table ip vampnem" <<<"$(fwl)" && grep -q "sysctl -qw net.ipv4.ip_forward=0" <<<"$(fwl)" && [[ ! -e $E/srvstate/ipfwd_prev ]]'
-rm -rf "$E/srvstate"; : > "$E/fw.log"; FWMODE=none IPT_FWD="-P FORWARD DROP" emsrv em_up >/dev/null 2>&1
-ok "none + запрет пересылки в iptables (Docker): разрешение для awg0 вставлено первым, ufw не вызывался" 'grep -q "^iptables -I FORWARD 1 -i awg0 -j ACCEPT" <<<"$(fwl)" && grep -q "^iptables -I FORWARD 1 -o awg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT" <<<"$(fwl)" && ! grep -q "^ufw" <<<"$(fwl)" && grep -q "vampnem" <<<"$(fwl)"'
-: > "$E/fw.log"; FWMODE=none IPT_FWD="-P FORWARD DROP" emsrv em_down >/dev/null 2>&1
-ok "none: при выключении разрешения iptables убраны (-D), NAT удалён" 'grep -q "^iptables -D FORWARD -i awg0 -j ACCEPT" <<<"$(fwl)" && grep -q "^iptables -D FORWARD -o awg0" <<<"$(fwl)" && grep -q "^nft delete table ip vampnem" <<<"$(fwl)"'
-rm -rf "$E/srvstate"; : > "$E/fw.log"; FWMODE=none emsrv em_up >/dev/null 2>&1
-ok "none без запрета пересылки: iptables не трогается вовсе" '! grep -q "iptables -[IA] " <<<"$(fwl)"'
-if t=$(type -P nft) && [[ -x $t ]] && "$t" -c -f "$E/nat.nft" >/dev/null 2>&1; then ok "nft принимает правила аварийного сервера (nft -c)" 'true'; else echo "  --   настоящий nft недоступен или без прав, синтаксис правил аварийного сервера не проверялся"; fi
-ok "em_port_open: ufw - по строке в ufw status, none - по наличию awg0, nftset - по элементам набора" '[[ $(FWMODE=ufw UFW_LINES="41234/udp                  ALLOW       Anywhere" emsrv em_port_open && echo y || echo n) == y && $(FWMODE=ufw emsrv em_port_open && echo y || echo n) == n && $(FWMODE=none emsrv em_port_open && echo y || echo n) == y && $(FWMODE=none AWG_LINK=1 emsrv em_port_open && echo y || echo n) == n && $(EMSET="elements = { 41234 }" emsrv em_port_open && echo y || echo n) == y && $(emsrv em_port_open && echo y || echo n) == n ]]'
-ok "em_route_ok: nftset - всегда да, ufw и none - только если таблица vampnem на месте (иначе check восстановит режим)" '[[ $(emsrv em_route_ok && echo y || echo n) == y && $(FWMODE=none emsrv em_route_ok && echo y || echo n) == n && $(FWMODE=none NAT_PRESENT=0 emsrv em_route_ok && echo y || echo n) == y ]]'
-rm -rf "$E/srvbase" "$E/srvstate"; mkdir -p "$E/srvbase"; printf 'PORT=1\n' > "$E/srvbase/server.env"; rm -f "$E/nat.nft"; : > "$E/fw.log"; FWMODE=none emsrv em_up >/dev/null 2>&1
-ok "в server.env нет сети VPN - NAT не настраивается наугад" '[[ ! -e $E/nat.nft ]] && ! grep -q "vampnem" <<<"$(fwl)"'
-ok "emconf: отдаёт только [Interface] (с закрытым ключом и параметрами), без пиров и пустых строк" 'printf "[Interface]\nAddress = 10.77.0.1/22\nPrivateKey = K=\nJc = 5\n\n[Peer]\n# anna\nPublicKey = P=\nAllowedIPs = 10.77.0.5/32\n" > $E/srv.conf; o=$( SRV_CONF=$E/srv.conf; eval "$(sed -n "/^srv_emconf() {/,/^}/p" "$FILE")"; srv_emconf ); [[ $o == *"PrivateKey = K="* && $o == *"Jc = 5"* && $o != *"[Peer]"* && $o != *"anna"* && $o != *"AllowedIPs"* ]]'
-ok "emconf: есть в server_main и среди разрешённых команд ключа users; аварийный сервер его не отдаёт" 'grep -q "emconf)     data_init; srv_emconf" "$FILE" && grep -q "emconf)   exec \"\$SELF\" emconf" "$FILE" && ! sed -n "/^emergency_main() {/,/^}/p" "$FILE" | grep -q emconf'
-ok "команды: add, del, test, addrun, testrun, status [--json] есть в диспетчере и справке; слова «Бостон» в скрипте больше нет" 'for w in "add)     shift 2; em_add_main" "del)     em_del_main" "test)    em_test_main" "addrun)  em_add_run" "testrun) em_test_run" "status)  emergency_status"; do grep -q "$w" "$FILE" || exit 1; done; grep -q "vampn emergency add АДРЕС" "$FILE" && grep -q "emergency del" "$FILE" && grep -q "emergency test" "$FILE" && ! grep -q "Бостон" "$FILE"'
-ok "check: с подключённого сервера автоматическое включение аварийного канала требует env; без него сообщение о недоступности не обещает аварийный канал" 'grep -q "\[\[ -f \$EM_ENV && -f \$MIRROR/server.env" "$FILE" && grep -q "\$(em_connected && echo \" Через \$EM_AT мин без связи аварийный канал включится сам\")" "$FILE"'
+echo "-- сервер не оживить: отчёт админу, архив, удаление в Timeweb"
+mailpy() { echo "mailpy $*" >> "$CALLS"; cat > "$E/mail.body"; return "${MAIL_RC2:-0}"; }
+api() { echo "API $1 $2" >> "$CALLS"; echo "${API_OUT:-}"; }
+cell_del() { echo "cell_del $*" >> "$CALLS"; }
+throttle() { echo "THROTTLE $3" >> "$CALLS"; }
+ARCHIVE_DIR=$E/archive; TIMEWEB_SERVER_ID=77; TIMEWEB_TOKEN=tok; TUN_NET=10.77.0
+emreset; mkdir -p "$STATE/cells/2" "$STATE/jobs" "$STATE/archive"; echo "лог строка 1" > "$STATE/vampn.log"; echo '1000 9.9.9.9 C1 fail' > "$STATE/rotations"; put down_since 996400; echo 9.9.9.9 > "$T/ep"
+echo x > "$STATE/cells/2/fails"; echo x > "$STATE/jobs/j"; echo x > "$STATE/archive/old.tar.gz"
+( retire_server 61 "новый IP сервер не взял" ) >/dev/null 2>&1
+ok "retire: сначала письмо админу (отчёт: ячейка, сервер, причина, архив, статистика, журнал), потом удаление" "grep -q 'mailpy --alert ячейка 1: сервер 9.9.9.9 удаляется' $CALLS && [[ \$(grep -n mailpy $CALLS | cut -d: -f1) -lt \$(grep -n 'API DELETE /servers/77' $CALLS | cut -d: -f1) ]] && grep -q 'Причина       : новый IP сервер не взял' $E/mail.body && grep -q 'key_stats' $E/mail.body && grep -q 'лог строка 1' $E/mail.body && grep -q '9.9.9.9 -> C1 fail' $E/mail.body"
+ok "retire: архив данных ячейки на homeserv (600), путь в письме" "f=\$(ls $ARCHIVE_DIR/cell1-*.tar.gz) && [[ \$(stat -c %a \$f) == 600 ]] && grep -qF \"\$f\" $E/mail.body"
+ok "retire: ячейка 1 - слот пустой (метка server_deleted), туннель остановлен, сообщение с подсказкой cellswap" "[[ -e $STATE/server_deleted ]] && grep -q 'systemctl disable --now awg-quick@lo' $CALLS && grep -q 'NOTIFY 🗑 ячейка 1: сервер 9.9.9.9 (id 77) удалён.*vampn cellswap 1 --yes' $CALLS"
+ok "retire: в архив не попадают чужие ячейки, задачи и прежние архивы (каталог ячейки 1 - общий корень)" "! tar -tzf \$(ls $ARCHIVE_DIR/cell1-*.tar.gz) | grep -q 'cells/\\|archive/\\|jobs/'"
+emreset; rm -rf "$ARCHIVE_DIR"; MAIL_RC2=1; retire_server 61 "x" >/dev/null 2>&1
+ok "retire: письмо не ушло - сервер не удаляется" "! grep -q 'API DELETE' $CALLS && [[ ! -e $STATE/server_deleted ]] && grep -q 'THROTTLE.*письмо админу с отчётом не ушло' $CALLS"
+: > "$CALLS"; FAKE_NOW=$((FAKE_NOW+300)); retire_server 66 "x" >/dev/null 2>&1
+ok "retire: после неудачного письма повтор не раньше чем через 10 мин" "[[ ! -s $CALLS ]]"
+FAKE_NOW=$((FAKE_NOW+300)); MAIL_RC2=0; ( retire_server 71 "x" ) >/dev/null 2>&1; unset MAIL_RC2
+ok "retire: через 10 мин письмо ушло, сервер удалён; архив за аварию один (тот же путь)" "grep -q 'API DELETE /servers/77' $CALLS && [[ \$(ls $ARCHIVE_DIR | wc -l) == 1 ]] && grep -qF \"\$(ls $ARCHIVE_DIR/cell1-*)\" $E/mail.body"
+emreset; API_OUT='{"status_code":403,"error_code":"forbidden","message":"no rights"}'; ( retire_server 61 "x" ) >/dev/null 2>&1; unset API_OUT
+ok "retire: Timeweb не удалил - метки нет, просьба удалить вручную" "[[ ! -e $STATE/server_deleted ]] && grep -q 'THROTTLE.*Timeweb не удалил сервер 77' $CALLS"
+emreset; API_OUT='{"status_code":404,"error_code":"not_found"}'; ( retire_server 61 "x" ) >/dev/null 2>&1; unset API_OUT
+ok "retire: сервера уже нет (404) - считается удалённым" "[[ -e $STATE/server_deleted ]]"
+emreset; mkcell 2 активна; echo "ssh-ed25519 AAAAM vampn-mailrelay-2" > "$HOME_AK"; ( CELL=2; STATE=$E/cst/2; mkdir -p "$STATE"; retire_server 61 "x" ) >/dev/null 2>&1
+ok "retire: ячейка 2 - сервер удалён, ячейка убирается целиком, ключ почты её сервера убран" "grep -q 'API DELETE /servers/77' $CALLS && grep -q 'cell_del 2 --yes --force' $CALLS && [[ ! -s $HOME_AK ]] && grep -q 'NOTIFY 🗑 ячейка 2' $CALLS"
+unset -f api cell_del throttle mailpy
+mailpy() { echo "mailpy $*" >> "$CALLS"; cat > /dev/null; }
+unset VAMPN_USERS
 
 echo; echo "итого: $pass прошло, $failn не прошло"
 rm -rf "$T"

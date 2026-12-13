@@ -10,14 +10,14 @@
 #              [--standalone]                    сервер без homeserv (так работает `vampn init`): ключи homeserv не нужны, ssh открыт всем (по ключам, если они есть)
 #              [--packages-only]                 только поставить пакеты, модуль AmneziaWG и утилиты awg (так работает `vampn init`)
 #              [--render-only --root DIR]        только записать файлы в DIR (для проверки), ничего не ставить и не запускать
-#              [--emergency --em-key 'ssh-ed25519 ...']   аварийный сервер (его ставит `vampn emergency add`): своих ключей и файрвола не создаёт,
-#                                                настройки [Interface] основного сервера берёт из payload/awg0.iface, ключ homeserv работает только на `vampn remote`
+#              [--open-ssh [--ssh-port N]]       резервная ячейка на чужом сервере (её ставит `vampn emergency add`): ssh снаружи остаётся открыт
+#                                                (порт N и 22), вход по паролю отключается, только если у root уже есть свой ключ, - хозяин не останется за дверью
 #   В DIR (--payload): vampn (скрипт), amnezia.gpg (ключ PPA), secrets.env (почта через homeserv: MAIL_METHOD=relay ...), необязательно.
 # В конце печатает строки "VAMPN_*=..." (порт, публичный ключ сервера, ключ для почты) - их читает spawn.
 set -euo pipefail
 
 TOOLS_TAG=v3.1.20260812 TOOLS_COMMIT=ee0f0a9aa34ff0a0da4b3433b9512781cfe02843   # amnezia-vpn/amneziawg-tools, как на рабочих серверах
-NET="" SPAN=4 LIMIT=1000 PORT="" PUBLIC_IP="" HOME_PUB_IP="" PAYLOAD="" NAME="" GAME=1 RENDER_ONLY=0 ROOT="" PACKAGES_ONLY=0 STANDALONE=0 EMERGENCY=0 EM_KEY="" EM_FW=""
+NET="" SPAN=4 LIMIT=1000 PORT="" PUBLIC_IP="" HOME_PUB_IP="" PAYLOAD="" NAME="" GAME=1 RENDER_ONLY=0 ROOT="" PACKAGES_ONLY=0 STANDALONE=0 OPEN_SSH=0 SSH_PORT=22
 OS_ID="" OS_VER="" OS_CODENAME="" OS_PRETTY="" WAN_IF=${WAN_IF:-}
 KEY_ROOT="" KEY_USERS="" KEY_MIRROR="" ADMIN_KEYS=()
 say() { echo "[install] $*" >&2; }
@@ -33,7 +33,7 @@ while (( $# )); do
     --no-game) GAME=0; shift ;;
     --packages-only) PACKAGES_ONLY=1; shift ;;
     --standalone) STANDALONE=1; GAME=0; shift ;;
-    --emergency) EMERGENCY=1; GAME=0; shift ;;  --em-key) EM_KEY=$2; shift 2 ;;
+    --open-ssh) OPEN_SSH=1; shift ;;     --ssh-port) SSH_PORT=$2; shift 2 ;;
     --render-only) RENDER_ONLY=1; shift ;; --root) ROOT=${2%/}; shift 2 ;;
     -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) die "неизвестный параметр $1" ;;
@@ -43,19 +43,12 @@ done
 # ---------- проверка входных данных ----------
 okkey() { [[ $1 =~ ^ssh-(ed25519|rsa)\ [A-Za-z0-9+/=]+(\ [^\"\']*)?$ ]]; }
 if (( PACKAGES_ONLY )); then [[ $EUID == 0 ]] || die "нужен root"; ROOT=""
-elif (( EMERGENCY )); then
-  okkey "$EM_KEY" || die "--em-key: открытый ключ ssh homeserv (ssh-ed25519 ...)"
-  [[ -n $PAYLOAD && -f $PAYLOAD/vampn && -s $PAYLOAD/awg0.iface ]] || die "--payload DIR: нужны скрипт vampn и awg0.iface (настройки [Interface] основного сервера)"
-  { grep -q '^\[Interface\]' "$PAYLOAD/awg0.iface" && grep -q '^PrivateKey *=' "$PAYLOAD/awg0.iface" && grep -q '^ListenPort *=' "$PAYLOAD/awg0.iface" \
-      && grep -q '^Address *=' "$PAYLOAD/awg0.iface"; } || die "awg0.iface не похож на настройки сервера AmneziaWG (нужны [Interface], PrivateKey, ListenPort, Address)"
-  ! grep -q '^\[Peer\]' "$PAYLOAD/awg0.iface" || die "в awg0.iface не должно быть пиров"
-  if (( ! RENDER_ONLY )); then [[ $EUID == 0 ]] || die "нужен root"; ROOT=""; else [[ -n $ROOT ]] || die "--render-only требует --root DIR"; fi
-  D=$ROOT/etc/amnezia/amneziawg V=$ROOT/root/vampn
 else
 [[ $NET =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || die "--net: три октета, например 10.77.4"
 [[ $SPAN =~ ^[1-4]$ ]] || die "--span: от 1 до 4 подряд идущих /24"
 [[ $LIMIT =~ ^[0-9]+$ ]] || die "--limit: число"
 [[ -z $PORT || $PORT =~ ^[0-9]{4,5}$ ]] || die "--port: число"
+[[ $SSH_PORT =~ ^[0-9]{1,5}$ ]] && (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || die "--ssh-port: порт ssh, 1-65535"
 [[ -z $PUBLIC_IP || $PUBLIC_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--public-ip: адрес IPv4"
 [[ -z $HOME_PUB_IP || $HOME_PUB_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--home-public-ip: адрес IPv4"
 okkey() { [[ $1 =~ ^ssh-(ed25519|rsa)\ [A-Za-z0-9+/=]+(\ [^\"\']*)?$ ]]; }
@@ -94,20 +87,6 @@ fw_guard() { # ufw или firewalld включены: наш /etc/nftables.conf 
   if systemctl is-active --quiet firewalld 2>/dev/null; then
     die "на сервере работает firewalld, а vampn ставит свой файрвол (nftables): systemctl disable --now firewalld и запустите установку снова"
   fi
-}
-
-em_fw_detect() { # аварийный сервер: как открывать порт VPN. nftset - в таблице inet filter уже есть набор em_ports (так настроен прежний аварийный
-  # сервер), ufw - включён ufw, none - файрвола нет. Любой другой файрвол с запретом по умолчанию: отказ, чужие правила не трогаем.
-  if command -v nft >/dev/null 2>&1 && nft list set inet filter em_ports >/dev/null 2>&1; then EM_FW=nftset; return 0; fi
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then EM_FW=ufw; return 0; fi
-  if systemctl is-active --quiet firewalld 2>/dev/null; then
-    die "на сервере работает firewalld: порт VPN автоматически не открыть. Отключите его или откройте UDP-порт вручную и подключите другой сервер"
-  fi
-  if { command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -Eq 'hook input .*policy drop'; } \
-     || { command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -q '^-P INPUT DROP'; }; then
-    die "на сервере уже есть файрвол с запретом по умолчанию (nftables или iptables): создайте в таблице inet filter набор em_ports (type inet_service) и правило 'udp dport @em_ports accept' и повторите"
-  fi
-  EM_FW=none
 }
 
 # ---------- что записать: функции без побочных эффектов, кроме файлов ----------
@@ -194,6 +173,9 @@ write_nft() {
   local port; port=$(awk -F' *= *' '/^ListenPort/{print $2; exit}' "$D/awg0.conf")
   local ssh_pub="" game_fwd="" game_nat="" ssh_in="iifname \$VPN ip saddr $HOME_TIP tcp dport 22 accept"
   (( ! STANDALONE )) || ssh_in="iifname \$WAN tcp dport 22 accept"
+  # резервная ячейка на чужом сервере: хозяин входит снаружи как раньше (его порт ssh и 22), homeserv - как обычно
+  (( ! OPEN_SSH )) || ssh_in="$ssh_in
+        iifname \$WAN tcp dport { 22, $SSH_PORT } accept"
   [[ -z $HOME_PUB_IP ]] || ssh_pub="        # homeserv по публичному адресу (если туннель лёг): только ssh и только с него
         ip saddr $HOME_PUB_IP tcp dport 22 accept"
   if (( GAME )); then
@@ -262,11 +244,20 @@ write_ssh() {
     fi
     return 0
   fi
+  if (( OPEN_SSH )); then
+    # чужой сервер: пароль отключаем, только если у root уже есть свой (не homeserv) ключ; homeserv ходит на порт 22 через туннель
+    { (( SSH_PORT == 22 )) || printf 'Port 22\nPort %s\n' "$SSH_PORT"
+      if [[ -f $ak ]] && grep -E '^(ssh-|ecdsa-|sk-)' "$ak" | grep -qvE ' (homeserv|homeserv-mirror|homeserv-users|vampn-admin)$'; then
+        printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n'
+      else say "ВНИМАНИЕ: у root нет своего ssh-ключа - вход по паролю оставлен (добавьте ключ в /root/.ssh/authorized_keys, тогда пароль можно отключить)"; fi
+    } > "$ROOT/etc/ssh/sshd_config.d/00-vampn.conf"
+  else
   cat > "$ROOT/etc/ssh/sshd_config.d/00-vampn.conf" <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 EOF
+  fi
   local tmp k; tmp=$(mktemp)
   [[ -f $ak ]] && grep -vE ' (homeserv|homeserv-mirror|homeserv-users|vampn-admin)$' "$ak" > "$tmp" || true
   for k in "${ADMIN_KEYS[@]}"; do echo "$k"; done | awk 'NF' | sed -E 's/^(ssh-[a-z0-9-]+ [A-Za-z0-9+\/=]+).*/\1 vampn-admin/' >> "$tmp"
@@ -299,29 +290,15 @@ AccuracySec=10
 WantedBy=timers.target
 EOF
   install -d -m 700 "$ROOT/etc/vampn"
-  detect_wan; echo "$WAN_IF" > "$ROOT/etc/vampn/wan"   # внешний интерфейс: на него смотрят самолечение сети и правила аварийного сервера
-  (( EMERGENCY )) && return 0   # аварийный сервер почту не шлёт
+  detect_wan; echo "$WAN_IF" > "$ROOT/etc/vampn/wan"   # внешний интерфейс: на него смотрит самолечение сети
   if [[ -f $PAYLOAD/secrets.env ]]; then install -m 600 "$PAYLOAD/secrets.env" "$ROOT/etc/vampn/secrets.env"
   elif (( STANDALONE )); then printf 'MAIL_METHOD=smtp\n' > "$ROOT/etc/vampn/secrets.env"; chmod 600 "$ROOT/etc/vampn/secrets.env"
   else printf 'MAIL_METHOD=relay\nRELAY_HOST=%s\nRELAY_PORT=777\n' "$HOME_TIP" > "$ROOT/etc/vampn/secrets.env"; chmod 600 "$ROOT/etc/vampn/secrets.env"; fi
   grep -q '^RELAY_HOST=' "$ROOT/etc/vampn/secrets.env" || printf 'RELAY_HOST=%s\n' "$HOME_TIP" >> "$ROOT/etc/vampn/secrets.env"
 }
 
-write_em() { # аварийный сервер: роль, настройки [Interface] основного сервера (VPN выключен, пиры придут с `vampn on`), ключ homeserv с одной командой
-  install -d -m 700 "$D" "$ROOT/etc/vampn" "$ROOT/root/.ssh"
-  [[ -n $EM_FW ]] || EM_FW=none   # --render-only: режим не определяется (на проверочной машине чужие правила не смотрим)
-  printf 'emergency\n' > "$ROOT/etc/vampn/role"
-  printf '%s\n' "$EM_FW" > "$ROOT/etc/vampn/emfw"
-  install -m 600 "$PAYLOAD/awg0.iface" "$D/awg0.conf"
-  local ak=$ROOT/root/.ssh/authorized_keys tmp; tmp=$(mktemp)
-  [[ -f $ak ]] && grep -vE ' homeserv-emergency$' "$ak" > "$tmp" || true
-  echo "restrict,command=\"/usr/local/sbin/vampn remote\" $(awk '{print $1, $2}' <<<"$EM_KEY") homeserv-emergency" >> "$tmp"
-  install -m 600 "$tmp" "$ak"; rm -f "$tmp"
-}
-
 # ---------- то, что делается только на живом сервере ----------
 PKGS=(curl jq nftables python3 ca-certificates gnupg git make gcc build-essential dkms perl openssh-server unattended-upgrades systemd-timesyncd traceroute qrencode)
-PKGS_EM=(curl jq nftables python3 ca-certificates gnupg git make gcc build-essential dkms perl)   # аварийный сервер чужой: ставим только нужное для AmneziaWG
 hdr_pkg() { # заголовки ядра: пакет под работающее ядро; в репозитории его нет (облачное ядро) - общий пакет
   local k; k=linux-headers-$(uname -r)
   if apt-cache show "$k" >/dev/null 2>&1; then echo "$k"
@@ -332,23 +309,16 @@ ppa_series() { # серия PPA Amnezia: у Ubuntu своя, если она в 
   if [[ $OS_ID == ubuntu && -n $OS_CODENAME && $OS_CODENAME != noble ]] \
      && curl -fsIL -m 15 "https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/dists/$OS_CODENAME/Release" >/dev/null 2>&1; then echo "$OS_CODENAME"; else echo noble; fi
 }
-PRC=0
 install_packages() {
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1   # Ubuntu: needrestart не должен спрашивать и перезапускать службы
-  local -a want=("${PKGS[@]}"); (( EMERGENCY )) && want=("${PKGS_EM[@]}")
+  local -a want=("${PKGS[@]}")
   # повторный запуск (усыновление сервера, поднятого vampn init): всё уже стоит и модуль грузится - сеть к apt не трогаем
   if dpkg -s "${want[@]}" "linux-headers-$(uname -r)" amneziawg-dkms >/dev/null 2>&1 && { modprobe amneziawg 2>/dev/null || false; }; then say "пакеты уже стоят"; return 0; fi
   say "пакеты"
-  local nft_was; nft_was=$(systemctl is-enabled nftables 2>/dev/null || true)
-  if (( EMERGENCY )) && [[ ! -e /usr/sbin/policy-rc.d ]]; then   # чужой сервер: пакеты не должны запускать службы (nftables при старте сбросил бы чужие правила)
-    printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d; PRC=1
-    trap '[[ $PRC == 1 ]] && rm -f /usr/sbin/policy-rc.d' EXIT
-  fi
   # у новых серверов Timeweb сеть бывает с потерями: apt сам повторяет загрузки
   local -a APT=(apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
   "${APT[@]}" update -qq
   "${APT[@]}" install -y -qq "${want[@]}" "$(hdr_pkg)" >/dev/null
-  if (( EMERGENCY )) && [[ $nft_was != enabled ]]; then systemctl disable nftables >/dev/null 2>&1 || true; fi   # не останавливаем: ExecStop у неё сбрасывает правила
   if [[ -f $PAYLOAD/amnezia.gpg ]]; then install -m 644 "$PAYLOAD/amnezia.gpg" /usr/share/keyrings/amnezia.gpg
   elif [[ ! -s /usr/share/keyrings/amnezia.gpg ]]; then
     # на чистом сервере ключа ещё нет (его кладёт spawn): пробуем взять с сервера ключей Ubuntu
@@ -363,7 +333,6 @@ install_packages() {
   "${APT[@]}" install -y -qq amneziawg-dkms >/dev/null
   modprobe amneziawg 2>/dev/null || dkms autoinstall >/dev/null 2>&1 || true
   modprobe amneziawg || die "модуль amneziawg не загрузился (dkms status: $(dkms status 2>&1 | head -2 | tr '\n' ' '))"
-  if [[ $PRC == 1 ]]; then rm -f /usr/sbin/policy-rc.d; PRC=0; fi
 }
 
 install_tools() {
@@ -402,41 +371,18 @@ verify() {
   /usr/local/sbin/vampn status >/dev/null 2>&1 || die "vampn status не отработал"
 }
 
-em_preflight() { # аварийный сервер: чужой настроенный VPN не трогаем; как открывать порт, решаем до установки
-  local role=""; [[ -f /etc/vampn/role ]] && role=$(< /etc/vampn/role)
-  if [[ -n $role && $role != emergency ]] || { [[ -z $role ]] && { [[ -f /etc/amnezia/amneziawg/awg0.conf ]] || [[ -d /root/vampn/clients ]]; }; }; then
-    die "на этом сервере уже есть настроенный VPN (роль «${role:-server}»): аварийным его не делаю. Подключите другой сервер"
-  fi
-  em_fw_detect
-}
-
-install_emergency() {
-  write_em; write_units
-  systemctl daemon-reload
-  systemctl disable --now awg-quick@awg0 >/dev/null 2>&1 || true   # VPN здесь включает только vampn emergency on
-  systemctl enable --now vampn.timer >/dev/null
-  [[ $(< /etc/vampn/role) == emergency ]] || die "роль emergency не записалась"
-  command -v awg >/dev/null || die "awg не установился"
-  /usr/local/sbin/vampn status >/dev/null 2>&1 || die "vampn status на аварийном сервере не отработал"
-  ! ip link show awg0 >/dev/null 2>&1 || die "awg0 поднят: на аварийном сервере VPN должен быть выключен"
-  echo "VAMPN_EM_PORT=$(awk -F' *= *' '/^ListenPort/{print $2; exit}' "$D/awg0.conf")"
-  echo "VAMPN_EM_FW=$EM_FW"
-  echo "VAMPN_EM_OK=1"
-}
-
 # ---------- ход ----------
 if (( RENDER_ONLY )); then
   [[ -z ${FAKE_BIN:-} ]] || PATH=$FAKE_BIN:$PATH
-  if (( EMERGENCY )); then write_em; write_units; else write_awg; write_sysctl; write_nft; write_ssh; write_units; fi
+  write_awg; write_sysctl; write_nft; write_ssh; write_units
   say "записано в $ROOT (render-only)"
   exit 0
 fi
 os_check
-if (( EMERGENCY )); then em_preflight; elif (( ! PACKAGES_ONLY )); then fw_guard; fi
+(( PACKAGES_ONLY )) || fw_guard
 install_packages
 install_tools
 if (( PACKAGES_ONLY )); then say "пакеты и утилиты awg готовы"; echo "VAMPN_INIT_OK=1"; exit 0; fi
-if (( EMERGENCY )); then install_emergency; exit 0; fi
 write_awg; write_sysctl; write_nft; write_ssh; write_units
 if (( STANDALONE )); then : > "$V/standalone"; else rm -f "$V/standalone"; fi   # метка: сервер сам следит за своим адресом (homeserv нет); при усыновлении снимается
 activate

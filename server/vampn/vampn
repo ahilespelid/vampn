@@ -23,12 +23,11 @@
 #   vampn metrics [--dry-run|--selftest]  (homeserv) собрать метрики и статистику по ключам в базу приложения; таймер зовёт её раз в минуту
 #   vampn jobs [run|once|status|selftest]  (homeserv) исполнитель журнала заданий API (таблица jobs): run - служба vampn-jobs,
 #                         once - выполнить ждущие и выйти, status - что в журнале; выполняет только команды из белого списка API
-#   vampn rotate [--force] [1|2] сменить IP сервера сейчас, на активном или на указанном (1 основной, 2 запасной); --force - без резерва и пауз по лимиту
-#   vampn use 1|2          сделать активным основной (1) или запасной (2) сервер Timeweb и направить туннель на него
+#   vampn rotate [--force] сменить IP сервера ячейки сейчас (VAMPN_CELL=N - ячейки N); --force - без резерва и пауз по лимиту
 #   vampn reboot [hard]    перезагрузить VPN-сервер через API Timeweb
 #   vampn sync             подтянуть текущий IP из Timeweb в туннель
 #   vampn mirror           скопировать данные пользователей со всех VPN-серверов сейчас
-#   vampn deploy           отправить этот скрипт на аварийный (если подключён) и активный VPN-сервер заново (сам отправляется, когда скрипт изменился)
+#   vampn deploy           отправить этот скрипт на VPN-сервер ячейки заново (сам отправляется, когда скрипт изменился)
 #   vampn cells            ячейки: номер, имя, IP, пользователей/лимит, рукопожатие, состояние (таблица через табуляцию)
 #   vampn account add ИМЯ  добавить кабинет Timeweb (токен на stdin); account list|default|del
 #   vampn spawn [КАБИНЕТ]  арендовать сервер vampn_N (Timeweb, Амстердам, самый дешёвый, Debian) и развернуть ячейку; ход: vampn spawnstatus
@@ -51,15 +50,17 @@
 #   vampn rescue N [--hours Ч] [--dry]   то же самое переносом в уже существующую ячейку N; --dry - только показать, кого перенесёт
 #   vampn installscript   установочный бандл для чистого Debian или Ubuntu (install.sh)
 #   VAMPN_CELL=N vampn ... любая команда homeserv для ячейки N (status, rotate, users, mirror, resendall ...)
-#   Аварийный сервер необязателен: пока он не подключён, всё работает без него (сторож его просто не включает).
-#   vampn emergency add АДРЕС [--port N]   подключить любой сервер (Debian 12+/Ubuntu 22.04+), зная только root: пароль или приватный ключ ssh
-#                         на stdin (нигде не сохраняется). Ставит AmneziaWG и vampn, пробно включает и выключает VPN; старый аварийный сервер заменяется
-#                         (если проба не прошла - остаётся прежний). В фоне, ход: vampn emergency status
-#   vampn emergency del    отключить аварийный сервер от системы (на самом сервере ничего не удаляется)
-#   vampn emergency test   проба: включить VPN на аварийном сервере, дождаться рукопожатия с homeserv, выключить (пользователям ничего не уходит)
-#   vampn emergency on     включить аварийный канал: VPN и Telegram через него, ключи на почту
-#   vampn emergency off    выключить вручную (сам выключается, когда Timeweb 3 минуты снова отвечает)
-#   vampn emergency [status [--json]]  состояние аварийного сервера и режима (--json - для приложения)
+#   Ячейка без связи 15 минут: сторож сам переносит её пользователей в самую свободную живую ячейку (новые ключи на почту), там они и остаются.
+#   Через 60 минут сервер, который не оживить (новый IP не берёт, Timeweb не даёт новых IP, не включается), сторож удаляет в Timeweb,
+#   прислав админу на почту отчёт; ячейка 2+ убирается совсем, у ячейки 1 остаётся пустой слот (vampn cellswap 1 --yes).
+#   Аварийный сервер необязателен: это резервная ячейка на любом сервере, куда переезжают люди упавших ячеек.
+#   vampn emergency add АДРЕС [--port N]   сделать любой сервер (Debian 12+/Ubuntu 22.04+) резервной ячейкой, зная только root: пароль
+#                         (спрашивается и проверяется сразу, до 3 попыток) или приватный ключ ssh на stdin; нигде не сохраняется. Ставит AmneziaWG
+#                         и vampn (ssh снаружи остаётся открыт), в фоне, ход: vampn emergency status. Если какая-то ячейка уже лежит - её люди переезжают сразу
+#   vampn emergency on     перенести людей всех лежащих ячеек в резервную сейчас (не дожидаясь 15 минут)
+#   vampn emergency test   проверить резервную ячейку: туннель и sshd сервера через него (пользователям ничего не уходит)
+#   vampn emergency del    отключить резервную ячейку от системы (только пустую; на самом сервере ничего не удаляется)
+#   vampn emergency [status [--json]]  резервная ячейка и ход подключения (--json - для приложения)
 #   vampn mailtest АДРЕС   тестовое письмо
 #   vampn help             эта справка
 # Настройки (homeserv, /etc/vampn): timeweb.env - токен Timeweb, secrets.env - почта,
@@ -85,8 +86,7 @@ fi
 SRV_TIP=$TUN_NET.1 HOME_TIP=$TUN_NET.3   # адреса сервера и homeserv внутри туннеля этой ячейки
 mkdir -p "$STATE"; chmod 700 "$STATE"
 AWG_DIR=${VAMPN_AWG_DIR:-/etc/amnezia/amneziawg}
-if   [[ -f ${VAMPN_ETC:-/etc/vampn}/role ]];     then ROLE=$(< "${VAMPN_ETC:-/etc/vampn}/role")   # emergency - аварийный сервер
-elif [[ -f $AWG_DIR/awg0.conf ]];                then ROLE=server
+if   [[ -f $AWG_DIR/awg0.conf ]];                then ROLE=server
 elif [[ -f $AWG_DIR/$TUN_IFACE.conf ]];          then ROLE=home
 elif [[ ${1:-} == init ]];                      then ROLE=new   # чистый сервер: init ставит пакеты ещё до настройки
 elif [[ ${1:-} == cellswapabort ]];              then ROLE=home  # замена убирает конфиг туннеля на время: остановка должна работать и без него, она его и вернёт
@@ -314,8 +314,8 @@ def notify_app(m):
 
 
 def relay_fresh():
-    """Сервер пишет на homeserv только пока homeserv сам держит с ним туннель. У основного и запасного одни ключи:
-    первое же письмо с неактивного сервера утащило бы туннель homeserv на него (пир «переезжает» на того, кто написал)."""
+    """Сервер пишет на homeserv только пока homeserv сам держит с ним туннель: письмо с сервера, к которому туннеля нет
+    (старый сервер после замены с теми же ключами), утащило бы туннель homeserv на него (пир «переезжает» на того, кто написал)."""
     try:
         ak = subprocess.run(['awg', 'show', 'awg0', 'allowed-ips'], capture_output=True, text=True, timeout=5).stdout
         pk = next((l.split()[0] for l in ak.splitlines() if HOME_TIP + '/32' in l.split()[1:]), None)
@@ -907,10 +907,6 @@ srv_snapshot() {  # только чтение: настройки сервера
   echo "### nftables.conf"; cat /etc/nftables.conf 2>/dev/null
 }
 
-srv_emconf() { # команда homeserv (ключ users): настройки [Interface] сервера с закрытым ключом - у аварийного сервера те же ключи и параметры маскировки
-  sed '/^\[Peer\]/,$d' "$SRV_CONF" | sed '/^$/d'
-}
-
 srv_home_init() {  # локально, при установке: пир homeserv (адрес .3) для туннеля homeserv -> этот сервер. Повторный вызов ничего не меняет.
   local f=$CL/homeserv.env sk
   if [[ ! -f $f ]]; then
@@ -974,7 +970,6 @@ server_main() {
     tgexit)    data_init; srv_tgexit "${2:-}" "${3:-}" ;;
     unpin)      data_init; srv_unpin ;;
     snapshot)   data_init; srv_snapshot ;;
-    emconf)     data_init; srv_emconf ;;
     homeinit)  data_init; srv_home_init ;;     # только локально (не в списке remote): ставит install.sh
     homeconf)  data_init; srv_home_conf ;;
     remote)  # принудительная команда ключа homeserv: разрешён только этот список действий
@@ -989,7 +984,6 @@ server_main() {
         unpin)    exec "$SELF" unpin ;;
         tgexit)   exec "$SELF" tgexit "${a[1]:-}" "${a[2]:-}" ;;
         snapshot) exec "$SELF" snapshot ;;
-        emconf)   exec "$SELF" emconf ;;
         *) die "команда не разрешена: ${a[0]:-}" ;;
       esac ;;
     *) if [[ " cells bots botsprep account spawn spawnrun spawnresume spawnstatus adopt rescue move celldel cellswap cellswaprun cellswapabort deploy rotate reboot use sync mirror users metrics emergency resendall mailstatus mailkey keyconf mailtest jobs " == *" $cmd "* ]]; then
@@ -1000,133 +994,22 @@ server_main() {
 }
 
 # ====================================================================================================
-# Аварийный сервер (любой Debian 12+/Ubuntu 22.04+, подключается командой vampn emergency add; /etc/vampn/role = emergency).
-# В обычное время VPN выключен: awg0 не поднят, порт VPN закрыт, сервер живёт своей жизнью. homeserv включает его
-# командой vampn emergency on (присылает свежие данные пользователей) и сам выключает, когда основной сервер снова доступен.
-# Те же ключи сервера, пользователей и параметры маскировки, что на основном сервере: отличается только адрес.
-# Чужой файрвол не переписываем. Порт и выход в интернет открываются только на время аварийного режима, способом из /etc/vampn/emfw:
-#   nftset - в таблице inet filter есть набор em_ports (так настроен прежний аварийный сервер): порт кладётся в него, всё остальное уже настроено
-#   ufw    - ufw allow ПОРТ/udp; выход в интернет - своя таблица nft vampnem (NAT) и разрешение пересылки в iptables
-#   none   - файрвола нет: только своя таблица vampnem (NAT) и, если у iptables запрет пересылки (Docker), разрешение для awg0
-# ====================================================================================================
-em_log() { logger -t vampn "$*"; echo "$(date '+%F %T') $*" >> "$STATE/vampn.log"; }
-em_port() { awk -F' *= *' '/^ListenPort/{print $2}' "$SRV_CONF"; }
-em_fw_mode() { # нет файла - прежний аварийный сервер, его порт открывает набор em_ports
-  local m; m=$(cat "${VAMPN_ETC:-/etc/vampn}/emfw" 2>/dev/null || true)
-  case $m in nftset|ufw|none) echo "$m" ;; *) echo nftset ;; esac
-}
-em_port_open() {
-  case $(em_fw_mode) in
-    nftset) local s; s=$(nft list set inet filter em_ports 2>/dev/null); [[ $s == *"elements"* ]] ;;
-    ufw)    ufw status 2>/dev/null | grep -Eq "^$(em_port)/udp +ALLOW" ;;
-    *)      ip link show awg0 >/dev/null 2>&1 ;;
-  esac
-}
-em_ipt_forward_drop() { command -v iptables >/dev/null 2>&1 && iptables -S FORWARD 2>/dev/null | grep -q '^-P FORWARD DROP'; }
-em_route_up() { # выход клиентов в интернет через этот сервер (ufw и none; у nftset всё уже настроено владельцем)
-  local net cidr wan; net=$(sed -n 's/^SUBNET=//p' "$BASE/server.env" | head -1); cidr=$(sed -n 's/^SUBNET_CIDR=//p' "$BASE/server.env" | head -1)
-  [[ $net =~ ^[0-9]{1,3}(\.[0-9]{1,3}){2}$ && $cidr =~ ^[0-9]{1,2}$ ]] || { em_log "нет сети VPN в server.env - NAT не настроен"; return 1; }
-  wan=$(wan_if)
-  [[ -f $STATE/ipfwd_prev ]] || sysctl -n net.ipv4.ip_forward > "$STATE/ipfwd_prev" 2>/dev/null || true
-  sysctl -qw net.ipv4.ip_forward=1 2>/dev/null || true
-  nft delete table ip vampnem 2>/dev/null || true
-  nft -f - <<EOF
-table ip vampnem {
-    chain mss {
-        type filter hook forward priority -150; policy accept;
-        iifname "awg0" tcp flags syn tcp option maxseg size set rt mtu
-    }
-    chain post {
-        type nat hook postrouting priority 100; policy accept;
-        ip saddr $net.0/$cidr oifname "$wan" masquerade
-    }
-}
-EOF
-  if em_ipt_forward_drop; then
-    iptables -C FORWARD -i awg0 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i awg0 -j ACCEPT
-    iptables -C FORWARD -o awg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -o awg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-  fi
-}
-em_route_down() {
-  nft delete table ip vampnem 2>/dev/null || true
-  if command -v iptables >/dev/null 2>&1; then
-    iptables -D FORWARD -i awg0 -j ACCEPT 2>/dev/null || true
-    iptables -D FORWARD -o awg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
-  fi
-  if [[ -f $STATE/ipfwd_prev ]]; then sysctl -qw "net.ipv4.ip_forward=$(cat "$STATE/ipfwd_prev")" 2>/dev/null || true; rm -f "$STATE/ipfwd_prev"; fi
-}
-em_route_ok() { [[ $(em_fw_mode) == nftset ]] || nft list table ip vampnem >/dev/null 2>&1; }
-em_up() {
-  ip link show awg0 >/dev/null 2>&1 || systemctl start awg-quick@awg0
-  case $(em_fw_mode) in
-    nftset) nft add element inet filter em_ports "{ $(em_port) }" 2>/dev/null || true ;;
-    ufw)    ufw allow "$(em_port)/udp" comment vampn-emergency >/dev/null 2>&1 || true; em_route_up || true ;;
-    *)      em_route_up || true ;;
-  esac
-}
-em_down() {
-  case $(em_fw_mode) in
-    nftset) nft delete element inet filter em_ports "{ $(em_port) }" 2>/dev/null || true ;;
-    ufw)    ufw delete allow "$(em_port)/udp" >/dev/null 2>&1 || true; em_route_down ;;
-    *)      em_route_down ;;
-  esac
-  systemctl stop awg-quick@awg0 2>/dev/null || true
-}
-em_on() {  # stdin: tar.gz с server.env и clients/ (копия данных с homeserv)
-  local tmp; tmp=$(mktemp -d)
-  head -c 20000000 | tar -xzf - -C "$tmp" 2>/dev/null
-  [[ -f $tmp/server.env && -d $tmp/clients ]] || { rm -rf "$tmp"; die "не пришли данные пользователей"; }
-  rm -rf "$BASE/clients"; mkdir -p "$BASE"
-  cp "$tmp/server.env" "$BASE/server.env"; mv "$tmp/clients" "$BASE/clients"; rm -rf "$tmp"
-  hostname -I | awk '{print $1}' > "$BASE/endpoint"
-  chmod -R go-rwx "$BASE"
-  data_init; sync_server
-  touch "$STATE/emergency_on"; em_up
-  em_log "аварийный режим ВКЛЮЧЁН, пользователей $(ls "$CL"/*.env | wc -l)"
-  echo "on: $(ls "$CL"/*.env | wc -l) пользователей, порт $(em_port)"
-}
-em_off() {
-  rm -f "$STATE/emergency_on"; em_down
-  em_log "аварийный режим выключен"; echo off
-}
-em_status() {
-  echo "режим        : $([[ -f $STATE/emergency_on ]] && echo "АВАРИЙНЫЙ (VPN работает)" || echo "обычный (VPN выключен)")"
-  echo "awg0         : $(ip link show awg0 >/dev/null 2>&1 && echo поднят || echo нет), порт открыт: $(em_port_open && echo да || echo нет)"
-  echo "система      : $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-?}"), файрвол: $(em_fw_mode), внешний интерфейс: $(wan_if)"
-  echo "журнал       :"; { tail -4 "$STATE/vampn.log" 2>/dev/null || true; } | sed 's/^/  /'
-}
-emergency_main() {
-  case ${1:-} in
-    remote)  # принудительная команда ключа homeserv
-      local a; read -r -a a <<<"${SSH_ORIGINAL_COMMAND:-}"
-      case ${a[0]:-} in on|off|peers|status|selfupdate) exec "$SELF" "${a[0]}" ;; *) die "команда не разрешена: ${a[0]:-}" ;; esac ;;
-    on)     exec 9>/run/vampn.lock; flock -w 60 9; em_on ;;
-    off)    exec 9>/run/vampn.lock; flock -w 60 9; em_off ;;
-    status) em_status ;;
-    peers)  data_init; users_peers ;;   # только чтение; пусто, пока аварийный режим выключен (awg0 не поднят)
-    check)  # таймер: после перезагрузки вернуть то состояние, которое было
-      exec 9>/run/vampn.lock; flock -n 9 || exit 0
-      if [[ -f $STATE/emergency_on ]]; then
-        { ip link show awg0 >/dev/null 2>&1 && em_port_open && em_route_ok; } || { em_log "восстанавливаю аварийный режим"; em_up; }
-      else
-        if ip link show awg0 >/dev/null 2>&1; then em_log "VPN поднят без аварийного режима - выключаю"; em_down; fi
-      fi
-      exit 0 ;;
-    *) echo "vampn: неизвестная команда «${1:-}»" >&2; usage 1 ;;
-  esac
-}
-
-# ====================================================================================================
 # homeserv: сторож VPN-сервера. Раз в минуту проверяет туннель; если он мёртв, а интернет у homeserv есть:
 #   2 мин без связи -> перезагрузка сервера через API Timeweb
-#   3 мин без связи -> аварийный канал (если аварийный сервер подключён) включается сам, аварийные ключи уходят на почту
 #   5 мин без связи -> смена IPv4: Timeweb выдаёт новый адрес, с homeserv проверяется трассой, что до него
 #   доходят пакеты (если нет - адрес убирается и берётся следующий, до 6 попыток); старый удаляется только
 #   после этого. Ключи рассылаются один раз и только после НОВОГО рукопожатия и ответа через туннель.
-#   После смены IP связи нет 150 с (ещё 120 с, если сервер в Timeweb не on) -> жёсткая перезагрузка; такая смена в лимит
-#   не считается, повтор через 3 мин, но не больше 3 неудач подряд (дальше нужна проверка вручную).
-#   Удачные смены: не чаще раза в час и не больше 4 в сутки. Менять IP можно только при статусе on.
+#   После смены IP связи нет 150 с (ещё 120 с, если сервер в Timeweb не on) -> жёсткая перезагрузка; такая смена в суточный
+#   лимит не считается. Попытки: первые 3 раз в 3 мин, дальше раз в 5 мин, всего не больше 20 за аварию (дальше нужна проверка вручную).
+#   Удачные смены: не больше 4 в сутки; новых IP Timeweb даёт 10 в сутки, последний автосмена не трогает. Менять IP можно только при статусе on.
 #   Перезагрузка не чаще раза в 30 мин. Сервер выключен -> включает.
+#   Новый адрес серверу сообщается заранее (через туннель или напрямую на старый адрес). Не вышло и связь после смены не вернулась -
+#   больше IP за эту аварию не меняем: значит, сервер новый адрес не берёт (по DHCP Timeweb его не отдаёт), нужна консоль или cellswap.
+#   15 мин без связи -> пользователи ячейки переезжают в самую свободную живую ячейку (новые ключи на почту) и там остаются.
+#   У ячейки без сервера в Timeweb (резервная, vampn emergency add) перезагрузки и смены IP нет, только перенос через 15 мин.
+#   60 мин без связи, людей в ячейке уже нет, а оживить нечем (новый IP не взял, новых IP Timeweb не даёт, попытки кончились,
+#   сервер не включается) -> отчёт админу на почту, архив данных ячейки на homeserv, сервер удаляется в Timeweb вместе с адресом.
+#   Не удаляет, если не ответила ни одна другая ячейка (значит, лёг канал homeserv) или письмо не ушло.
 #   Связь = свежее рукопожатие (моложе 45 с) или ответ sshd VPS через туннель (TCP 22 открыт для awg0).
 # Сообщения: Telegram (tg notify alerts) + письмо - Telegram ходит через этот же туннель. Одно сообщение
 # на одну аварию. Пока туннель жив: применяет users.conf, раз в 10 мин копирует данные пользователей.
@@ -1137,10 +1020,12 @@ MIRROR=$STATE/mirror
 API=https://api.timeweb.cloud/api/v1
 HS_FRESH=45 PROBE_TRIES=3 PROBE_TIMEOUT=3 PROBE_HOST=$SRV_TIP
 REBOOT_AT=2 ROTATE_AT=5 REBOOT_GAP=$((30*60)) ROUTE_MIN_HOP=4
-ROTATE_RETRY=180 ROTATE_RETRY_SLOW=300 ATT_FAST=3 ATT_MAX=20   # попытки вернуть связь: первые 3 раз в 3 мин, дальше раз в 5 мин, всего на двух серверах не больше 20
+ROTATE_RETRY=180 ROTATE_RETRY_SLOW=300 ATT_FAST=3 ATT_MAX=20   # попытки вернуть связь: первые 3 раз в 3 мин, дальше раз в 5 мин, всего за аварию не больше 20
 MAX_ROT_PER_DAY=4 MIRROR_EVERY=600
 IP_LIMIT=10 IP_RESERVE=1   # Timeweb даёт 10 новых IP в сутки на аккаунт (считается каждый созданный, даже удалённый); 1 оставляем на ручную смену
-EM_AT=3 HS_WAIT=150 HS_WAIT_EXTRA=120
+HS_WAIT=150 HS_WAIT_EXTRA=120
+RESCUE_AT=15   # минут без связи - пользователи ячейки переезжают в живую ячейку
+DEAD_AT=2      # с этого числа минут без связи ячейка считается лежащей для emergency add / on (переезд сразу)
 srv_ssh_init() { # свой отпечаток ключа у каждого сервера (/etc/vampn/known_hosts_1 и _2): ключи tunnel-пира у серверов одни, а хосты разные,
   # и homeserv не должен молча говорить не с тем сервером. Нет файла - общий mirror.known_hosts, как раньше.
   local d=${VAMPN_ETC:-/etc/vampn} kh; kh=$d/mirror.known_hosts; [[ -s $d/known_hosts_${TARGET:-1} ]] && kh=$d/known_hosts_${TARGET:-1}
@@ -1166,7 +1051,7 @@ throttle() { # ключ секунд текст [mail] - одно и то же �
   put "thr_$key" "$t"; notify "$3" "${4:-}"
 }
 # --- лимит Timeweb на создание IP ---
-# Состояние лимита ведётся отдельно для каждого сервера Timeweb: к имени метки добавляется $TSUF ("" - основной, "_2" - запасной).
+# Состояние лимита ведётся по ячейке (у каждой свой каталог состояния). $TSUF в именах меток остался от схемы с запасным сервером и всегда пуст.
 until_active() { # имя метки со сроком: 0, пока срок не вышел; просроченную метку убирает вместе с «уже сообщал»
   local u; u=$(get "$1$TSUF")
   (( u > $(now) )) && return 0
@@ -1196,23 +1081,24 @@ ip_budget_ok() { # свои же счётчики: автосмена не бе�
     "За сутки уже создано $used новых IP из $IP_LIMIT (лимит Timeweb), $IP_RESERVE оставляю на ручную смену."
   return 1
 }
-# Два сервера Timeweb: 1 - основной (/etc/vampn/timeweb.env), 2 - запасной (/etc/vampn/timeweb2.env, клон основного).
-TW_ENV1=/etc/vampn/timeweb.env TW_ENV2=/etc/vampn/timeweb2.env
-(( CELL > 1 )) && { TW_ENV1=${VAMPN_ETC:-/etc/vampn}/cells/$CELL.timeweb.env; TW_ENV2=/nonexistent; }   # у ячейки свой сервер Timeweb, запасного нет
+# Сервер Timeweb ячейки: /etc/vampn/timeweb.env (ячейка 1) или /etc/vampn/cells/N.timeweb.env. Нет файла - у ячейки нет сервера в Timeweb
+# (резервная ячейка на чужом сервере, vampn emergency add): сторож её только проверяет и переносит людей, перезагрузки и смены IP нет.
+# (Файл /etc/vampn/timeweb2.env остался только как доступ к кабинету spare для аренды; запасного сервера-клона больше нет.)
+TW_ENV1=/etc/vampn/timeweb.env
+(( CELL > 1 )) && TW_ENV1=${VAMPN_ETC:-/etc/vampn}/cells/$CELL.timeweb.env
 TARGET=1 TSUF=""
-tw_targets() { [[ -f $TW_ENV2 ]] && echo "1 2" || echo 1; }
-tw_label() { [[ ${TARGET:-1} == 1 ]] && echo "основной" || echo "запасной"; }
-tw_use() { # 1|2 - с какого сервера Timeweb работаем дальше; 1 если такого нет
-  local f=$TW_ENV1; [[ ${1:-1} == 2 ]] && f=$TW_ENV2
-  [[ -f $f ]] || { log "нет файла $f"; return 1; }
+tw_has() { [[ -f $TW_ENV1 ]]; }
+tw_label() { echo "основной"; }   # прежняя подпись: её разбирают метрики (столбец СЕРВЕР в vampn peers)
+tw_use() { # доступ к серверу Timeweb этой ячейки; 1, если его нет
+  [[ -f $TW_ENV1 ]] || return 1
   TIMEWEB_TOKEN="" TIMEWEB_SERVER_ID=""
-  set -a; . "$f"; set +a
-  : "${TIMEWEB_TOKEN:?нет TIMEWEB_TOKEN в $f}" "${TIMEWEB_SERVER_ID:?нет TIMEWEB_SERVER_ID в $f}"
-  TARGET=${1:-1}; TSUF=""; [[ $TARGET == 2 ]] && TSUF=_2
+  set -a; . "$TW_ENV1"; set +a
+  : "${TIMEWEB_TOKEN:?нет TIMEWEB_TOKEN в $TW_ENV1}" "${TIMEWEB_SERVER_ID:?нет TIMEWEB_SERVER_ID в $TW_ENV1}"
+  TARGET=1; TSUF=""
   srv_ssh_init
   return 0
 }
-tw_init() { tw_use "$(get active_target 1)" || tw_use 1; }
+tw_init() { tw_use || true; }
 api() { curl -sS -m 30 -X "$1" -H "Authorization: Bearer $TIMEWEB_TOKEN" -H 'Content-Type: application/json' ${3:+-d "$3"} "$API$2"; }
 ips_json() { api GET "/servers/$TIMEWEB_SERVER_ID/ips"; }
 tw_status() { api GET "/servers/$TIMEWEB_SERVER_ID" | jq -r '.server.status // "unknown"'; }
@@ -1296,16 +1182,17 @@ push_expect() { # [IP] - сообщить активному VPN-серверу,
   if remote "expectip $ip" >/dev/null 2>&1; then put "expect_pushed$TSUF" "$ip $t"; return 0; fi
   return 1
 }
-announce_ip() { # СТАРЫЙ НОВЫЙ - перед удалением старого IP сообщить серверу новый: активному - через туннель, неактивному - прямо на старый адрес (порт 22, если открыт)
+announce_ip() { # СТАРЫЙ НОВЫЙ - перед удалением старого IP сообщить серверу новый; 0 - сообщено
+  # через туннель (если жив), иначе напрямую на старый адрес: снаружи sshd сервера открыт для публичного адреса homeserv.
+  # Напрямую - ключом root homeserv (spawn.key, он есть у всех серверов, поставленных vampn): ключ users пускает только из туннеля (from=)
   local old=$1 new=$2 out=""
-  if [[ $n == "$(get active_target 1)" ]]; then
-    alive && remote "expectip $new" >/dev/null 2>&1 && { log "[$(tw_label)] серверу сообщён новый адрес $new (через туннель)"; return 0; }
-  elif [[ -n $old ]]; then
-    out=$("${SSH_SRV[@]}" -i /etc/vampn/users.key -o HostKeyAlias=$SRV_TIP -o ConnectTimeout=8 "root@$old" "expectip $new" </dev/null 2>&1) \
+  alive && remote "expectip $new" >/dev/null 2>&1 && { log "[$(tw_label)] серверу сообщён новый адрес $new (через туннель)"; return 0; }
+  if [[ -n $old && -f $ETC_DIR/spawn.key ]]; then
+    out=$("${SSH_SRV[@]}" -i "$ETC_DIR/spawn.key" -o HostKeyAlias=$SRV_TIP -o ConnectTimeout=8 "root@$old" "/usr/local/sbin/vampn expectip $new" </dev/null 2>&1) \
       && { log "[$(tw_label)] серверу сообщён новый адрес $new (напрямую на $old)"; return 0; }
   fi
   [[ -n $out ]] && out=" [$(tail -c 80 <<<"$out" | tr '\n' ' ')]"
-  log "[$(tw_label)] серверу новый адрес $new сообщить не вышло$out - сервер получит его по DHCP"; return 1
+  log "[$(tw_label)] серверу новый адрес $new сообщить не вышло$out - он получит его только по DHCP"; return 1
 }
 
 # Список пользователей этой ячейки из общего /etc/vampn/users.conf: строки "ИМЯ ПОЧТА [ЯЧЕЙКА]", без номера - ячейка 1.
@@ -1347,103 +1234,23 @@ mail_from_mirror() { # IP - разослать ключи с новым адре
   return 1
 }
 
-# ---------- аварийный режим ----------
-EM_ENV=${VAMPN_ETC:-/etc/vampn}/emergency.env
-(( CELL > 1 )) && EM_ENV=/nonexistent   # аварийный сервер только у ячейки 1
-EM_IFACE=vampn-e
-em_active() { [[ -f $STATE/emergency_on ]]; }
-em_connected() { [[ -f $EM_ENV ]]; }
-em_init() {
-  [[ -f $EM_ENV ]] || die "аварийный сервер не подключён (vampn emergency add АДРЕС)"
-  set -a; . "$EM_ENV"; set +a; : "${EM_HOST:?нет EM_HOST в $EM_ENV}"
-}
-EM_KEYFILE=${VAMPN_ETC:-/etc/vampn}/emergency.key EM_KNOWN=${VAMPN_ETC:-/etc/vampn}/emergency.known_hosts   # при подключении нового сервера подменяются на временные
-em_ssh() {
-  ssh -T -o LogLevel=ERROR -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -p "${EM_SSH_PORT:-22}" \
-      -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$EM_KNOWN" \
-      -i "$EM_KEYFILE" "root@$EM_HOST" "$@"
-}
-em_hs_age() {
-  local t; t=$(awg show "$EM_IFACE" latest-handshakes 2>/dev/null | awk '{print $2; exit}')
-  [[ -z $t || $t == 0 ]] && { echo 999999; return; }
-  echo $(( $(now) - t ))
-}
-em_tunnel_up() {  # туннель homeserv -> аварийный сервер: тот же ключ, другой адрес, без своих маршрутов
-  sed -e "s|^Endpoint *=.*|Endpoint = $EM_HOST:$(tun_port)|" -e '/^\[Interface\]/a Table = off' "$TUN_CONF" \
-    > "/etc/amnezia/amneziawg/$EM_IFACE.conf"
-  chmod 600 "/etc/amnezia/amneziawg/$EM_IFACE.conf"
-  ip link show "$EM_IFACE" >/dev/null 2>&1 || systemctl start "awg-quick@$EM_IFACE"
-  ip route replace 10.77.0.1/32 dev "$EM_IFACE"
-}
-tg_reconnect() { tg --reset-hostkey >/dev/null 2>&1 || true; docker restart tg >/dev/null 2>&1 || true; }
-
-emergency_on() { # [--quiet] - --quiet: без писем пользователям (для проверки)
-  em_init
-  em_active && { echo "аварийный режим уже включён"; return 0; }
-  [[ -f $MIRROR/server.env ]] || die "нет копии данных пользователей ($MIRROR)"
-  log "аварийный режим: включаю"
-  local out
-  if ! out=$(tar -C "$MIRROR" -czf - server.env clients | em_ssh on 2>&1); then
-    notify "не смог включить VPN на аварийном сервере: $(tail -c 200 <<<"$out")" mail; return 1
-  fi
-  log "аварийный сервер: $out"
-  em_tunnel_up
-  local i; for i in $(seq 12); do (( $(em_hs_age) < 60 )) && break; sleep 5; done
-  touch "$STATE/emergency_on"; put em_ok 0
-  tg_reconnect
-  if (( $(em_hs_age) < 60 )); then
-    notify "включён аварийный режим: VPN и Telegram работают через аварийный сервер ($EM_HOST)" mail
-  else
-    notify "аварийный режим включён, но туннель до аварийного сервера не поднялся за минуту - проверьте" mail
-  fi
-  [[ ${1:-} == --quiet ]] && return 0
-  local d=$STATE/em-mail
-  rm -rf "$d"; cp -a "$MIRROR" "$d"; echo "$EM_HOST" > "$d/endpoint"; rm -f "$d/mail_pending"
-  VAMPN_KIND=emergency VAMPN_BASE=$d "$SELF" mailsend --all --reason \
-    "Основной VPN-сервер сейчас недоступен, включён аварийный канал. Добавьте этот ключ в AmneziaVPN и подключайтесь через него. Когда основной сервер заработает, придёт письмо." \
-    >>"$STATE/vampn.log" 2>&1 && log "аварийные ключи разосланы" || log "рассылка аварийных ключей с ошибками"
-}
-
-emergency_off() { # [--quiet]
-  em_init
-  em_active || { echo "аварийный режим не включён"; return 0; }
-  log "аварийный режим: выключаю"
-  ip route replace "$SRV_TIP/32" dev "$IFACE"
-  systemctl stop "awg-quick@$EM_IFACE" 2>/dev/null || true
-  em_ssh off >/dev/null 2>&1 || log "аварийный сервер не ответил на off - VPN там выключится сам при следующей проверке"
-  rm -f "$STATE/emergency_on" "$STATE/down_since" "$STATE"/once_* "$STATE/rotated_in_outage"
-  tg_reconnect
-  notify "аварийный режим выключен: VPN и Telegram снова работают через Timeweb" mail
-  [[ ${1:-} == --quiet ]] && return 0
-  printf '%s\n' "Здравствуйте!" "" \
-    "Основной VPN-сервер снова работает. Переключитесь в AmneziaVPN на профиль {profile}." \
-    "Аварийный профиль {profile}-emergency можно удалить: он заработает, только если снова включат аварийный режим (тогда придёт письмо)." \
-    | VAMPN_BASE=$MIRROR "$SELF" mailsend --notice "Ваш VPN: основной сервер снова работает" >>"$STATE/vampn.log" 2>&1 \
-    && log "письма о возврате разосланы" || log "письма о возврате: с ошибками"
-}
-
-# ---------- подключение аварийного сервера: vampn emergency add / del / test / status ----------
-# Аварийный сервер необязателен: пока /etc/vampn/emergency.env нет, сторож его не включает и ничего о нём не знает.
-# Подключить можно любой сервер с Debian 12+ или Ubuntu 22.04+, зная только root: пароль или приватный ключ ssh.
-# Они читаются со stdin, лежат только в /run (tmpfs) на время задачи и нигде не сохраняются; дальше homeserv ходит на сервер
-# своим ключом с принудительной командой vampn remote (создаётся при подключении).
-# Задачи (add, test) идут в фоне; ход: vampn emergency status [--json]. Одновременно одна задача.
+# ---------- аварийный сервер = резервная ячейка (vampn emergency ...) ----------
+# Любой сервер с Debian 12+ или Ubuntu 22.04+, к которому есть root (пароль или приватный ключ ssh), становится резервной ячейкой:
+# на нём ставятся AmneziaWG и vampn, как на арендованных серверах, только без Timeweb (сторож его проверяет, но не перезагружает
+# и не меняет IP), а ssh снаружи остаётся открытым для хозяина. Пароль спрашивается и проверяется сразу (до 3 попыток), нигде
+# не сохраняется: им один раз прописывается ключ homeserv, дальше homeserv ходит своим ключом.
+# Ячейка лежит RESCUE_AT минут - её люди сами переезжают в самую свободную живую ячейку (обычно в пустую резервную) с новыми
+# ключами на почту и там остаются. Если в момент подключения какая-то ячейка уже лежит (DEAD_AT мин) - её люди переезжают сразу.
 EMJ_DIR=${VAMPN_EMJ_DIR:-/var/lib/vampn/emergency}
 EM_RUN=${VAMPN_RUN:-/run}/vampn-em
-EMJ_STEP="" EMJ_KIND="задача"
-emj_log()  { echo "$(date '+%F %T') $*" >> "$EMJ_DIR/job.log"; }
-emj_step() { EMJ_STEP=$1; echo "running: $1" > "$EMJ_DIR/job.state"; emj_log "$1"; }
-emj_fail() { echo "failed: ${EMJ_STEP:-?}: $*" > "$EMJ_DIR/job.state"; emj_log "ОШИБКА на шаге «${EMJ_STEP:-?}»: $*"
-  sp_notify "аварийный сервер: $EMJ_KIND - сбой на шаге «${EMJ_STEP:-?}»: $*"; exit 1; }
-emj_done() { echo "ok: $1" > "$EMJ_DIR/job.state"; emj_log "$1"; [[ ${2:-} == notify ]] && sp_notify "$1"; return 0; }
-emj_busy() { ! ( exec 7>"$EMJ_DIR/lock"; flock -n 7 ); }
-emj_start() { # КОМАНДА [ПЕРЕМЕННАЯ=ЗНАЧЕНИЕ ...] - запустить emergency КОМАНДА в фоне (systemd-run, без systemd - nohup)
-  local sub=$1 v; shift
-  local -a envs=()
-  for v in "$@"; do envs+=(-E "$v"); done
-  if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
-    systemd-run -q --collect --unit "vampn-em$sub-$(date +%s)" "${envs[@]}" "$SELF" emergency "$sub" >/dev/null
-  else env "$@" nohup setsid "$SELF" emergency "$sub" >/dev/null 2>&1 </dev/null & fi
+reserve_cell() { # номер резервной ячейки (последней подключённой); код 1 - её нет
+  local c last=""
+  for c in $(cell_ids); do [[ $c != 1 ]] && grep -qx 'CELL_RESERVE=1' "$CELLS_DIR/$c.env" 2>/dev/null && last=$c; done
+  [[ -n $last ]] && { echo "$last"; return 0; }
+  return 1
+}
+cell_ip() { # N - публичный адрес сервера ячейки
+  if [[ $1 == 1 ]]; then awk -F'[ =:]+' '/^Endpoint/{print $2; exit}' "$AWG_DIR/vampn.conf" 2>/dev/null; else cell_field "$1" CELL_IP; fi
 }
 em_valid_ip() { # IPv4 сервера: не 0.*, не 127.*, не мультикаст
   [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
@@ -1453,251 +1260,225 @@ em_valid_ip() { # IPv4 сервера: не 0.*, не 127.*, не мультик
 em_ssh_error() { # ТЕКСТ_ОШИБКИ_ssh ВИД(key|password) -> понятная причина
   case $1 in
     *"Permission denied"*) if [[ $2 == key ]]; then echo "сервер не принял этот ключ для root (он должен быть в /root/.ssh/authorized_keys, а PermitRootLogin - разрешать вход по ключу)"
-                           else echo "сервер не принял пароль root (пароль неверный или вход root по паролю отключён: PermitRootLogin, PasswordAuthentication)"; fi ;;
-    *"timed out"*|*"No route to host"*|*"unreachable"*) echo "сервер не отвечает по ssh: нет доступа с homeserv до этого адреса и порта" ;;
+                           else echo "сервер не принял пароль root (неверный пароль или вход root по паролю отключён: PermitRootLogin, PasswordAuthentication)"; fi ;;
+    *"timed out"*|*"No route to host"*|*"unreachable"*) echo "сервер не отвечает по ssh: нет доступа с homeserv до этого адреса и порта (сервер ещё загружается или адрес не тот)" ;;
     *"refused"*) echo "на этом адресе и порту ssh не принимает соединения" ;;
     *"Host key verification failed"*|*"IDENTIFICATION HAS CHANGED"*) echo "отпечаток ssh-ключа сервера не совпал с запомненным" ;;
     *) echo "ssh: $(tail -c 200 <<<"$1" | tr '\n' ' ')" ;;
   esac
 }
-em_probe() { # IP - включить VPN на аварийном сервере, дождаться рукопожатия от homeserv, выключить. em_ssh уже смотрит на нужный сервер. 0 - прошла, иначе причина в EM_PROBE_MSG
-  EM_PROBE_MSG=""
-  [[ -f $MIRROR/server.env && -d $MIRROR/clients ]] || { EM_PROBE_MSG="нет копии данных пользователей ($MIRROR): выполните vampn mirror"; return 1; }
-  # сторож не должен включать аварийный режим посреди пробы (проба в конце выключает VPN на сервере): держим его замок
-  exec 9>"$STATE/lock"
-  flock -w 120 9 || { EM_PROBE_MSG="сторож занят больше двух минут - повторите позже"; return 1; }
-  em_active && { EM_PROBE_MSG="включился аварийный режим - проба отменена"; return 1; }
-  local out rc=1 secs=${EM_PROBE_SECS:-60}
-  if ! out=$(tar -C "$MIRROR" -czf - server.env clients | em_ssh on 2>&1); then
-    EM_PROBE_MSG="сервер не включил VPN: $(tail -c 200 <<<"$out" | tr '\n' ' ')"
-  elif probe_handshake "$1" "$secs"; then rc=0
-  else EM_PROBE_MSG="рукопожатия нет за $secs с: UDP-порт VPN не доходит до сервера (проверьте облачный файрвол) или у сервера не те ключи"
-  fi
-  if ! em_ssh off >/dev/null 2>&1; then
-    EM_PROBE_MSG+=" ВНИМАНИЕ: выключить VPN на сервере не удалось, выполните vampn emergency off"
-    EM_PROBE_NOTE="VPN на аварийном сервере остался включённым - выключите: vampn emergency off"
-  fi
-  exec 9>&-
-  return $rc
+em_job() { # СОСТОЯНИЕ(running|ok|failed) ТЕКСТ - ход подключения для emergency status и приложения
+  install -d -m 700 "$EMJ_DIR"; echo "$1: $2" > "$EMJ_DIR/job.state"; echo "$(date '+%F %T') $2" >> "$EMJ_DIR/job.log"
 }
 em_last_test() { # ok|fail ТЕКСТ
-  printf '%s\t%s\t%s\n' "$(now)" "$1" "$2" > "$EMJ_DIR/last_test"
+  install -d -m 700 "$EMJ_DIR"; printf '%s\t%s\t%s\n' "$(now)" "$1" "$2" > "$EMJ_DIR/last_test"
+}
+em_login() { # ВИД(key|password) ФАЙЛ_СЕКРЕТА ХОСТ ПОРТ KNOWN_HOSTS - войти root, прописать ключ homeserv, напечатать «vampn-ok ID VER|ИМЯ_СИСТЕМЫ»
+  local kind=$1 f=$2 host=$3 port=$4 kh=$5 key d rc
+  key=$(awk '{print $1, $2}' "$ETC_DIR/spawn.key.pub")
+  local -a o=(ssh -T -o LogLevel=ERROR -o ConnectTimeout=15 -o ConnectionAttempts=2 -p "$port" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$kh")
+  d=$(mktemp -d "$EM_RUN/l.XXXXXX") || return 1
+  if [[ $kind == key ]]; then
+    cp "$f" "$d/k"; chmod 600 "$d/k"
+    if ! ssh-keygen -y -P '' -f "$d/k" >/dev/null 2>&1; then
+      rm -rf "${d:?}"; echo "приватный ключ не читается (нужен ключ без парольной фразы, формат OpenSSH или PEM)"; return 1
+    fi
+    o+=(-o BatchMode=yes -o IdentitiesOnly=yes -i "$d/k")
+  else
+    printf '#!/bin/sh\ncat "$VAMPN_EM_SECRET"\n' > "$d/ap"; chmod 700 "$d/ap"
+    o+=(-o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1)
+  fi
+  VAMPN_EM_SECRET=$f SSH_ASKPASS=$d/ap SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-none} "${o[@]}" "root@$host" \
+    "set -e; umask 077; mkdir -p /root/.ssh; touch /root/.ssh/authorized_keys
+     grep -qF '$key' /root/.ssh/authorized_keys || echo '$key homeserv' >> /root/.ssh/authorized_keys
+     . /etc/os-release; echo \"vampn-ok \${ID:-} \${VERSION_ID:-}|\${PRETTY_NAME:-?}\"" </dev/null 2>&1; rc=$?
+  rm -rf "${d:?}"; return $rc
 }
 
-em_add_main() { # АДРЕС [--port N]; пароль root или приватный ключ ssh - на stdin
-  (( CELL == 1 )) || die "аварийный сервер есть только у ячейки 1"
-  local host=${1:-} sport=22 data kind n
+em_add_main() { # АДРЕС [--port N]; пароль root спрашивается сам (до 3 попыток), без терминала - пароль или приватный ключ ssh на stdin
+  (( CELL == 1 )) || die "vampn emergency add запускается без VAMPN_CELL"
+  local host=${1:-} sport=22 data="" kind=password try out rc c kh secret osl
   shift || true
   while (( $# )); do
-    case $1 in --port) (( $# >= 2 )) || die "--port: нужен номер порта ssh"; sport=$2; shift 2 ;; *) die "vampn emergency add АДРЕС [--port N]  (пароль root или приватный ключ ssh - на stdin)" ;; esac
+    case $1 in --port) (( $# >= 2 )) || die "--port: нужен номер порта ssh"; sport=$2; shift 2 ;; *) die "vampn emergency add АДРЕС [--port N]" ;; esac
   done
   em_valid_ip "$host" || die "vampn emergency add АДРЕС [--port N]: нужен IPv4-адрес сервера"
   [[ $sport =~ ^[0-9]{1,5}$ ]] && (( sport >= 1 && sport <= 65535 )) || die "--port: порт ssh сервера, 1-65535"
-  em_active && die "сейчас включён аварийный режим: сначала vampn emergency off"
-  [[ -f $MIRROR/server.env && -d $MIRROR/clients ]] || die "нет копии данных пользователей ($MIRROR): подождите минуту или выполните vampn mirror"
-  for n in $(cell_ids); do
-    [[ $n == 1 ]] && [[ $host == "$(tun_endpoint)" ]] && die "$host - адрес основного VPN-сервера, аварийным его сделать нельзя"
-    [[ $n != 1 && $host == "$(cell_field "$n" CELL_IP)" ]] && die "$host - адрес VPN-сервера ячейки $n, аварийным его сделать нельзя"
-  done
-  if [[ -t 0 ]]; then IFS= read -rsp "Пароль root для $host: " data; echo >&2
-  else data=$(head -c 20000 | tr -d '\r'); fi
-  [[ -n ${data//[[:space:]]/} ]] || die "на stdin пусто: нужен пароль root или приватный ключ ssh"
-  if grep -q -- '-----BEGIN ' <<<"$data"; then kind=key; else kind=password; data=${data%%$'\n'*}; fi
-  install -d -m 700 "$EMJ_DIR" "$EM_RUN"
-  emj_busy && die "уже идёт подключение или проба (vampn emergency status)"
-  ( umask 077; printf '%s\n' "$data" > "$EM_RUN/secret"; echo "$kind" > "$EM_RUN/kind" )
-  echo "queued: подключение $host" > "$EMJ_DIR/job.state"; : > "$EMJ_DIR/job.log"; echo add > "$EMJ_DIR/kind"
-  emj_start addrun "EM_ADD_HOST=$host" "EM_ADD_PORT=$sport"
-  echo "подключение запущено в фоне ($host, вход: $([[ $kind == key ]] && echo ключ || echo пароль)). Ход: vampn emergency status"
-}
-
-em_add_run() { # в фоне: установка, проба VPN и подключение к системе
-  local ip=${EM_ADD_HOST:?} sport=${EM_ADD_PORT:-22} kind work pay out i osl ospretty port fw old=""
-  EMJ_KIND="подключение"
-  install -d -m 700 "$EMJ_DIR" "$EM_RUN"
-  exec 7>"$EMJ_DIR/lock"; flock -n 7 || exit 0
-  : > "$EMJ_DIR/job.log"; echo add > "$EMJ_DIR/kind"
-  work=$(mktemp -d "$EM_RUN/w.XXXXXX")
-  trap "rm -rf '$work' '$EM_RUN/secret' '$EM_RUN/kind'" EXIT   # значения подставляются сразу: к выходу из скрипта локальных переменных уже нет
-  EMJ_STEP="старт"
-  [[ -s $EM_RUN/secret ]] || emj_fail "нет пароля или ключа root: запустите vampn emergency add заново"
-  kind=$(cat "$EM_RUN/kind" 2>/dev/null || echo password)
-  local -a sshb=(ssh -T -o LogLevel=ERROR -o ConnectTimeout=15 -o ConnectionAttempts=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=12 -p "$sport"
-                 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts")
-  if [[ $kind == key ]]; then
-    ( umask 077; cp "$EM_RUN/secret" "$work/rootkey" )
-    ssh-keygen -y -P '' -f "$work/rootkey" >/dev/null 2>&1 || emj_fail "приватный ключ не читается (нужен ключ без парольной фразы, формат OpenSSH или PEM)"
-    sshb+=(-o BatchMode=yes -o IdentitiesOnly=yes -i "$work/rootkey")
+  for c in $(cell_ids); do [[ $host == "$(cell_ip "$c")" ]] && die "$host - это уже сервер ячейки $c"; done
+  [[ -f $ETC_DIR/spawn.key ]] || ssh-keygen -q -t ed25519 -N '' -C vampn-spawn -f "$ETC_DIR/spawn.key" || die "не удалось создать ключ ssh homeserv ($ETC_DIR/spawn.key)"
+  install -d -m 700 "$EMJ_DIR" "$EM_RUN" "$SPAWN_DIR" "$CELLS_DIR"
+  ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) || die "сейчас идёт аренда, замена или подключение (vampn spawnstatus)"
+  kh=$EM_RUN/known_hosts.$host; : > "$kh"
+  secret=$EM_RUN/secret.$$
+  # shellcheck disable=SC2064
+  trap "rm -f '$secret'" EXIT
+  if [[ -t 0 ]]; then
+    for try in 1 2 3; do
+      IFS= read -rsp "Пароль root для $host (ввод не виден): " data; echo >&2
+      data=${data//[[:cntrl:]]/}       # Ctrl+V в PuTTY и прочие управляющие символы в пароль не входят
+      [[ -n $data ]] || { echo "пароль пустой" >&2; continue; }
+      ( umask 077; printf '%s\n' "$data" > "$secret" )
+      out=$(em_login password "$secret" "$host" "$sport" "$kh"); rc=$?
+      (( rc == 0 )) && [[ $out == *vampn-ok* ]] && break
+      [[ $out == *"Permission denied"* ]] || die "$(em_ssh_error "$out" password)"
+      (( try < 3 )) || die "пароль не принят 3 раза: $(em_ssh_error "$out" password). Проверьте вход с homeserv: ssh -p $sport -o PubkeyAuthentication=no root@$host"
+      echo "пароль не принят ($try из 3). Ввод не виден: проверьте раскладку (английская) и Caps Lock; в PuTTY вставка - правой кнопкой мыши" >&2
+    done
+    [[ $out == *vampn-ok* ]] || die "пароль так и не введён"
   else
-    printf '#!/bin/sh\ncat "$VAMPN_EM_SECRET"\n' > "$work/askpass"; chmod 700 "$work/askpass"
-    export VAMPN_EM_SECRET=$EM_RUN/secret SSH_ASKPASS=$work/askpass SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-none}
-    sshb+=(-o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1)
+    data=$(head -c 20000 | tr -d '\r')
+    [[ -n ${data//[[:space:]]/} ]] || die "на stdin пусто: нужен пароль root или приватный ключ ssh"
+    if grep -q -- '-----BEGIN ' <<<"$data"; then kind=key; else data=${data%%$'\n'*}; fi
+    ( umask 077; printf '%s\n' "$data" > "$secret" )
+    out=$(em_login "$kind" "$secret" "$host" "$sport" "$kh"); rc=$?
+    (( rc == 0 )) && [[ $out == *vampn-ok* ]] || die "$(em_ssh_error "$out" "$kind")"
   fi
-
-  emj_step "подключение к $ip:$sport как root"
-  out=$("${sshb[@]}" "root@$ip" 'echo vampn-ok' </dev/null 2>&1) || true
-  [[ $out == *vampn-ok* ]] || emj_fail "$(em_ssh_error "$out" "$kind")"
-
-  emj_step "проверка системы сервера"
-  osl=$("${sshb[@]}" "root@$ip" '. /etc/os-release; echo "${ID:-} ${VERSION_ID:-}|${PRETTY_NAME:-?}"' </dev/null 2>/dev/null) || emj_fail "не удалось прочитать /etc/os-release"
-  ospretty=${osl#*|}; osl=${osl%%|*}
+  rm -f "${secret:?}"; data=""
+  osl=$(sed -n 's/^vampn-ok //p' <<<"$out" | tail -1)
   # shellcheck disable=SC2086
-  os_supported $osl || emj_fail "поддерживаются Debian 12+ и Ubuntu 22.04+ (здесь: ${ospretty:-?}); на сервере ничего не менялось"
+  os_supported ${osl%%|*} || die "поддерживаются Debian 12+ и Ubuntu 22.04+ (здесь: ${osl#*|}); на сервере изменён только /root/.ssh/authorized_keys (ключ homeserv)"
+  echo "вход есть ($([[ $kind == key ]] && echo ключ || echo пароль)), ${osl#*|}; ключ homeserv прописан в /root/.ssh/authorized_keys"
+  echo reserve > "$SPAWN_DIR/kind"; echo "queued: резервная ячейка на $host" > "$SPAWN_DIR/job.state"; : > "$SPAWN_DIR/job.log"
+  : > "$EMJ_DIR/job.log"; em_job running "подключение $host: установка AmneziaWG и vampn (до 10 минут)"
+  local -a envs=(SPAWN_RESERVE="$host" SPAWN_SSH_PORT="$sport" SPAWN_KH="$kh" SPAWN_OS="${osl#*|}" SPAWN_KEEPLOG=1)
+  if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
+    local -a e=(); for c in "${envs[@]}"; do e+=(-E "$c"); done
+    systemd-run -q --collect --unit "vampn-reserve-$(date +%s)" "${e[@]}" "$SELF" spawnrun reserve >/dev/null
+  else env "${envs[@]}" nohup setsid "$SELF" spawnrun reserve >/dev/null 2>&1 </dev/null & fi
+  echo "установка резервной ячейки на $host запущена в фоне (до 10 минут). Ход: vampn emergency status"
+}
 
-  emj_step "настройки основного сервера"
-  pay=$work/pay; mkdir -p "$pay"
-  remote emconf > "$pay/awg0.iface" 2>"$work/emconf.err" \
-    || emj_fail "основной сервер не отдал настройки (на нём старая версия vampn? дождитесь раздачи скрипта, до 10 минут, или выполните vampn deploy): $(tail -c 150 "$work/emconf.err" | tr '\n' ' ')"
-  grep -q '^PrivateKey *=' "$pay/awg0.iface" && grep -q '^\[Interface\]' "$pay/awg0.iface" \
-    || emj_fail "основной сервер ответил не настройками AmneziaWG (старая версия vampn?)"
-
-  emj_step "подготовка установки"
-  cp "$SELF" "$pay/vampn"; install_sh > "$pay/install.sh"
-  cp "${VAMPN_KEYRING:-/usr/share/keyrings/amnezia.gpg}" "$pay/amnezia.gpg" 2>/dev/null || true
-  ssh-keygen -q -t ed25519 -N '' -C homeserv-emergency -f "$work/em_key" >/dev/null 2>&1 || emj_fail "не создался ключ управления"
-  local pub; pub=$(awk '{print $1, $2}' "$work/em_key.pub")
-
-  emj_step "установка на сервер: AmneziaWG и vampn (до 10 минут)"
-  local q; q=$(printf ' %q' --emergency --payload /root/vampn-bundle --em-key "$pub")
-  # install.sh идемпотентен: при обрыве связи его безопасно запустить снова (до 3 раз); окончательный отказ установщика повторять не нужно.
-  # Пакет с настройками содержит закрытый ключ сервера: после установки каталог на сервере удаляется.
-  for (( i = 1; i <= 3; i++ )); do
-    out=$(tar -C "$pay" -cf - . | "${sshb[@]}" "root@$ip" "rm -rf /root/vampn-bundle && mkdir -p /root/vampn-bundle && tar -C /root/vampn-bundle -xf - && bash /root/vampn-bundle/install.sh$q; rc=\$?; rm -rf /root/vampn-bundle; exit \$rc" 2>&1) && break
-    grep -q '^install.sh: ' <<<"$out" && break
-    emj_log "установка, попытка $i из 3 не удалась: $(tail -c 300 <<<"$out" | tr '\n' ' ')"; (( i < 3 )) && sleep ${EM_RETRY_WAIT:-15}
+reserve_after() { # N - из spawn_run: резервная ячейка N готова. Прежние пустые резервные - отключить, людей лежащих ячеек - перенести сюда
+  local n=$1 c out moved=""
+  for c in $(cell_ids); do
+    [[ $c == "$n" || $c == 1 ]] && continue
+    grep -qx 'CELL_RESERVE=1' "$CELLS_DIR/$c.env" 2>/dev/null || continue
+    if (( $(cell_users "$c") == 0 )); then
+      sp_log "прежняя резервная ячейка $c пустая - отключаю её от системы (на её сервере ничего не удаляется)"
+      reserve_detach "$c" 2>&1 | while read -r out; do sp_log "$out"; done
+    else
+      sed -i '/^CELL_RESERVE=1$/d' "$CELLS_DIR/$c.env"
+      sp_log "прежняя резервная ячейка $c не пустая ($(cell_users "$c") польз.) - остаётся обычной ячейкой без Timeweb"
+    fi
   done
-  if ! grep -q '^VAMPN_EM_OK=1' <<<"$out"; then
-    emj_log "$(tail -c 1500 <<<"$out")"
-    emj_fail "$(grep '^install.sh: ' <<<"$out" | tail -1 | sed 's/^install.sh: //' | grep . || echo "установщик не завершился успешно (журнал: vampn emergency status 40)")"
+  for c in $(cell_ids); do
+    [[ $c == "$n" ]] && continue
+    cell_down "$c" || continue
+    [[ -n $(cell_user_names "$c") ]] || continue
+    out=$(evacuate_cell "$c" "$n"); sp_log "$out"; moved+="$out. "
+  done
+  echo "$moved"
+}
+
+reserve_detach() { # N - убрать резервную ячейку из системы (сервер не трогаем)
+  local n=${1:?}
+  [[ $n =~ ^[0-9]+$ ]] && (( n >= 2 )) || die "reserve_detach: плохой номер ячейки «$n»"
+  systemctl disable --now "vampn-cell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
+  sed -i "/ vampn-mailrelay-$n\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
+  rm -f "${CELLS_DIR:?}/$n.env" "${CELLS_DIR:?}/$n.known_hosts" "${CELLS_DIR:?}/$n.known_hosts_public" "${AWG_DIR:?}/vampn$n.conf"
+  rm -rf "${VAMPN_CELLS_STATE:-/var/lib/vampn/cells}/${n:?}"
+  echo "резервная ячейка $n отключена от системы; на её сервере ничего не удалено (убрать: systemctl disable --now vampn.timer awg-quick@awg0; затем удалить /etc/vampn, /root/vampn и /usr/local/sbin/vampn)"
+}
+
+em_on_main() { # перенести людей всех лежащих ячеек в резервную сейчас
+  (( CELL == 1 )) || die "vampn emergency on запускается без VAMPN_CELL"
+  local n c out any=0
+  n=$(reserve_cell) || die "резервной ячейки нет: vampn emergency add АДРЕС"
+  cell_live "$n" || die "резервная ячейка $n сама сейчас не отвечает (vampn emergency test)"
+  for c in $(cell_ids); do
+    [[ $c == "$n" ]] && continue
+    cell_down "$c" || continue
+    [[ -n $(cell_user_names "$c") ]] || continue
+    any=1; out=$(evacuate_cell "$c" "$n"); echo "$out"; log "emergency on: $out"
+  done
+  if (( any )); then notify "🛟 emergency on: люди лежащих ячеек перенесены в резервную ячейку $n" mail
+  else echo "лежащих ячеек с людьми нет - переносить некого (ячейка считается лежащей с $DEAD_AT мин без связи)"; fi
+  return 0
+}
+
+em_test_main() { # проверить резервную ячейку: туннель и sshd сервера через него
+  (( CELL == 1 )) || die "vampn emergency test запускается без VAMPN_CELL"
+  local n age scan net
+  n=$(reserve_cell) || die "резервной ячейки нет: vampn emergency add АДРЕС"
+  net=$(cell_field "$n" CELL_NET); age=$(cell_hs_age "$n")
+  echo "резервная ячейка $n: сервер $(cell_field "$n" CELL_IP), рукопожатие туннеля $age с назад"
+  scan=$(ssh-keyscan -T 8 -t ed25519 "$net.1" 2>/dev/null | grep -v '^#')
+  if (( age < 300 )) && [[ -n $scan ]]; then
+    em_last_test ok "туннель есть (рукопожатие $age с назад), sshd сервера отвечает через туннель"
+    em_job ok "проверка прошла: туннель и sshd резервной ячейки $n отвечают"
+    echo "проверка прошла: туннель есть, sshd сервера отвечает через туннель"
+    return 0
   fi
-  port=$(sed -n 's/^VAMPN_EM_PORT=//p' <<<"$out" | tail -1); fw=$(sed -n 's/^VAMPN_EM_FW=//p' <<<"$out" | tail -1)
-  [[ $port =~ ^[0-9]+$ && $fw =~ ^(nftset|ufw|none)$ ]] || emj_fail "установщик не вернул порт VPN и режим файрвола"
-  emj_log "установлено: порт VPN $port, файрвол $fw"
-
-  emj_step "проверка управления ключом homeserv"
-  EM_HOST=$ip EM_SSH_PORT=$sport EM_KEYFILE=$work/em_key EM_KNOWN=$work/known_hosts
-  out=$(em_ssh status </dev/null 2>&1) || true
-  grep -q 'режим' <<<"$out" || emj_fail "ключ управления на сервере не работает: $(tail -c 150 <<<"$out" | tr '\n' ' ')"
-
-  emj_step "проба: VPN включается на сервере и отвечает homeserv, затем выключается"
-  EM_PROBE_NOTE=""
-  em_probe "$ip" || emj_fail "$EM_PROBE_MSG. Сервер подготовлен, но к системе не подключён; прежний аварийный сервер остался"
-  [[ -z $EM_PROBE_NOTE ]] || emj_log "$EM_PROBE_NOTE"
-
-  emj_step "подключение к системе"
-  [[ -f $EM_ENV ]] && old=$(sed -n 's/^EM_HOST=//p' "$EM_ENV" | head -1)
-  local etc=${VAMPN_ETC:-/etc/vampn}
-  install -d -m 700 "$etc"
-  install -m 600 "$work/em_key" "$etc/emergency.key"; install -m 644 "$work/em_key.pub" "$etc/emergency.key.pub"
-  install -m 600 "$work/known_hosts" "$etc/emergency.known_hosts"
-  printf 'EM_HOST=%s\nEM_SSH_PORT=%s\nEM_FW=%s\nEM_OS=%q\nEM_ADDED=%s\n' "$ip" "$sport" "$fw" "$ospretty" "$(now)" > "$EM_ENV.new"
-  chmod 600 "$EM_ENV.new"; mv "$EM_ENV.new" "$EM_ENV"
-  put deployed_em "$(sha256sum "$SELF" | cut -c1-16)"; put deploy_try_em 0; put em_ok 0; rm -f "$STATE/once_em_auto"
-  em_last_test ok "проба при подключении"
-  [[ -z $old || $old == "$ip" ]] || emj_log "прежний аварийный сервер $old отключён от системы (на нём ничего не удалено)"
-  emj_done "аварийный сервер $ip подключён ($ospretty, файрвол: $fw). Проба VPN прошла: рукопожатие с homeserv есть" notify
+  em_last_test fail "туннеля нет (рукопожатие $age с назад) или sshd не отвечает через туннель"
+  em_job failed "проверка: туннеля до резервной ячейки $n нет или sshd не отвечает"
+  echo "проверка НЕ прошла: туннеля нет или sshd не отвечает через него (сервер выключен? UDP-порт режется?)"
+  return 1
 }
 
-em_test_main() {
-  (( CELL == 1 )) || die "аварийный сервер есть только у ячейки 1"
-  em_connected || die "аварийный сервер не подключён (vampn emergency add АДРЕС)"
-  em_active && die "сейчас включён аварийный режим: проба не нужна"
-  install -d -m 700 "$EMJ_DIR"
-  emj_busy && die "уже идёт подключение или проба (vampn emergency status)"
-  echo "queued: проба" > "$EMJ_DIR/job.state"; : > "$EMJ_DIR/job.log"; echo test > "$EMJ_DIR/kind"
-  emj_start testrun
-  echo "проба запущена в фоне (около минуты). Ход: vampn emergency status"
+em_del_main() { # отключить резервную ячейку (только пустую)
+  (( CELL == 1 )) || die "vampn emergency del запускается без VAMPN_CELL"
+  local n us
+  n=$(reserve_cell) || die "резервной ячейки нет"
+  us=$(cell_users "$n")
+  (( us == 0 )) || die "в резервной ячейке $n $us польз.: сначала перенесите их (vampn move ИМЯ ... N; ячейки - vampn cells)"
+  reserve_detach "$n"
+  rm -f "${EMJ_DIR:?}/last_test" "${EMJ_DIR:?}/job.state" "${EMJ_DIR:?}/job.log"
+  log "резервная ячейка $n отключена от системы"
 }
 
-em_test_run() { # в фоне: проба без писем пользователям
-  EMJ_KIND="проба"
-  install -d -m 700 "$EMJ_DIR"
-  exec 7>"$EMJ_DIR/lock"; flock -n 7 || exit 0
-  : > "$EMJ_DIR/job.log"; echo test > "$EMJ_DIR/kind"
-  local out
-  EMJ_STEP="старт"; em_init
-  emj_step "связь с аварийным сервером $EM_HOST"
-  out=$(em_ssh status </dev/null 2>&1) && grep -q 'режим' <<<"$out" \
-    || { em_last_test fail "сервер не отвечает по ssh"; emj_fail "сервер не отвечает по ssh: $(tail -c 150 <<<"$out" | tr '\n' ' ')"; }
-  emj_step "проба: VPN включается на сервере и отвечает homeserv, затем выключается"
-  EM_PROBE_NOTE=""
-  em_probe "$EM_HOST" || { em_last_test fail "$EM_PROBE_MSG"; emj_fail "$EM_PROBE_MSG"; }
-  [[ -z $EM_PROBE_NOTE ]] || emj_log "$EM_PROBE_NOTE"
-  em_last_test ok "рукопожатие с homeserv есть"
-  emj_done "проба прошла: аварийный сервер $EM_HOST включает VPN, рукопожатие с homeserv есть, VPN снова выключен"
-}
-
-em_del_main() {
-  (( CELL == 1 )) || die "аварийный сервер есть только у ячейки 1"
-  em_connected || die "аварийный сервер не подключён"
-  em_active && die "сейчас включён аварийный режим: сначала vampn emergency off"
-  emj_busy && die "идёт подключение или проба (vampn emergency status)"
-  local host; host=$(sed -n 's/^EM_HOST=//p' "$EM_ENV" | head -1) etc=${VAMPN_ETC:-/etc/vampn}
-  rm -f "$EM_ENV" "$etc/emergency.key" "$etc/emergency.key.pub" "$etc/emergency.known_hosts" "/etc/amnezia/amneziawg/$EM_IFACE.conf"
-  rm -f "$STATE/deployed_em" "$STATE/deploy_try_em" "$STATE/em_ok" "$STATE/once_em_auto" "$EMJ_DIR/last_test" "$EMJ_DIR/job.state" "$EMJ_DIR/job.log" "$EMJ_DIR/kind"
-  log "аварийный сервер $host отключён от системы"
-  echo "аварийный сервер $host отключён от системы; без него всё работает как обычно."
-  echo "На самом сервере ничего не удалено, VPN там выключен. Убрать vampn с него: systemctl disable --now vampn.timer; rm -rf /etc/vampn /usr/local/sbin/vampn"
-}
-
-emergency_status() { # [--json]
-  local json=0
+emergency_status() { # [--json] - резервная ячейка и ход подключения
+  local json=0 n="" ip="" os="" added=0 us=0 act=false cur=null connected=false js jstate jrest jstep="" jmsg="" jupd=0 lts="" lok="" lmsg="" sj
   [[ ${1:-} == --json ]] && json=1
-  local js jstate jrest jstep="" jmsg="" jkind jupd=0 lt lts="" lok="" lmsg="" connected=0 act=false cur=null
-  if em_connected; then connected=1; em_init; fi
-  em_active && act=true
-  js=$(cat "$EMJ_DIR/job.state" 2>/dev/null || true); jkind=$(cat "$EMJ_DIR/kind" 2>/dev/null || true)
-  jstate=${js%%:*}; jrest=${js#*: }
-  case $jstate in queued|running|ok|failed) ;; *) jstate=idle; jrest="" ;; esac
-  # задача числится идущей, а замка никто не держит: её прервали (перезапуск homeserv, kill)
-  if [[ $jstate == queued || $jstate == running ]] && ! emj_busy; then jstate=failed; jrest="${jrest:+$jrest: }прервана (перезапуск?)"; fi
-  if [[ $jstate == failed ]]; then
-    if [[ $jrest == *": "* ]]; then jstep=${jrest%%: *}; jmsg=${jrest#*: }; else jmsg=$jrest; fi
-  else jmsg=$jrest; fi
-  [[ -f $EMJ_DIR/job.state ]] && jupd=$(stat -c %Y "$EMJ_DIR/job.state" 2>/dev/null || echo 0)
+  if n=$(reserve_cell); then
+    connected=true; ip=$(cell_field "$n" CELL_IP); os=$(cell_field "$n" CELL_OS); us=$(cell_users "$n")
+    added=$(date -d "$(cell_field "$n" CELL_CREATED)" +%s 2>/dev/null || echo 0)
+    (( us > 0 )) && act=true
+    [[ $(cat "$(cell_state "$n")/deployed_srv_1" 2>/dev/null) == "$(sha256sum "$SELF" | cut -c1-16)" ]] && cur=true || cur=false
+  else n=""; fi
+  # ход подключения: пока идёт или только что закончилась фоновая установка резервной ячейки - это задача аренды (spawn)
+  if [[ $(cat "$SPAWN_DIR/kind" 2>/dev/null) == reserve && -f $SPAWN_DIR/job.state ]]; then sj=$SPAWN_DIR/job.state; else sj=$EMJ_DIR/job.state; fi
+  js=$(cat "$sj" 2>/dev/null || true); jstate=${js%%:*}; jrest=${js#*: }
+  case $jstate in done) jstate=ok ;; queued|running|ok|failed) ;; *) jstate=idle; jrest="" ;; esac
+  if [[ $sj == "$SPAWN_DIR/job.state" && ( $jstate == running || $jstate == queued ) ]] && ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ); then
+    jstate=failed; jrest="${jrest:+$jrest: }прервана (перезапуск?)"
+  fi
+  if [[ $jstate == failed && $jrest == *": "* ]]; then jstep=${jrest%%: *}; jmsg=${jrest#*: }; else jmsg=$jrest; fi
+  [[ -f $sj ]] && jupd=$(stat -c %Y "$sj" 2>/dev/null || echo 0)
   if [[ -s $EMJ_DIR/last_test ]]; then IFS=$'\t' read -r lts lok lmsg < "$EMJ_DIR/last_test"; fi
   if (( json )); then
-    if (( connected )); then
-      [[ $(get deployed_em none) == "$(sha256sum "$SELF" | cut -c1-16)" ]] && cur=true || cur=false
-    fi
-    jq -cn --argjson connected "$([[ $connected == 1 ]] && echo true || echo false)" \
-      --arg host "${EM_HOST:-}" --arg sshport "${EM_SSH_PORT:-22}" --arg os "${EM_OS:-}" --arg fw "${EM_FW:-}" --arg added "${EM_ADDED:-0}" \
+    jq -cn --argjson connected "$connected" --arg host "$ip" --arg os "$os" --arg added "$added" --arg cell "$n" --arg users "$us" \
       --argjson active "$act" --argjson current "$cur" \
-      --arg jkind "$jkind" --arg jstate "$jstate" --arg jstep "$jstep" --arg jmsg "$jmsg" --arg jupd "$jupd" \
+      --arg jstate "$jstate" --arg jstep "$jstep" --arg jmsg "$jmsg" --arg jupd "$jupd" \
       --arg lts "$lts" --arg lok "$lok" --arg lmsg "$lmsg" \
-      '{connected: $connected,
-        host: (if $connected then $host else null end), ssh_port: (if $connected then ($sshport | tonumber) else null end),
-        os: (if $os == "" then null else $os end), firewall: (if $fw == "" then null else $fw end),
+      '{connected: $connected, mode: "reserve_cell",
+        host: (if $connected then $host else null end), ssh_port: (if $connected then 22 else null end),
+        os: (if $os == "" then null else $os end), firewall: null,
         added: (if ($added | tonumber) > 0 then ($added | tonumber) else null end),
+        cell: (if $cell == "" then null else ($cell | tonumber) end), users: ($users | tonumber),
         active: $active, script_current: $current,
-        job: {kind: (if $jkind == "" then null else $jkind end), state: $jstate, step: (if $jstep == "" then null else $jstep end),
+        job: {kind: (if $jstate == "idle" then null else "add" end), state: $jstate, step: (if $jstep == "" then null else $jstep end),
               message: (if $jmsg == "" then null else $jmsg end), updated: (if ($jupd | tonumber) > 0 then ($jupd | tonumber) else null end)},
         last_test: (if $lts == "" then null else {ts: ($lts | tonumber), ok: ($lok == "ok"), message: $lmsg} end)}'
     return 0
   fi
   # первая строка «аварийный режим: ВКЛЮЧЁН|выключен» - её разбирает главный экран приложения (старый формат), менять нельзя
-  if (( ! connected )); then
-    echo "аварийный режим: нет - аварийный сервер не подключён (vampn emergency add АДРЕС; без него основной сервер работает как обычно)"
+  if [[ -z $n ]]; then
+    echo "аварийный режим: нет - резервной ячейки нет (vampn emergency add АДРЕС; без неё люди упавшей ячейки переезжают в другую живую ячейку)"
   else
-    echo "аварийный режим: $(em_active && echo "ВКЛЮЧЁН (трафик через аварийный сервер $EM_HOST)" || echo "выключен")"
-    echo "аварийный сервер: $EM_HOST (ssh-порт ${EM_SSH_PORT:-22}), ${EM_OS:-система неизвестна}, файрвол: ${EM_FW:-?}"
-    em_active && echo "туннель         : рукопожатие $(em_hs_age) с назад; основной сервер жив подряд: $(get em_ok) мин (возврат с 3)"
+    echo "аварийный режим: $([[ $act == true ]] && echo "ВКЛЮЧЁН (в резервной ячейке $n сейчас $us польз.)" || echo "выключен (резервная ячейка $n пустая, ждёт)")"
+    echo "резервная ячейка: $n, сервер $ip, ${os:-система неизвестна}, рукопожатие туннеля $(cell_hs_age "$n") с назад, $(cell_live "$n" && echo "живая" || echo "НЕ ОТВЕЧАЕТ")"
     echo "скрипт vampn    : $([[ $cur == true ]] && echo "на сервере актуальный" || echo "на сервере ещё старый (сторож отправит сам)")"
-    [[ -z $lts ]] || echo "последняя проба : $(date -d "@$lts" '+%F %T' 2>/dev/null || echo "$lts"), $([[ $lok == ok ]] && echo успешна || echo "НЕ ПРОШЛА"): $lmsg"
+    [[ -z $lts ]] || echo "последняя проверка: $(date -d "@$lts" '+%F %T' 2>/dev/null || echo "$lts"), $([[ $lok == ok ]] && echo успешна || echo "НЕ ПРОШЛА"): $lmsg"
   fi
-  [[ $jstate == idle ]] || echo "задача          : ${jkind:-?}, $jstate${jmsg:+: $jstep${jstep:+: }$jmsg}"
-  if [[ $jstate == running || $jstate == queued || $jstate == failed ]]; then tail -n 6 "$EMJ_DIR/job.log" 2>/dev/null | sed 's/^/  /'; fi
-  if (( connected )) && [[ $jstate != running && $jstate != queued ]]; then
-    echo "--- сервер:"; em_ssh status 2>&1 | sed 's/^/  /'
+  [[ $jstate == idle ]] || echo "подключение    : $jstate${jmsg:+: $jstep${jstep:+: }$jmsg}"
+  if [[ $sj == "$SPAWN_DIR/job.state" && ( $jstate == running || $jstate == queued || $jstate == failed ) ]]; then
+    tail -n 8 "$SPAWN_DIR/job.log" 2>/dev/null | sed 's/^/  /'
   fi
 }
 
-# ---------- две площадки Timeweb («зебра») ----------
-# Основной сервер - /etc/vampn/timeweb.env, запасной (клон основного: те же ключи сервера и пользователей,
-# отличается IP) - /etc/vampn/timeweb2.env. Нет второго файла - всё как с одним сервером.
-# Попытка = ОДИН новый IP на одном сервере. Попытки идут по очереди: основной, запасной, основной...
-# Первые ATT_FAST попыток - раз в ROTATE_RETRY с, дальше реже (ROTATE_RETRY_SLOW), всего не больше ATT_MAX.
-# Аварийный канал включается отдельно, через EM_AT мин без связи, и на попытки не влияет.
+# ---------- смена IP сервера ячейки ----------
+# Попытка = ОДИН новый IP. Первые ATT_FAST попыток - раз в ROTATE_RETRY с, дальше реже (ROTATE_RETRY_SLOW), всего не больше ATT_MAX.
+# Если новый адрес не удалось сообщить серверу и связь не вернулась (rot_blind) - больше попыток за эту аварию нет.
 
 PROBE_IFACE=vampn-t$( (( CELL > 1 )) && echo "$CELL" )
 probe_handshake() { # IP СЕК - отвечает ли VPN-сервер на этом адресе: временный интерфейс с тем же ключом, рабочий туннель не трогаем. 0 - рукопожатие есть
@@ -1720,9 +1501,9 @@ probe_handshake() { # IP СЕК - отвечает ли VPN-сервер на э
   return $ok
 }
 
-attempt() { # N [--force]: одна попытка вернуть связь через сервер N. 0 - туннель поднялся, 1 - не вышло (попытка потрачена), 2 - не начинал (ничего не потрачено)
-  local n=$1 force=${2:-} t old new cand resp t0 st ipsj tries cur standby up
-  tw_use "$n" || return 2
+attempt() { # [--force]: одна попытка вернуть связь новым IP. 0 - туннель поднялся, 1 - не вышло (попытка потрачена), 2 - не начинал (ничего не потрачено)
+  local force=${1:-} t old new cand resp t0 st ipsj tries up told=0
+  tw_use || return 2
   t=$(now); tries=$(( $(get att_total) + 1 ))
   if rot_blocked || { [[ $force != --force ]] && rot_paused; }; then   # лимит на создание IP: API не дёргаем, в Telegram молчим
     log "[$(tw_label)] новые IP создавать нельзя до $(date -d @"$(rot_wait_until)" '+%F %T') (лимит Timeweb) - пропускаю"
@@ -1760,12 +1541,12 @@ attempt() { # N [--force]: одна попытка вернуть связь ч�
   if ! ip_routed "$cand"; then
     log "[$(tw_label)] адрес $cand не проходит (трасса с homeserv обрывается) - убираю"
     api DELETE "/servers/$TIMEWEB_SERVER_ID/ips" "{\"ip\":\"$cand\"}" >/dev/null
-    throttle att_fail 1800 "попытка $tries из $ATT_MAX ($(tw_label) сервер): новый адрес $cand не проходит с homeserv, убрал. Продолжаю по очереди на обоих серверах" mail
+    throttle att_fail 1800 "ячейка $CELL, попытка $tries из $ATT_MAX: новый адрес $cand не проходит с homeserv, убрал" mail
     return 1
   fi
   new=$cand
   log "[$(tw_label)] новый IPv4 $new: трасса проходит"
-  announce_ip "$old" "$new" || true   # пока старый адрес ещё жив: сервер закрепит новый на eth0, даже если Timeweb не отдаст его по DHCP
+  announce_ip "$old" "$new" && told=1   # пока старый адрес ещё жив: сервер закрепит новый на eth0, даже если Timeweb не отдаст его по DHCP
   if [[ -n $old ]]; then
     resp=$(api DELETE "/servers/$TIMEWEB_SERVER_ID/ips" "{\"ip\":\"$old\"}")
     sleep 5
@@ -1778,181 +1559,298 @@ attempt() { # N [--force]: одна попытка вернуть связь ч�
   sleep 20                       # даём Timeweb довести новый адрес до сервера
   do_reboot || true
   t0=$(now); up=0
-  standby=0; [[ $n != "$(get active_target 1)" ]] && standby=1
-  if (( standby )); then
-    # неактивный сервер: рабочий туннель идёт к другому серверу и живёт - сначала проверяем новый адрес на временном
-    # интерфейсе, а рабочий туннель переносим, только когда сервер уже ответил (если ещё грузится - один раз ждём дольше)
-    if probe_handshake "$new" "$HS_WAIT" || { [[ $(tw_status) != on ]] && probe_handshake "$new" "$HS_WAIT_EXTRA"; }; then
-      t0=$(now); tun_set_endpoint "$new"
-      put keys_pending "$new"; put fails 0
-      wait_new_handshake "$t0" "$HS_WAIT" && up=1      # сервер уже отвечал на проверке: здесь только перенос рабочего туннеля
-    fi
-  else
-    tun_set_endpoint "$new"
-    put keys_pending "$new"        # ключи уйдут только после нового рукопожатия
-    put fails 0
-    # проверка каждые 5 с и выход сразу, как туннель поднялся; если сервер ещё грузится (статус не on) - один раз ждём дольше
-    if wait_new_handshake "$t0" "$HS_WAIT" || { [[ $(tw_status) != on ]] && wait_new_handshake "$t0" "$HS_WAIT_EXTRA"; }; then up=1; fi
-  fi
+  tun_set_endpoint "$new"
+  put keys_pending "$new"        # ключи уйдут только после нового рукопожатия
+  # счёт минут без связи (fails) не сбрасываем: по нему через RESCUE_AT мин люди переезжают в живую ячейку
+  # проверка каждые 5 с и выход сразу, как туннель поднялся; если сервер ещё грузится (статус не on) - один раз ждём дольше
+  if wait_new_handshake "$t0" "$HS_WAIT" || { [[ $(tw_status) != on ]] && wait_new_handshake "$t0" "$HS_WAIT_EXTRA"; }; then up=1; fi
   if (( up )); then
-    put active_target "$n"; put users_pushed none; put last_mirror 0   # на новом сервере список пользователей и копию данных обновим заново
+    put users_pushed none; put last_mirror 0   # на новом адресе список пользователей и копию данных обновим заново
     echo "$t ${old:--} $new" >> "$STATE/rotations"
-    rm -f "$STATE/att_total" "$STATE/att_next" "$STATE/last_attempt" "$STATE/thr_att_fail" "$STATE/thr_att_max"
+    rm -f "$STATE/att_total" "$STATE/last_attempt" "$STATE/thr_att_fail" "$STATE/thr_att_max" "$STATE/rot_blind"
     mail_from_mirror "$new" && rm -f "$STATE/keys_pending"
-    notify "туннель поднялся через $(tw_label) сервер: IP ${old:--} → $new (новое рукопожатие), ключи разосланы" mail
+    notify "ячейка $CELL: туннель поднялся, IP ${old:--} → $new (новое рукопожатие), ключи разосланы" mail
     rm -f "$STATE/down_since" "$STATE"/once_*
     return 0
   fi
   echo "$t ${old:--} $new fail" >> "$STATE/rotations"
-  if (( standby )); then
-    throttle att_fail 1800 "попытка $tries из $ATT_MAX ($(tw_label) сервер): IP ${old:--} → $new, сервер не ответил на проверке. Рабочий туннель не трогал, ключи НЕ рассылал. Продолжаю по очереди на обоих серверах" mail
-    do_reboot hard || true
-    if [[ $(get keys_pending none) == "$new" ]]; then   # проверка прошла, а перенос рабочего туннеля нет - вернуть туннель на активный сервер
-      rm -f "$STATE/keys_pending"
-      tw_use "$(get active_target 1)" || true
-      cur=$(main_ipv4); [[ -n $cur ]] && tun_set_endpoint "$cur"
-    fi
-    return 1
+  if (( ! told )); then
+    touch "$STATE/rot_blind"
+    throttle att_fail 1800 "ячейка $CELL: IP ${old:--} → $new, туннель за $(( $(now) - t0 )) с не поднялся, а сообщить серверу новый адрес было нельзя. Больше IP за эту аварию не меняю: сервер новый адрес не берёт - нужна консоль Timeweb или vampn cellswap $CELL --yes. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку" mail
+  else
+    throttle att_fail 1800 "ячейка $CELL, попытка $tries из $ATT_MAX: IP ${old:--} → $new, туннель за $(( $(now) - t0 )) с не поднялся - ключи НЕ рассылал (разошлю, когда связь появится)" mail
   fi
-  throttle att_fail 1800 "попытка $tries из $ATT_MAX ($(tw_label) сервер): IP ${old:--} → $new, туннель за $(( $(now) - t0 )) с не поднялся - ключи НЕ рассылал (разошлю, когда связь появится). Продолжаю по очереди на обоих серверах" mail
   touch "$STATE/rotated_in_outage"
   do_reboot hard || true
   return 1
 }
 
-rotate() { # [--force] [1|2]: ручная смена IP (на активном сервере или на указанном); --force - без резерва и пауз по лимиту
-  local a force="" n="" rc
-  for a in "$@"; do case $a in --force) force=--force ;; 1|2) n=$a ;; esac; done
-  n=${n:-$(get active_target 1)}
-  attempt "$n" $force; rc=$?
-  tw_use "$(get active_target 1)" || true
-  return $rc
+rotate() { # [--force]: ручная смена IP сервера ячейки; --force - без резерва и пауз по лимиту
+  local a force=""
+  for a in "$@"; do case $a in --force) force=--force ;; 1) ;; 2) die "запасного сервера больше нет: у каждой ячейки свой сервер (vampn cells; другой ячейки - VAMPN_CELL=N vampn rotate)" ;; *) die "vampn rotate [--force]" ;; esac; done
+  tw_has || die "у ячейки $CELL нет сервера в Timeweb (резервная ячейка): сменить ей IP нельзя"
+  attempt $force
 }
 
-zebra() { # шаг «зебры» из check(): очередная попытка на очередном сервере; 0 - связь вернулась
-  local t tries gap n pass rc=2 day_cnt other i cur
-  local -a tg
+zebra() { # шаг из check(): очередная попытка вернуть связь новым IP; 0 - связь вернулась
+  local t tries gap rc day_cnt
   t=$(now); tries=$(get att_total)
+  if [[ -f $STATE/rot_blind ]]; then
+    log "смена IP за эту аварию уже не помогла (серверу нельзя было сообщить адрес) - больше не меняю"
+    return 1
+  fi
   if (( tries >= ATT_MAX )); then
-    throttle att_max $((24*3600)) "исчерпано $ATT_MAX попыток вернуть связь на обоих серверах Timeweb. Автоматика остановлена - нужна проверка вручную (консоль в панели Timeweb, аварийный канал работает)" mail
+    throttle att_max $((24*3600)) "ячейка $CELL: исчерпано $ATT_MAX попыток вернуть связь. Автоматика остановлена - нужна проверка вручную (консоль в панели Timeweb или vampn cellswap $CELL --yes)" mail
     return 1
   fi
   gap=$ROTATE_RETRY; (( tries >= ATT_FAST )) && gap=$ROTATE_RETRY_SLOW
   if (( t - $(get last_attempt) < gap )); then log "попытка вернуть связь: следующая через $(( gap - (t - $(get last_attempt)) )) с"; return 1; fi
   day_cnt=$(awk -v d=$((t-86400)) '$1>d && NF==3' "$STATE/rotations" 2>/dev/null | wc -l)
   if (( day_cnt >= MAX_ROT_PER_DAY )); then
-    throttle rot_day $((6*3600)) "уже $MAX_ROT_PER_DAY удачных смен IP за сутки, а связи нет - нужна проверка вручную" mail
+    throttle rot_day $((6*3600)) "ячейка $CELL: уже $MAX_ROT_PER_DAY удачных смен IP за сутки, а связи нет - нужна проверка вручную" mail
     return 1
   fi
-  read -r -a tg <<<"$(tw_targets)"
-  n=$(get att_next "${tg[0]}"); [[ " ${tg[*]} " == *" $n "* ]] || n=${tg[0]}
-  for pass in "${tg[@]}"; do            # выбранный сервер пропустил (лимит/не on) - пробуем другой в ту же минуту
-    attempt "$n"; rc=$?
-    (( rc == 2 )) || break
-    for i in "${!tg[@]}"; do [[ ${tg[$i]} == "$n" ]] && { n=${tg[$(( (i + 1) % ${#tg[@]} ))]}; break; }; done
-  done
-  if (( rc == 0 )); then tw_use "$(get active_target 1)" || true; return 0; fi
-  if (( rc == 1 )); then               # попытка потрачена
-    put att_total "$(( tries + 1 ))"; put last_attempt "$t"
-    for i in "${!tg[@]}"; do [[ ${tg[$i]} == "$n" ]] && { other=${tg[$(( (i + 1) % ${#tg[@]} ))]}; break; }; done
-    put att_next "${other:-$n}"
-  fi
-  tw_use "$(get active_target 1)" || true
-  cur=$(main_ipv4)                     # неудачная попытка на другом сервере не должна оставлять туннель на его адресе
-  [[ -n $cur ]] && tun_set_endpoint "$cur"
+  attempt; rc=$?
+  (( rc == 0 )) && return 0
+  (( rc == 1 )) && { put att_total "$(( tries + 1 ))"; put last_attempt "$t"; }
   return 1
 }
 
-# ---------- раскатка этого скрипта на VPN-сервер и на аварийный сервер ----------
-# Скрипт на всех серверах должен быть одним и тем же. Сторож сам отправляет свой скрипт тем, у кого он другой:
-# на аварийный сервер - по аварийному ключу, на активный VPN-сервер - по ключу users (оба с принудительной командой vampn remote,
-# команда selfupdate). Сервер ставит присланный скрипт только если он целый, старый остаётся как vampn.prev.
+# ---------- раскатка этого скрипта на VPN-сервер ячейки ----------
+# Скрипт на всех серверах должен быть одним и тем же. Сторож ячейки сам отправляет свой скрипт её серверу, если там другой
+# (ключ users с принудительной командой vampn remote, команда selfupdate). Сервер ставит присланный скрипт, только если он целый,
+# старый остаётся как vampn.prev.
 EXPECT_EVERY=300   # адрес сервера повторно сообщается раз в 5 минут (серверу он верен 15)
 DEPLOY_EVERY=600   # неудавшуюся отправку повторять не чаще раза в 10 минут
-deploy_scripts() { # [force] - отправить скрипт тем, у кого он другой; force - всем заново
-  local h t a out
-  h=$(sha256sum "$SELF" | cut -c1-16); t=$(now); a=$(get active_target 1)
-  if [[ ${1:-} == force ]]; then
-    put deployed_em none; put "deployed_srv_$a" none; put deploy_try_em 0; put deploy_try_srv 0
-  fi
-  if [[ -f $EM_ENV && $(get deployed_em none) != "$h" ]] && (( t - $(get deploy_try_em 0) >= DEPLOY_EVERY )); then
-    put deploy_try_em "$t"
-    if em_init && out=$(em_ssh selfupdate < "$SELF" 2>&1); then
-      put deployed_em "$h"; log "аварийный сервер: скрипт обновлён ($out)"
-    else
-      log "аварийный сервер: скрипт не обновлён: $(tail -c 150 <<<"${out:-}")"
-    fi
-  fi
-  if [[ $(get "deployed_srv_$a" none) != "$h" ]] && (( t - $(get deploy_try_srv 0) >= DEPLOY_EVERY )) && alive; then
+deploy_scripts() { # [force] - отправить скрипт серверу ячейки, если у него другой; force - заново
+  local h t out
+  h=$(sha256sum "$SELF" | cut -c1-16); t=$(now)
+  [[ ${1:-} == force ]] && { put deployed_srv_1 none; put deploy_try_srv 0; }
+  if [[ $(get deployed_srv_1 none) != "$h" ]] && (( t - $(get deploy_try_srv 0) >= DEPLOY_EVERY )) && alive; then
     put deploy_try_srv "$t"
     if out=$("${SSH_SRV[@]}" -i /etc/vampn/users.key root@$SRV_TIP selfupdate < "$SELF" 2>&1); then
-      put "deployed_srv_$a" "$h"; log "VPN-сервер ($(tw_label)): скрипт обновлён ($out)"
+      put deployed_srv_1 "$h"; log "VPN-сервер ячейки $CELL: скрипт обновлён ($out)"
     else
-      log "VPN-сервер ($(tw_label)): скрипт не обновлён: $(tail -c 150 <<<"$out")"
+      log "VPN-сервер ячейки $CELL: скрипт не обновлён: $(tail -c 150 <<<"$out")"
     fi
   fi
 }
 
+# ---------- перенос людей из лежащей ячейки в живую ----------
+cell_fails() { # N - сколько минут подряд сторож ячейки N не видит её сервер (0 - жив)
+  local v; v=$(cat "$(cell_state "$1")/fails" 2>/dev/null); [[ $v =~ ^[0-9]+$ ]] && echo "$v" || echo 0
+}
+cell_hs_age() { # N - сколько секунд назад было рукопожатие туннеля homeserv с сервером ячейки (999999 - не было)
+  local ifc=vampn t; (( $1 > 1 )) && ifc=vampn$1
+  t=$(awg show "$ifc" latest-handshakes 2>/dev/null | awk '{print $2; exit}')
+  [[ $t =~ ^[0-9]+$ && $t -gt 0 ]] && echo $(( $(now) - t )) || echo 999999
+}
+cell_slot_empty() { [[ $1 == 1 && -f $(cell_state 1)/server_deleted ]]; }   # у ячейки 1 сервер удалён
+cell_live() { # N - ячейка готова принимать людей: активна, сторож видит сервер, рукопожатие свежее (до 5 мин)
+  cell_slot_empty "$1" && return 1
+  [[ $1 == 1 || $(cell_field "$1" CELL_STATE) == активна ]] || return 1
+  (( $(cell_fails "$1") == 0 && $(cell_hs_age "$1") < 300 ))
+}
+cell_down() { # N - ячейка лежит: её сторож не видит сервер DEAD_AT мин и дольше
+  (( $(cell_fails "$1") >= DEAD_AT ))
+}
+best_live_cell() { # КРОМЕ МЕСТ - самая свободная живая ячейка (не КРОМЕ), где хватит места на МЕСТ человек; пусто - такой нет
+  local c best="" bu=-1 us lim
+  for c in $(cell_ids); do
+    [[ $c == "$1" ]] && continue
+    cell_live "$c" || continue
+    us=$(cell_users "$c"); lim=$(cell_field "$c" CELL_LIMIT)
+    (( us + $2 <= ${lim:-1000} )) || continue
+    if (( bu < 0 || us < bu )); then best=$c; bu=$us; fi
+  done
+  echo "$best"
+}
+cell_user_names() { # N - имена пользователей ячейки N из users.conf
+  awk -v c="$1" '/^[[:space:]]*#/ || NF==0 {next} { cc=(NF==3 && $3 ~ /^[0-9]+$/) ? $3+0 : 1; if (cc==c) print $1 }' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null
+}
+evacuate_cell() { # ОТКУДА [КУДА] - перенести всех пользователей ячейки ОТКУДА в ячейку КУДА (без неё - в самую свободную живую); печатает итог
+  local from=$1 to=${2:-} names cnt out
+  names=$(cell_user_names "$from" | tr '\n' ' '); names=${names% }
+  [[ -n $names ]] || { echo "ячейка $from: пользователей нет"; return 0; }
+  cnt=$(wc -w <<<"$names")
+  [[ -n $to ]] || to=$(best_live_cell "$from" "$cnt")
+  [[ -n $to ]] || { echo "ячейка $from: перенести $cnt польз. некуда - нет живой ячейки с местом (vampn emergency add АДРЕС)"; return 1; }
+  # move запускается как на homeserv без VAMPN_CELL: он правит общий users.conf и применяет его в обеих ячейках
+  # shellcheck disable=SC2086
+  if out=$(env -u VAMPN_CELL "$SELF" move $names "$to" 2>&1 </dev/null); then
+    local bots=""
+    if [[ $(bots_cell) == "$from" ]]; then
+      env -u VAMPN_CELL "$SELF" bots "$to" >/dev/null 2>&1 </dev/null && bots="; боты (Telegram) тоже переведены на ячейку $to" \
+        || bots="; боты на ячейку $to не перешли (tg ходит напрямую)"
+    fi
+    echo "ячейка $from -> $to: перенесено $cnt ($names), новые ключи на почту$bots"; return 0
+  fi
+  echo "ячейка $from -> $to: перенос не удался: $(tail -c 200 <<<"$out" | tr '\n' ' ')"; return 1
+}
+auto_rescue() { # FAILS - из check(): ячейка лежит RESCUE_AT мин - один раз за аварию переселить её людей в живую ячейку
+  local fails=$1 out
+  (( fails >= RESCUE_AT )) || return 0
+  [[ -f $STATE/once_rescue ]] && return 0
+  [[ -n $(cell_user_names "$CELL") ]] || return 0
+  if out=$(evacuate_cell "$CELL"); then
+    touch "$STATE/once_rescue"
+    notify "🛟 ячейка $CELL не отвечает $fails мин. $out. Обратно люди не вернутся (распределить вручную: vampn move ИМЯ N)" mail
+  else
+    throttle rescue_fail 3600 "ячейка $CELL не отвечает $fails мин, людей не перенёс: $out" mail
+  fi
+}
+
+# ---------- сервер, который не оживить: отчёт админу и удаление ----------
+# Ячейка лежит RETIRE_AT мин, её люди уже переехали, а оживить сервер нечем (новый IP он не берёт, Timeweb не даёт новых IP,
+# попытки кончились или сервер не включается) - сторож шлёт админу (ALERT_EMAIL) отчёт со всем, что о ячейке известно, кладёт
+# архив её данных на homeserv и удаляет сервер в Timeweb вместе с адресом, чтобы не платить за неработающий. Ячейка 2 и дальше
+# убирается из системы целиком; у ячейки 1 остаётся пустой слот (сервер в него ставит vampn cellswap 1 --yes).
+# Не удаляет, если ни одна другая ячейка не отвечает (значит, дело в канале homeserv, а не в сервере) и если письмо не ушло.
+RETIRE_AT=60
+ARCHIVE_DIR=${VAMPN_ARCHIVE:-/var/lib/vampn/archive}
+retired() { [[ -f $STATE/server_deleted ]]; }   # у ячейки 1 сервер удалён, слот пустой
+retire_reason() { # FAILS - почему сервер не оживить; пусто - ещё можно пробовать
+  local st
+  if [[ -f $STATE/rot_blind ]]; then echo "новый IP сервер не взял: сообщить ему адрес было нельзя, а по DHCP Timeweb его не отдаёт"
+  elif rot_blocked; then echo "Timeweb больше не даёт новых IP (лимит в сутки исчерпан)"
+  elif rot_paused; then echo "смена IP на паузе до $(TZ=Europe/Moscow date -d @"$(rot_wait_until)" '+%d.%m %H:%M') МСК (новых IP за сутки почти не осталось или пауза поставлена вручную)"
+  elif (( $(get att_total) >= ATT_MAX )); then echo "исчерпаны все $ATT_MAX попыток вернуть связь"
+  else
+    st=$(tw_status)
+    [[ $st == off || $st == stopped || $st == blocked ]] && echo "сервер в Timeweb не включается (статус $st)"
+  fi
+  return 0
+}
+retire_check() { # FAILS - из check()
+  local fails=$1 why c ok=0
+  (( fails >= RETIRE_AT )) || return 0
+  retired && return 0
+  [[ -z $(cell_user_names "$CELL") ]] || return 0      # людей перенести было некуда - сервер не трогаем
+  why=$(retire_reason)
+  [[ -n $why ]] || return 0
+  for c in $(cell_ids); do [[ $c != "$CELL" ]] && cell_live "$c" && { ok=1; break; }; done
+  if (( ! ok )); then
+    throttle retire_wait 3600 "ячейка $CELL: сервер не оживить ($why), но ни одна другая ячейка тоже не отвечает - похоже, дело в канале homeserv. Сервер не удаляю"
+    return 0
+  fi
+  retire_server "$fails" "$why"
+}
+retire_report() { # FAILS ПРИЧИНА АРХИВ - текст письма админу
+  local fails=$1 why=$2 arch=$3 ds lm
+  ds=$(get down_since); lm=$(get last_mirror)
+  cat <<EOF
+Сторож homeserv удаляет сервер ячейки $CELL: он не работает и оживить его нечем, а платить за неработающий сервер незачем.
+
+Ячейка        : $CELL ($(cell_field "$CELL" CELL_NAME)), сеть $TUN_NET.0/22
+Сервер        : Timeweb id ${TIMEWEB_SERVER_ID:-?}, адрес $(tun_endpoint), кабинет $([[ $CELL == 1 ]] && echo main || cell_field "$CELL" CELL_ACCOUNT)
+Причина       : $why
+Без связи     : $fails мин$( ((ds)) && echo ", с $(TZ=Europe/Moscow date -d @"$ds" '+%d.%m %H:%M') МСК")
+Пользователи  : в ячейке никого не осталось (перенесены в живые ячейки, новые ключи ушли им на почту)
+Копия данных  : $( ((lm)) && TZ=Europe/Moscow date -d @"$lm" '+%d.%m %H:%M' || echo нет), ключей в ней $(ls "$MIRROR"/clients/*.env 2>/dev/null | wc -l)
+Архив         : $arch (на homeserv: копия данных сервера с ключами, журнал и состояние сторожа ячейки)
+Статистика    : по ключам этой ячейки остаётся в базе приложения (таблицы key_stats, key_traffic, key_events)
+Вернуть       : $([[ $CELL == 1 ]] && echo "vampn cellswap 1 --yes (новый сервер в слот ячейки 1)" || echo "vampn spawn (новая ячейка)")
+
+Смены IP за аварию:
+$(tail -n 10 "$STATE/rotations" 2>/dev/null | while read -r t o n f; do echo "  $(TZ=Europe/Moscow date -d @"$t" '+%d.%m %H:%M') $o -> $n ${f:-ok}"; done)
+
+Журнал ячейки (последние 60 строк):
+$(tail -n 60 "$STATE/vampn.log" 2>/dev/null | sed 's/^/  /')
+EOF
+}
+retire_server() { # FAILS ПРИЧИНА
+  local fails=$1 why=$2 arch r ip sid=$TIMEWEB_SERVER_ID
+  [[ -n $sid && -n ${TIMEWEB_TOKEN:-} ]] || return 0
+  (( $(now) - $(get retire_try) >= 600 )) || return 0   # прошлый раз письмо не ушло - повтор не чаще раза в 10 мин
+  put retire_try "$(now)"
+  ip=$(tun_endpoint)
+  arch=$(cat "$STATE/once_retire_arch" 2>/dev/null)     # архив один на аварию (once_* сбрасываются, когда связь вернулась)
+  if [[ -z $arch || ! -s $arch ]]; then
+    install -d -m 700 "$ARCHIVE_DIR"
+    arch=$ARCHIVE_DIR/cell$CELL-$(date +%Y%m%d-%H%M%S).tar.gz
+    # каталог состояния ячейки 1 - общий корень: чужие ячейки, задачи и сами архивы в её архив не берём; 1 у tar - файл менялся при чтении
+    tar -C "$STATE" -czf "$arch" --exclude=./cells --exclude=./archive --exclude=./emergency --exclude=./jobs --exclude=./spawn \
+      --exclude=./swap --exclude=./mail-sent --exclude=./once_retire_arch . 2>/dev/null
+    if (( $? <= 1 )) && [[ -s $arch ]]; then chmod 600 "$arch"; echo "$arch" > "$STATE/once_retire_arch"; else arch="(архив не записался)"; fi
+  fi
+  if ! retire_report "$fails" "$why" "$arch" | mailpy --alert "ячейка $CELL: сервер $ip удаляется (не работает, оживить нечем)" >/dev/null 2>&1; then
+    throttle retire_mail 3600 "ячейка $CELL: сервер пора удалить ($why), но письмо админу с отчётом не ушло - не удаляю, повторю"
+    return 0
+  fi
+  log "отчёт админу ушёл; удаляю сервер ячейки $CELL в Timeweb (id $sid, $ip): $why"
+  r=$(api DELETE "/servers/$sid")
+  if jq -e '.error_code // empty' >/dev/null 2>&1 <<<"$r" && [[ $(jq -r '.status_code // 0' <<<"$r") != 404 ]]; then
+    throttle retire_api 3600 "ячейка $CELL: Timeweb не удалил сервер $sid: $(jq -r '.message // .error_code' <<<"$r" | head -c 200). Удалите его в панели вручную" mail
+    return 0
+  fi
+  if (( CELL == 1 )); then
+    printf '%s %s %s\n' "$(now)" "$sid" "$ip" > "$STATE/server_deleted"
+    systemctl disable --now "awg-quick@$IFACE" >/dev/null 2>&1 || true
+    notify "🗑 ячейка 1: сервер $ip (id $sid) удалён ($why). Отчёт ушёл на почту, архив: $arch. Слот ячейки 1 пустой: новый сервер - vampn cellswap 1 --yes" mail
+  else
+    notify "🗑 ячейка $CELL: сервер $ip (id $sid) удалён ($why), ячейка убрана из системы. Отчёт ушёл на почту, архив: $arch" mail
+    sed -i "/ vampn-mailrelay-$CELL\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
+    # cell_del: таймер и туннель ячейки, её файлы и каталог состояния (сервер в Timeweb уже удалён выше)
+    ( cell_del "$CELL" --yes --force ) >/dev/null 2>&1 || true
+    exit 0
+  fi
+}
+
+
 check() {
   exec 9>"$STATE/lock"; flock -n 9 || exit 0
-  local fails st cur t
-  tw_use "$(get active_target 1)" || tw_use 1
-  em_active || tun_keep_endpoint
+  retired && return 0  # сервер ячейки удалён (не оживить), слот пустой: сторожить нечего
+  local fails st cur t tw=1
+  tw_use || tw=0       # 0 - у ячейки нет сервера в Timeweb (резервная): только проверка и перенос людей
+  tun_keep_endpoint
   deploy_scripts
-  if em_active; then
-    em_init
-    ip link show "$EM_IFACE" >/dev/null 2>&1 || { log "туннель до аварийного сервера пропал - поднимаю"; em_tunnel_up; }
-    if alive; then    # Timeweb снова отвечает: 3 минуты подряд - возвращаемся
-      put em_ok $(( $(get em_ok) + 1 ))
-      log "аварийный режим: Timeweb отвечает ($(get em_ok)/3)"
-      (( $(get em_ok) >= 3 )) && emergency_off
-      return 0          # пока трафик идёт через аварийный сервер, данные пользователей не трогаем
-    fi
-    put em_ok 0
-  fi
   if alive; then
     if [[ -f $STATE/down_since ]]; then
       if compgen -G "$STATE/once_*" >/dev/null || [[ -f $STATE/rotated_in_outage ]]; then
-        notify "связь с сервером восстановилась (простой $(( ($(now) - $(get down_since)) / 60 )) мин)" mail
+        notify "ячейка $CELL: связь с сервером восстановилась (простой $(( ($(now) - $(get down_since)) / 60 )) мин)" mail
       else
         log "связь восстановилась после короткого сбоя"
       fi
       rm -f "$STATE/down_since" "$STATE"/once_* "$STATE/rotated_in_outage"
     fi
     put fails 0
-    rm -f "$STATE/att_total" "$STATE/att_next" "$STATE/last_attempt" "$STATE/thr_att_fail" "$STATE/thr_att_max"
+    rm -f "$STATE/att_total" "$STATE/att_next" "$STATE/last_attempt" "$STATE/thr_att_fail" "$STATE/thr_att_max" "$STATE/rot_blind"
     if [[ -s $STATE/keys_pending && -f $MIRROR/server.env ]]; then   # ключи ждали живого туннеля
       local pend; pend=$(get keys_pending)
       if [[ $pend == "$(tun_endpoint)" ]]; then mail_from_mirror "$pend" && rm -f "$STATE/keys_pending"; else rm -f "$STATE/keys_pending"; fi
     fi
     push_users
-    push_expect >/dev/null 2>&1 || true
+    (( tw )) && { push_expect >/dev/null 2>&1 || true; }
     (( $(now) - $(get last_mirror) >= MIRROR_EVERY )) && pull_mirror
     return 0
   fi
   inet_ok || { log "нет интернета у homeserv - пропуск"; return 0; }
-  cur=$(main_ipv4)   # IP могли сменить вручную в панели - просто подтягиваем
-  if [[ -n $cur && $cur != "$(tun_endpoint)" ]]; then tun_set_endpoint "$cur"; put keys_pending "$cur"; return 0; fi
+  if (( tw )); then
+    cur=$(main_ipv4)   # IP могли сменить вручную в панели - просто подтягиваем
+    if [[ -n $cur && $cur != "$(tun_endpoint)" ]]; then tun_set_endpoint "$cur"; put keys_pending "$cur"; return 0; fi
+  fi
   fails=$(( $(get fails) + 1 )); put fails "$fails"
   [[ -f $STATE/down_since ]] || put down_since "$(now)"
   log "туннель мёртв (рукопожатие $(hs_age) с назад), минут без связи: $fails"
   (( fails < REBOOT_AT )) && return 0
-  em_active || once em_offer "основной сервер (Timeweb) недоступен $fails мин. Пробую перезагрузить его, потом сменить IP (по очереди на основном и запасном серверах).$(em_connected && echo " Через $EM_AT мин без связи аварийный канал включится сам")"
-  if (( fails >= EM_AT )) && ! em_active && [[ -f $EM_ENV && -f $MIRROR/server.env && ! -f $STATE/once_em_auto ]]; then
-    touch "$STATE/once_em_auto"        # одна попытка на аварию (флаг снимается, когда связь вернулась)
-    log "без связи $fails мин - включаю аварийный канал сам"
-    emergency_on || true
+  if (( ! tw )); then   # резервная ячейка: сервер не наш, перезагрузить и сменить IP нечем
+    once em_offer "ячейка $CELL (резервная, без Timeweb): сервер $(tun_endpoint) недоступен $fails мин. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку"
+    auto_rescue "$fails"
+    return 0
   fi
+  once em_offer "ячейка $CELL: сервер (Timeweb) недоступен $fails мин. Перезагружаю, потом меняю IP; через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, а сервер, который не оживить, через $RETIRE_AT мин удалю (с отчётом на почту)"
+  auto_rescue "$fails"
+  retire_check "$fails"
   st=$(tw_status); t=$(now)
   case $st in
     on) ;;
     off|stopped)
       if (( t - $(get "last_start$TSUF") >= REBOOT_GAP )); then
-        once start "сервер выключен (статус $st) - включаю"
+        once start "ячейка $CELL: сервер выключен (статус $st) - включаю"
         log "включаю сервер (статус $st)"
         api POST "/servers/$TIMEWEB_SERVER_ID/action" '{"action":"start"}' >/dev/null; put "last_start$TSUF" "$t"
       fi ;;
-    *) once status "сервер недоступен, статус в Timeweb: $st - жду" ;;
+    *) once status "ячейка $CELL: сервер недоступен, статус в Timeweb: $st - жду" ;;
   esac
   if (( fails >= ROTATE_AT )) && zebra; then return 0; fi
   [[ $st == on ]] || return 0          # перезагружаем только сервер, который Timeweb считает включённым
@@ -1964,14 +1862,22 @@ check() {
 }
 
 status() {
+  if retired; then
+    local d sid ip; read -r d sid ip < "$STATE/server_deleted"
+    echo "ячейка $CELL: сервер $ip (Timeweb id $sid) удалён сторожем $(TZ=Europe/Moscow date -d @"$d" '+%d.%m %H:%M') МСК - не работал и оживить было нечем"
+    echo "слот пустой: новый сервер - vampn cellswap $CELL --yes"
+    return 0
+  fi
   echo "туннель      : рукопожатие $(hs_age) с назад ($(probe_tunnel 1 && echo 'сервер отвечает через туннель' || echo 'ответа через туннель нет'); мёртв, если рукопожатие > $HS_FRESH с и ответа нет)"
   echo "сервер       : $(tun_endpoint):$(tun_port)"
-  local n act; act=$(get active_target 1)
-  for n in $(tw_targets); do   # подоболочка: tw_use меняет TARGET/TSUF и доступы только внутри неё
-    ( tw_use "$n" 2>/dev/null && echo "Timeweb ($(tw_label)$([[ $n == "$act" ]] && echo ', активный')): статус $(tw_status), IPv4 $(all_ipv4 | tr '\n' ' '), новых IP за сутки $(ip_used_24h) из $IP_LIMIT$({ rot_blocked || rot_paused; } && echo "; смена IP на паузе до $(TZ=Europe/Moscow date -d @"$(rot_wait_until)" '+%d.%m %H:%M') МСК")" )
-  done
-  echo "без связи    : $(get fails) мин (перезагрузка с $REBOOT_AT, смена IP с $ROTATE_AT), попыток вернуть связь $(get att_total) из $ATT_MAX"
-  echo "аварийный    : $(if ! em_connected; then echo "сервер не подключён (vampn emergency add)"; elif em_active; then echo "ВКЛЮЧЁН - трафик через аварийный сервер"; else echo "выключен"; fi)"
+  if tw_has; then
+    ( tw_use 2>/dev/null && echo "Timeweb      : статус $(tw_status), IPv4 $(all_ipv4 | tr '\n' ' '), новых IP за сутки $(ip_used_24h) из $IP_LIMIT$({ rot_blocked || rot_paused; } && echo "; смена IP на паузе до $(TZ=Europe/Moscow date -d @"$(rot_wait_until)" '+%d.%m %H:%M') МСК")$([[ -f $STATE/rot_blind ]] && echo "; за эту аварию IP больше не меняю (сервер новый адрес не взял)")" )
+  else
+    echo "Timeweb      : нет (резервная ячейка на чужом сервере): перезагрузки и смены IP нет"
+  fi
+  echo "без связи    : $(get fails) мин (перезагрузка с $REBOOT_AT, смена IP с $ROTATE_AT, переезд людей в живую ячейку с $RESCUE_AT), попыток вернуть связь $(get att_total) из $ATT_MAX"
+  local rc; rc=$(reserve_cell 2>/dev/null || true)
+  echo "аварийный    : $([[ -n $rc ]] && echo "резервная ячейка $rc ($(cell_field "$rc" CELL_IP)), людей в ней $(cell_users "$rc")" || echo "резервной ячейки нет (vampn emergency add АДРЕС)")"
   local lm; lm=$(get last_mirror)
   echo "копия данных : $( ((lm)) && date -d @"$lm" '+%F %T' || echo нет), пользователей $(ls "$MIRROR"/clients/*.env 2>/dev/null | wc -l)"
   echo "смены IP     :"; { tail -5 "$STATE/rotations" 2>/dev/null || true; } | while read -r t o n; do echo "  $(date -d @"$t" '+%F %T') $o -> $n"; done
@@ -2003,7 +1909,6 @@ mail_watch() {    # сторож: неудачные письма с ключо�
   new=$(comm -13 <(tr ' ' '\n' <<<"$(cat "$STATE/mail_alerted" 2>/dev/null)" | sort) <(tr ' ' '\n' <<<"$names" | sort) | tr '\n' ' '); new=${new% }
   put mail_alerted "$names"
   [[ -n $new ]] && notify "письмо с ключом не ушло: $new. Сторож повторит сам (до $MAIL_RETRY_MAX раз), список: vampn mailstatus"
-  em_active && return 0
   [[ -f $MIRROR/server.env && $(cat "$MIRROR/endpoint" 2>/dev/null) == "$(tun_endpoint)" ]] || return 0
   while IFS=$'\t' read -r n ts det; do
     [[ -n $n ]] || continue
@@ -2028,7 +1933,6 @@ mail_watch() {    # сторож: неудачные письма с ключо�
 
 resend_all() {    # vampn resendall: текущий ключ всем из users.conf, неушедшим - ещё раз, итог и тревога
   exec 8>"$STATE/mail.lock"; flock -w 300 8
-  em_active && die "сейчас аварийный режим: ключи основного сервера не рассылаю. Сначала vampn emergency off"
   [[ -f $MIRROR/server.env ]] || die "нет копии данных VPN-сервера ($MIRROR): рассылать нечего (vampn mirror)"
   pull_mirror >/dev/null 2>&1 || true
   local mep tep; mep=$(cat "$MIRROR/endpoint" 2>/dev/null); tep=$(tun_endpoint)
@@ -2062,7 +1966,6 @@ resend_all() {    # vampn resendall: текущий ключ всем из users
 key_local() {     # link|conf ИМЯ - из копии данных на homeserv, если она сходится с туннелем (VPN-сервер может не отвечать)
   local what=$1 n=${2:-}
   [[ $n =~ ^[a-zA-Z0-9_.-]{1,32}$ ]] || die "нужно имя пользователя: vampn $what ИМЯ"
-  em_active && die "сейчас аварийный режим: основной сервер недоступен, эта команда работает с ним"
   [[ -f $MIRROR/clients/$n.env && $(cat "$MIRROR/endpoint" 2>/dev/null) == "$(tun_endpoint)" ]] || return 1
   case $what in
     link) VAMPN_BASE=$MIRROR "$SELF" mailsend --link "$n" ;;
@@ -2186,6 +2089,7 @@ cells_main() { # таблица для людей и для API: поля чер
   for n in $(cell_ids); do
     name=$(cell_field "$n" CELL_NAME); lim=$(cell_field "$n" CELL_LIMIT); us=$(cell_users "$n")
     if [[ $n == 1 ]]; then ip=$(awk -F'[ =:]+' '/^Endpoint/{print $2}' /etc/amnezia/amneziawg/vampn.conf 2>/dev/null); st=активна
+      cell_slot_empty 1 && st="сервер удалён"
       hs=$(awg show vampn latest-handshakes 2>/dev/null | awk '{print $2; exit}')
     else ip=$(cell_field "$n" CELL_IP); st=$(cell_field "$n" CELL_STATE)
       hs=$(awg show "vampn$n" latest-handshakes 2>/dev/null | awk '{print $2; exit}'); fi
@@ -2198,6 +2102,12 @@ SPAWN_STEP=""
 sp_log() { echo "$(date '+%F %T') $*" >> "$SPAWN_DIR/job.log"; }
 sp_step() { SPAWN_STEP=$1; echo "running: $1" > "$SPAWN_DIR/job.state"; sp_log "$1"; }
 sp_fail() { echo "failed: ${SPAWN_STEP:-?}: $*" > "$SPAWN_DIR/job.state"; sp_log "ОШИБКА на шаге «${SPAWN_STEP:-?}»: $*"
+  if [[ -n ${SPAWN_RESERVE:-} ]]; then   # резервная ячейка: сервер чужой - не удаляем, только убираем её записи на homeserv
+    [[ -n ${SPAWN_CELL:-} ]] && reserve_detach "$SPAWN_CELL" >/dev/null 2>&1
+    em_job failed "${SPAWN_STEP:-?}: $*"
+    sp_notify "аварийный сервер ${SPAWN_RESERVE} не подключён: шаг «${SPAWN_STEP:-?}»: $*. На сервере остались только пакеты и ключ homeserv; повторить: vampn emergency add ${SPAWN_RESERVE}"
+    exit 1
+  fi
   [[ -n ${SPAWN_CELL:-} && -f $CELLS_DIR/$SPAWN_CELL.env ]] && sed -i 's/^CELL_STATE=.*/CELL_STATE=ошибка/' "$CELLS_DIR/$SPAWN_CELL.env"
   [[ -n ${SPAWN_CELL:-} ]] && echo "$SPAWN_CELL" > "$SPAWN_DIR/last_cell"
   if [[ -n ${SPAWN_AUTO:-} && -n ${SPAWN_CELL:-} ]]; then
@@ -2274,6 +2184,17 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     [[ -n $ip ]] || sp_fail "у сервера ячейки $n нет IPv4"
     sed -i "s|^CELL_IP=.*|CELL_IP=$ip|; s/^CELL_STATE=.*/CELL_STATE=создаётся/" "$CELLS_DIR/$n.env"
     sp_log "ячейка $n, сервер $name (id $sid), IPv4 $ip, сеть $net.0/22"
+  elif [[ -n ${SPAWN_RESERVE:-} ]]; then
+    # резервная ячейка (vampn emergency add): чужой сервер без Timeweb, вход по ключу homeserv emergency add уже прописал
+    ip=$SPAWN_RESERVE; acct=""; sid=""; tok=""
+    sp_step "резервная ячейка на $ip"
+    n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
+    (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
+    name=vampn_$n; net=10.77.$(( 4 * (n - 1) )); SPAWN_CELL=$n
+    ( umask 077; printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=\nCELL_SERVER_ID=\nCELL_IP=%s\nCELL_STATE=создаётся\nCELL_CREATED=%s\nCELL_RESERVE=1\nCELL_SSH_PORT=%s\nCELL_OS=%q\n' \
+        "$name" "$net" "$ip" "$(date -Iseconds)" "${SPAWN_SSH_PORT:-22}" "${SPAWN_OS:-}" > "$CELLS_DIR/$n.env" )   # CELL_OS в кавычках %q: файл читается через source
+    if [[ -s ${SPAWN_KH:-} ]]; then cp "$SPAWN_KH" "$CELLS_DIR/$n.known_hosts_public"; else : > "$CELLS_DIR/$n.known_hosts_public"; fi
+    sp_log "ячейка $n (резервная), сервер $ip, ssh-порт ${SPAWN_SSH_PORT:-22}, сеть $net.0/22, без Timeweb"
   elif [[ -n ${SPAWN_ADOPT:-} ]]; then
     # усыновление: сервер уже поднят командой vampn init (сам по себе), здесь он становится ячейкой homeserv
     local kh="$SPAWN_DIR/adopt.known_hosts" senv sub third a limit hn
@@ -2368,7 +2289,8 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   ifc=vampn; (( n > 1 )) && ifc=vampn$n   # интерфейс туннеля ячейки: у ячейки 1 он прежний - vampn
   # канал homeserv -> Timeweb бывает с потерями пакетов (часть SYN пропадает): повторы соединения и «живой» ssh, каждый шаг с повтором
   ssh=(ssh -T -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=12
-       -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$CELLS_DIR/$n.known_hosts_public" -i "$ETC_DIR/spawn.key")
+       -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$CELLS_DIR/$n.known_hosts_public" -i "$ETC_DIR/spawn.key"
+       -p "${SPAWN_SSH_PORT:-22}")
   sp_step "ожидание ssh"
   local t0=$SECONDS up=0      # срок считаем по часам: одна попытка ssh при недоступном адресе длится до ~50 с
   while :; do
@@ -2386,7 +2308,8 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   # shellcheck disable=SC2086
   os_supported $osl || sp_fail "на сервере не Debian 12+ и не Ubuntu 22.04+ (${osl:-?})"
   sp_step "проверка UDP от homeserv до сервера"
-  [[ -n ${SPAWN_ADOPT:-} ]] || sp_udp_check "$ip" || sp_fail "UDP от homeserv до $ip не проходит (адрес режется по пути): туннель на нём не поднимется"
+  # у усыновлённого и чужого (резервного) сервера своя система: python3 на нём может не быть - UDP проверит рукопожатие туннеля
+  [[ -n ${SPAWN_ADOPT:-}${SPAWN_RESERVE:-} ]] || sp_udp_check "$ip" || sp_fail "UDP от homeserv до $ip не проходит (адрес режется по пути): туннель на нём не поднимется"
 
   sp_step "подготовка бандла"
   pay=$(mktemp -d); tmp=$pay
@@ -2399,6 +2322,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   local -a args=(--net "$net" --span 4 --limit "$(cell_field "$n" CELL_LIMIT)" --name "$name" --public-ip "$ip" --payload /root/vampn-bundle
                  --key-root "$key_root" --key-users "$(awk '{print $1, $2}' "$ETC_DIR/users.key.pub")" --key-mirror "$(awk '{print $1, $2}' "$ETC_DIR/mirror.key.pub")")
   [[ -z $home_pub ]] || args+=(--home-public-ip "$home_pub")
+  [[ -z ${SPAWN_RESERVE:-} ]] || args+=(--open-ssh --ssh-port "${SPAWN_SSH_PORT:-22}" --no-game)   # чужой сервер: хозяин сохраняет вход снаружи
   local ak; ak=$(grep -E ' vampn-admin$' ${HOME_AK:-/root/.ssh/authorized_keys} 2>/dev/null | awk '{print $1, $2}' | head -3)
   while read -r k; do [[ -n $k ]] && args+=(--admin-key "$k vampn-admin"); done <<<"$ak"
   sp_step "установка на $name ($ip): AmneziaWG, nftables, sshd, сторож"
@@ -2453,6 +2377,12 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   VAMPN_CELL=$n "$SELF" mirror >/dev/null 2>&1 || true
   echo "done: ячейка $n ($name) $ip" > "$SPAWN_DIR/job.state"
   sp_log "ГОТОВО: ячейка $n, сервер $name, IPv4 $ip. Новые пользователи назначаются в ячейку с местом."
+  if [[ -n ${SPAWN_RESERVE:-} ]]; then
+    local moved; moved=$(reserve_after "$n")
+    em_job ok "резервная ячейка $n на $ip готова${moved:+. $moved}"
+    sp_notify "🛟 аварийный сервер подключён: резервная ячейка $n на $ip (${SPAWN_OS:-?}). ${moved:-Лежащих ячеек с людьми нет - ячейка ждёт: упадёт любая ячейка, её люди переедут сюда через $RESCUE_AT мин}"
+    return 0
+  fi
   [[ -n ${SPAWN_SLOT:-} ]] || sp_notify "развёрнута ячейка $n: сервер $name, $ip (Amsterdam, Debian). Пользователей в неё назначает третий столбец users.conf ($n)."
   if [[ -n ${SPAWN_ADOPT:-} && ${SPAWN_RESCUE_HOURS:-0} -gt 0 ]]; then
     sp_step "перенос отвалившихся пользователей в ячейку $n"
@@ -2528,6 +2458,7 @@ move_main() { # ИМЯ [ИМЯ ...] N - принудительно перене�
   local USERS=${VAMPN_USERS:-/etc/vampn/users.conf}
   [[ $n =~ ^[0-9]+$ ]] || die "vampn move ИМЯ [ИМЯ ...] N  (последним - номер ячейки)"
   [[ " $(cell_ids | tr '\n' ' ') " == *" $n "* ]] || die "нет ячейки $n (vampn cells)"
+  ! cell_slot_empty "$n" || die "у ячейки $n сейчас нет сервера (удалён): переносить туда нельзя (vampn cells)"
   [[ $n == 1 || $(cell_field "$n" CELL_STATE) == активна ]] || die "ячейка $n не активна ($(cell_field "$n" CELL_STATE)): переносить туда рано (vampn cells)"
   [[ -f $USERS ]] || die "нет $USERS"
   for u in "${list[@]}"; do
@@ -2581,6 +2512,7 @@ adopt_main() { # IP [--hours Ч] [--no-rescue] - сервер, поднятый 
     exit 1
   fi
   if ! ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ); then die "уже идёт аренда или усыновление (vampn spawnstatus)"; fi
+  rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: усыновление $ip" > "$SPAWN_DIR/job.state"; : > "$SPAWN_DIR/job.log"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
     systemd-run -q --collect --unit "vampn-adopt-$(date +%s)" -E "SPAWN_ADOPT=$ip" -E "SPAWN_RESCUE_HOURS=$hours" -E SPAWN_KEEPLOG=1 "$SELF" spawnrun main >/dev/null
@@ -2618,6 +2550,7 @@ spawn_main() { # [КАБИНЕТ] - запускает аренду в фоне 
   [[ -f $(acct_file "$acct") ]] || die "нет кабинета $acct (vampn account add $acct)"
   install -d -m 700 "$SPAWN_DIR"
   if ! ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ); then die "аренда уже идёт (vampn spawnstatus)"; fi
+  rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: старт" > "$SPAWN_DIR/job.state"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
     systemd-run -q --collect --unit "vampn-spawn-$(date +%s)" "$SELF" spawnrun "$acct" >/dev/null
@@ -2656,6 +2589,7 @@ spawn_resume_main() { # N - продолжить развёртывание на
   acct=$(sed -n 's/^CELL_ACCOUNT=//p' "$CELLS_DIR/$n.env")
   install -d -m 700 "$SPAWN_DIR"
   if ! ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ); then die "аренда уже идёт (vampn spawnstatus)"; fi
+  rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: продолжение ячейки $n" > "$SPAWN_DIR/job.state"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
     systemd-run -q --collect --unit "vampn-spawn-$(date +%s)" -E "SPAWN_RESUME=$n" "$SELF" spawnrun "${acct:-main}" >/dev/null
@@ -2735,6 +2669,7 @@ swap_main() { # N --yes [--force] - запускает замену в фоне 
   fi
   install -d -m 700 "$SPAWN_DIR"
   if ! ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) || ! ( exec 8>"$SPAWN_DIR/swap.lock"; flock -n 8 ); then die "сейчас идёт аренда или замена (vampn spawnstatus)"; fi
+  rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: замена сервера ячейки $n" > "$SPAWN_DIR/job.state"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
     systemd-run -q --collect --unit "vampn-swap-$(date +%s)" "$SELF" cellswaprun "$n" "$acct" >/dev/null
@@ -2802,13 +2737,12 @@ swap_run() { # N КАБИНЕТ - сама замена
   new_sid=$(sed -n 's/^TIMEWEB_SERVER_ID=//p' "$CELLS_DIR/$n.timeweb.env" 2>/dev/null | head -1)
   name=$(sed -n 's/^CELL_NAME=//p' "$CELLS_DIR/$n.env" 2>/dev/null | head -1)
   new_ip=$(awk -F'[ =:]+' '/^Endpoint/{print $2}' "$AWG_DIR/$ifc.conf" 2>/dev/null)
-  sd=$(cell_state "$n"); rm -f "$sd/down_since" "$sd/keys_pending" "$sd/rotated_in_outage" "$sd"/once_*
+  sd=$(cell_state "$n"); rm -f "$sd/down_since" "$sd/keys_pending" "$sd/rotated_in_outage" "$sd"/once_* "$sd/server_deleted" "$sd/rot_blind" "$sd/rot_paused_until" "$sd/fails"
   if (( n == 1 )); then
-    echo 1 > "$sd/active_target"                                      # основной сервер - новый
     systemctl start vampn.timer >/dev/null 2>&1 || true
     rm -f "$CELLS_DIR"/1.env "$CELLS_DIR"/1.timeweb.env "$CELLS_DIR"/1.known_hosts "$CELLS_DIR"/1.known_hosts_public   # служебные файлы замены: у ячейки 1 всё прежнее
   fi
-  if [[ $old_sid != "$new_sid" ]]; then
+  if [[ $old_sid != "$new_sid" ]]; then   # у ячейки 1 с пустым слотом прежний сервер уже удалён сторожем: Timeweb ответит «не найден»
     r=$(twa "$old_tok" DELETE "/servers/$old_sid" 2>&1)
     sp_log "Timeweb, прежний сервер $old_sid (${old_ip:--}): $(jq -r '.message // .error_code // "запрос принят"' <<<"$r" 2>/dev/null || echo "$r"). Если токен без права удаления, удалите его в панели вручную"
   fi
@@ -2851,14 +2785,14 @@ install_sh() { cat <<'INSTALL_EOF'
 #              [--standalone]                    сервер без homeserv (так работает `vampn init`): ключи homeserv не нужны, ssh открыт всем (по ключам, если они есть)
 #              [--packages-only]                 только поставить пакеты, модуль AmneziaWG и утилиты awg (так работает `vampn init`)
 #              [--render-only --root DIR]        только записать файлы в DIR (для проверки), ничего не ставить и не запускать
-#              [--emergency --em-key 'ssh-ed25519 ...']   аварийный сервер (его ставит `vampn emergency add`): своих ключей и файрвола не создаёт,
-#                                                настройки [Interface] основного сервера берёт из payload/awg0.iface, ключ homeserv работает только на `vampn remote`
+#              [--open-ssh [--ssh-port N]]       резервная ячейка на чужом сервере (её ставит `vampn emergency add`): ssh снаружи остаётся открыт
+#                                                (порт N и 22), вход по паролю отключается, только если у root уже есть свой ключ, - хозяин не останется за дверью
 #   В DIR (--payload): vampn (скрипт), amnezia.gpg (ключ PPA), secrets.env (почта через homeserv: MAIL_METHOD=relay ...), необязательно.
 # В конце печатает строки "VAMPN_*=..." (порт, публичный ключ сервера, ключ для почты) - их читает spawn.
 set -euo pipefail
 
 TOOLS_TAG=v3.1.20260812 TOOLS_COMMIT=ee0f0a9aa34ff0a0da4b3433b9512781cfe02843   # amnezia-vpn/amneziawg-tools, как на рабочих серверах
-NET="" SPAN=4 LIMIT=1000 PORT="" PUBLIC_IP="" HOME_PUB_IP="" PAYLOAD="" NAME="" GAME=1 RENDER_ONLY=0 ROOT="" PACKAGES_ONLY=0 STANDALONE=0 EMERGENCY=0 EM_KEY="" EM_FW=""
+NET="" SPAN=4 LIMIT=1000 PORT="" PUBLIC_IP="" HOME_PUB_IP="" PAYLOAD="" NAME="" GAME=1 RENDER_ONLY=0 ROOT="" PACKAGES_ONLY=0 STANDALONE=0 OPEN_SSH=0 SSH_PORT=22
 OS_ID="" OS_VER="" OS_CODENAME="" OS_PRETTY="" WAN_IF=${WAN_IF:-}
 KEY_ROOT="" KEY_USERS="" KEY_MIRROR="" ADMIN_KEYS=()
 say() { echo "[install] $*" >&2; }
@@ -2874,7 +2808,7 @@ while (( $# )); do
     --no-game) GAME=0; shift ;;
     --packages-only) PACKAGES_ONLY=1; shift ;;
     --standalone) STANDALONE=1; GAME=0; shift ;;
-    --emergency) EMERGENCY=1; GAME=0; shift ;;  --em-key) EM_KEY=$2; shift 2 ;;
+    --open-ssh) OPEN_SSH=1; shift ;;     --ssh-port) SSH_PORT=$2; shift 2 ;;
     --render-only) RENDER_ONLY=1; shift ;; --root) ROOT=${2%/}; shift 2 ;;
     -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) die "неизвестный параметр $1" ;;
@@ -2884,19 +2818,12 @@ done
 # ---------- проверка входных данных ----------
 okkey() { [[ $1 =~ ^ssh-(ed25519|rsa)\ [A-Za-z0-9+/=]+(\ [^\"\']*)?$ ]]; }
 if (( PACKAGES_ONLY )); then [[ $EUID == 0 ]] || die "нужен root"; ROOT=""
-elif (( EMERGENCY )); then
-  okkey "$EM_KEY" || die "--em-key: открытый ключ ssh homeserv (ssh-ed25519 ...)"
-  [[ -n $PAYLOAD && -f $PAYLOAD/vampn && -s $PAYLOAD/awg0.iface ]] || die "--payload DIR: нужны скрипт vampn и awg0.iface (настройки [Interface] основного сервера)"
-  { grep -q '^\[Interface\]' "$PAYLOAD/awg0.iface" && grep -q '^PrivateKey *=' "$PAYLOAD/awg0.iface" && grep -q '^ListenPort *=' "$PAYLOAD/awg0.iface" \
-      && grep -q '^Address *=' "$PAYLOAD/awg0.iface"; } || die "awg0.iface не похож на настройки сервера AmneziaWG (нужны [Interface], PrivateKey, ListenPort, Address)"
-  ! grep -q '^\[Peer\]' "$PAYLOAD/awg0.iface" || die "в awg0.iface не должно быть пиров"
-  if (( ! RENDER_ONLY )); then [[ $EUID == 0 ]] || die "нужен root"; ROOT=""; else [[ -n $ROOT ]] || die "--render-only требует --root DIR"; fi
-  D=$ROOT/etc/amnezia/amneziawg V=$ROOT/root/vampn
 else
 [[ $NET =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || die "--net: три октета, например 10.77.4"
 [[ $SPAN =~ ^[1-4]$ ]] || die "--span: от 1 до 4 подряд идущих /24"
 [[ $LIMIT =~ ^[0-9]+$ ]] || die "--limit: число"
 [[ -z $PORT || $PORT =~ ^[0-9]{4,5}$ ]] || die "--port: число"
+[[ $SSH_PORT =~ ^[0-9]{1,5}$ ]] && (( SSH_PORT >= 1 && SSH_PORT <= 65535 )) || die "--ssh-port: порт ssh, 1-65535"
 [[ -z $PUBLIC_IP || $PUBLIC_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--public-ip: адрес IPv4"
 [[ -z $HOME_PUB_IP || $HOME_PUB_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--home-public-ip: адрес IPv4"
 okkey() { [[ $1 =~ ^ssh-(ed25519|rsa)\ [A-Za-z0-9+/=]+(\ [^\"\']*)?$ ]]; }
@@ -2935,20 +2862,6 @@ fw_guard() { # ufw или firewalld включены: наш /etc/nftables.conf 
   if systemctl is-active --quiet firewalld 2>/dev/null; then
     die "на сервере работает firewalld, а vampn ставит свой файрвол (nftables): systemctl disable --now firewalld и запустите установку снова"
   fi
-}
-
-em_fw_detect() { # аварийный сервер: как открывать порт VPN. nftset - в таблице inet filter уже есть набор em_ports (так настроен прежний аварийный
-  # сервер), ufw - включён ufw, none - файрвола нет. Любой другой файрвол с запретом по умолчанию: отказ, чужие правила не трогаем.
-  if command -v nft >/dev/null 2>&1 && nft list set inet filter em_ports >/dev/null 2>&1; then EM_FW=nftset; return 0; fi
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then EM_FW=ufw; return 0; fi
-  if systemctl is-active --quiet firewalld 2>/dev/null; then
-    die "на сервере работает firewalld: порт VPN автоматически не открыть. Отключите его или откройте UDP-порт вручную и подключите другой сервер"
-  fi
-  if { command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -Eq 'hook input .*policy drop'; } \
-     || { command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -q '^-P INPUT DROP'; }; then
-    die "на сервере уже есть файрвол с запретом по умолчанию (nftables или iptables): создайте в таблице inet filter набор em_ports (type inet_service) и правило 'udp dport @em_ports accept' и повторите"
-  fi
-  EM_FW=none
 }
 
 # ---------- что записать: функции без побочных эффектов, кроме файлов ----------
@@ -3035,6 +2948,9 @@ write_nft() {
   local port; port=$(awk -F' *= *' '/^ListenPort/{print $2; exit}' "$D/awg0.conf")
   local ssh_pub="" game_fwd="" game_nat="" ssh_in="iifname \$VPN ip saddr $HOME_TIP tcp dport 22 accept"
   (( ! STANDALONE )) || ssh_in="iifname \$WAN tcp dport 22 accept"
+  # резервная ячейка на чужом сервере: хозяин входит снаружи как раньше (его порт ssh и 22), homeserv - как обычно
+  (( ! OPEN_SSH )) || ssh_in="$ssh_in
+        iifname \$WAN tcp dport { 22, $SSH_PORT } accept"
   [[ -z $HOME_PUB_IP ]] || ssh_pub="        # homeserv по публичному адресу (если туннель лёг): только ssh и только с него
         ip saddr $HOME_PUB_IP tcp dport 22 accept"
   if (( GAME )); then
@@ -3103,11 +3019,20 @@ write_ssh() {
     fi
     return 0
   fi
+  if (( OPEN_SSH )); then
+    # чужой сервер: пароль отключаем, только если у root уже есть свой (не homeserv) ключ; homeserv ходит на порт 22 через туннель
+    { (( SSH_PORT == 22 )) || printf 'Port 22\nPort %s\n' "$SSH_PORT"
+      if [[ -f $ak ]] && grep -E '^(ssh-|ecdsa-|sk-)' "$ak" | grep -qvE ' (homeserv|homeserv-mirror|homeserv-users|vampn-admin)$'; then
+        printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n'
+      else say "ВНИМАНИЕ: у root нет своего ssh-ключа - вход по паролю оставлен (добавьте ключ в /root/.ssh/authorized_keys, тогда пароль можно отключить)"; fi
+    } > "$ROOT/etc/ssh/sshd_config.d/00-vampn.conf"
+  else
   cat > "$ROOT/etc/ssh/sshd_config.d/00-vampn.conf" <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 EOF
+  fi
   local tmp k; tmp=$(mktemp)
   [[ -f $ak ]] && grep -vE ' (homeserv|homeserv-mirror|homeserv-users|vampn-admin)$' "$ak" > "$tmp" || true
   for k in "${ADMIN_KEYS[@]}"; do echo "$k"; done | awk 'NF' | sed -E 's/^(ssh-[a-z0-9-]+ [A-Za-z0-9+\/=]+).*/\1 vampn-admin/' >> "$tmp"
@@ -3140,29 +3065,15 @@ AccuracySec=10
 WantedBy=timers.target
 EOF
   install -d -m 700 "$ROOT/etc/vampn"
-  detect_wan; echo "$WAN_IF" > "$ROOT/etc/vampn/wan"   # внешний интерфейс: на него смотрят самолечение сети и правила аварийного сервера
-  (( EMERGENCY )) && return 0   # аварийный сервер почту не шлёт
+  detect_wan; echo "$WAN_IF" > "$ROOT/etc/vampn/wan"   # внешний интерфейс: на него смотрит самолечение сети
   if [[ -f $PAYLOAD/secrets.env ]]; then install -m 600 "$PAYLOAD/secrets.env" "$ROOT/etc/vampn/secrets.env"
   elif (( STANDALONE )); then printf 'MAIL_METHOD=smtp\n' > "$ROOT/etc/vampn/secrets.env"; chmod 600 "$ROOT/etc/vampn/secrets.env"
   else printf 'MAIL_METHOD=relay\nRELAY_HOST=%s\nRELAY_PORT=777\n' "$HOME_TIP" > "$ROOT/etc/vampn/secrets.env"; chmod 600 "$ROOT/etc/vampn/secrets.env"; fi
   grep -q '^RELAY_HOST=' "$ROOT/etc/vampn/secrets.env" || printf 'RELAY_HOST=%s\n' "$HOME_TIP" >> "$ROOT/etc/vampn/secrets.env"
 }
 
-write_em() { # аварийный сервер: роль, настройки [Interface] основного сервера (VPN выключен, пиры придут с `vampn on`), ключ homeserv с одной командой
-  install -d -m 700 "$D" "$ROOT/etc/vampn" "$ROOT/root/.ssh"
-  [[ -n $EM_FW ]] || EM_FW=none   # --render-only: режим не определяется (на проверочной машине чужие правила не смотрим)
-  printf 'emergency\n' > "$ROOT/etc/vampn/role"
-  printf '%s\n' "$EM_FW" > "$ROOT/etc/vampn/emfw"
-  install -m 600 "$PAYLOAD/awg0.iface" "$D/awg0.conf"
-  local ak=$ROOT/root/.ssh/authorized_keys tmp; tmp=$(mktemp)
-  [[ -f $ak ]] && grep -vE ' homeserv-emergency$' "$ak" > "$tmp" || true
-  echo "restrict,command=\"/usr/local/sbin/vampn remote\" $(awk '{print $1, $2}' <<<"$EM_KEY") homeserv-emergency" >> "$tmp"
-  install -m 600 "$tmp" "$ak"; rm -f "$tmp"
-}
-
 # ---------- то, что делается только на живом сервере ----------
 PKGS=(curl jq nftables python3 ca-certificates gnupg git make gcc build-essential dkms perl openssh-server unattended-upgrades systemd-timesyncd traceroute qrencode)
-PKGS_EM=(curl jq nftables python3 ca-certificates gnupg git make gcc build-essential dkms perl)   # аварийный сервер чужой: ставим только нужное для AmneziaWG
 hdr_pkg() { # заголовки ядра: пакет под работающее ядро; в репозитории его нет (облачное ядро) - общий пакет
   local k; k=linux-headers-$(uname -r)
   if apt-cache show "$k" >/dev/null 2>&1; then echo "$k"
@@ -3173,23 +3084,16 @@ ppa_series() { # серия PPA Amnezia: у Ubuntu своя, если она в 
   if [[ $OS_ID == ubuntu && -n $OS_CODENAME && $OS_CODENAME != noble ]] \
      && curl -fsIL -m 15 "https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/dists/$OS_CODENAME/Release" >/dev/null 2>&1; then echo "$OS_CODENAME"; else echo noble; fi
 }
-PRC=0
 install_packages() {
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1   # Ubuntu: needrestart не должен спрашивать и перезапускать службы
-  local -a want=("${PKGS[@]}"); (( EMERGENCY )) && want=("${PKGS_EM[@]}")
+  local -a want=("${PKGS[@]}")
   # повторный запуск (усыновление сервера, поднятого vampn init): всё уже стоит и модуль грузится - сеть к apt не трогаем
   if dpkg -s "${want[@]}" "linux-headers-$(uname -r)" amneziawg-dkms >/dev/null 2>&1 && { modprobe amneziawg 2>/dev/null || false; }; then say "пакеты уже стоят"; return 0; fi
   say "пакеты"
-  local nft_was; nft_was=$(systemctl is-enabled nftables 2>/dev/null || true)
-  if (( EMERGENCY )) && [[ ! -e /usr/sbin/policy-rc.d ]]; then   # чужой сервер: пакеты не должны запускать службы (nftables при старте сбросил бы чужие правила)
-    printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d; PRC=1
-    trap '[[ $PRC == 1 ]] && rm -f /usr/sbin/policy-rc.d' EXIT
-  fi
   # у новых серверов Timeweb сеть бывает с потерями: apt сам повторяет загрузки
   local -a APT=(apt-get -o Acquire::Retries=8 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
   "${APT[@]}" update -qq
   "${APT[@]}" install -y -qq "${want[@]}" "$(hdr_pkg)" >/dev/null
-  if (( EMERGENCY )) && [[ $nft_was != enabled ]]; then systemctl disable nftables >/dev/null 2>&1 || true; fi   # не останавливаем: ExecStop у неё сбрасывает правила
   if [[ -f $PAYLOAD/amnezia.gpg ]]; then install -m 644 "$PAYLOAD/amnezia.gpg" /usr/share/keyrings/amnezia.gpg
   elif [[ ! -s /usr/share/keyrings/amnezia.gpg ]]; then
     # на чистом сервере ключа ещё нет (его кладёт spawn): пробуем взять с сервера ключей Ubuntu
@@ -3204,7 +3108,6 @@ install_packages() {
   "${APT[@]}" install -y -qq amneziawg-dkms >/dev/null
   modprobe amneziawg 2>/dev/null || dkms autoinstall >/dev/null 2>&1 || true
   modprobe amneziawg || die "модуль amneziawg не загрузился (dkms status: $(dkms status 2>&1 | head -2 | tr '\n' ' '))"
-  if [[ $PRC == 1 ]]; then rm -f /usr/sbin/policy-rc.d; PRC=0; fi
 }
 
 install_tools() {
@@ -3243,41 +3146,18 @@ verify() {
   /usr/local/sbin/vampn status >/dev/null 2>&1 || die "vampn status не отработал"
 }
 
-em_preflight() { # аварийный сервер: чужой настроенный VPN не трогаем; как открывать порт, решаем до установки
-  local role=""; [[ -f /etc/vampn/role ]] && role=$(< /etc/vampn/role)
-  if [[ -n $role && $role != emergency ]] || { [[ -z $role ]] && { [[ -f /etc/amnezia/amneziawg/awg0.conf ]] || [[ -d /root/vampn/clients ]]; }; }; then
-    die "на этом сервере уже есть настроенный VPN (роль «${role:-server}»): аварийным его не делаю. Подключите другой сервер"
-  fi
-  em_fw_detect
-}
-
-install_emergency() {
-  write_em; write_units
-  systemctl daemon-reload
-  systemctl disable --now awg-quick@awg0 >/dev/null 2>&1 || true   # VPN здесь включает только vampn emergency on
-  systemctl enable --now vampn.timer >/dev/null
-  [[ $(< /etc/vampn/role) == emergency ]] || die "роль emergency не записалась"
-  command -v awg >/dev/null || die "awg не установился"
-  /usr/local/sbin/vampn status >/dev/null 2>&1 || die "vampn status на аварийном сервере не отработал"
-  ! ip link show awg0 >/dev/null 2>&1 || die "awg0 поднят: на аварийном сервере VPN должен быть выключен"
-  echo "VAMPN_EM_PORT=$(awk -F' *= *' '/^ListenPort/{print $2; exit}' "$D/awg0.conf")"
-  echo "VAMPN_EM_FW=$EM_FW"
-  echo "VAMPN_EM_OK=1"
-}
-
 # ---------- ход ----------
 if (( RENDER_ONLY )); then
   [[ -z ${FAKE_BIN:-} ]] || PATH=$FAKE_BIN:$PATH
-  if (( EMERGENCY )); then write_em; write_units; else write_awg; write_sysctl; write_nft; write_ssh; write_units; fi
+  write_awg; write_sysctl; write_nft; write_ssh; write_units
   say "записано в $ROOT (render-only)"
   exit 0
 fi
 os_check
-if (( EMERGENCY )); then em_preflight; elif (( ! PACKAGES_ONLY )); then fw_guard; fi
+(( PACKAGES_ONLY )) || fw_guard
 install_packages
 install_tools
 if (( PACKAGES_ONLY )); then say "пакеты и утилиты awg готовы"; echo "VAMPN_INIT_OK=1"; exit 0; fi
-if (( EMERGENCY )); then install_emergency; exit 0; fi
 write_awg; write_sysctl; write_nft; write_ssh; write_units
 if (( STANDALONE )); then : > "$V/standalone"; else rm -f "$V/standalone"; fi   # метка: сервер сам следит за своим адресом (homeserv нет); при усыновлении снимается
 activate
@@ -3328,8 +3208,9 @@ cell_of_user() { # ИМЯ -> номер ячейки из users.conf (пусто
     /^[[:space:]]*#/ || NF == 0 { next }
     $1 == n { print (NF >= 3 && $3 ~ /^[0-9]+$/) ? $3 + 0 : 1; exit }'
 }
-cells_active() { # номера ячеек, готовых к работе: первая всегда, остальные - в состоянии «активна»
+cells_active() { # номера ячеек, готовых к работе: первая - если у неё есть сервер, остальные - в состоянии «активна»
   local c; for c in $(cell_ids); do
+    cell_slot_empty "$c" && continue
     [[ $c == 1 || $(cell_field "$c" CELL_STATE) == активна ]] && echo "$c"
   done
 }
@@ -3454,10 +3335,16 @@ home_add() { # ИМЯ ПОЧТА [ЯЧЕЙКА] - без номера: сама�
   [[ -z $c || $c =~ ^[0-9]+$ ]] || die "ячейка - номер из vampn cells"
   [[ -z $(cell_of_user "$n") ]] || die "пользователь $n уже есть в users.conf (ячейка $(cell_of_user "$n")): vampn conf $n, vampn resend $n"
   if [[ -z $c ]]; then
-    for x in $(cells_active); do
-      u=$(cell_users "$x"); lim=$(cell_field "$x" CELL_LIMIT)
-      (( u < ${lim:-1000} )) || continue
-      if [[ -z $best ]] || (( u < bu )); then best=$x; bu=$u; fi
+    # сначала только живые ячейки: лежащая (у неё 0 людей после переноса) не должна собирать новых; живых нет - любая готовая
+    local pass
+    for pass in live any; do
+      for x in $(cells_active); do
+        [[ $pass == any ]] || cell_live "$x" || continue
+        u=$(cell_users "$x"); lim=$(cell_field "$x" CELL_LIMIT)
+        (( u < ${lim:-1000} )) || continue
+        if [[ -z $best ]] || (( u < bu )); then best=$x; bu=$u; fi
+      done
+      [[ -n $best ]] && break
     done
     [[ -n $best ]] || die "нет готовой ячейки со свободным местом (vampn cells)"
     c=$best
@@ -4656,7 +4543,7 @@ def valid_name(name):
 # ---------- белый список: копия build_argv из server/api/vampn_api/commands.py (тот же в app/Support/VampnArgs.php) ----------
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MAX_OUTPUT = 20000
-ROTATE_ARGS = ("", "--force", "1", "2", "--force 1", "--force 2")
+ROTATE_ARGS = ("", "--force")
 ACCT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")   # имя кабинета хостинга (как в vampn account)
 CELL_MIN, CELL_MAX = 2, 30                    # ячейку 1 удалить нельзя; верхняя граница совпадает со строками sudoers
 SWAP_MIN = 1                                  # заменить сервер можно и у ячейки 1 (удалить её нельзя)
@@ -4703,15 +4590,10 @@ def build_argv(sub: str, arg: str = "") -> list:
             raise Refused("плохое имя пользователя")
         return [sub, arg]
     if sub == "rotate":
-        # смена IP: на активном кабинете (без номера) или на выбранном: 1 основной, 2 запасной
+        # смена IP сервера ячейки 1 (--force - без резерва и пауз по лимиту)
         if arg not in ROTATE_ARGS:
             raise Refused("недопустимый параметр")
         return [sub] + arg.split()
-    if sub == "use":
-        # перевести туннель на кабинет 1 (основной) или 2 (запасной), IP не меняется
-        if arg not in ("1", "2"):
-            raise Refused("недопустимый параметр")
-        return [sub, arg]
     if sub == "reboot":
         if arg not in ("", "hard"):
             raise Refused("недопустимый параметр")
@@ -5112,7 +4994,7 @@ home_main() {
     adopt)      shift; adopt_main "$@"; return ;;
     rescue)     shift; rescue_main "$@"; return ;;
     move)       shift; move_main "$@"; return ;;
-    spawnrun)     if [[ -n ${SPAWN_RESUME:-}${SPAWN_ADOPT:-} ]]; then spawn_run "${2:?кабинет}"; else spawn_loop "${2:?кабинет}"; fi; return ;;
+    spawnrun)     if [[ -n ${SPAWN_RESUME:-}${SPAWN_ADOPT:-}${SPAWN_RESERVE:-} ]]; then spawn_run "${2:?кабинет}"; else spawn_loop "${2:?кабинет}"; fi; return ;;
     spawnresume) spawn_resume_main "${2:-}"; return ;;
     spawnstatus) spawn_status "${2:-}"; return ;;
     celldel)   shift; cell_del "$@"; return ;;
@@ -5126,49 +5008,37 @@ home_main() {
     check)  check; mail_watch ;;
     status) status ;;
     peers)  home_peers ;;
-    deploy) deploy_scripts force; echo "скрипт отправлен на аварийный (если подключён) и активный VPN-сервер (результат в журнале: vampn status)" ;;
+    deploy) deploy_scripts force; echo "скрипт отправлен на VPN-сервер ячейки $CELL (результат в журнале: vampn status)" ;;
     rotate) shift; rotate "$@" ;;
     reboot) do_reboot "${2:-}" ;;
     botsprep) remote "tgexit ${2:-} ${3:-}" ;;      # служебная: ключ выхода tg на сервер этой ячейки (её вызывает bots)
-    use)    [[ ${2:-} =~ ^[12]$ ]] || die "vampn use 1|2 (1 - основной сервер Timeweb, 2 - запасной)"
-            tw_use "$2" || die "для сервера $2 нет файла доступа"; put active_target "$2"; put users_pushed none; put last_mirror 0
-            cur=$(main_ipv4); [[ -n $cur ]] && tun_set_endpoint "$cur"; echo "активный сервер: $(tw_label), туннель: $(tun_endpoint)" ;;
+    use)    die "запасного сервера больше нет: у каждой ячейки свой сервер (vampn cells)" ;;
     sync)   cur=$(main_ipv4); [[ -n $cur ]] && tun_set_endpoint "$cur"; echo "сервер: $(tun_endpoint)" ;;
     mirror) pull_mirror && echo "ok: $(ls "$MIRROR"/clients/*.env | wc -l) пользователей" ;;
     users)  push_users force ;;
     emergency)
-      (( CELL > 1 )) && die "аварийный сервер есть только у ячейки 1"
+      (( CELL > 1 )) && die "vampn emergency запускается без VAMPN_CELL"
       case ${2:-status} in
-        on)      emergency_on "${3:-}" ;;
-        off)     emergency_off "${3:-}" ;;
+        on)      em_on_main ;;
+        off)     echo "аварийный режим больше не выключается: люди, перенесённые в резервную ячейку, там и остаются (вернуть: vampn move ИМЯ ... N)" ;;
         status)  emergency_status "${3:-}" ;;
         add)     shift 2; em_add_main "$@" ;;
-        addrun)  em_add_run ;;
         del)     em_del_main ;;
         test)    em_test_main ;;
-        testrun) em_test_run ;;
-        *)       die "vampn emergency [status [--json]] | add АДРЕС [--port N] | del | test | on | off" ;;
+        *)       die "vampn emergency [status [--json]] | add АДРЕС [--port N] | on | test | del" ;;
       esac ;;
     list|server|snapshot|reissue|resend|link)
-      em_active && die "сейчас аварийный режим: основной сервер недоступен, эта команда работает с ним"
       home_remote "$@" ;;
     *) echo "vampn: неизвестная команда «$cmd»" >&2; usage 1 ;;
   esac
 }
 
 # Только чтение, для статистики в приложении. Строка на ключ, поля через табуляцию:
-# СЕРВЕР (основной|запасной|аварийный), IP сервера, ИМЯ, IP клиента (или -), рукопожатие (unix, 0 - не было), принято, отправлено (байт).
-# В аварийном режиме спрашивает аварийный сервер, иначе активный VPN-сервер.
+# СЕРВЕР (всегда «основной» - прежняя подпись), IP сервера, ИМЯ, IP клиента (или -), рукопожатие (unix, 0 - не было), принято, отправлено (байт).
 home_peers() {
-  local label ip out
-  if em_active; then
-    em_init; label=аварийный; ip=$EM_HOST
-    out=$(em_ssh peers </dev/null) || die "аварийный сервер не ответил"
-  else
-    label=$(tw_label); ip=$(tun_endpoint)
-    out=$(remote peers) || die "VPN-сервер не ответил"
-  fi
-  awk -F'\t' -v OFS='\t' -v l="$label" -v s="${ip:--}" 'NF==5 {print l, s, $1, $2, $3, $4, $5}' <<<"$out"
+  local out
+  out=$(remote peers) || die "VPN-сервер не ответил"
+  awk -F'\t' -v OFS='\t' -v l="$(tw_label)" -v s="$(tun_endpoint)" 'NF==5 {print l, s, $1, $2, $3, $4, $5}' <<<"$out"
 }
 
 home_remote() {
@@ -5246,7 +5116,7 @@ selfupdate_main() { # stdin: новый скрипт vampn от homeserv; ста
 # ====================================================================================================
 # Общие команды (на любом сервере) и разбор
 # ====================================================================================================
-if [[ $ROLE != server && $ROLE != emergency && -z ${VAMPN_BASE:-} ]]; then   # на homeserv ключ берётся из ячейки пользователя
+if [[ $ROLE != server && -z ${VAMPN_BASE:-} ]]; then   # на homeserv ключ берётся из ячейки пользователя
   case ${1:-} in conf|qr) home_conf "$1" "${2:-}"; exit ;; esac
 fi
 case ${1:-} in
@@ -5262,6 +5132,5 @@ case ${1:-} in
 esac
 case $ROLE in
   server)    server_main "$@" ;;
-  emergency) emergency_main "$@" ;;
   *)         home_main "$@" ;;
 esac
