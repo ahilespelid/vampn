@@ -655,7 +655,8 @@ function boot(stage) {
     starMat.uniforms.uFade.value = 1;
     html.classList.remove('vp-intro');
     html.classList.add('vp-reveal');
-    setTimeout(() => html.classList.remove('vp-reveal', 'vp-epi-on', 'vp-epi-out', 'vp-title-on'), 2600);
+    clearTimeout(reveal.t);
+    reveal.t = setTimeout(() => html.classList.remove('vp-reveal', 'vp-epi-on', 'vp-epi-out', 'vp-title-on'), 2600);
     countUp();
     try {
       sessionStorage.setItem('vp-intro-seen', '1');
@@ -663,17 +664,39 @@ function boot(stage) {
       // приватный режим браузера: вход покажется снова, это не страшно
     }
   }
+  const skip = () => {
+    if (!revealed) {
+      flight = null;
+      dog.group.visible = false;
+      timers.length = 0;
+      reveal();
+    }
+  };
   if (introEl) {
-    const skip = () => {
-      if (!revealed) {
-        flight = null;
-        dog.group.visible = false;
-        reveal();
-      }
-    };
     introEl.addEventListener('click', skip);
     window.addEventListener('keydown', skip, {once: true});
   }
+  // кнопка «ещё раз» на карточке входа: крылан снова летит от луны, эпиграф, надпись vampn, страница
+  function replay() {
+    if (!revealed || !introEl) {
+      return;
+    }
+    clearTimeout(reveal.t);
+    timers.length = 0;
+    html.classList.remove('vp-reveal', 'vp-epi-on', 'vp-epi-out', 'vp-title-on');
+    void introEl.offsetWidth;   // перезапуск CSS-анимаций строк и букв
+    revealed = false;
+    html.classList.add('vp-intro');
+    window.addEventListener('keydown', skip, {once: true});
+    startIntro();
+  }
+  document.addEventListener('click', e => {
+    if (e.target instanceof Element && e.target.closest('[data-vp-replay]')) {
+      e.preventDefault();
+      e.stopPropagation();
+      replay();
+    }
+  });
   if (!revealed && !reduced) {
     startIntro();
   } else {
@@ -717,7 +740,7 @@ function boot(stage) {
       requestAnimationFrame(frame);
     }
   });
-  window.__vampnNight = {fly, swoop, ripple, comet, beam, setOnline, scene, camera, time: () => time, reveal};
+  window.__vampnNight = {fly, swoop, ripple, comet, beam, setOnline, scene, camera, time: () => time, reveal, replay};
 
   function frame() {
     if (!running || MANUAL) {

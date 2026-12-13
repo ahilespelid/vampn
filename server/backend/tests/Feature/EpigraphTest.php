@@ -55,9 +55,12 @@ class EpigraphTest extends TestCase
         $this->assertStringContainsString('vp-epi-last" style="--i: 3">последняя', $page);
         $this->assertSame(1, substr_count($page, 'class="vp-epi-gap"'));
         $this->assertStringContainsString('Рама IIII', $page);
+        $this->assertStringContainsString('data-vp-replay', $page);   // кнопка «ещё раз» на карточке входа
         // на внутренних страницах эпиграф не рисуется
         $this->actingAs(User::find($boss));
-        $this->assertStringNotContainsString('class="vp-epi-line', $this->get('/admin/epigraph')->getContent());
+        $inner = $this->get('/admin/epigraph')->getContent();
+        $this->assertStringNotContainsString('class="vp-epi-line', $inner);
+        $this->assertStringNotContainsString('data-vp-replay', $inner);
     }
 
     public function test_ordinary_user_cannot_open_admin_page(): void

@@ -55,6 +55,7 @@ class AdminPanelProvider extends PanelProvider
             ->navigationGroups(['Сервер', 'Люди и оплата'])
             ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.vampn-theme'))
             ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.vampn-night'))
+            ->renderHook(PanelsRenderHook::SIMPLE_PAGE_START, fn () => view('filament.vampn-replay'), scopes: \App\Filament\Auth\CodeLogin::class)
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([Dashboard::class])
