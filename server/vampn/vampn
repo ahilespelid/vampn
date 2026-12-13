@@ -1259,6 +1259,7 @@ em_valid_ip() { # IPv4 сервера: не 0.*, не 127.*, не мультик
 }
 em_ssh_error() { # ТЕКСТ_ОШИБКИ_ssh ВИД(key|password) -> понятная причина
   case $1 in
+    *ssh_askpass*) echo "ssh не смог взять пароль у vampn (не запустился помощник ssh_askpass) - это сбой на homeserv, а не неверный пароль: $(tail -c 160 <<<"$1" | tr '\n' ' ')" ;;
     *"Permission denied"*) if [[ $2 == key ]]; then echo "сервер не принял этот ключ для root (он должен быть в /root/.ssh/authorized_keys, а PermitRootLogin - разрешать вход по ключу)"
                            else echo "сервер не принял пароль root (неверный пароль или вход root по паролю отключён: PermitRootLogin, PasswordAuthentication)"; fi ;;
     *"timed out"*|*"No route to host"*|*"unreachable"*) echo "сервер не отвечает по ssh: нет доступа с homeserv до этого адреса и порта (сервер ещё загружается или адрес не тот)" ;;
@@ -1274,7 +1275,7 @@ em_last_test() { # ok|fail ТЕКСТ
   install -d -m 700 "$EMJ_DIR"; printf '%s\t%s\t%s\n' "$(now)" "$1" "$2" > "$EMJ_DIR/last_test"
 }
 em_login() { # ВИД(key|password) ФАЙЛ_СЕКРЕТА ХОСТ ПОРТ KNOWN_HOSTS - войти root, прописать ключ homeserv, напечатать «vampn-ok ID VER|ИМЯ_СИСТЕМЫ»
-  local kind=$1 f=$2 host=$3 port=$4 kh=$5 key d rc
+  local kind=$1 f=$2 host=$3 port=$4 kh=$5 key d a="" rc
   key=$(awk '{print $1, $2}' "$ETC_DIR/spawn.key.pub")
   local -a o=(ssh -T -o LogLevel=ERROR -o ConnectTimeout=15 -o ConnectionAttempts=2 -p "$port" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$kh")
   d=$(mktemp -d "$EM_RUN/l.XXXXXX") || return 1
@@ -1285,19 +1286,26 @@ em_login() { # ВИД(key|password) ФАЙЛ_СЕКРЕТА ХОСТ ПОРТ KN
     fi
     o+=(-o BatchMode=yes -o IdentitiesOnly=yes -i "$d/k")
   else
-    printf '#!/bin/sh\ncat "$VAMPN_EM_SECRET"\n' > "$d/ap"; chmod 700 "$d/ap"
+    # пароль ssh берёт у помощника (SSH_ASKPASS). Сам пароль лежит только в /run (tmpfs), а помощник (в нём пароля нет) - в EMJ_DIR:
+    # /run смонтирован с noexec, оттуда ssh помощник запустить не может и молча идёт без пароля («Permission denied»)
+    install -d -m 700 "$EMJ_DIR"
+    a=$(mktemp -d "$EMJ_DIR/a.XXXXXX") || { rm -rf "${d:?}"; echo "ssh_askpass: не создать каталог в $EMJ_DIR"; return 1; }
+    printf '#!/bin/sh\nexec cat "$VAMPN_EM_SECRET"\n' > "$a/ap"; chmod 700 "$a/ap"
+    if ! VAMPN_EM_SECRET=/dev/null "$a/ap" >/dev/null 2>&1; then
+      rm -rf "${d:?}" "${a:?}"; echo "ssh_askpass: помощник $a/ap не запускается (раздел смонтирован с noexec?)"; return 1
+    fi
     o+=(-o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1)
   fi
-  VAMPN_EM_SECRET=$f SSH_ASKPASS=$d/ap SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-none} "${o[@]}" "root@$host" \
+  VAMPN_EM_SECRET=$f SSH_ASKPASS=${a:+$a/ap} SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-none} "${o[@]}" "root@$host" \
     "set -e; umask 077; mkdir -p /root/.ssh; touch /root/.ssh/authorized_keys
      grep -qF '$key' /root/.ssh/authorized_keys || echo '$key homeserv' >> /root/.ssh/authorized_keys
      . /etc/os-release; echo \"vampn-ok \${ID:-} \${VERSION_ID:-}|\${PRETTY_NAME:-?}\"" </dev/null 2>&1; rc=$?
-  rm -rf "${d:?}"; return $rc
+  rm -rf "${d:?}"; [[ -z $a ]] || rm -rf "${a:?}"; return $rc
 }
 
 em_add_main() { # АДРЕС [--port N]; пароль root спрашивается сам (до 3 попыток), без терминала - пароль или приватный ключ ssh на stdin
   (( CELL == 1 )) || die "vampn emergency add запускается без VAMPN_CELL"
-  local host=${1:-} sport=22 data="" kind=password try out rc c kh secret osl
+  local host=${1:-} sport=22 data="" kind=password bad=0 empty=0 out="" rc c kh secret osl
   shift || true
   while (( $# )); do
     case $1 in --port) (( $# >= 2 )) || die "--port: нужен номер порта ssh"; sport=$2; shift 2 ;; *) die "vampn emergency add АДРЕС [--port N]" ;; esac
@@ -1313,18 +1321,21 @@ em_add_main() { # АДРЕС [--port N]; пароль root спрашивает�
   # shellcheck disable=SC2064
   trap "rm -f '$secret'" EXIT
   if [[ -t 0 ]]; then
-    for try in 1 2 3; do
+    while :; do
       IFS= read -rsp "Пароль root для $host (ввод не виден): " data; echo >&2
       data=${data//[[:cntrl:]]/}       # Ctrl+V в PuTTY и прочие управляющие символы в пароль не входят
-      [[ -n $data ]] || { echo "пароль пустой" >&2; continue; }
+      if [[ -z $data ]]; then          # пустой ввод - не попытка: пароль на сервер не уходил
+        (( ++empty < 3 )) || die "пароль так и не введён (3 раза пусто)"
+        echo "пароль пустой. Ввод не виден - так и должно быть; в PuTTY вставка правой кнопкой мыши (Ctrl+V там не вставляет), потом Enter" >&2
+        continue
+      fi
       ( umask 077; printf '%s\n' "$data" > "$secret" )
       out=$(em_login password "$secret" "$host" "$sport" "$kh"); rc=$?
       (( rc == 0 )) && [[ $out == *vampn-ok* ]] && break
-      [[ $out == *"Permission denied"* ]] || die "$(em_ssh_error "$out" password)"
-      (( try < 3 )) || die "пароль не принят 3 раза: $(em_ssh_error "$out" password). Проверьте вход с homeserv: ssh -p $sport -o PubkeyAuthentication=no root@$host"
-      echo "пароль не принят ($try из 3). Ввод не виден: проверьте раскладку (английская) и Caps Lock; в PuTTY вставка - правой кнопкой мыши" >&2
+      [[ $out == *"Permission denied"* && $out != *ssh_askpass* ]] || die "$(em_ssh_error "$out" password)"
+      (( ++bad < 3 )) || die "пароль не принят 3 раза: $(em_ssh_error "$out" password). Проверьте вход с homeserv: ssh -p $sport -o PubkeyAuthentication=no root@$host"
+      echo "пароль не принят ($bad из 3). Ввод не виден: проверьте раскладку (английская) и Caps Lock; в PuTTY вставка - правой кнопкой мыши" >&2
     done
-    [[ $out == *vampn-ok* ]] || die "пароль так и не введён"
   else
     data=$(head -c 20000 | tr -d '\r')
     [[ -n ${data//[[:space:]]/} ]] || die "на stdin пусто: нужен пароль root или приватный ключ ssh"

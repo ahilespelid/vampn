@@ -1468,7 +1468,11 @@ ssh() { local a="$*" kh="" i prev="" kf=""
   for i in "$@"; do [[ $i == UserKnownHostsFile=* ]] && kh=${i#UserKnownHostsFile=}; [[ $prev == -i ]] && kf=$i; prev=$i; done
   printf '%s\n' "$a" > "$E/ssh.last"; echo "ssh-call" >> "$CALLS"
   case $a in
-    *PubkeyAuthentication=no*) [[ ${SSH_ASKPASS_REQUIRE:-} == force && -x ${SSH_ASKPASS:-/нет} && $("$SSH_ASKPASS") == "$PW_EXPECT" ]] \
+    *PubkeyAuthentication=no*)
+      # как настоящий ssh на Debian: /run смонтирован с noexec - помощник пароля оттуда не запускается, пароль не уходит
+      [[ ${SSH_ASKPASS:-} == "$EM_RUN"/* ]] && { echo "ssh_askpass: exec($SSH_ASKPASS): Permission denied"; echo "root@192.0.2.10: Permission denied (publickey,password)."; return 255; }
+      printf '%s\n' "${SSH_ASKPASS:-}" > "$E/askpass.path"
+      [[ ${SSH_ASKPASS_REQUIRE:-} == force && -x ${SSH_ASKPASS:-/нет} && $("$SSH_ASKPASS") == "$PW_EXPECT" ]] \
         || { echo "root@192.0.2.10: Permission denied (publickey,password)."; return 255; } ;;
     *IdentitiesOnly=yes*) grep -q KEYBODY "$kf" 2>/dev/null || { echo "root@192.0.2.10: Permission denied (publickey)."; return 255; } ;;
   esac
@@ -1481,7 +1485,9 @@ emreset; printf '%s\n' "$PW_EXPECT" > "$E/sec"; o=$(em_login password "$E/sec" 1
 ok "em_login: пароль через askpass принят, напечатана система" "[[ $rc == 0 && \$o == 'vampn-ok debian 13|Debian GNU/Linux 13 (trixie)' ]]"
 ok "em_login: на сервере в authorized_keys дописывается ключ homeserv (если его там ещё нет)" "grep -qF \"grep -qF 'ssh-ed25519 AAAASPAWNPUB' /root/.ssh/authorized_keys || echo 'ssh-ed25519 AAAASPAWNPUB homeserv' >> /root/.ssh/authorized_keys\" $E/ssh.last"
 ok "em_login: вход по паролю - без ключей, одна попытка пароля; отпечаток сервера записан" "grep -q 'PubkeyAuthentication=no' $E/ssh.last && grep -q 'NumberOfPasswordPrompts=1' $E/ssh.last && grep -q AAAAHOSTKEY $E/kh"
-ok "em_login: временные файлы (askpass) убраны" "[[ -z \$(ls -A $EM_RUN) ]]"
+ok "em_login: помощник пароля не в /run (там noexec: ssh не смог бы его запустить и шёл без пароля)" "[[ \$(cat $E/askpass.path) == $EMJ_DIR/* ]]"
+ok "em_login: временные файлы (пароль в /run, помощник) убраны" "[[ -z \$(ls -A $EM_RUN) ]] && ! ls -d $EMJ_DIR/a.* >/dev/null 2>&1"
+ok "em_ssh_error: сбой помощника пароля - это сбой на homeserv, а не неверный пароль" "[[ \$(em_ssh_error \$'ssh_askpass: exec(/run/x/ap): Permission denied\nroot@h: Permission denied (publickey,password).' password) == *'сбой на homeserv, а не неверный пароль'* ]]"
 printf 'wrong\n' > "$E/sec"; o=$(em_login password "$E/sec" 192.0.2.10 22 "$E/kh"); rc=$?
 ok "em_login: неверный пароль - код ошибки и Permission denied (его разбирает em_ssh_error)" "[[ $rc != 0 && \$o == *'Permission denied'* && \$(em_ssh_error \"\$o\" password) == *'не принял пароль root'* ]]"
 printf 'KEYBODY\n' > "$E/sec"; o=$(em_login key "$E/sec" 192.0.2.10 2222 "$E/kh"); rc=$?
