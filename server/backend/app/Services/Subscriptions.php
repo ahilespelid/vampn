@@ -25,12 +25,13 @@ class Subscriptions
     }
 
     /** Включить ключ после оплаты: vampn add (ключ уходит на почту сразу), иначе - пометка в базе для синхронизации. */
-    public function activate(array $user, CarbonImmutable $now): string
+    /** $cell - в какую ячейку завести (без неё vampn add берёт самую свободную). */
+    public function activate(array $user, CarbonImmutable $now, ?int $cell = null): string
     {
         $note = '';
         if (empty($user['active'])) {
             try {
-                $note = trim($this->vampn->runOk('add', $user['name'].' '.$user['email'], timeout: 180));
+                $note = trim($this->vampn->runOk('add', $user['name'].' '.$user['email'].($cell ? ' '.$cell : ''), timeout: 180));
             } catch (ApiError $e) {
                 Log::warning("vampn add {$user['name']} не прошёл ({$e->getMessage()}): ключ добавит синхронизация");
             }

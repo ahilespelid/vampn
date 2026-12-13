@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\ApiError;
+use App\Support\KeyNames;
 use App\Support\KeyPool;
 use App\Support\Security;
 use App\Support\Subs;
@@ -199,6 +200,75 @@ class Core
             $this->notifyPerson($sh['owner_email'], sprintf($toOwner[$status], $name));
         }
         Log::warning("SHARE #{$sh['id']} {$status}: {$name}");
+    }
+
+    /**
+     * Новый ключ почты или замена её ключа $old.
+     * Имена: первый ключ - основа (admin), дальше admin2, admin3 - самый маленький свободный номер; новый ключ
+     * встаёт в ячейку первого действующего ключа человека (не в «самую свободную»: она может быть мёртвой).
+     * Замена: новый ключ под тем же именем (vampn reissue - новые ключи, старый перестаёт работать, письмо),
+     * старая строка со статистикой уходит в историю как имя.ММДД.
+     *
+     * @return array{name: string, note: string, replaced: ?string}
+     */
+    public function issueKey(string $email, ?array $old, CarbonImmutable $now, string $by): array
+    {
+        $store = $this->store;
+        $taken = fn (string $n) => $store->nameTaken($n);
+        if ($old) {
+            $old = $store->userByName($old['name']) ?? $old;
+            $sh = $this->liveShare((int) $old['id'], $now);
+            if ($sh) {
+                $this->finishShare($sh, 'revoked', 'system');   // ключ у друга перестанет работать после перевыпуска
+            }
+            $hist = KeyNames::historyName($old['name'], $now, $taken);
+            $uid = $store->retireNameAnd($old, $hist, $now, fn () => $store->createReplacementRow($old, $now));
+            $store->addEvent((int) $old['id'], 'replaced', $old['name'], $hist, 'app');
+            $store->addEvent($uid, 'created', $hist, $email, 'app');
+            $note = 'ключ заменён: новый придёт на почту в течение минуты';
+            if (! empty($old['active'])) {
+                try {
+                    $this->reissueKey($store->getUserById($uid), $by);
+                } catch (ApiError $e) {
+                    Log::warning("vampn reissue {$old['name']} не прошёл ({$e->getMessage()})");
+                    $note = 'ключ заменён, но сервер VPN сейчас не ответил: новый ключ придёт, когда он ответит (или перевыпустите ещё раз)';
+                }
+            }
+            Log::warning("KEY REPLACED {$old['name']} for {$email}: старый в истории как {$hist}");
+            return ['name' => $old['name'], 'note' => $note, 'replaced' => $old['name']];
+        }
+
+        $keys = $store->keysByEmail($email);
+        [$exempt, $paid] = KeyPool::inheritedSubscription($keys);
+        $base = KeyNames::base($keys) ?? Subs::prettyName($taken);
+        $pool = array_column(KeyPool::pool($keys), 'name');
+        $prev = null;
+        for ($n = 1; $n < 1000; $n++) {
+            $name = KeyNames::nth($base, $n);
+            if (in_array($name, $pool, true)) {
+                continue;
+            }
+            $prev = $store->userByName($name);
+            if ($prev && strcasecmp((string) $prev['email'], $email) !== 0) {
+                continue;   // так назван чужой ключ - следующий номер
+            }
+            break;
+        }
+        $make = fn () => $store->createKeyUser($name, $email, $now, $exempt, $paid);
+        // имя было у этого человека раньше (ключ отозван) - прежняя строка уходит в историю, имя достаётся новому ключу
+        $uid = $prev ? $store->retireNameAnd($prev, KeyNames::historyName($name, $now, $taken), $now, $make) : (int) $make();
+        $store->addEvent($uid, 'created', null, $email, 'app');
+        $cell = null;
+        foreach (array_reverse(KeyPool::pool($keys)) as $k) {   // keysByEmail - от новых к старым: первый ключ - последний
+            $row = $store->userByName($k['name']);
+            if ($row && ! empty($row['active']) && ! empty($row['cell'])) {
+                $cell = (int) $row['cell'];
+                break;
+            }
+        }
+        $note = $this->subs->activate($store->getUserById($uid), $now, $cell);
+        Log::warning("KEY NEW {$name} for {$email}".($cell ? " (ячейка {$cell})" : ''));
+        return ['name' => $name, 'note' => $note, 'replaced' => null];
     }
 
     /** Отозвать ключ насовсем (остаётся в истории): передача закрывается, строка уходит из users.conf. */

@@ -129,6 +129,38 @@ class Store
             ."VALUES (?,?,'user',0,0,?,'awaiting_payment',?,?,?)", [$name, $email, $now, $exempt ? 1 : 0, $paidUntil, $now]);
     }
 
+    public function userByName(string $name): ?array
+    {
+        return $this->one('SELECT * FROM users WHERE name=?', [$name]);
+    }
+
+    /**
+     * Строка ключа уходит в историю под именем $hist вместе со своей статистикой; в одной транзакции с этим
+     * $make() заводит новую строку под освободившимся именем (синхронизация users.conf не увидит промежутка).
+     * Возвращает id новой строки.
+     */
+    public function retireNameAnd(array $old, string $hist, CarbonImmutable $now, callable $make): int
+    {
+        return DB::transaction(function () use ($old, $hist, $now, $make) {
+            $this->exec("UPDATE users SET name=?,active=0,in_file=0,file_email=NULL,revoked_at=COALESCE(revoked_at,?),revoked_reason='replaced' WHERE id=?",
+                [$hist, $now, (int) $old['id']]);
+            $this->exec('UPDATE `keys` SET key_name=? WHERE user_id=?', [$hist, (int) $old['id']]);
+            foreach (['key_stats', 'key_traffic', 'key_events'] as $t) {
+                $this->exec("UPDATE {$t} SET key_name=? WHERE key_name=?", [$hist, $old['name']]);
+            }
+            return (int) $make();
+        });
+    }
+
+    /** Новая строка ключа на месте заменённой: то же имя, почта, ячейка, подписка и место в users.conf. */
+    public function createReplacementRow(array $old, CarbonImmutable $now): int
+    {
+        return $this->exec('INSERT INTO users (name,email,role,active,in_file,file_email,revoked_at,revoked_reason,subscription_exempt,paid_until,cell,created_at) '
+            ."VALUES (?,?,'user',?,?,?,?,?,?,?,?,?)", [$old['name'], $old['email'], (int) $old['active'], (int) ($old['in_file'] ?? 0), $old['file_email'] ?? null,
+                $old['revoked_at'], $old['revoked_reason'], (int) ($old['subscription_exempt'] ?? 0), $old['paid_until'] ?? null,
+                $old['cell'] ?? null, $now]);
+    }
+
     // ---------- передача ключа ----------
     public function createShare(int $keyUserId, string $ownerEmail, ?string $toEmail, string $via, ?string $tokenHash,
         ?CarbonImmutable $tokenExpiresAt, CarbonImmutable $now): int

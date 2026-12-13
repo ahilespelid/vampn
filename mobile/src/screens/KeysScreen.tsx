@@ -211,7 +211,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       applyUser(out.user);
       setMessage({
         kind: 'info',
-        text: `${out.replaced ? `Ключ «${out.replaced}» заменён новым: «${out.name}».` : `Новый ключ «${out.name}».`} Он придёт на почту и в уведомления.`,
+        text: `${out.replaced ? (out.replaced === out.name ? `Ключ «${out.name}» перевыпущен: старый больше не работает.` : `Ключ «${out.replaced}» заменён новым: «${out.name}».`) : `Новый ключ «${out.name}».`} Он придёт на почту и в уведомления.`,
       });
       changed();
     });

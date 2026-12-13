@@ -83,7 +83,7 @@ class KeysController extends Base
             'incoming' => array_map(fn ($sh) => $this->core->incomingView($sh), $this->core->liveIncoming($p->email))];
     }
 
-    /** Новый ключ: пока ключей меньше трёх - добавляется; replace - заменяет выбранный, старый уходит в историю. */
+    /** Новый ключ: пока ключей меньше трёх - добавляется (имя-2, имя-3); replace - новый ключ под тем же именем, старый - в историю. */
     public function create(Request $r)
     {
         $b = $this->body($r, ['replace' => 'nullable|string|max:32']);
@@ -117,18 +117,8 @@ class KeysController extends Base
                 throw ApiError::conflict("у вас уже {$lim} ключа: выберите, какой из них заменить новым", ['limit' => $lim]);
             }
         }
-        [$exempt, $paid] = KeyPool::inheritedSubscription($keys);
-        $name = Subs::prettyName(fn ($n) => $store->nameTaken($n));
-        $uid = $store->createKeyUser($name, $p->email, $now, $exempt, $paid);
-        $store->addEvent($uid, 'created', null, $p->email, 'app');
-        $note = $this->core->subs->activate($store->getUserById($uid), $now);
-        if ($old) {
-            $this->core->retireKey($old, 'replaced', $now);
-            $store->addEvent((int) $old['id'], 'replaced', $old['name'], $name, 'app');
-        }
-        Log::warning("KEY NEW {$name} for {$p->email}".($old ? " вместо {$old['name']}" : ''));
-        return ['name' => $name, 'note' => $note, 'replaced' => $old['name'] ?? null,
-            'user' => $this->core->userView($p->email, $store->loginAccountsByEmail($p->email))];
+        $r = $this->core->issueKey($p->email, $old, $now, $p->email);
+        return $r + ['user' => $this->core->userView($p->email, $store->loginAccountsByEmail($p->email))];
     }
 
     /** Передать ключ другу: по почте (друг уже есть в приложении) или QR-кодом. */

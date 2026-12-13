@@ -1764,8 +1764,11 @@ test('ключи: даты над списком, новый ключ, при т
       if (replace) {
         keys = keys.map(k => (k.name === replace ? {...k, in_pool: false, active: false, revoked_reason: 'replaced'} : k));
       }
-      keys = [myKey(replace ? 'swift-lynx' : 'calm-otter'), ...keys];
-      return {body: {name: replace ? 'swift-lynx' : 'calm-otter', note: '', replaced: replace ?? null, user: {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}]}}};
+      // как на сервере: новый ключ - имя первого с номером, замена - тот же ключ перевыпущен под тем же именем
+      if (!replace) {
+        keys = [myKey('griga2'), ...keys];
+      }
+      return {body: {name: replace ?? 'griga2', note: '', replaced: replace ?? null, user: {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}]}}};
     },
   });
   const renderer = await mount();
@@ -1788,7 +1791,7 @@ test('ключи: даты над списком, новый ключ, при т
   await flush();
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === '{}')).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('Новый ключ «calm-otter»');
+  expect(textOf(renderer.toJSON())).toContain('Новый ключ «griga2»');
   // третий ключ, затем «заменить ключ»: выбор, какой отозвать
   keys = [myKey('third'), ...keys];
   await act(async () => {
@@ -1814,7 +1817,7 @@ test('ключи: даты над списком, новый ключ, при т
   await flush();
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === JSON.stringify({replace: 'griga'}))).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('Ключ «griga» заменён новым: «swift-lynx»');
+  expect(textOf(renderer.toJSON())).toContain('Ключ «griga» перевыпущен: старый больше не работает.');
   alert.mockRestore();
   await act(async () => renderer.unmount());
 });

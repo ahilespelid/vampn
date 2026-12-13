@@ -21,28 +21,55 @@ class KeysSharingTest extends TestCase
         $this->assertSame(3, $m['limit']);
         $this->assertSame(1, $m['count']);
         $this->assertSame('vampn1-owner', $m['keys'][0]['profile']);
+        // второй и третий ключ - имя первого с номером без дефиса, в ячейке первого ключа
         $k2 = $this->as($h)->postJson('/v1/keys/new', [])->assertOk()->json('name');
-        $this->assertContains(['add', "$k2 owner@example.com"], $this->vampn->calls);
+        $this->assertSame('owner2', $k2);
+        $this->assertContains(['add', 'owner2 owner@example.com 1'], $this->vampn->calls);
         $row = DB::table('users')->where('name', $k2)->first();
         $this->assertSame(1, (int) $row->active);
         $this->assertSame(1, (int) $row->subscription_exempt);
         $this->travel2('+1 minute');
-        $k3 = $this->as($h)->postJson('/v1/keys/new', [])->assertOk()->json('name');
+        $this->assertSame('owner3', $this->as($h)->postJson('/v1/keys/new', [])->assertOk()->json('name'));
         $this->travel2('+1 minute');
         $this->as($h)->postJson('/v1/keys/new', [])->assertStatus(409)->assertJson(['limit' => 3]);
-        $r = $this->as($h)->postJson('/v1/keys/new', ['replace' => 'owner'])->assertOk();
-        $this->assertSame('owner', $r->json('replaced'));
-        $k4 = $r->json('name');
-        $this->assertContains(['del', 'owner'], $this->vampn->calls);
-        $old = DB::table('users')->where('name', 'owner')->first();
-        $this->assertSame(0, (int) $old->active);
-        $this->assertSame('replaced', $old->revoked_reason);
+
+        // замена: новый ключ под тем же именем (vampn reissue), старая строка со статистикой - в истории как имя.ММДД
+        DB::table('key_stats')->insert(['key_name' => 'owner2', 'last_seen_at' => Time::db(Time::now())]);
+        $oldId = (int) DB::table('users')->where('name', 'owner2')->value('id');
+        $r = $this->as($h)->postJson('/v1/keys/new', ['replace' => 'owner2'])->assertOk();
+        $this->assertSame(['owner2', 'owner2'], [$r->json('name'), $r->json('replaced')]);
+        $this->assertContains(['reissue', 'owner2'], $this->vampn->calls);
+        $this->assertNotContains(['del', 'owner2'], $this->vampn->calls);
+        $hist = 'owner2.'.Time::now()->format('md');
+        $old = DB::table('users')->where('id', $oldId)->first();
+        $this->assertSame([$hist, 0, 'replaced', 0], [$old->name, (int) $old->active, $old->revoked_reason, (int) $old->in_file]);
+        $this->assertSame(1, DB::table('key_stats')->where('key_name', $hist)->count());
+        $new = DB::table('users')->where('name', 'owner2')->first();
+        $this->assertNotSame($oldId, (int) $new->id);
+        $this->assertSame([1, 1], [(int) $new->active, (int) $new->subscription_exempt]);
         $m = $this->as($h)->getJson('/v1/keys/mine')->json();
         $this->assertSame(3, $m['count']);
-        $this->assertEqualsCanonicalizing([$k2, $k3, $k4], $this->names($m));
-        $this->assertSame($k4, $m['keys'][0]['name']);
+        $this->assertEqualsCanonicalizing(['owner', 'owner2', 'owner3'], $this->names($m));
+        // ещё одна замена в тот же день - хвост истории с номером
+        $this->as($h)->postJson('/v1/keys/new', ['replace' => 'owner2'])->assertOk();
+        $this->assertSame(1, DB::table('users')->where('name', $hist.'.2')->count());
         $this->as($h)->getJson('/v1/me')->assertOk();
-        $this->as($h)->postJson('/v1/keys/new', ['replace' => 'owner'])->assertStatus(404);
+        $this->as($h)->postJson('/v1/keys/new', ['replace' => 'nobody'])->assertStatus(404);
+    }
+
+    public function test_new_key_takes_smallest_free_number(): void
+    {
+        $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1]);
+        $this->user('owner2', 'stranger@example.com');   // так назван чужой ключ: номер пропускается
+        $this->user('owner3', 'owner@example.com', ['subscription_exempt' => 1, 'active' => 0, 'revoked_reason' => 'revoked']);
+        $h = $this->login('owner@example.com');
+        $oldId = (int) DB::table('users')->where('name', 'owner3')->value('id');
+        // owner3 этого человека отозван: имя достаётся новому ключу, прежняя строка уходит в историю
+        $this->assertSame('owner3', $this->as($h)->postJson('/v1/keys/new', [])->assertOk()->json('name'));
+        $this->assertSame('owner3.'.Time::now()->format('md'), DB::table('users')->where('id', $oldId)->value('name'));
+        $this->travel2('+1 minute');
+        $this->assertSame('owner4', $this->as($h)->postJson('/v1/keys/new', [])->assertOk()->json('name'));
+        $this->assertSame('stranger@example.com', DB::table('users')->where('name', 'owner2')->value('email'));
     }
 
     public function test_new_key_needs_subscription_admin_has_no_limit(): void
@@ -59,6 +86,7 @@ class KeysSharingTest extends TestCase
         $m = $this->as($ha)->getJson('/v1/keys/mine')->json();
         $this->assertNull($m['limit']);
         $this->assertSame(5, $m['count']);
+        $this->assertEqualsCanonicalizing(['boss', 'boss2', 'boss3', 'boss4', 'boss5'], $this->names($m));
     }
 
     public function test_share_by_email_accept_use_and_recall(): void
