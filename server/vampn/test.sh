@@ -293,6 +293,12 @@ c6 '' 70; touch "$STATE/rot_blind"; LIVE=""; check >/dev/null 2>&1; LIVE=2
 ok "ни одна другая ячейка не отвечает (лёг канал homeserv) - не удаляет, одно предупреждение" "! grep -q '^retire' $CALLS && grep -q 'похоже, дело в канале homeserv' $CALLS"
 c6 '' 70; TW_NOW=off; check >/dev/null 2>&1; TW_NOW=on
 ok "сервер в Timeweb не включается (off): удаление" "grep -q '^retire 71 | сервер в Timeweb не включается (статус off)' $CALLS"
+retire_server() { echo "retire $1 | $2" >> "$CALLS"; echo "$(now) 77 9.9.9.9" > "$STATE/server_deleted"; }
+once() { echo "ONCE $1" >> "$CALLS"; }
+c6 '' 70; put rot_blocked_until $((FAKE_NOW+3600)); TW_NOW=unknown; check >/dev/null 2>&1; TW_NOW=on
+ok "сервер удалён в этой же проверке: дальше ни сообщения о статусе, ни попытки сменить IP, ни перезагрузки" "grep -q '^retire 71' $CALLS && ! grep -q 'ONCE status\\|создавать нельзя\\|POST-\\|reboot' $CALLS"
+once() { :; }
+retire_server() { echo "retire $1 | $2" >> "$CALLS"; }
 echo "-- ячейка без сервера в Timeweb (резервная на чужом сервере)"
 c6 'ann a@x 1\n' 0; NO_TW=1; echo R1 > "$T/ep"; check >/dev/null 2>&1
 ok "резервная: в Timeweb не ходит, перезагрузки и смены IP нет, минута записана" "! grep -q 'POST-\|reboot\|DELETE' $CALLS && [[ \$(get fails) == 1 ]]"

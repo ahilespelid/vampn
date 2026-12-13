@@ -1841,6 +1841,7 @@ check() {
   once em_offer "ячейка $CELL: сервер (Timeweb) недоступен $fails мин. Перезагружаю, потом меняю IP; через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, а сервер, который не оживить, через $RETIRE_AT мин удалю (с отчётом на почту)"
   auto_rescue "$fails"
   retire_check "$fails"
+  retired && return 0   # сервер только что удалён (ячейка 1): ни статуса, ни смены IP, ни перезагрузки
   st=$(tw_status); t=$(now)
   case $st in
     on) ;;
