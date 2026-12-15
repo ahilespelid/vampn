@@ -57,6 +57,17 @@ class KeysSharingTest extends TestCase
         $this->as($h)->postJson('/v1/keys/new', ['replace' => 'nobody'])->assertStatus(404);
     }
 
+    public function test_superadmin_keeps_role_when_his_key_is_replaced(): void
+    {
+        $this->user('boss', 'boss@example.com', ['role' => 'admin', 'cell' => 3]);
+        $h = $this->login('boss@example.com');
+        $this->as($h)->getJson('/v1/me')->assertOk()->assertJson(['role' => 'admin']);
+        $this->as($h)->postJson('/v1/keys/new', ['replace' => 'boss'])->assertOk()->assertJson(['name' => 'boss', 'replaced' => 'boss']);
+        $this->assertSame('admin', DB::table('users')->where('name', 'boss')->value('role'));   // тот же ключ - та же роль
+        $this->as($h)->getJson('/v1/me')->assertOk()->assertJson(['role' => 'admin']);
+        $this->as($h)->getJson('/v1/admin/users')->assertOk();
+    }
+
     public function test_new_key_takes_smallest_free_number(): void
     {
         $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1]);

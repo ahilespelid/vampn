@@ -155,8 +155,10 @@ class Store
     /** Новая строка ключа на месте заменённой: то же имя, почта, ячейка, подписка и место в users.conf. */
     public function createReplacementRow(array $old, CarbonImmutable $now): int
     {
+        // тот же ключ под тем же именем: роль (суперадмин) остаётся у человека, а не сбрасывается в user
+        $role = ($old['role'] ?? 'user') === 'admin' ? 'admin' : 'user';
         return $this->exec('INSERT INTO users (name,email,role,active,in_file,file_email,revoked_at,revoked_reason,subscription_exempt,paid_until,cell,created_at) '
-            ."VALUES (?,?,'user',?,?,?,?,?,?,?,?,?)", [$old['name'], $old['email'], (int) $old['active'], (int) ($old['in_file'] ?? 0), $old['file_email'] ?? null,
+            .'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [$old['name'], $old['email'], $role, (int) $old['active'], (int) ($old['in_file'] ?? 0), $old['file_email'] ?? null,
                 $old['revoked_at'], $old['revoked_reason'], (int) ($old['subscription_exempt'] ?? 0), $old['paid_until'] ?? null,
                 $old['cell'] ?? null, $now]);
     }
