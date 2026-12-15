@@ -114,7 +114,7 @@ class Notify(unittest.TestCase):
             sql = NS['app_sql']('ann.b-2_c', kind)
             self.assertEqual(sql.count('INSERT INTO'), 2)
             # имя стоит только в условиях выбора пользователя: в первой вставке и (для plain) в SET
-            self.assertEqual(sql.count("'ann.b-2_c'"), 1 if kind != 'plain' else 2)
+            self.assertEqual(sql.count("'ann.b-2_c'"), 2 if kind in ('plain', 'backup') else 1)
             self.assertNotIn('{', sql)
             self.assertNotIn('}', sql)
 
@@ -258,6 +258,75 @@ class RelayEntry(unittest.TestCase):
         code, order, rec, out = self.relay(msg(rotation=True), already=True)
         self.assertEqual((code, order, rec.calls), (0, [], []))
         out.assert_called_with('dup')
+
+
+class BackupKey(unittest.TestCase):
+    """Каждый человек есть во всех ячейках: письмо из неосновной ячейки помечается «запасной ключ»."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.users = os.path.join(self.dir, 'users.conf')
+        with open(self.users, 'w', encoding='utf-8') as f:
+            f.write('# список\nann ann@example.com 3\nbob bob@example.com\n')
+
+    def full_msg(self, subject='Ваш VPN: ключ «ann»'):
+        m = msg(subject=subject)
+        m.set_content('Здравствуйте!\n\nИмя ключа: ann\n')
+        m.add_attachment(b'[Interface]', maintype='application', subtype='octet-stream', filename='vampn4-ann.conf')
+        return m
+
+    def relay(self, m, client='10.77.12.1 50000 22', role='home'):
+        sent = []
+        rec = Recorder()
+        stdin = mock.Mock(buffer=io.BytesIO(m.as_bytes()))
+        env = {'VAMPN_ROLE': role, 'VAMPN_USERS': self.users, 'SSH_CLIENT': client}
+        with mock.patch.dict(os.environ, env), mock.patch.object(subprocess, 'run', rec), \
+                mock.patch.object(sys, 'stdin', stdin), mock.patch('builtins.print'), \
+                mock.patch.dict(NS, {'S': {}, 'smtp_send': sent.append, 'mark_sent': lambda mm: None,
+                                     'already_sent': lambda mm: False}):
+            self.assertEqual(NS['main'](['--relay']), 0)
+        return sent[0], rec
+
+    def test_backup_cell_mail_is_marked(self):
+        m, rec = self.relay(self.full_msg())            # 10.77.12.1 - ячейка 4, у ann основная 3
+        self.assertEqual(str(m['Subject']), 'Ваш VPN: запасной ключ «ann»')
+        self.assertEqual(str(m['X-Vampn-Backup']), '4')
+        text = m.get_body(preferencelist=('plain',)).get_content()
+        self.assertTrue(text.startswith('Здравствуйте!\n\nЭто ЗАПАСНОЙ ключ'))
+        self.assertIn('Имя ключа: ann', text)
+        self.assertEqual([p.get_filename() for p in m.iter_attachments()], ['vampn4-ann.conf'])
+        self.assertIn("'Запасной ключ VPN отправлен на почту'", sql_of(rec.db()[0]))
+
+    def test_new_key_subject_too(self):
+        m, _ = self.relay(self.full_msg('Ваш VPN: новый ключ «ann»'))
+        self.assertEqual(str(m['Subject']), 'Ваш VPN: запасной ключ «ann»')
+
+    def test_primary_cell_mail_is_untouched(self):
+        m, rec = self.relay(self.full_msg(), client='10.77.8.1 50000 22')      # ячейка 3 - основная
+        self.assertEqual(str(m['Subject']), 'Ваш VPN: ключ «ann»')
+        self.assertIsNone(m['X-Vampn-Backup'])
+        self.assertNotIn('ЗАПАСНОЙ', m.get_body(preferencelist=('plain',)).get_content())
+        self.assertIn("'Ключ VPN отправлен на почту'", sql_of(rec.db()[0]))
+
+    def test_user_without_cell_number_lives_in_cell_one(self):
+        m = self.full_msg('Ваш VPN: ключ «bob»')
+        del m['X-Vampn-User']
+        m['X-Vampn-User'] = 'bob'
+        self.assertEqual(str(self.relay(m, client='10.77.0.1 1 22')[0]['Subject']), 'Ваш VPN: ключ «bob»')
+        self.assertEqual(str(self.relay(m, client='10.77.4.1 1 22')[0]['Subject']), 'Ваш VPN: запасной ключ «bob»')
+
+    def test_unknown_user_cell_or_not_homeserv_leaves_mail_as_is(self):
+        m = self.full_msg('Ваш VPN: ключ «zed»')
+        del m['X-Vampn-User']
+        m['X-Vampn-User'] = 'zed'
+        self.assertEqual(str(self.relay(m)[0]['Subject']), 'Ваш VPN: ключ «zed»')
+        self.assertEqual(str(self.relay(self.full_msg(), client='')[0]['Subject']), 'Ваш VPN: ключ «ann»')
+        self.assertEqual(str(self.relay(self.full_msg(), role='server')[0]['Subject']), 'Ваш VPN: ключ «ann»')
+
+    def test_marking_twice_adds_the_note_once(self):
+        with mock.patch.dict(os.environ, {'VAMPN_ROLE': 'home', 'VAMPN_USERS': self.users}):
+            m = NS['mark_backup'](NS['mark_backup'](self.full_msg(), 4), 4)
+        self.assertEqual(m.get_body(preferencelist=('plain',)).get_content().count('ЗАПАСНОЙ'), 1)
 
 
 if __name__ == '__main__':

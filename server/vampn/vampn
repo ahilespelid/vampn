@@ -31,7 +31,8 @@
 #   vampn cells            ячейки: номер, имя, IP, пользователей/лимит, рукопожатие, состояние (таблица через табуляцию)
 #   vampn account add ИМЯ  добавить кабинет Timeweb (токен на stdin); account list|default|del
 #   vampn spawn [КАБИНЕТ]  арендовать сервер vampn_N (Timeweb, Амстердам, самый дешёвый, Debian) и развернуть ячейку; ход: vampn spawnstatus
-#   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 5 попыток)
+#   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 2 попыток; отказ хостинга
+#    - не оплачено, антиабуз, лимит - останавливает аренду сразу, с причиной админу)
 #   vampn spawnresume N   продолжить развёртывание на уже созданном сервере ячейки N (если spawn упал, а сервер остался)
 #   vampn celldel N --yes удалить ячейку и её сервер
 #   vampn cellswap N --yes [--force]  заменить сервер ячейки N (в том числе 1) на новый: ячейка и её пользователи те же (им уйдут новые ключи), старый сервер удаляется
@@ -157,6 +158,62 @@ def profile(name):
     return f'emergency-{name}' if KIND == 'emergency' else f'vampn{cell_no()}-{name}'
 
 
+def primary_cell(name):
+    """Основная ячейка пользователя по общему users.conf homeserv («ИМЯ ПОЧТА [ЯЧЕЙКА]», без номера - 1).
+    None - неизвестно: не homeserv (на сервере ячейки свой список без номеров) или такого имени в списке нет."""
+    if os.environ.get('VAMPN_ROLE') != 'home':
+        return None
+    try:
+        lines = open(os.environ.get('VAMPN_USERS') or '/etc/vampn/users.conf', encoding='utf-8').read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        f = line.split()
+        if not f or f[0].startswith('#') or f[0] != name:
+            continue
+        return int(f[2]) if len(f) == 3 and f[2].isdigit() else 1
+    return None
+
+
+def relay_cell():
+    """Ячейка сервера, передавшего письмо через homeserv: ключ почты пускает только с адреса 10.77.X.1 его туннеля, X = 4*(N-1)."""
+    m = re.fullmatch(r'10\.77\.(\d{1,3})\.1', (os.environ.get('SSH_CLIENT') or '').split(' ')[0])
+    if m and int(m.group(1)) % 4 == 0:
+        return int(m.group(1)) // 4 + 1
+    return None
+
+
+BACKUP_NOTE = ('Это ЗАПАСНОЙ ключ: он от второго сервера vampn и нужен, если основной перестанет подключаться. '
+               'Добавьте его в AmneziaVPN рядом с основным (основной не удаляйте) и включайте, когда основной не работает.')
+
+
+def mark_backup(m, cell):
+    """Письмо с ключом из ячейки, которая у пользователя не основная (каждый человек есть во всех ячейках):
+    тема «запасной ключ» и пояснение в начале текста. Основная или неизвестно - письмо как было."""
+    name = str(m.get('X-Vampn-User') or '')
+    if not name or not cell:
+        return m
+    p = primary_cell(name)
+    if p is None or p == cell:
+        return m
+    subj = str(m.get('Subject') or '')
+    for old in ('Ваш VPN: новый ключ «', 'Ваш VPN: ключ «'):
+        if subj.startswith(old):
+            subj = 'Ваш VPN: запасной ключ «' + subj[len(old):]
+            break
+    del m['Subject']
+    m['Subject'] = subj
+    m['X-Vampn-Backup'] = str(cell)
+    body = m.get_body(preferencelist=('plain',))
+    if body is not None:
+        text = body.get_content()
+        if BACKUP_NOTE not in text:
+            head = 'Здравствуйте!\n\n'
+            text = head + BACKUP_NOTE + '\n\n' + text[len(head):] if text.startswith(head) else BACKUP_NOTE + '\n\n' + text
+            body.set_content(text)
+    return m
+
+
 def load_env(path):
     env = {}
     try:
@@ -267,13 +324,16 @@ def mark_sent(m):
 APP_DB = ['docker', 'exec', '-i', 'vampn_percona', 'sh', '-c',
           'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" --default-character-set=utf8mb4 -B -N']
 APP_TITLES = {'rotation': 'Новый ключ VPN: сменился адрес сервера', 'reissued': 'Новый ключ VPN',
-              'emergency': 'Аварийный ключ VPN', 'plain': 'Ключ VPN отправлен на почту'}
+              'emergency': 'Аварийный ключ VPN', 'plain': 'Ключ VPN отправлен на почту',
+              'backup': 'Запасной ключ VPN отправлен на почту'}
 
 
 def app_kind(m):
     """Вид письма с ключом: rotation (смена IP), reissued (перевыпуск), emergency, plain (первая отправка или повтор).
     На homeserv письмо приходит от VPN-сервера по ретрансляции без VAMPN_KIND, поэтому аварийный ключ узнаётся и по теме."""
     subject = str(m.get('Subject', ''))
+    if m.get('X-Vampn-Backup') or subject.startswith('Ваш VPN: запасной ключ'):
+        return 'backup'
     if KIND == 'emergency' or subject.startswith('Ваш VPN: аварийный ключ'):
         return 'emergency'
     if m.get('X-Vampn-Rotation'):
@@ -285,7 +345,7 @@ def app_kind(m):
 
 def app_sql(name, kind):
     """SQL для приложения. Имя уже проверено регулярным выражением, заголовки - константы из APP_TITLES."""
-    if kind == 'plain':
+    if kind in ('plain', 'backup'):
         first = ("SET @first = (SELECT COUNT(*) = 0 FROM `keys` k JOIN users u ON u.id = k.user_id "
                  f"WHERE u.name = '{name}');\n")
         reason = "IF(@first, 'created', 'resent')"
@@ -429,7 +489,7 @@ def user_msg(name, reason):
         'Не пересылайте ключ другим людям: он личный.\n')
     m.add_attachment(conf, maintype='application', subtype='octet-stream', filename=f'{profile(name)}.conf')
     m.add_attachment(qr, maintype='image', subtype='png', filename=f'{profile(name)}-qr.png')
-    return m
+    return mark_backup(m, cell_no()) if os.environ.get('VAMPN_ROLE') == 'home' else m
 
 
 def main(argv):
@@ -442,6 +502,7 @@ def main(argv):
         if S.get('MAIL_FROM'):
             del m['From']
             m['From'] = S['MAIL_FROM']
+        m = mark_backup(m, relay_cell())
         if already_sent(m):
             print('dup')
             return 0
@@ -518,7 +579,7 @@ sys.exit(main(sys.argv[1:]))
 PY
 mailpy() { # на homeserv номер ячейки известен (CELL), VPN-сервер узнаёт его по своей сети
   local c=""; [[ ${ROLE:-} == home ]] && c=$CELL
-  VAMPN_SELF=$SELF VAMPN_BASE=${BASE:-/root/vampn} VAMPN_CELL_NO=$c python3 -c "$MAIL_PY" "$@"
+  VAMPN_SELF=$SELF VAMPN_BASE=${BASE:-/root/vampn} VAMPN_CELL_NO=$c VAMPN_ROLE=${ROLE:-} VAMPN_USERS=${VAMPN_USERS:-/etc/vampn/users.conf} python3 -c "$MAIL_PY" "$@"
 }
 
 # ====================================================================================================
@@ -1195,15 +1256,20 @@ announce_ip() { # СТАРЫЙ НОВЫЙ - перед удалением ста
   log "[$(tw_label)] серверу новый адрес $new сообщить не вышло$out - он получит его только по DHCP"; return 1
 }
 
-# Список пользователей этой ячейки из общего /etc/vampn/users.conf: строки "ИМЯ ПОЧТА [ЯЧЕЙКА]", без номера - ячейка 1.
+# Список пользователей для сервера ячейки из общего /etc/vampn/users.conf: строки "ИМЯ ПОЧТА [ЯЧЕЙКА]", без номера - ячейка 1.
+# Каждый человек есть во ВСЕХ ячейках: номер в users.conf - его основная ячейка, остальные держат для него запасной ключ
+# (письмо из неосновной ячейки homeserv помечает «запасной ключ»). Упала ячейка - у людей уже есть ключ живой, новый выпускать не нужно.
 # Пишет $STATE/users.cell (там уже только ИМЯ ПОЧТА, как ждёт сервер) и печатает путь; нет общего файла - ничего не печатает.
-users_conf_file() {
-  local src=${VAMPN_USERS:-/etc/vampn/users.conf} o=$STATE/users.cell
+# Строка не по формату уходит как есть: сервер её не примет и тогда никого не удалит.
+# own - только те, у кого эта ячейка основная ($STATE/users.own): им отсюда идут повторы писем и resendall.
+users_conf_file() { # [own]
+  local src=${VAMPN_USERS:-/etc/vampn/users.conf} o=$STATE/users.cell own=0
+  [[ ${1:-} == own ]] && { own=1; o=$STATE/users.own; }
   [[ -f $src ]] || return 1
-  sed 's/\r$//' "$src" | awk -v c="$CELL" '
+  sed 's/\r$//' "$src" | awk -v c="$CELL" -v own="$own" '
     /^[[:space:]]*#/ || NF == 0 { next }
-    NF == 3 && $3 ~ /^[0-9]+$/ { if ($3 + 0 == c) print $1, $2; next }
-    { if (c == 1) print }' > "$o.new" && mv -f "$o.new" "$o"
+    NF == 3 && $3 ~ /^[0-9]+$/ { if (!own || $3 + 0 == c) print $1, $2; next }
+    { if (!own || c == 1) print }' > "$o.new" && mv -f "$o.new" "$o"
   echo "$o"
 }
 
@@ -1359,18 +1425,14 @@ em_add_main() { # АДРЕС [--port N]; пароль root спрашивает�
   echo "установка резервной ячейки на $host запущена в фоне (до 10 минут). Ход: vampn emergency status"
 }
 
-reserve_after() { # N - из spawn_run: резервная ячейка N готова. Прежние пустые резервные - отключить, людей лежащих ячеек - перенести сюда
+reserve_after() { # N - из spawn_run: резервная ячейка N готова. Прежние резервные остаются обычными ячейками (в каждой ячейке у всех людей
+  # есть ключ, лишняя живая ячейка - лишний запасной сервер); людей лежащих ячеек - перенести сюда
   local n=$1 c out moved=""
   for c in $(cell_ids); do
     [[ $c == "$n" || $c == 1 ]] && continue
     grep -qx 'CELL_RESERVE=1' "$CELLS_DIR/$c.env" 2>/dev/null || continue
-    if (( $(cell_users "$c") == 0 )); then
-      sp_log "прежняя резервная ячейка $c пустая - отключаю её от системы (на её сервере ничего не удаляется)"
-      reserve_detach "$c" 2>&1 | while read -r out; do sp_log "$out"; done
-    else
-      sed -i '/^CELL_RESERVE=1$/d' "$CELLS_DIR/$c.env"
-      sp_log "прежняя резервная ячейка $c не пустая ($(cell_users "$c") польз.) - остаётся обычной ячейкой без Timeweb"
-    fi
+    sed -i '/^CELL_RESERVE=1$/d' "$CELLS_DIR/$c.env"
+    sp_log "прежняя резервная ячейка $c остаётся обычной ячейкой без Timeweb (основная у $(cell_users "$c") польз.)"
   done
   for c in $(cell_ids); do
     [[ $c == "$n" ]] && continue
@@ -1679,7 +1741,8 @@ best_live_cell() { # КРОМЕ МЕСТ - самая свободная жив�
 cell_user_names() { # N - имена пользователей ячейки N из users.conf
   awk -v c="$1" '/^[[:space:]]*#/ || NF==0 {next} { cc=(NF==3 && $3 ~ /^[0-9]+$/) ? $3+0 : 1; if (cc==c) print $1 }' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null
 }
-evacuate_cell() { # ОТКУДА [КУДА] - перенести всех пользователей ячейки ОТКУДА в ячейку КУДА (без неё - в самую свободную живую); печатает итог
+evacuate_cell() { # ОТКУДА [КУДА] - у всех, чья основная ячейка ОТКУДА, сделать основной КУДА (без неё - самую свободную живую); печатает итог.
+  # Ключ ячейки КУДА у них уже есть (каждый человек есть во всех ячейках): новый ключ не выпускается, тот же уходит на почту как основной
   local from=$1 to=${2:-} names cnt out
   names=$(cell_user_names "$from" | tr '\n' ' '); names=${names% }
   [[ -n $names ]] || { echo "ячейка $from: пользователей нет"; return 0; }
@@ -1694,7 +1757,7 @@ evacuate_cell() { # ОТКУДА [КУДА] - перенести всех пол
       env -u VAMPN_CELL "$SELF" bots "$to" >/dev/null 2>&1 </dev/null && bots="; боты (Telegram) тоже переведены на ячейку $to" \
         || bots="; боты на ячейку $to не перешли (tg ходит напрямую)"
     fi
-    echo "ячейка $from -> $to: перенесено $cnt ($names), новые ключи на почту$bots"; return 0
+    echo "ячейка $from -> $to: основная ячейка у $cnt ($names) теперь $to, её ключ (у них он уже был запасным) ушёл на почту$bots"; return 0
   fi
   echo "ячейка $from -> $to: перенос не удался: $(tail -c 200 <<<"$out" | tr '\n' ' ')"; return 1
 }
@@ -1709,6 +1772,31 @@ auto_rescue() { # FAILS - из check(): ячейка лежит RESCUE_AT мин
   else
     throttle rescue_fail 3600 "ячейка $CELL не отвечает $fails мин, людей не перенёс: $out" mail
   fi
+}
+
+# ---------- запас по ячейкам: у каждого человека должен быть живой запасной ключ ----------
+# Каждый человек есть во всех ячейках, поэтому, пока живых ячеек хотя бы две (лучше у разных хостингов), падение одного сервера людям
+# почти незаметно. Сторож ячейки 1 раз в минуту считает живые ячейки; меньше двух - тревога (Telegram и почта) не чаще раза в 6 часов,
+# вернулось две - одно сообщение «запас восстановлен».
+POOL_MIN=2 POOL_ALERT_EVERY=$((6*3600))
+pool_watch() {
+  local c n; local -a live=()
+  for c in $(cell_ids); do cell_live "$c" && live+=("$c"); done
+  n=${#live[@]}
+  if (( n >= POOL_MIN )); then
+    if [[ -f $STATE/pool_low ]]; then
+      rm -f "$STATE/pool_low" "$STATE/thr_pool_low"
+      notify "живых ячеек снова $n (${live[*]}): у людей есть запасной сервер"
+    fi
+    return 0
+  fi
+  touch "$STATE/pool_low"
+  if (( n == 0 )); then
+    throttle pool_low "$POOL_ALERT_EVERY" "живых ячеек нет: VPN не работает ни у кого. Подключите сервер: vampn emergency add АДРЕС (или в приложении «Аварийный сервер»)" mail
+  else
+    throttle pool_low "$POOL_ALERT_EVERY" "живая ячейка одна (${live[0]}, $(cell_ip "${live[0]}")): запасного сервера у людей нет, при её падении VPN ляжет у всех. Подключите второй сервер другого хостинга: vampn emergency add АДРЕС" mail
+  fi
+  return 0
 }
 
 # ---------- сервер, который не оживить: отчёт админу и удаление ----------
@@ -1745,6 +1833,20 @@ retire_check() { # FAILS - из check()
     return 0
   fi
   retire_server "$fails" "$why"
+}
+foreign_detach() { # FAILS - из check(): ячейка на чужом сервере (без Timeweb) лежит RETIRE_AT мин, основной она ни у кого не осталась, другая
+  # ячейка жива - ячейка убирается из системы (у людей и так ключи живых ячеек). Сам сервер не наш: на нём ничего не удаляется.
+  local fails=$1 c ok=0 ip
+  (( fails >= RETIRE_AT && CELL > 1 )) || return 0
+  [[ -z $(cell_user_names "$CELL") ]] || return 0
+  for c in $(cell_ids); do [[ $c != "$CELL" ]] && cell_live "$c" && { ok=1; break; }; done
+  if (( ! ok )); then
+    throttle retire_wait 3600 "ячейка $CELL: сервер не отвечает $fails мин, но ни одна другая ячейка тоже не отвечает - похоже, дело в канале homeserv. Ячейку не убираю"
+    return 0
+  fi
+  ip=$(cell_ip "$CELL")
+  notify "ячейка $CELL (сервер $ip, не Timeweb) не отвечает $fails мин, основной она ни у кого не осталась - убираю её из системы. На самом сервере ничего не удалено; ожил и нужен - vampn emergency add $ip" mail
+  reserve_detach "$CELL" >/dev/null 2>&1 || true
 }
 retire_report() { # FAILS ПРИЧИНА АРХИВ - текст письма админу
   local fails=$1 why=$2 arch=$3 ds lm
@@ -1845,8 +1947,9 @@ check() {
   log "туннель мёртв (рукопожатие $(hs_age) с назад), минут без связи: $fails"
   (( fails < REBOOT_AT )) && return 0
   if (( ! tw )); then   # резервная ячейка: сервер не наш, перезагрузить и сменить IP нечем
-    once em_offer "ячейка $CELL (резервная, без Timeweb): сервер $(tun_endpoint) недоступен $fails мин. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку"
+    once em_offer "ячейка $CELL (резервная, без Timeweb): сервер $(tun_endpoint) недоступен $fails мин. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, через $RETIRE_AT мин ячейка уберётся из системы"
     auto_rescue "$fails"
+    foreign_detach "$fails"
     return 0
   fi
   once em_offer "ячейка $CELL: сервер (Timeweb) недоступен $fails мин. Перезагружаю, потом меняю IP; через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, а сервер, который не оживить, через $RETIRE_AT мин удалю (с отчётом на почту)"
@@ -1904,9 +2007,9 @@ USERS_CONF=/etc/vampn/users.conf   # на деле его выставляет u
 MAIL_RETRY_AFTER=600     # повтор неудачной отправки не раньше, чем через 10 мин
 MAIL_RETRY_MAX=3         # сколько раз сторож сам пробует ещё
 
-mail_failed() {   # у кого ПОСЛЕДНЯЯ отправка ключа не удалась (только у пользователей этой ячейки): имя<TAB>время<TAB>подробности
+mail_failed() {   # у кого ПОСЛЕДНЯЯ отправка ключа не удалась (только у тех, чья основная ячейка - эта): имя<TAB>время<TAB>подробности
   [[ -s $MAILLOG ]] || return 0
-  local uf=/dev/null; uf=$(users_conf_file 2>/dev/null) || uf=/dev/null
+  local uf=/dev/null; uf=$(users_conf_file own 2>/dev/null) || uf=/dev/null
   awk -F'\t' -v have_users="$([[ $uf != /dev/null && -s $uf ]] && echo 1 || echo 0)" 'FILENAME == ARGV[1] { split($0, f, " "); if (f[1] != "") mine[f[1]] = 1; next }
     $4=="key" && $2!="" {s[$2]=$5; t[$2]=$1; d[$2]=$6}
     END{for(n in s) if(s[n]=="fail" && (!have_users || (n in mine))) print n "\t" t[n] "\t" d[n]}' "$uf" "$MAILLOG" | sort
@@ -1950,7 +2053,7 @@ resend_all() {    # vampn resendall: текущий ключ всем из users
   local mep tep; mep=$(cat "$MIRROR/endpoint" 2>/dev/null); tep=$(tun_endpoint)
   [[ $mep == "$tep" ]] || die "адрес в копии данных ($mep) не совпал с туннелем ($tep): ключи с неверным адресом не рассылаю (vampn status)"
   local -a todo=() bad=()
-  USERS_CONF=$(users_conf_file) || die "нет /etc/vampn/users.conf"
+  USERS_CONF=$(users_conf_file own) || die "нет /etc/vampn/users.conf"
   mapfile -t todo < <(awk '!/^[[:space:]]*#/ && NF>=2 {print $1}' "$USERS_CONF")
   local total=${#todo[@]} ok=0 n pass
   (( total )) || die "в $USERS_CONF нет пользователей"
@@ -2294,11 +2397,16 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     resp=$(twa "$tok" GET "/servers/$sid"); st=$(jq -r '.server.status // empty' <<<"$resp")
     ip=$(jq -r '[.server.networks[]?.ips[]? | select(.type == "ipv4")] | (map(select(.is_main)) + .)[0].ip // empty' <<<"$resp")
     [[ $st == on && -n $ip ]] && break
+    [[ $st == no_paid ]] && sp_fail "Timeweb не запускает сервер: статус no_paid (не оплачен)"   # ждать бесполезно - это отказ хостинга
     # Timeweb создаёт сервер без адреса: когда сервер включился, а IPv4 нет, просим его один раз (так же, как при смене IP)
     if [[ $st == on && -z $ip && -z ${ipreq:-} ]]; then
       sp_log "сервер включился, но адреса нет: запрашиваю IPv4"
       r=$(twa "$tok" POST "/servers/$sid/ips" '{"type":"ipv4"}'); ipreq=1
-      jq -e '.server_ip.ip' >/dev/null 2>&1 <<<"$r" || sp_log "Timeweb ответил на запрос IPv4: $(jq -r '.message // empty' <<<"$r" 2>/dev/null | head -c 200)"
+      if ! jq -e '.server_ip.ip' >/dev/null 2>&1 <<<"$r"; then
+        local why; why=$(jq -r '.message // empty' <<<"$r" 2>/dev/null | head -c 200)
+        sp_log "Timeweb ответил на запрос IPv4: $why"
+        grep -qE "$SPAWN_REFUSAL" <<<"$why" && sp_fail "Timeweb не даёт IPv4: $why"
+      fi
     fi
     sleep ${SPAWN_POLL:-10}
   done
@@ -2399,30 +2507,33 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     cell_units
     systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || sp_fail "таймер сторожа ячейки не включился"
   fi
+  # Сначала люди лежащих ячеек (резервная) или отвалившиеся (adopt) получают эту ячейку основной: тогда её ключ уходит им сразу как основной,
+  # а не сперва «запасным» и следом ещё раз. Остальным при заведении уходит запасной ключ этой ячейки (у каждого ключ в каждой ячейке).
+  local moved=""
+  if [[ -n ${SPAWN_RESERVE:-} ]]; then
+    moved=$(reserve_after "$n")
+  elif [[ -n ${SPAWN_ADOPT:-} && ${SPAWN_RESCUE_HOURS:-0} -gt 0 ]]; then
+    sp_step "перенос отвалившихся пользователей в ячейку $n"
+    local l
+    ( rescue_main "$n" --hours "$SPAWN_RESCUE_HOURS" ) 2>&1 | while read -r l; do sp_log "$l"; done
+    sp_log "перенос закончен (подробности выше); ход рассылки: vampn mailstatus"
+  fi
   VAMPN_CELL=$n "$SELF" users >/dev/null 2>&1 || true
   VAMPN_CELL=$n "$SELF" mirror >/dev/null 2>&1 || true
   echo "done: ячейка $n ($name) $ip" > "$SPAWN_DIR/job.state"
-  sp_log "ГОТОВО: ячейка $n, сервер $name, IPv4 $ip. Новые пользователи назначаются в ячейку с местом."
+  sp_log "ГОТОВО: ячейка $n, сервер $name, IPv4 $ip. У каждого пользователя здесь запасной ключ; новые назначаются основными в ячейку с местом."
   if [[ -n ${SPAWN_RESERVE:-} ]]; then
-    local moved; moved=$(reserve_after "$n")
     em_job ok "резервная ячейка $n на $ip готова${moved:+. $moved}"
     sp_notify "🛟 аварийный сервер подключён: резервная ячейка $n на $ip (${SPAWN_OS:-?}). ${moved:-Лежащих ячеек с людьми нет - ячейка ждёт: упадёт любая ячейка, её люди переедут сюда через $RESCUE_AT мин}"
     return 0
   fi
-  [[ -n ${SPAWN_SLOT:-} ]] || sp_notify "развёрнута ячейка $n: сервер $name, $ip (Amsterdam, Debian). Пользователей в неё назначает третий столбец users.conf ($n)."
-  if [[ -n ${SPAWN_ADOPT:-} && ${SPAWN_RESCUE_HOURS:-0} -gt 0 ]]; then
-    sp_step "перенос отвалившихся пользователей в ячейку $n"
-    local l rc
-    ( rescue_main "$n" --hours "$SPAWN_RESCUE_HOURS" ) 2>&1 | while read -r l; do sp_log "$l"; done
-    sp_log "перенос закончен (подробности выше); ход рассылки: vampn mailstatus"
-    echo "done: ячейка $n ($name) $ip" > "$SPAWN_DIR/job.state"
-  fi
+  [[ -n ${SPAWN_SLOT:-} ]] || sp_notify "развёрнута ячейка $n: сервер $name, $ip (Amsterdam, Debian). У каждого пользователя здесь запасной ключ (письмо «запасной ключ»); основной её делает третий столбец users.conf ($n)."
 }
 
-rescue_main() { # N [--hours Ч] [--dry] - всех «отвалившихся» из ВСЕХ ячеек перенести в ячейку N: им уходят новые ключи
+rescue_main() { # N [--hours Ч] [--dry] - всех «отвалившихся» из ВСЕХ ячеек перенести в ячейку N: она становится их основной, её ключ уходит на почту
   # отвалившийся: в его ячейке нет рукопожатия дольше Ч часов (по умолчанию 1), либо он ни разу не подключался, либо ячейка совсем не отвечает
   (( CELL == 1 )) || die "rescue запускается без VAMPN_CELL"
-  local n=${1:-} hours=1 dry=0 c out name email cc hs reason age lim cur cnt=0 moved="" cells_touched=" "
+  local n=${1:-} hours=1 dry=0 c out name email cc hs reason age lim cur cnt=0 moved=""
   shift || true
   while (( $# )); do
     case $1 in --hours) hours=${2:-}; shift 2 ;; --dry) dry=1; shift ;; *) die "vampn rescue N [--hours Ч] [--dry]" ;; esac
@@ -2453,7 +2564,7 @@ rescue_main() { # N [--hours Ч] [--dry] - всех «отвалившихся»
       fi
     fi
     printf '%-20s %-8s %s\n' "$name" "$cc" "$reason"
-    moved+=" $name"; cnt=$(( cnt + 1 )); [[ $cells_touched == *" $cc "* ]] || cells_touched+="$cc "
+    moved+=" $name"; cnt=$(( cnt + 1 ))
   done < <(sed 's/\r$//' "$USERS")
   echo "отвалившихся: $cnt (порог $hours ч)"
   (( cnt > 0 )) || return 0
@@ -2469,17 +2580,34 @@ rescue_main() { # N [--hours Ч] [--dry] - всех «отвалившихся»
     index(moved, " " $1 " ") { print $1, $2, c; next }
     { print }' > "$tmp"
   cat "$tmp" > "$USERS"; rm -f "$tmp"
-  echo "users.conf обновлён (копия рядом, .bak.*): $cnt пользователей теперь в ячейке $n"
-  for c in $cells_touched $n; do
-    out=$(VAMPN_CELL=$c "$SELF" users 2>&1 </dev/null) && echo "ячейка $c: список применён" || echo "ячейка $c: применить сейчас не вышло ($(tail -c 150 <<<"$out" | tr '\n' ' ')), применится сама, когда сервер ответит"
-  done
-  echo "новые ключи уходят на почту; кому не дошло - vampn mailstatus, повторить - vampn resendall"
+  echo "users.conf обновлён (копия рядом, .bak.*): у $cnt пользователей основная ячейка теперь $n"
+  # каждый человек есть во всех ячейках: в ячейке N ключ у них уже есть (запасной) - он уходит на почту как основной
+  if out=$(VAMPN_CELL=$n "$SELF" users 2>&1 </dev/null); then
+    echo "ячейка $n: список применён"
+    # shellcheck disable=SC2086
+    move_mail "$n" "$out" $moved
+  else
+    echo "ячейка $n: применить сейчас не вышло ($(tail -c 150 <<<"$out" | tr '\n' ' ')), применится сама, когда сервер ответит; ключи тогда: vampn resendall"
+  fi
 }
 
-move_main() { # ИМЯ [ИМЯ ...] N - принудительно перенести пользователей в ячейку N: там они получают новые ключи (на почту), старые перестают работать
+move_mail() { # N ВЫВОД ИМЯ... - после переноса в ячейку N: кого её сервер только что завёл (строка «+ ИМЯ» в выводе vampn users), тому ключ
+  # ушёл сам; остальным ключ этой ячейки уже приходил как запасной - он уходит ещё раз, теперь как основной (тот же ключ, не новый)
+  local n=$1 out=$2 u sent="" fail=""; shift 2
+  for u in "$@"; do
+    awk -v u="$u" '$1 == "+" && $2 == u { f = 1 } END { exit !f }' <<<"$out" && continue
+    if VAMPN_CELL=$n "$SELF" resend "$u" </dev/null >/dev/null 2>&1; then sent+=" $u"; else fail+=" $u"; fi
+  done
+  [[ -n $sent ]] && echo "ключ ячейки $n (у них он был запасным) отправлен на почту как основной:$sent"
+  [[ -n $fail ]] && echo "письмо не ушло:$fail (повторить: VAMPN_CELL=$n vampn resend ИМЯ; список - vampn mailstatus)"
+  return 0
+}
+
+move_main() { # ИМЯ [ИМЯ ...] N - принудительно сделать ячейку N основной для пользователей. Ключ ячейки N у них уже есть (запасной):
+  # он же уходит на почту как основной; ключи остальных ячеек остаются запасными
   (( CELL == 1 )) || die "move запускается без VAMPN_CELL"
   (( $# >= 2 )) || die "vampn move ИМЯ [ИМЯ ...] N  (N - номер ячейки, куда переносим; vampn cells)"
-  local n=${!#} u cc lim cur cnt=0 names=" " touched=" " out c tmp bak
+  local n=${!#} u cc lim cur cnt=0 names=" " out tmp bak
   local -a list=("${@:1:$#-1}")
   local USERS=${VAMPN_USERS:-/etc/vampn/users.conf}
   [[ $n =~ ^[0-9]+$ ]] || die "vampn move ИМЯ [ИМЯ ...] N  (последним - номер ячейки)"
@@ -2493,7 +2621,7 @@ move_main() { # ИМЯ [ИМЯ ...] N - принудительно перене�
     cc=$(cell_of_user "$u")
     [[ -n $cc ]] || die "$u нет в $USERS: так можно переносить только тех, кто в списке (заведённых прямо на сервере, как client1, - нельзя)"
     if [[ $cc == "$n" ]]; then echo "$u: уже в ячейке $n"; continue; fi
-    names+="$u "; cnt=$(( cnt + 1 )); [[ $touched == *" $cc "* ]] || touched+="$cc "
+    names+="$u "; cnt=$(( cnt + 1 ))
     echo "$u: ячейка $cc -> $n"
   done
   (( cnt > 0 )) || { echo "переносить некого"; return 0; }
@@ -2506,17 +2634,15 @@ move_main() { # ИМЯ [ИМЯ ...] N - принудительно перене�
     index(moved, " " $1 " ") { print $1, $2, c; next }
     { print }' > "$tmp"
   cat "$tmp" > "$USERS"; rm -f "$tmp"
-  # сначала новая ячейка (пользователь появляется и получает ключ), потом старые (оттуда он убирается)
+  # каждый человек есть во всех ячейках: в ячейке N он уже есть (или заводится сейчас), из прежней не убирается - там его ключ становится запасным
   if ! out=$(VAMPN_CELL=$n "$SELF" users 2>&1 </dev/null); then
     cat "$bak" > "$USERS"
     die "ячейка $n не приняла список ($(tail -c 200 <<<"$out" | tr '\n' ' ')): ничего не изменено, users.conf возвращён"
   fi
-  echo "ячейка $n: список применён, новые ключи уходят на почту"
-  for c in $touched; do
-    out=$(VAMPN_CELL=$c "$SELF" users 2>&1 </dev/null) && echo "ячейка $c: пользователи убраны" \
-      || echo "ячейка $c: убрать сейчас не вышло ($(tail -c 150 <<<"$out" | tr '\n' ' ')), уберётся сама, когда сервер ответит; старый ключ пока работает"
-  done
-  echo "перенесено: $cnt. Копия списка: $bak. Кому не дошло письмо - vampn mailstatus"
+  echo "ячейка $n: список применён"
+  # shellcheck disable=SC2086
+  move_mail "$n" "$out" $names
+  echo "перенесено: $cnt (основная ячейка теперь $n). Копия списка: $bak"
 }
 
 adopt_main() { # IP [--hours Ч] [--no-rescue] - сервер, поднятый командой vampn init, становится ячейкой; отвалившиеся из всех ячеек переезжают в неё
@@ -2592,17 +2718,27 @@ spawn_discard() { # N - нерабочий сервер ячейки N: убра
   ( cell_del "$c" --yes --force ) 2>&1 | while read -r l; do sp_log "$l"; done
 }
 
-spawn_loop() { # КАБИНЕТ - до SPAWN_TRIES (5) попыток: упало после создания сервера - сервер и ячейка удаляются, берём новый сервер
-  local acct=$1 tries=${SPAWN_TRIES:-5} try cell
+# Отказ хостинга (не оплачено, антиабуз требует предоплату, исчерпан лимит): ещё один сервер тут не поможет, а частое создание и удаление
+# серверов как раз и включает у Timeweb антиабуз («Abuse prepayment required»). После такого отказа spawn больше не пробует.
+SPAWN_REFUSAL='no_paid|prepayment|[Aa]buse|[Ll]imit exceeded|[Ii]nsufficient|[Nn]ot enough|[Bb]alance|баланс|недостаточно|blocked'
+spawn_loop() { # КАБИНЕТ - до SPAWN_TRIES (2) попыток: упало после создания сервера - сервер и ячейка удаляются, берём новый сервер;
+  # хостинг отказал (SPAWN_REFUSAL) - сервер удаляется, новых попыток нет, админу уходит причина
+  local acct=$1 tries=${SPAWN_TRIES:-2} try cell l0 why
   install -d -m 700 "$SPAWN_DIR" "$CELLS_DIR"
   for (( try = 1; try <= tries; try++ )); do
     rm -f "$SPAWN_DIR/last_cell"
     (( try > 1 )) && { SPAWN_KEEPLOG=1; sp_log "=== попытка $try из $tries: новый сервер ==="; }
+    l0=$(wc -l < "$SPAWN_DIR/job.log" 2>/dev/null || echo 0)
     ( SPAWN_AUTO=1 spawn_run "$acct" )
     [[ $(cut -d: -f1 "$SPAWN_DIR/job.state" 2>/dev/null) == done ]] && return 0
     cell=$(cat "$SPAWN_DIR/last_cell" 2>/dev/null || true)
     [[ -n $cell ]] || return 1        # упало до создания сервера (токен, баланс, тарифы) - новый сервер не поможет
+    why=$(tail -n +"$(( l0 + 1 ))" "$SPAWN_DIR/job.log" 2>/dev/null | grep -E "$SPAWN_REFUSAL" | tail -1 | cut -d' ' -f3- | cut -c1-200)
     spawn_discard "$cell"
+    if [[ -n $why ]]; then
+      sp_notify "аренда остановлена: хостинг отказал ($why). Сервер удалён, новых попыток не будет - частые создания серверов только продлевают отказ. Пополните счёт или напишите в поддержку хостинга, потом vampn spawn; или подключите любой сервер: vampn emergency add АДРЕС"
+      return 1
+    fi
     (( try < tries )) || { sp_notify "после $tries попыток новый сервер развернуть не удалось, лишние серверы удалены. Причина в журнале: vampn spawnstatus"; return 1; }
   done
 }
@@ -3315,41 +3451,51 @@ bots_main() { # [N|status]
   (( ok >= 3 )) || echo "ВНИМАНИЕ: туннель отвечает нестабильно ($ok из 6), между удачными пробами tg идёт напрямую (это штатно). Если нужен более ровный выход - vampn bots другая_ячейка"
 }
 
-list_all() { # vampn list на homeserv: пользователи ВСЕХ ячеек с пометкой ячейки
-  local c t rc conf st total=0 bad="" fmt='%-20s %-7s %-15s %-30s %s\n'
+list_all() { # vampn list на homeserv: каждый человек ОДНОЙ строкой, хотя ключ у него в каждой ячейке. ЯЧЕЙКА - основная (users.conf),
+  # ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ и IP - самые свежие по всем ячейкам (подключился по запасному ключу - видно и это)
+  local c t rc st total bad="" fmt='%-20s %-7s %-15s %-30s %s\n'
   t=$(mktemp -d)
   for c in $(cells_active); do
     ( VAMPN_CELL=$c timeout "${LIST_TIMEOUT:-60}" "$SELF" list >"$t/$c.out" 2>"$t/$c.err" </dev/null; echo $? > "$t/$c.rc" ) &
   done
   wait
   printf "$fmt" ИМЯ ЯЧЕЙКА IP ПОЧТА "ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ"
-  for c in $(cell_ids); do
-    conf=$(sed 's/\r$//' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null | awk -v c="$c" '
-      /^[[:space:]]*#/ || NF < 2 { next }
-      { cc = (NF >= 3 && $3 ~ /^[0-9]+$/) ? $3 + 0 : 1; if (cc == c) print $1, $2 }')
+  for c in $(cell_ids); do          # состояние ячейки: ok | текст, почему её список не получен
     rc=$(cat "$t/$c.rc" 2>/dev/null || echo skip)
-    if [[ $rc == 0 ]]; then
-      CONF="$conf" awk -v c="$c" -v fmt="$fmt" '
-        BEGIN { m = split(ENVIRON["CONF"], L, "\n"); for (i = 1; i <= m; i++) { split(L[i], f, " "); if (f[1] != "") cm[f[1]] = f[2] } }
-        NR > 1 && $1 != "" && $1 != "homeserv" {
-          last = $4; for (i = 5; i <= NF; i++) last = last " " $i
-          printf fmt, $1, c, $2, $3, last; seen[$1] = 1; n++
-        }
-        END { for (u in cm) if (!(u in seen)) { printf fmt, u, c, "-", cm[u], "ещё не создан на сервере"; n++ } ; print n + 0 > "/dev/stderr" }' "$t/$c.out" 2>"$t/$c.n"
-      total=$(( total + $(tail -1 "$t/$c.n" 2>/dev/null || echo 0) ))
-    else
-      if [[ $rc == skip ]]; then st="ячейка не активна ($(cell_field "$c" CELL_STATE))"; else st="ячейка не отвечает"; fi
-      [[ $rc == skip ]] || bad="$bad $c"
-      while read -r u e; do
-        [[ -n $u ]] || continue
-        printf "$fmt" "$u" "$c" - "$e" "$st"; total=$(( total + 1 ))
-      done <<<"$conf"
-    fi
+    if [[ $rc == 0 ]]; then st=ok
+    elif [[ $rc == skip ]]; then st="ячейка не активна ($(cell_field "$c" CELL_STATE))"
+    else st="ячейка не отвечает"; bad="$bad $c"; fi
+    printf '%s\t%s\n' "$c" "$st" >> "$t/cells"
+    [[ $rc == 0 ]] && awk -v c="$c" 'NR > 1 && $1 != "" && $1 != "homeserv" {
+        last = $4; for (i = 5; i <= NF; i++) last = last " " $i
+        print c "\t" $1 "\t" $2 "\t" $3 "\t" last }' "$t/$c.out" >> "$t/rows"
   done
+  sed 's/\r$//' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null | awk -F'\t' -v fmt="$fmt" -v cellsf="$t/cells" -v rowsf="$t/rows" -v nf="$t/n" '
+    BEGIN {
+      while ((getline l < cellsf) > 0) { split(l, f, "\t"); cst[f[1]] = f[2] }
+      while ((getline l < rowsf) > 0) {
+        split(l, f, "\t"); c = f[1]; u = f[2]
+        if (!(u in first)) { first[u] = c; order[++nr] = u }
+        rip[c, u] = f[3]; rmail[c, u] = f[4]; rlast[c, u] = f[5]; on[c, u] = 1
+        if (f[5] ~ /^[0-9]{4}-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ && f[5] > best[u]) { best[u] = f[5]; bip[u] = f[3] }
+      }
+    }
+    { split($0, w, " "); if (w[1] == "" || w[1] ~ /^#/ || w[2] == "") next
+      u = w[1]; conf[u] = 1; p = (w[3] ~ /^[0-9]+$/) ? w[3] + 0 : 1
+      if (u in best)                  printf fmt, u, p, bip[u], w[2], best[u]
+      else if ((p, u) in on)          printf fmt, u, p, rip[p, u], w[2], rlast[p, u]
+      else if (cst[p] != "" && cst[p] != "ok") printf fmt, u, p, "-", w[2], cst[p]
+      else                            printf fmt, u, p, "-", w[2], "ещё не создан на сервере"
+      n++ }
+    END {   # заведённые прямо на сервере ячейки (их нет в users.conf) - как есть, в той ячейке, где найдены
+      for (i = 1; i <= nr; i++) { u = order[i]; if (u in conf) continue
+        for (c in cst) if ((c, u) in on) { printf fmt, u, c, rip[c, u], rmail[c, u], rlast[c, u]; n++ } }
+      print n + 0 > nf }'
+  total=$(cat "$t/n" 2>/dev/null)
   echo
-  echo "Всего пользователей: $total, ячеек: $(cell_ids | wc -l)."
-  [[ -z $bad ]] || echo "Не ответили (показаны по users.conf): ячейки${bad}. Подробности: VAMPN_CELL=N vampn list"
-  echo "Команды reissue / resend / link / keyconf ИМЯ сами находят ячейку пользователя."
+  echo "Всего пользователей: ${total:-0}, ячеек: $(cell_ids | wc -l). У каждого ключ в каждой ячейке; ЯЧЕЙКА - основная."
+  [[ -z $bad ]] || echo "Не ответили: ячейки${bad}. Подробности: VAMPN_CELL=N vampn list"
+  echo "Команды reissue / resend / link / keyconf ИМЯ сами находят основную ячейку пользователя."
   rm -rf "$t"
 }
 
@@ -5062,7 +5208,7 @@ home_main() {
   esac
   tw_init
   case $cmd in
-    check)  check; mail_watch ;;
+    check)  check; mail_watch; if (( CELL == 1 )); then pool_watch; fi ;;
     status) status ;;
     peers)  home_peers ;;
     deploy) deploy_scripts force; echo "скрипт отправлен на VPN-сервер ячейки $CELL (результат в журнале: vampn status)" ;;

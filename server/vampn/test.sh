@@ -306,6 +306,16 @@ put fails 14; check >/dev/null 2>&1
 ok "резервная: 15 мин без связи - людей переносит" "grep -q '^evacuate 1$' $CALLS"
 c6 '' 80; NO_TW=1; touch "$STATE/rot_blind"; check >/dev/null 2>&1
 ok "резервная: сервер чужой - не удаляется никогда" "! grep -q '^retire' $CALLS"
+rd_orig=$(declare -f reserve_detach); reserve_detach() { echo "detach $1" >> "$CALLS"; }
+c6 '' 58; NO_TW=1; CELL=2; LIVE="1 2"; check >/dev/null 2>&1
+ok "чужой сервер, ячейка 2: 60-я минута не наступила - не убирается" "! grep -q '^detach' $CALLS"
+check >/dev/null 2>&1; LIVE=2
+ok "чужой сервер, ячейка 2: 60 мин без связи, основной ни у кого - ячейка убрана из системы, админу письмо, сервер не удалён" "grep -q '^detach 2$' $CALLS && grep -q 'NOTIFY ячейка 2 (сервер .*) не отвечает 60 мин.*ничего не удалено' $CALLS && ! grep -q '^retire' $CALLS"
+c6 'ann a@x 2\n' 70; NO_TW=1; CELL=2; put once_rescue 1; check >/dev/null 2>&1
+ok "чужой сервер: у кого-то она ещё основная (перенести было некуда) - не убирается" "! grep -q '^detach' $CALLS"
+c6 '' 70; NO_TW=1; CELL=2; LIVE=""; check >/dev/null 2>&1; LIVE=2
+ok "чужой сервер: живых ячеек нет (лёг канал homeserv) - не убирается" "! grep -q '^detach' $CALLS && grep -q 'похоже, дело в канале homeserv' $CALLS"
+CELL=1; eval "$rd_orig"
 NO_TW=""
 echo "-- слот ячейки 1 пуст (сервер удалён): сторожить нечего"
 c6 '' 3; echo "1000 77 1.2.3.4" > "$STATE/server_deleted"; : > "$CALLS"; check >/dev/null 2>&1
@@ -555,7 +565,9 @@ m = ns['base_msg']('zed@x.ru', 's'); m['X-Vampn-User'] = 'zed'; m.set_content('x
 ns['journal'](m, 'fail', 'SMTPServerDisconnected: boom')
 PYT
 T=$T ST=$STATE python3 -I "$T/pyj.py"
+cp "$VAMPN_USERS" "$T/users.keep"; echo "zed zed@x.ru" >> "$VAMPN_USERS"
 ok "bash читает запись Python: zed в списке неушедших" "[[ \$(mail_failed | cut -f1) == zed ]]"
+cp "$T/users.keep" "$VAMPN_USERS"
 
 echo "== 7в. get(): пустой файл состояния читается как значение по умолчанию"
 reset; : > "$STATE/x_empty"; printf '\n' > "$STATE/x_nl"; echo 5 > "$STATE/x_val"; echo "два слова" > "$STATE/x_txt"
@@ -792,10 +804,13 @@ ok "несуществующая ячейка 3 - отказ" '! hdr 3 >/dev/nul
 ok "плохой номер ячейки - отказ" '! hdr 0 >/dev/null 2>&1 && ! hdr x >/dev/null 2>&1'
 printf '# список\nanna a@x.ru\nboris b@x.ru 2\nclara c@x.ru 1\ndima d@x.ru 3\n\nbad line here extra\n' > "$T/users_cells.conf"
 VAMPN_USERS=$T/users_cells.conf; mkdir -p "$T/uc"
-uc() { local f; f=$(CELL=$1 STATE=$T/uc users_conf_file) && tr "\n" "|" < "$f"; }
-ok "users.conf: ячейка 1 получает строки без номера и с номером 1 (и неразобранные как раньше)" '[[ $(uc 1) == "anna a@x.ru|clara c@x.ru|bad line here extra|" ]]'
-ok "users.conf: ячейка 2 получает только свои, номер ячейки отрезан" '[[ $(uc 2) == "boris b@x.ru|" ]]'
-ok "users.conf: ячейка 3 получает только свою" '[[ $(uc 3) == "dima d@x.ru|" ]]'
+uc() { local f; f=$(CELL=$1 STATE=$T/uc users_conf_file ${2:-}) && tr "\n" "|" < "$f"; }
+ok "users.conf: ячейка 1 получает всех (номер ячейки отрезан, неразобранная строка как есть)" '[[ $(uc 1) == "anna a@x.ru|boris b@x.ru|clara c@x.ru|dima d@x.ru|bad line here extra|" ]]'
+ok "users.conf: ячейка 2 тоже получает всех - у каждого запасной ключ в каждой ячейке" '[[ $(uc 2) == "anna a@x.ru|boris b@x.ru|clara c@x.ru|dima d@x.ru|bad line here extra|" ]]'
+ok "users.conf own: ячейка 1 - строки без номера и с номером 1 (и неразобранные как раньше)" '[[ $(uc 1 own) == "anna a@x.ru|clara c@x.ru|bad line here extra|" ]]'
+ok "users.conf own: ячейка 2 - только те, у кого она основная" '[[ $(uc 2 own) == "boris b@x.ru|" ]]'
+ok "users.conf own: ячейка 3 - только своя" '[[ $(uc 3 own) == "dima d@x.ru|" ]]'
+ok "users.conf own и все - разные файлы (одна проверка не портит другую)" '[[ -f $T/uc/users.cell && -f $T/uc/users.own ]]'
 unset VAMPN_USERS
 
 echo "== 15. адреса клиентов: /24 как раньше, /22 для ячейки, лимит"
@@ -910,7 +925,8 @@ twa() { echo "$2 $3 $(tr -d '\n' <<<"${4:-}")" >> "$TWLOG"
     "GET /presets/servers") echo "$PRESETS" ;;   "GET /os/servers") echo "$OSES" ;;
     "GET /servers") echo "$TW_SERVERS" ;;           "GET /ssh-keys") echo '{"ssh_keys":[]}' ;;
     "POST /ssh-keys") echo '{"ssh_key":{"id":55}}' ;; "POST /servers") echo "$TW_CREATE" ;;
-    "POST /servers/777/ips") touch "$S/ip_given"; echo '{"server_ip":{"ip":"203.0.113.9","type":"ipv4"}}' ;;
+    "POST /servers/777/ips") [[ -n ${IP_ABUSE:-} ]] && { echo '{"message":"Abuse prepayment required"}'; return; }
+       touch "$S/ip_given"; echo '{"server_ip":{"ip":"203.0.113.9","type":"ipv4"}}' ;;
     "GET /servers/777") if [[ ${TW_NOIP:-} == 1 && ! -f $S/ip_given ]]; then echo "{\"server\":{\"id\":777,\"status\":\"$TW_ON\",\"networks\":[{\"ips\":[]}]}}"
        else echo "{\"server\":{\"id\":777,\"status\":\"$TW_ON\",\"networks\":[{\"ips\":[{\"ip\":\"2a03::1\",\"type\":\"ipv6\",\"is_main\":true},{\"ip\":\"203.0.113.9\",\"type\":\"ipv4\",\"is_main\":true}]}]}}"; fi ;;
     "DELETE /servers/777") echo '{"message":"ok"}' ;;
@@ -1046,6 +1062,14 @@ rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf; sed -i "/vampn-mailrelay-3/d" "$H
 TW_CREATE='{"message":"Not enough funds","error_code":"payment_required"}'; loop_try main
 ok "spawn_loop: сервер не создан (нет денег) - одна попытка, удалять и повторять нечего" '[[ $(grep -c "^POST /servers " "$TWLOG") == 1 ]] && ! grep -q "^DELETE /servers" "$TWLOG" && [[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]]'
 TW_CREATE='{"server":{"id":777}}'; unset SPAWN_TRIES
+rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf; TW_ON=no_paid; loop_try main; TW_ON=on
+ok "spawn_loop: Timeweb держит сервер в no_paid - сервер удаляется сразу (без 15 мин ожидания), новых попыток нет, причина админу" '[[ $(grep -c "^POST /servers " "$TWLOG") == 1 && $(grep -c "^DELETE /servers/777" "$TWLOG") == 1 && ! -f $CELLS_DIR/3.env ]] && grep -q "хостинг отказал" $CALLS && grep -q "no_paid" "$SPAWN_DIR/job.log"'
+rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf "$S/ip_given"; TW_NOIP=1
+IP_ABUSE=1 loop_try main; unset TW_NOIP
+ok "spawn_loop: Timeweb не даёт IPv4 («Abuse prepayment required») - отказ сразу, один сервер, удалён, повторов нет" '[[ $(grep -c "^POST /servers " "$TWLOG") == 1 && $(grep -c "^DELETE /servers/777" "$TWLOG") == 1 ]] && grep -q "Abuse prepayment required" $CALLS && ! grep -q "попытка 2 из" "$SPAWN_DIR/job.log"'
+unset SPAWN_TRIES; rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf; INSTALL_FAIL=1; loop_try main; unset INSTALL_FAIL
+ok "spawn_loop: по умолчанию 2 попытки (а не 5): сервер падает - второй и всё" '[[ $(grep -c "^POST /servers " "$TWLOG") == 2 ]] && grep -q "попытка 2 из 2" "$SPAWN_DIR/job.log"'
+rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf; sed -i "/vampn-mailrelay-3/d" "$HOME_AK"
 
 # -- удаление
 printf 'a a@x.ru 2\n' > "$S/users.conf"; cp "$S/keep/2.env" "$CELLS_DIR/2.env"
@@ -1069,7 +1093,8 @@ case ${1:-} in
     3) exit 1 ;;
     4) printf "запасной\t2.2.2.2\te\t-\t%s\t0\t0\n" $(( N0 - 60 )) ;;
   esac ;;
-  users) echo "users cell=${VAMPN_CELL:-1}" >> @CALLS@ ;;
+  users) echo "users cell=${VAMPN_CELL:-1}" >> @CALLS@; [[ ${VAMPN_CELL:-1} == 2 ]] && echo "+ c c@x.ru" ;;
+  resend) echo "resend $2 cell=${VAMPN_CELL:-1}" >> @CALLS@ ;;
 esac
 RSEOF
 sed -i "s|@N0@|$N0|; s|@CALLS@|$RS/calls|" "$RS/fakeself"; chmod +x "$RS/fakeself"
@@ -1082,7 +1107,8 @@ ok "rescue: в ячейке 2 лимит 3 (там уже f), переносит
 sed -i 's/^CELL_LIMIT=3/CELL_LIMIT=10/' "$CELLS_DIR/2.env"
 r_out=$(SELF=$RS/fakeself rescue_main 2 2>&1); r_rc=$?
 ok "rescue: b, c, d получают ячейку 2; a, e, f и комментарий остались как были" '[[ $r_rc == 0 ]] && grep -qx "b b@x.ru 2" $S/users.conf && grep -qx "c c@x.ru 2" $S/users.conf && grep -qx "d d@x.ru 2" $S/users.conf && grep -qx "a a@x.ru" $S/users.conf && grep -qx "e e@x.ru 4" $S/users.conf && grep -qx "f f@x.ru 2" $S/users.conf && grep -qx "# список" $S/users.conf'
-ok "rescue: список применён на старых ячейках (1 и 3) и на новой (2), копия users.conf сохранена" 'for c in 1 2 3; do grep -qx "users cell=$c" $RS/calls || exit 1; done; ! grep -qx "users cell=4" $RS/calls; ls $S/users.conf.bak.* >/dev/null 2>&1'
+ok "rescue: список применён только на новой ячейке (2) - из прежних людей не убирают, копия users.conf сохранена" 'grep -qx "users cell=2" $RS/calls && ! grep -qE "users cell=[134]" $RS/calls && ls $S/users.conf.bak.* >/dev/null 2>&1'
+ok "rescue: ключ ячейки 2 уходит как основной тем, у кого он был запасным (b, d); заведённому сейчас (c) ключ ушёл сам" 'grep -qx "resend b cell=2" $RS/calls && grep -qx "resend d cell=2" $RS/calls && ! grep -q "resend c" $RS/calls && [[ $r_out == *"как основной: b d"* ]]'
 ok "rescue: второй запуск - переносить некого" 'o=$(SELF=$RS/fakeself rescue_main 2 2>&1); [[ $o == *"отвалившихся: 0"* ]]'
 ok "rescue: плохие параметры и несуществующая ячейка отклоняются" '! (SELF=$RS/fakeself rescue_main) >/dev/null 2>&1 && ! (SELF=$RS/fakeself rescue_main 9) >/dev/null 2>&1 && ! (SELF=$RS/fakeself rescue_main 2 --hours 0) >/dev/null 2>&1 && ! (SELF=$RS/fakeself rescue_main 2 --bogus) >/dev/null 2>&1'
 cp "$S/users.conf" "$RS/users.after"; printf 'g g@x.ru\n' > "$S/users.conf"
@@ -1139,11 +1165,11 @@ case $1 in
   reissue|resend|link|keyconf)
     n=$2
     case "$cell:$n" in
-      2:f|2:client1|1:a) echo "готово $1 $n" ;;
+      2:f|2:client1|1:a|3:f) echo "готово $1 $n" ;;
       3:d) echo "FAIL d relay failed: Permission denied" >&2; exit 1 ;;
       *) echo "vampn: нет пользователя $n" >&2; exit 1 ;;
     esac ;;
-  users) [[ ${MCFAIL:-} == "$cell" ]] && { echo "ячейка молчит" >&2; exit 1; }; echo "готово $1" ;;
+  users) [[ ${MCFAIL:-} == "$cell" ]] && { echo "ячейка молчит" >&2; exit 1; }; echo "готово $1"; for u in ${MCNEW:-}; do echo "+ $u $u@x.ru"; done ;;
   mirror|resendall) echo "готово $1" ;;
 esac
 MCEOF
@@ -1152,6 +1178,10 @@ l_out=$(SELF=$MC/fakeself list_all 2>&1)
 ok "list: пользователи всех ответивших ячеек с номером ячейки, служебный homeserv не показан" '[[ $l_out == *"ЯЧЕЙКА"* && $l_out =~ a[[:space:]]+1[[:space:]]+10.77.0.2 && $l_out =~ f[[:space:]]+2[[:space:]]+10.77.4.2 && $l_out =~ client1[[:space:]]+2[[:space:]]+10.77.4.5 && $l_out != *homeserv* && $l_out == *"2026-11-27 10:00:00"* ]]'
 ok "list: пользователь из users.conf, которого нет на сервере, помечен; не ответившая и неактивная ячейки показаны по users.conf" '[[ $l_out =~ z[[:space:]]+2[[:space:]]+-[[:space:]]+z@x.ru[[:space:]]+ещё\ не\ создан && $l_out =~ d[[:space:]]+3[[:space:]]+-[[:space:]]+d@x.ru[[:space:]]+ячейка\ не\ отвечает && $l_out =~ g[[:space:]]+4[[:space:]]+-[[:space:]]+g@x.ru[[:space:]]+ячейка\ не\ активна && $l_out == *"Всего пользователей: 6"* && $l_out == *"ячейки 3"* ]]'
 ok "list: неактивную ячейку 4 не опрашивали" '! grep -q "cell=4" $MC/calls'
+sed -i 's|^    1) echo "ИМЯ IP ПОЧТА ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ"; echo "a 10.77.0.2 a@x.ru 2026-11-27 10:00:00"; echo "homeserv 10.77.0.3 - никогда" ;;|    1) echo "ИМЯ IP ПОЧТА ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ"; echo "a 10.77.0.2 a@x.ru 2026-11-27 10:00:00"; echo "homeserv 10.77.0.3 - никогда"; [[ -n ${MCDUP:-} ]] \&\& echo "f 10.77.0.7 f@x.ru 2026-11-28 08:00:00" ;;|' "$MC/fakeself"
+sed -i 's|^    2) echo "ИМЯ IP ПОЧТА ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ"; echo "f 10.77.4.2 f@x.ru никогда"; echo "client1 10.77.4.5 - 2026-11-27 11:11:11" ;;|    2) echo "ИМЯ IP ПОЧТА ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ"; echo "f 10.77.4.2 f@x.ru никогда"; echo "client1 10.77.4.5 - 2026-11-27 11:11:11"; [[ -n ${MCDUP:-} ]] \&\& echo "a 10.77.4.8 a@x.ru 2026-11-27 09:00:00" ;;|' "$MC/fakeself"
+l_out=$(MCDUP=1 SELF=$MC/fakeself list_all 2>&1)
+ok "list: человек с ключами в двух ячейках - одной строкой; ячейка основная, время и IP - самые свежие по всем ячейкам" '[[ $(grep -cE "^a " <<<"$l_out") == 1 && $(grep -cE "^f " <<<"$l_out") == 1 ]] && [[ $l_out =~ a[[:space:]]+1[[:space:]]+10.77.0.2[[:space:]]+a@x.ru[[:space:]]+2026-11-27\ 10:00:00 && $l_out =~ f[[:space:]]+2[[:space:]]+10.77.0.7[[:space:]]+f@x.ru[[:space:]]+2026-11-28\ 08:00:00 && $l_out == *"Всего пользователей: 6"* ]]'
 : > "$MC/calls"
 r_out=$(SELF=$MC/fakeself user_route reissue f 2>$MC/err); r_rc=$?
 ok "reissue: пользователь ячейки 2 найден по users.conf, сразу в нужной ячейке, ячейка названа в stderr" '[[ $r_rc == 0 && $r_out == "готово reissue f" && $(cat $MC/err) == *"[ячейка 2]"* && $(grep -c "reissue" $MC/calls) == 1 ]]'
@@ -1174,15 +1204,23 @@ ok "resendall: ячейки без пользователей пропускаю
 # -- mailstatus: пользователи всех ячеек, журнал каждой
 VAMPN_CELLS_STATE=$T/cs; mkdir -p "$T/cs/2"; : > "$STATE/mail-status.tsv"
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' 1000 a a@x.ru key ok "" >> "$STATE/mail-status.tsv"
-printf '%s\t%s\t%s\t%s\t%s\t%s\n' 1000 f f@x.ru key fail "SMTP: отказ" >> "$T/cs/2/mail-status.tsv"
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' 1000 f f@x.ru key fail "SMTP: отказ" >> "$STATE/mail-status.tsv"
 m_out=$(mailstatus 2>&1); m_rc=$?
-ok "mailstatus: пользователь ячейки 2 читается из журнала ячейки 2 и показан с номером ячейки" '[[ $m_rc == 1 && $m_out =~ f[[:space:]]+2[[:space:]]+f@x.ru && $m_out == *"НЕ УШЛО: SMTP: отказ"* && $m_out =~ a[[:space:]]+1[[:space:]]+a@x.ru ]]'
+ok "mailstatus: журнал один на все ячейки; пользователь ячейки 2 показан с номером ячейки" '[[ $m_rc == 1 && $m_out =~ f[[:space:]]+2[[:space:]]+f@x.ru && $m_out == *"НЕ УШЛО: SMTP: отказ"* && $m_out =~ a[[:space:]]+1[[:space:]]+a@x.ru ]]'
 unset VAMPN_CELLS_STATE
 # -- move: принудительный перенос пользователей в другую ячейку
 printf '# все\na a@x.ru\nf f@x.ru 2\nz z@x.ru 2\nd d@x.ru 3\ng g@x.ru 4\n' > "$S/users.conf"; rm -f "$S"/users.conf.bak.*; : > "$MC/calls"
 m_out=$(SELF=$MC/fakeself move_main f 3 2>&1); m_rc=$?
 ok "move: f переехал из ячейки 2 в 3, остальные строки и комментарий на месте, копия списка сохранена" '[[ $m_rc == 0 ]] && grep -qx "f f@x.ru 3" $S/users.conf && grep -qx "z z@x.ru 2" $S/users.conf && grep -qx "a a@x.ru" $S/users.conf && grep -qx "# все" $S/users.conf && ls $S/users.conf.bak.* >/dev/null 2>&1 && [[ $m_out == *"f: ячейка 2 -> 3"* ]]'
-ok "move: сначала применена новая ячейка (3), потом старая (2); остальные не тронуты" '[[ $(grep -n "cell=3 users" $MC/calls | head -1 | cut -d: -f1) -lt $(grep -n "cell=2 users" $MC/calls | head -1 | cut -d: -f1) ]] && ! grep -q "cell=1 users" $MC/calls'
+ok "move: применена только новая ячейка (3) - из прежней (2) человек не убирается, там его ключ становится запасным" 'grep -q "cell=3 users" $MC/calls && ! grep -q "cell=2 users" $MC/calls && ! grep -q "cell=1 users" $MC/calls'
+ok "move: ключ ячейки 3 у f уже был (запасной) - он же уходит на почту как основной, нового ключа нет" 'grep -q "cell=3 resend f" $MC/calls && ! grep -q reissue $MC/calls && [[ $m_out == *"отправлен на почту как основной: f"* ]]'
+printf '# все\na a@x.ru\nf f@x.ru 2\nz z@x.ru 2\nd d@x.ru 3\ng g@x.ru 4\n' > "$S/users.conf"; : > "$MC/calls"
+m_out=$(SELF=$MC/fakeself MCNEW="z" move_main f z 3 2>&1)
+ok "move: кого ячейка завела только сейчас (+ z), тому ключ ушёл сам - повторно не шлём; f шлём; письмо не ушло - сказано" '! grep -q "resend z" $MC/calls && grep -q "cell=3 resend f" $MC/calls && grep -qx "z z@x.ru 3" $S/users.conf'
+printf '# все\na a@x.ru\nf f@x.ru 2\nz z@x.ru 2\nd d@x.ru 3\ng g@x.ru 4\n' > "$S/users.conf"; : > "$MC/calls"
+m_out=$(SELF=$MC/fakeself move_main a 3 2>&1)
+ok "move: письмо с ключом не ушло - перенос всё равно сделан, сказано, как повторить" '[[ $m_out == *"письмо не ушло: a"* && $m_out == *"VAMPN_CELL=3 vampn resend"* ]] && grep -qx "a a@x.ru 3" $S/users.conf'
+printf '# все\na a@x.ru\nf f@x.ru 3\nz z@x.ru 2\nd d@x.ru 3\ng g@x.ru 4\n' > "$S/users.conf"
 cp "$S/users.conf" "$MC/users.before"; : > "$MC/calls"
 m_out=$(SELF=$MC/fakeself move_main f 3 2>&1)
 ok "move: уже в этой ячейке - переносить некого, ничего не применяется" '[[ $m_out == *"уже в ячейке 3"* && $m_out == *"переносить некого"* ]] && ! grep -q users $MC/calls && cmp -s $S/users.conf $MC/users.before'
@@ -1197,13 +1235,13 @@ m_out=$(SELF=$MC/fakeself move_main a z 3 2>&1); m_rc=$?
 ok "move: в ячейке 3 лимит 2, там уже f и d - перенос отказан, список не меняется" '[[ $m_rc != 0 && $m_out == *"не хватит места"* ]] && cmp -s $S/users.conf $MC/users.before'
 sed -i 's/^CELL_LIMIT=.*/CELL_LIMIT=1000/' "$CELLS_DIR/3.env"; : > "$MC/calls"
 m_out=$(SELF=$MC/fakeself move_main a z a 2 2>&1); m_rc=$?
-ok "move: несколько имён (повтор игнорируется): a (из 1) и z (уже в 2) - переехал только a, применены ячейки 2 и 1" '[[ $m_rc == 0 ]] && grep -qx "a a@x.ru 2" $S/users.conf && grep -qx "z z@x.ru 2" $S/users.conf && grep -q "cell=2 users" $MC/calls && grep -q "cell=1 users" $MC/calls && [[ $m_out == *"перенесено: 1"* ]]'
+ok "move: несколько имён (повтор игнорируется): a (из 1) и z (уже в 2) - переехал только a, применена только ячейка 2" '[[ $m_rc == 0 ]] && grep -qx "a a@x.ru 2" $S/users.conf && grep -qx "z z@x.ru 2" $S/users.conf && grep -q "cell=2 users" $MC/calls && ! grep -q "cell=1 users" $MC/calls && [[ $m_out == *"перенесено: 1"* ]]'
 cp "$S/users.conf" "$MC/users.before"; : > "$MC/calls"
 m_out2=$(MCFAIL=2 SELF=$MC/fakeself move_main d 2 2>&1); m_rc2=$?
 ok_keep=$(cmp -s $S/users.conf $MC/users.before && echo yes)
 m_out=$(MCFAIL=3 SELF=$MC/fakeself move_main d 2 2>&1); m_rc=$?
 ok "move: новая ячейка не ответила - users.conf возвращён, ничего не изменено" '[[ $m_rc2 != 0 && $m_out2 == *"не приняла список"* && $ok_keep == yes ]]'
-ok "move: старая ячейка не ответила - перенос состоялся, об этом честно сказано (уберётся сама)" '[[ $m_rc == 0 && $m_out == *"убрать сейчас не вышло"* ]] && grep -qx "d d@x.ru 2" $S/users.conf'
+ok "move: старая ячейка не отвечает - перенос не зависит от неё (там ничего не убирается)" '[[ $m_rc == 0 ]] && ! grep -q "cell=3 users" $MC/calls && grep -qx "d d@x.ru 2" $S/users.conf'
 
 # -- resend/reissue с homeserv: успех команды на сервере - код 0 (раньше resend возвращал 1 после «sent»)
 ( eval "$(sed -n '/^home_remote()/,/^}/p' "$FILE")"
@@ -1555,16 +1593,34 @@ emreset; mkcell 2 активна; mkcell 4 активна reserve; mkcell 5 ак
 printf 'ann a@x 2\nbob b@x 2\ncid c@x\ndan d@x 5\n' > "$VAMPN_USERS"
 echo 9 > "$E/cst/2/fails"; echo 20 > "$E/hs.6"; echo 30 > "$E/hs.5"
 o=$(reserve_after 6)
-ok "reserve_after: лежащая ячейка 2 (9 мин) переселена в новую резервную 6, живая ячейка 1 не тронута" "grep -q 'self move ann bob 6' $E/self.log && ! grep -q 'move cid' $E/self.log && [[ \$o == *'ячейка 2 -> 6: перенесено 2 (ann bob)'* ]]"
-ok "reserve_after: прежняя пустая резервная 4 отключена (файлы убраны, туннель и сторож остановлены)" "[[ ! -e $CELLS_DIR/4.env ]] && grep -q 'systemctl disable --now vampn-cell@4.timer awg-quick@vampn4' $CALLS"
+ok "reserve_after: лежащая ячейка 2 (9 мин) переселена в новую резервную 6, живая ячейка 1 не тронута" "grep -q 'self move ann bob 6' $E/self.log && ! grep -q 'move cid' $E/self.log && [[ \$o == *'ячейка 2 -> 6: основная ячейка у 2 (ann bob) теперь 6'* ]]"
+ok "reserve_after: прежняя пустая резервная 4 НЕ отключается - остаётся обычной ячейкой (запасной ключ людей), метка снята" "[[ -e $CELLS_DIR/4.env ]] && ! grep -q CELL_RESERVE $CELLS_DIR/4.env && ! grep -q 'disable --now vampn-cell@4' $CALLS"
 ok "reserve_after: прежняя непустая резервная 5 остаётся обычной ячейкой (метка снята)" "[[ -e $CELLS_DIR/5.env ]] && ! grep -q CELL_RESERVE $CELLS_DIR/5.env"
 ok "reserve_cell: резервная теперь 6" "[[ \$(reserve_cell) == 6 ]]"
+
+echo "-- запас: живых ячеек меньше двух - тревога (не чаще раза в 6 часов), две - «запас восстановлен»"
+eval "$(sed -n '/^POOL_MIN=/p;/^pool_watch() {/,/^}/p' "$FILE")"
+notify() { echo "NOTIFY $1 [${2:-}]" >> "$CALLS"; }
+emreset; mkcell 2 активна; mkcell 3 активна; echo 10 > "$E/hs.2"; echo 999999 > "$E/hs.3"; echo 999999 > "$E/hs.1"
+pool_watch
+ok "pool: живая одна (2) - тревога в Telegram и на почту с подсказкой emergency add" "grep -q 'NOTIFY живая ячейка одна (2, .*emergency add АДРЕС \[mail\]' $CALLS"
+: > "$CALLS"; pool_watch
+ok "pool: через минуту - без повтора" "! grep -q 'tg notify' $CALLS"
+: > "$CALLS"; FAKE_NOW=$(( FAKE_NOW + 6*3600 )); pool_watch
+ok "pool: через 6 часов - напоминание" "grep -q 'живая ячейка одна' $CALLS"
+: > "$CALLS"; echo 10 > "$E/hs.3"; pool_watch
+ok "pool: снова две живые - одно сообщение «запас есть», метка снята" "grep -q 'живых ячеек снова 2 (2 3)' $CALLS && [[ ! -e $STATE/pool_low ]]"
+: > "$CALLS"; pool_watch
+ok "pool: всё в порядке - тишина" "[[ ! -s $CALLS ]]"
+echo 999999 > "$E/hs.2"; echo 999999 > "$E/hs.3"; : > "$CALLS"; pool_watch
+ok "pool: живых нет - тревога «VPN не работает ни у кого»" "grep -q 'живых ячеек нет' $CALLS"
+notify() { echo "NOTIFY $1" >> "$CALLS"; }
 
 echo "-- перенос: куда (самая свободная живая), боты вслед за людьми, переносить некуда"
 emreset; mkcell 2 активна; mkcell 3 активна; echo 10 > "$E/hs.2"; echo 10 > "$E/hs.3"
 printf 'a1 a@x\na2 b@x\nb1 c@x 2\nb2 d@x 2\nb3 e@x 2\nc1 f@x 3\n' > "$VAMPN_USERS"; echo 2 > "$E/bots"
 o=$(evacuate_cell 2)
-ok "evacuate: в самую свободную живую ячейку (3: 1 чел. против 2 у ячейки 1)" "grep -q 'self move b1 b2 b3 3' $E/self.log && [[ \$o == *'ячейка 2 -> 3: перенесено 3'* ]]"
+ok "evacuate: в самую свободную живую ячейку (3: 1 чел. против 2 у ячейки 1)" "grep -q 'self move b1 b2 b3 3' $E/self.log && [[ \$o == *'ячейка 2 -> 3: основная ячейка у 3'* && \$o == *'уже был запасным'* ]]"
 ok "evacuate: боты шли через лежащую ячейку - переведены туда же" "grep -q 'self bots 3' $E/self.log && [[ \$o == *'боты (Telegram) тоже переведены на ячейку 3'* ]]"
 emreset; mkcell 2 активна; printf 'b1 c@x 2\n' > "$VAMPN_USERS"; echo 999999 > "$E/hs.1"
 o=$(evacuate_cell 2); rc=$?
