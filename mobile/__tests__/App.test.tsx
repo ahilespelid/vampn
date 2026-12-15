@@ -938,7 +938,7 @@ test('кабинеты хостинга: токен уходит только в
   expect(textOf(renderer.toJSON())).toContain('токен принят');
   expect(textOf(renderer.toJSON())).toContain('Логин и пароль Timeweb приложению не нужны');
   expect(textOf(renderer.toJSON())).toContain('Кабинеты хостинга');
-  expect(textOf(renderer.toJSON())).toContain('Хостинг: Timeweb'); // выбор хостинга появится, когда их станет больше одного
+  expect(textOf(renderer.toJSON())).toContain('OneDash'); // хостингов два: выбор Timeweb / OneDash
   expect(hasTestId(renderer, 'open-tokens')).toBe(true);
   expect(byTestId(renderer, 'acct-token', 'onChangeText').props.secureTextEntry).toBe(true);
 

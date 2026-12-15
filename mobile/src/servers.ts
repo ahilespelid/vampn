@@ -18,7 +18,12 @@ export function validTimewebToken(token: string): boolean {
   return /^[A-Za-z0-9._-]{20,4096}$/.test(token.trim());
 }
 
-/** Хостинг, у которого можно завести кабинет. vampn пока умеет только Timeweb; когда появится другой, он добавляется сюда. */
+/** Ключ API OneDash: строка без пробелов (буквы, цифры и . _ - : = + /). */
+export function validOneDashToken(token: string): boolean {
+  return /^[A-Za-z0-9._:=+/-]{16,4096}$/.test(token.trim());
+}
+
+/** Хостинг, у которого можно завести кабинет; какой это хостинг, vampn понимает по самому ключу. */
 export type Provider = {
   id: string;
   title: string;
@@ -38,9 +43,17 @@ export const PROVIDERS: Provider[] = [
       'В Timeweb откройте «API и Terraform», создайте токен (права на серверы и ключи ssh; чтобы приложение могло и удалять серверы, отметьте право на удаление), скопируйте его и вставьте ниже. Логин и пароль Timeweb приложению не нужны: их оно не спрашивает и нигде не хранит.',
     validToken: validTimewebToken,
   },
+  {
+    id: 'onedash',
+    title: 'OneDash',
+    tokensUrl: 'https://rdp-onedash.ru/account#api',
+    tokenHelp:
+      'В кабинете OneDash откройте «API ключи», создайте ключ и впишите в его белый список IP homeserv 195.170.195.92: без этого аренда, продление и удаление серверов не работают. Скопируйте ключ и вставьте ниже. С этим кабинетом vampn сам продлевает свои серверы за 2 дня до конца, перезагружает и удаляет мёртвые, а когда живых серверов меньше двух - арендует новый (деньги - только с баланса OneDash).',
+    validToken: validOneDashToken,
+  },
 ];
 
-/** Хостинг кабинета: сервер пока не присылает его, тогда это Timeweb. */
+/** Хостинг кабинета (сервер присылает его название); старый сервер не присылает - тогда это Timeweb. */
 export function providerName(account: {provider?: string}): string {
   return account.provider || PROVIDERS[0].title;
 }

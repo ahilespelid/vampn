@@ -7,7 +7,7 @@ final class Cells
 {
     public const ACCT_NAME = '/^[a-z0-9][a-z0-9_-]{0,23}$/';
     public const NAME = '/^[A-Za-z0-9._-]{1,32}$/';
-    public const TOKEN_RE = '/^[A-Za-z0-9._-]{20,4096}$/';
+    public const TOKEN_RE = '/^[A-Za-z0-9._:=+\/-]{16,4096}$/';   // ключ API Timeweb или OneDash
     public const RESERVED = ['main', 'spare'];
 
     private static function lines(string $out): array
@@ -44,7 +44,8 @@ final class Cells
             $balance = is_numeric($f[2]) ? (float) $f[2] : null;
             $msg = count($f) > 5 ? $f[5] : '';
             $rows[] = ['name' => $f[0], 'status' => $f[1], 'balance' => $balance, 'currency' => $f[3] !== '' ? $f[3] : null,
-                'default' => $f[4] === '1', 'message' => $msg !== '' ? $msg : null];
+                'default' => $f[4] === '1', 'message' => $msg !== '' ? $msg : null,
+                'provider' => ($f[6] ?? '') === 'onedash' ? 'OneDash' : 'Timeweb'];
         }
         return $rows;
     }

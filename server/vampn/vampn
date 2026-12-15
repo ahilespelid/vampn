@@ -31,8 +31,11 @@
 #   vampn mirror           скопировать данные пользователей со всех VPN-серверов сейчас
 #   vampn deploy           отправить этот скрипт на VPN-сервер ячейки заново (сам отправляется, когда скрипт изменился)
 #   vampn cells            ячейки: номер, имя, IP, пользователей/лимит, рукопожатие, состояние (таблица через табуляцию)
-#   vampn account add ИМЯ  добавить кабинет Timeweb (токен на stdin); account list|default|del
-#   vampn spawn [КАБИНЕТ]  арендовать сервер vampn_N (Timeweb, Амстердам, самый дешёвый, Debian) и развернуть ячейку; ход: vampn spawnstatus
+#   vampn account add ИМЯ  добавить кабинет хостинга: ключ API Timeweb или OneDash (на stdin, в терминале спросит; какой хостинг - понятно
+#                         по ключу); account list|default|del. Кабинет OneDash: сторож сам продлевает его серверы за 2 дня до конца, перезагружает
+#                         и удаляет мёртвые, а когда живых ячеек меньше двух 15 мин - арендует новый (не чаще раза в 6 ч, не больше 4 серверов)
+#   vampn spawn [КАБИНЕТ]  арендовать сервер vampn_N и развернуть ячейку; ход: vampn spawnstatus. Timeweb - Амстердам, самый дешёвый, Debian;
+#                         OneDash - на 30 дней самый дешёвый, в локации, где наших ячеек меньше (чередование), Debian 13/12
 #   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 2 попыток; отказ хостинга
 #    - не оплачено, антиабуз, лимит - останавливает аренду сразу, с причиной админу)
 #   vampn spawnresume N   продолжить развёртывание на уже созданном сервере ячейки N (если spawn упал, а сервер остался)
@@ -1436,6 +1439,10 @@ reserve_after() { # N - из spawn_run: резервная ячейка N гот
     sed -i '/^CELL_RESERVE=1$/d' "$CELLS_DIR/$c.env"
     sp_log "прежняя резервная ячейка $c остаётся обычной ячейкой без Timeweb (основная у $(cell_users "$c") польз.)"
   done
+  rescue_down "$n"
+}
+rescue_down() { # N - людей всех лежащих ячеек перенести в готовую ячейку N (её ключ у них уже есть); печатает итог
+  local n=$1 c out moved=""
   for c in $(cell_ids); do
     [[ $c == "$n" ]] && continue
     cell_down "$c" || continue
@@ -1782,21 +1789,24 @@ auto_rescue() { # FAILS - из check(): ячейка лежит RESCUE_AT мин
 # вернулось две - одно сообщение «запас восстановлен».
 POOL_MIN=2 POOL_ALERT_EVERY=$((6*3600))
 pool_watch() {
-  local c n; local -a live=()
-  for c in $(cell_ids); do cell_live "$c" && live+=("$c"); done
-  n=${#live[@]}
+  local c n; local -a alive=()
+  for c in $(cell_ids); do cell_live "$c" && alive+=("$c"); done
+  n=${#alive[@]}
   if (( n >= POOL_MIN )); then
     if [[ -f $STATE/pool_low ]]; then
-      rm -f "$STATE/pool_low" "$STATE/thr_pool_low"
-      notify "живых ячеек снова $n (${live[*]}): у людей есть запасной сервер"
+      rm -f "$STATE/pool_low" "$STATE/thr_pool_low" "$STATE/pool_low_since"
+      notify "живых ячеек снова $n (${alive[*]}): у людей есть запасной сервер"
     fi
+    od_watch
     return 0
   fi
   touch "$STATE/pool_low"
+  (( $(get pool_low_since) > 0 )) || put pool_low_since "$(now)"
+  od_watch
   if (( n == 0 )); then
     throttle pool_low "$POOL_ALERT_EVERY" "живых ячеек нет: VPN не работает ни у кого. Подключите сервер: vampn emergency add АДРЕС (или в приложении «Аварийный сервер»)" mail
   else
-    throttle pool_low "$POOL_ALERT_EVERY" "живая ячейка одна (${live[0]}, $(cell_ip "${live[0]}")): запасного сервера у людей нет, при её падении VPN ляжет у всех. Подключите второй сервер другого хостинга: vampn emergency add АДРЕС" mail
+    throttle pool_low "$POOL_ALERT_EVERY" "живая ячейка одна (${alive[0]}, $(cell_ip "${alive[0]}")): запасного сервера у людей нет, при её падении VPN ляжет у всех. Подключите второй сервер другого хостинга: vampn emergency add АДРЕС" mail
   fi
   return 0
 }
@@ -1949,9 +1959,9 @@ check() {
   log "туннель мёртв (рукопожатие $(hs_age) с назад), минут без связи: $fails"
   (( fails < REBOOT_AT )) && return 0
   if (( ! tw )); then   # резервная ячейка: сервер не наш, перезагрузить и сменить IP нечем
-    once em_offer "ячейка $CELL (резервная, без Timeweb): сервер $(tun_endpoint) недоступен $fails мин. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, через $RETIRE_AT мин ячейка уберётся из системы"
+    once em_offer "ячейка $CELL ($([[ ${CELL_PROVIDER:-} == onedash ]] && echo "OneDash: перезагружаю через API" || echo "без Timeweb")): сервер $(tun_endpoint) недоступен $fails мин. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, через $RETIRE_AT мин $([[ ${CELL_PROVIDER:-} == onedash ]] && echo "сервер удалю, а" || echo "") ячейка уберётся из системы"
     auto_rescue "$fails"
-    foreign_detach "$fails"
+    if [[ ${CELL_PROVIDER:-} == onedash ]]; then od_cell_check "$fails"; else foreign_detach "$fails"; fi
     return 0
   fi
   once em_offer "ячейка $CELL: сервер (Timeweb) недоступен $fails мин. Перезагружаю, потом меняю IP; через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, а сервер, который не оживить, через $RETIRE_AT мин удалю (с отчётом на почту)"
@@ -2153,10 +2163,22 @@ account_main() {
   case $sub in
     add)
       valid_acct "$name"; [[ $name =~ ^(main|spare)$ ]] && die "имена main и spare заняты прежними кабинетами"
-      IFS= read -r tok || true; tok=${tok//[[:space:]]/}
-      [[ ${#tok} -ge 20 && $tok =~ ^[A-Za-z0-9._-]+$ ]] || die "на stdin нужен токен API Timeweb (одной строкой)"
+      if [[ -t 0 ]]; then IFS= read -rsp "Ключ (токен) API хостинга для кабинета $name (ввод не виден): " tok; echo >&2; else IFS= read -r tok || true; fi
+      tok=${tok//[[:space:]]/}
+      [[ ${#tok} -ge 16 && $tok =~ ^[A-Za-z0-9._:=+/-]+$ ]] || die "нужен ключ API хостинга (Timeweb или OneDash) одной строкой"
+      # какой это хостинг, понятно по самому ключу: OneDash отвечает на /auth/check, иначе - Timeweb
+      resp=$(oda "$tok" GET /auth/check 2>/dev/null)
+      if jq -e '.type == true and .data.authorized == true' >/dev/null 2>&1 <<<"$resp"; then
+        local bal ip; bal=$(od_balance "$tok") || bal="? RUB"; ip=$(jq -r '.data.client_ip // empty' <<<"$resp")
+        install -d -m 700 "$ACCT_DIR"; f=$ACCT_DIR/$name.env
+        ( umask 077; printf '# кабинет OneDash %s (добавлен %s). ONEDASH_AUTO=1 - сторож сам арендует сервер, когда живых ячеек меньше двух;\n# ONEDASH_LOCATIONS="код код" - только эти локации (пусто - все, кроме российских)\nPROVIDER=onedash\nONEDASH_TOKEN=%s\nONEDASH_AUTO=1\nONEDASH_LOCATIONS=\n' \
+            "$name" "$(date -Iseconds)" "$tok" > "$f" )
+        echo "кабинет $name (OneDash) добавлен: баланс $bal; запросы идут с IP ${ip:-?} - он должен быть в белом списке ключа"
+        echo "сторож теперь сам продлевает серверы OneDash за 2 дня до конца, перезагружает и удаляет мёртвые, а при нехватке живых ячеек арендует новый"
+        return 0
+      fi
       resp=$(twa "$tok" GET /account/finances) || die "Timeweb не ответил"
-      jq -e '.finances' >/dev/null 2>&1 <<<"$resp" || die "Timeweb не принял токен: $(jq -r '.message // .error_code // "нет ответа"' <<<"$resp" 2>/dev/null)"
+      jq -e '.finances' >/dev/null 2>&1 <<<"$resp" || die "ключ не принял ни OneDash, ни Timeweb: $(jq -r '.message // .error_code // "нет ответа"' <<<"$resp" 2>/dev/null)"
       install -d -m 700 "$ACCT_DIR"; f=$ACCT_DIR/$name.env
       ( umask 077; printf '# кабинет Timeweb %s (добавлен %s)\nTIMEWEB_TOKEN=%s\n' "$name" "$(date -Iseconds)" "$tok" > "$f" )
       [[ -f $ACCT_DIR/default ]] || echo "$name" > "$ACCT_DIR/default"
@@ -2165,6 +2187,12 @@ account_main() {
       local n t r def tsv=0; def=$(acct_default); [[ ${name:-} == --tsv ]] && tsv=1
       if (( tsv )); then   # для API: имя, состояние (ok|denied|none), баланс, валюта, по умолчанию (1/0), сообщение - через табуляцию, без токенов
         for n in $(acct_names); do
+          if [[ $(acct_provider "$n") == onedash ]]; then
+            t=$(od_token "$n"); r=$(od_balance "$t" 2>/dev/null) || r=""
+            if [[ -n $r ]]; then printf '%s\tok\t%s\t%s\t%s\t\tonedash\n' "$n" "${r%% *}" "${r#* }" "$([[ $n == "$def" ]] && echo 1 || echo 0)"
+            else printf '%s\tdenied\t\t\t%s\tOneDash не ответил\tonedash\n' "$n" "$([[ $n == "$def" ]] && echo 1 || echo 0)"; fi
+            continue
+          fi
           t=$(acct_token "$n") || t=""
           if [[ -z $t ]]; then printf '%s\tnone\t\t\t0\t\n' "$n"; continue; fi
           r=$(twa "$t" GET /account/finances 2>/dev/null)
@@ -2175,6 +2203,11 @@ account_main() {
       fi
       printf '%-12s %-9s %s\n' КАБИНЕТ ТОКЕН СЕРВЕРОВ/БАЛАНС
       for n in $(acct_names); do
+        if [[ $(acct_provider "$n") == onedash ]]; then
+          t=$(od_token "$n"); r=$(od_balance "$t" 2>/dev/null) || r=""
+          printf '%-12s %-9s %s\n' "$n" "$([[ -n $r ]] && echo принят || echo ОТКАЗ)" "OneDash: ${r:-не ответил}, серверов vampn $(od_cells "$n" | wc -l), автоаренда $([[ $(od_conf "$n" ONEDASH_AUTO) == 1 ]] && echo да || echo нет)$([[ $n == "$def" ]] && echo '  (по умолчанию)')"
+          continue
+        fi
         t=$(acct_token "$n") || t=""
         if [[ -z $t ]]; then printf '%-12s %-9s\n' "$n" нет; continue; fi
         r=$(twa "$t" GET /account/finances 2>/dev/null)
@@ -2187,8 +2220,227 @@ account_main() {
       grep -qx "CELL_ACCOUNT=$name" "$CELLS_DIR"/*.env 2>/dev/null && die "кабинетом $name пользуется ячейка: сначала vampn celldel"
       rm -f "$f"; [[ $(cat "$ACCT_DIR/default" 2>/dev/null) == "$name" ]] && rm -f "$ACCT_DIR/default"
       echo "кабинет $name убран" ;;
-    *) die "vampn account add ИМЯ (токен на stdin) | list | default ИМЯ | del ИМЯ" ;;
+    *) die "vampn account add ИМЯ (ключ API Timeweb или OneDash: на stdin или спросит) | list | default ИМЯ | del ИМЯ" ;;
   esac
+}
+
+# ---------- OneDash (rdp-onedash.ru): аренда, продление, перезагрузка и удаление серверов ячеек через API ----------
+# Кабинет OneDash - тот же vampn account add ИМЯ: какой хостинг, понятно по самому ключу (OneDash отвечает на /auth/check).
+# Аренда, пароль сервера, продление и удаление у OneDash работают только с IP из белого списка ключа: туда вписывается адрес homeserv.
+# Сервер арендуется на OD_DAYS дней самым дешёвым тарифом (Debian 13/12, иначе Ubuntu 24/22) в локации, где сейчас меньше всего
+# наших ячеек (так серверы чередуются: Нью-Йорк, Европа...). Российские локации не берутся: VPN нужен снаружи.
+# Сторож (ячейка 1, раз в час): привязывает к кабинету ячейки на серверах OneDash, добавленные вручную (emergency add), продлевает
+# их за OD_RENEW_BEFORE до конца (не чаще раза в сутки на сервер, сперва сверив баланс) и, если живых ячеек меньше двух уже
+# OD_RENT_AFTER, арендует новый сервер (не чаще раза в OD_RENT_GAP и не больше OD_MAX серверов OneDash). Сторож ячейки на
+# сервере OneDash перезагружает его через API, а сервер, который не ожил за RETIRE_AT мин, удаляет (остаток денег OneDash вернёт).
+OD_API=${VAMPN_OD_API:-https://api.rdp-onedash.ru/api}
+OD_DAYS=30 OD_RENEW_BEFORE=$((2*86400)) OD_RENEW_GAP=86400 OD_MAX=4 OD_RENT_GAP=$((6*3600)) OD_RENT_AFTER=$((15*60)) OD_WATCH_EVERY=3600
+OD_RU_LOCATIONS=' msk spb ru moscow russia '
+oda() { # ТОКЕН МЕТОД ПУТЬ [ТЕЛО] - вызов API OneDash; ключ уходит curl через stdin (в списке процессов его не видно)
+  local -a copt=(-sS -m 40 -K - -X "$2" -H 'Accept: application/json')
+  [[ -n ${4:-} ]] && copt+=(-H 'Content-Type: application/json' --data-binary "$4")
+  printf 'header = "Authorization: Bearer %s"\n' "$1" | curl "${copt[@]}" "$OD_API$3"
+}
+od_ok() { jq -e '.type == true' >/dev/null 2>&1 <<<"$1"; }
+od_err() { jq -r '[.message, .err] | map(select(. != null and . != "")) | join(" / ") | if . == "" then "нет ответа" else . end' <<<"$1" 2>/dev/null | head -c 200 || echo "нет ответа"; }
+acct_provider() { local f; f=$(acct_file "$1") && [[ -f $f ]] || return 1; if grep -q '^ONEDASH_TOKEN=' "$f"; then echo onedash; else echo timeweb; fi; }
+# shellcheck disable=SC1090
+od_token() { local f; f=$(acct_file "$1") && [[ -f $f ]] || return 1; ( set -a; . "$f"; set +a; echo "${ONEDASH_TOKEN:-}" ); }
+od_conf() { local f; f=$(acct_file "$1") && [[ -f $f ]] || return 1; sed -n "s/^$2=//p" "$f" | tail -1; }
+od_accounts() { local a; for a in $(acct_names); do [[ $(acct_provider "$a") == onedash ]] && echo "$a"; done; true; }
+od_balance() { # ТОКЕН -> «баланс валюта»
+  local r; r=$(oda "$1" GET /balance) && od_ok "$r" || return 1
+  jq -r '"\(.data.balance) \(.data.currency // "RUB")"' <<<"$r"
+}
+od_cells() { # [КАБИНЕТ] - номера ячеек на серверах OneDash
+  local c; for c in $(cell_ids); do
+    [[ $c == 1 ]] && continue
+    [[ $(cell_field "$c" CELL_PROVIDER) == onedash ]] || continue
+    [[ -z ${1:-} || $(cell_field "$c" CELL_ACCOUNT) == "$1" ]] && echo "$c"
+  done; true
+}
+od_price() { # ТОКЕН ЛОКАЦИЯ ПРОЦЕССОР [ТАРИФ] - «тариф цена период» самого дешёвого тарифа (или данного) на OD_DAYS дней; нет такого срока - ближайший больший
+  local r; r=$(oda "$1" GET "/tariffs?location=$2&processor=$3") && od_ok "$r" || return 1
+  jq -r --argjson d "$OD_DAYS" --arg t "${4:-}" '[.data.items[]? | select($t == "" or (.id | tostring) == $t) | . as $i | .prices[]? | select(.period >= $d)
+      | {id: $i.id, price: (.price | tonumber), period}] | sort_by(.period, .price) | .[0] // empty | "\(.id) \(.price) \(.period)"' <<<"$r"
+}
+od_pick() { # ТОКЕН КАБИНЕТ - «локация процессор система тариф цена период»: локация, где наших ячеек меньше всего (чередование), система Debian 13/12, Ubuntu 24/22
+  local tok=$1 acct=$2 r locs sys l p want c best="" bn=999 n out
+  r=$(oda "$tok" GET /locations) && od_ok "$r" || { echo "OneDash не отдал список локаций: $(od_err "$r")"; return 1; }
+  want=$(od_conf "$acct" ONEDASH_LOCATIONS)
+  locs=$(jq -r '.data.locations[]? | "\(.location) \(.processors[0] // "intel")"' <<<"$r")
+  r=$(oda "$tok" GET /systems) && od_ok "$r" || { echo "OneDash не отдал список систем: $(od_err "$r")"; return 1; }
+  sys=$(jq -r '[.data[]?.code] as $c | ["debian_?13", "debian_?12", "ubuntu_?24", "ubuntu_?22"] | map(. as $p | $c[] | select(test("^" + $p))) | .[0] // empty' <<<"$r")
+  [[ -n $sys ]] || { echo "в OneDash нет Debian 12/13 и Ubuntu 22/24"; return 1; }
+  while read -r l p; do
+    [[ -n $l ]] || continue
+    if [[ -n $want ]]; then [[ " $want " == *" $l "* ]] || continue; else [[ $OD_RU_LOCATIONS == *" ${l,,} "* ]] && continue; fi
+    n=0; for c in $(od_cells); do [[ $(cell_field "$c" CELL_LOCATION) == "$l" ]] && n=$(( n + 1 )); done
+    out=$(od_price "$tok" "$l" "$p") && [[ -n $out ]] || continue
+    r=$(oda "$tok" GET "/vps/availability?tariff_id=${out%% *}&location=$l&processor=$p&system=$sys")
+    jq -e '.data.can_create == true' >/dev/null 2>&1 <<<"$r" || continue
+    if (( n < bn )); then best="$l $p $sys $out"; bn=$n; fi
+  done <<<"$locs"
+  [[ -n $best ]] || { echo "в OneDash сейчас нет свободного сервера ни в одной подходящей локации (есть: $(awk '{printf "%s ", $1}' <<<"$locs"))"; return 1; }
+  echo "$best"
+}
+od_vps() { # ТОКЕН - список серверов кабинета: строки «id заказ активен пароль_готов адрес порт локация истекает»
+  local r; r=$(oda "$1" GET '/vps?per_page=100') && od_ok "$r" || return 1
+  jq -r '.data.items[]? | "\(.id) \(.order_id) \(.active) \(.credentials_ready) \(.connection.host // "-") \(.connection.port // 22) \(.location // "-") \(.expires_at // 0)"' <<<"$r"
+}
+od_delete() { # ТОКЕН VPS - удалить сервер (с возвратом остатка); печатает итог
+  local r; r=$(oda "$1" POST "/vps/$2/delete" '{"confirm":true}')
+  if od_ok "$r"; then echo "OneDash: сервер $2 удаляется, возврат $(jq -r '.data.refund_amount_text // .data.refund_amount // 0' <<<"$r")"; return 0; fi
+  echo "OneDash не удалил сервер $2: $(od_err "$r")"; return 1
+}
+
+od_rent() { # КАБИНЕТ - из spawn_run: арендовать сервер, дождаться пароля, прописать ключ homeserv. Ставит n name net ip SPAWN_CELL, SPAWN_SSH_PORT
+  local acct=$1 tok pick loc proc sys tar price per bal resp oid vid pw kh sec line i t0 osl out
+  sp_step "проверка кабинета OneDash $acct"
+  tok=$(od_token "$acct") && [[ -n $tok ]] || sp_fail "нет ключа API кабинета $acct (vampn account add $acct)"
+  resp=$(oda "$tok" GET /auth/check)
+  jq -e '.data.authorized == true' >/dev/null 2>&1 <<<"$resp" || sp_fail "OneDash не принял ключ API кабинета $acct: $(od_err "$resp")"
+  sp_step "локация, тариф и система"
+  pick=$(od_pick "$tok" "$acct") || sp_fail "$pick"
+  read -r loc proc sys tar price per <<<"$pick"
+  bal=$(od_balance "$tok") || sp_fail "OneDash не отдал баланс"
+  awk -v b="${bal%% *}" -v p="$price" 'BEGIN { exit !(b + 0 >= p + 0) }' \
+    || sp_fail "на балансе OneDash ${bal%% *} ₽, а сервер в $loc на $per дн. стоит $price ₽: пополните баланс (недостаточно денег)"
+  n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
+  (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
+  name=vampn_$n; net=10.77.$(( 4 * (n - 1) ))
+  sp_log "ячейка $n, имя $name, сеть $net.0/22: OneDash $loc ($proc), тариф $tar, $per дн. за $price ₽ (на балансе ${bal%% *}), система $sys"
+  sp_step "аренда сервера $name"
+  resp=$(oda "$tok" POST /vps/create "$(jq -nc --argjson d "$per" --argjson t "$tar" --arg l "$loc" --arg p "$proc" --arg s "$sys" \
+        '{period:$d, tariff_id:$t, location:$l, processor:$p, system:$s, count:1, additional_options:{static_ip:false, nvme:false, backup:false}, confirm:true}')")
+  oid=$(jq -r '.order_id // .data.order_id // empty' <<<"$resp")
+  [[ -n $oid ]] && od_ok "$resp" || sp_fail "OneDash не создал сервер: $(od_err "$resp")$(grep -q 'whitelist\|403\|ip_not_allowed' <<<"$resp" && echo " (в белый список ключа API нужно вписать IP homeserv)")"
+  SPAWN_CELL=$n
+  ( umask 077; printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=%s\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=\nCELL_ORDER_ID=%s\nCELL_LOCATION=%s\nCELL_IP=\nCELL_STATE=создаётся\nCELL_CREATED=%s\n' \
+      "$name" "$net" "$acct" "$oid" "$loc" "$(date -Iseconds)" > "$CELLS_DIR/$n.env" )
+  sp_log "заказ OneDash $oid оформлен: жду сервер"
+  sp_step "ожидание сервера OneDash"
+  t0=$SECONDS
+  while :; do
+    line=$(od_vps "$tok" 2>/dev/null | awk -v o="$oid" '$2 == o && $3 == "true" && $4 == "true" && $5 != "-"' | head -1)
+    [[ -n $line ]] && break
+    (( SECONDS - t0 < ${OD_WAIT:-1800} )) || sp_fail "сервер по заказу $oid не готов за $(( ${OD_WAIT:-1800} / 60 )) мин"
+    sleep "${SPAWN_POLL:-10}"
+  done
+  read -r vid _ _ _ ip SPAWN_SSH_PORT _ _ <<<"$line"
+  sed -i "s|^CELL_SERVER_ID=.*|CELL_SERVER_ID=$vid|; s|^CELL_IP=.*|CELL_IP=$ip|" "$CELLS_DIR/$n.env"
+  printf 'CELL_SSH_PORT=%s\n' "$SPAWN_SSH_PORT" >> "$CELLS_DIR/$n.env"
+  sp_log "сервер OneDash $vid готов: $ip, ssh-порт $SPAWN_SSH_PORT"
+  sp_step "вход на сервер по паролю из OneDash"
+  install -d -m 700 "$EM_RUN"; kh=$CELLS_DIR/$n.known_hosts_public; : > "$kh"; sec=$EM_RUN/od.$$
+  resp=$(oda "$tok" POST "/vps/$vid/credentials" '{}')
+  pw=$(jq -r '.data.password // empty' <<<"$resp"); [[ -n $pw ]] || sp_fail "OneDash не отдал пароль сервера $vid: $(od_err "$resp")"
+  ( umask 077; printf '%s\n' "$pw" > "$sec" ); pw=""; resp=""
+  for (( i = 0; i < 20; i++ )); do     # sshd нового сервера поднимается не сразу
+    out=$(em_login password "$sec" "$ip" "$SPAWN_SSH_PORT" "$kh") && [[ $out == *vampn-ok* ]] && break
+    sleep "${SPAWN_RETRY_WAIT:-15}"
+  done
+  rm -f "$sec"
+  [[ $out == *vampn-ok* ]] || sp_fail "не вхожу на $ip по паролю из OneDash: $(em_ssh_error "$out" password)"
+  osl=$(sed -n 's/^vampn-ok //p' <<<"$out" | tail -1)
+  printf 'CELL_OS=%q\n' "${osl#*|}" >> "$CELLS_DIR/$n.env"
+  sp_log "вход есть, ${osl#*|}; ключ homeserv прописан"
+}
+
+od_link() { # сторож ячейки 1: ячейки на серверах OneDash, подключённые вручную (emergency add), привязать к кабинету по адресу
+  local a tok c ip line vid oid loc
+  for a in $(od_accounts); do
+    tok=$(od_token "$a") || continue
+    line=$(od_vps "$tok" 2>/dev/null) || continue
+    for c in $(cell_ids); do
+      [[ $c == 1 || -n $(cell_field "$c" CELL_PROVIDER) ]] && continue
+      ip=$(cell_field "$c" CELL_IP); [[ -n $ip ]] || continue
+      read -r vid oid _ _ _ _ loc _ <<<"$(awk -v ip="$ip" '$5 == ip' <<<"$line" | head -1)"
+      [[ -n ${vid:-} ]] || continue
+      sed -i '/^CELL_ACCOUNT=/d; /^CELL_PROVIDER=/d; /^CELL_SERVER_ID=/d; /^CELL_ORDER_ID=/d; /^CELL_LOCATION=/d' "$CELLS_DIR/$c.env"
+      printf 'CELL_ACCOUNT=%s\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=%s\nCELL_ORDER_ID=%s\nCELL_LOCATION=%s\n' "$a" "$vid" "$oid" "$loc" >> "$CELLS_DIR/$c.env"
+      notify "ячейка $c ($ip) - сервер OneDash $vid (кабинет $a, $loc): теперь сторож продлевает его, перезагружает и удаляет через API"
+    done
+  done
+}
+
+od_renew() { # сторож ячейки 1: продлить серверы ячеек OneDash, у которых до конца аренды меньше OD_RENEW_BEFORE
+  local a tok list c vid oid exp left proc loc pr price bal r t; t=$(now)
+  for a in $(od_accounts); do
+    tok=$(od_token "$a") || continue
+    list=$(od_vps "$tok" 2>/dev/null) || { throttle "od_api_$a" 21600 "OneDash (кабинет $a) не отвечает на запросы API - продление серверов не проверено"; continue; }
+    for c in $(od_cells "$a"); do
+      vid=$(cell_field "$c" CELL_SERVER_ID); [[ -n $vid ]] || continue
+      read -r _ oid _ _ _ _ loc exp <<<"$(awk -v v="$vid" '$1 == v' <<<"$list" | head -1)"
+      [[ ${exp:-0} =~ ^[0-9]+$ ]] && (( exp > 0 )) || continue
+      left=$(( exp - t )); (( left <= OD_RENEW_BEFORE )) || continue
+      (( t - $(get "od_renewed_$vid") >= OD_RENEW_GAP )) || continue    # продление уже было за последние сутки: второй раз деньги не списываем
+      proc=$(oda "$tok" GET /locations | jq -r --arg l "$loc" '.data.locations[]? | select(.location == $l) | .processors[0] // "intel"' 2>/dev/null | head -1)
+      pr=$(od_price "$tok" "$loc" "${proc:-intel}"); price=$(awk '{print $2}' <<<"$pr")
+      bal=$(od_balance "$tok") || bal="?"
+      if [[ -n $price && $bal != "?" ]] && ! awk -v b="${bal%% *}" -v p="$price" 'BEGIN { exit !(b + 0 >= p + 0) }'; then
+        throttle "od_money_$vid" 43200 "OneDash: серверу ячейки $c ($(cell_ip "$c")) осталось $(( left / 3600 )) ч аренды, а на балансе кабинета $a ${bal%% *} ₽ при цене продления $price ₽ - пополните баланс" mail
+        continue
+      fi
+      put "od_renewed_$vid" "$t"
+      r=$(oda "$tok" POST /orders/renew "$(jq -nc --argjson o "$oid" --argjson d "$OD_DAYS" '{order_id:$o, period:$d, confirm:true}')")
+      if od_ok "$r"; then
+        notify "OneDash: сервер ячейки $c ($(cell_ip "$c")) продлён на $OD_DAYS дн.${price:+ за $price ₽} (кабинет $a)"
+        oid=$(jq -r '.order_id // .data.order_id // empty' <<<"$r"); [[ -n $oid ]] && sed -i "s|^CELL_ORDER_ID=.*|CELL_ORDER_ID=$oid|" "$CELLS_DIR/$c.env"
+      else
+        notify "OneDash НЕ продлил сервер ячейки $c ($(cell_ip "$c")), осталось $(( left / 3600 )) ч: $(od_err "$r"). Продлите в кабинете OneDash" mail
+      fi
+    done
+  done
+}
+
+od_autorent() { # сторож ячейки 1: живых ячеек меньше двух уже OD_RENT_AFTER - арендовать сервер в кабинете OneDash с ONEDASH_AUTO=1
+  local since a c t; t=$(now)
+  since=$(get pool_low_since); (( since > 0 && t - since >= OD_RENT_AFTER )) || return 0
+  (( t - $(get od_rent_last) >= OD_RENT_GAP )) || return 0
+  ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) || return 0                                     # аренда или подключение уже идёт
+  for c in $(cell_ids); do [[ $(cell_field "$c" CELL_STATE) == создаётся ]] && return 0; done   # новая ячейка ещё ставится
+  for a in $(od_accounts); do
+    [[ $(od_conf "$a" ONEDASH_AUTO) == 1 ]] || continue
+    if (( $(od_cells "$a" | wc -l) >= OD_MAX )); then
+      throttle "od_max_$a" 43200 "OneDash: живых ячеек мало, но в кабинете $a уже $OD_MAX серверов vampn - новый не арендую (лишние: vampn celldel N --yes)"
+      continue
+    fi
+    put od_rent_last "$t"
+    notify "живых ячеек меньше двух уже $(( (t - since) / 60 )) мин - арендую сервер в OneDash (кабинет $a). Ход: vampn spawnstatus"
+    env -u VAMPN_CELL "$SELF" spawn "$a" </dev/null >/dev/null 2>&1 || notify "аренда в OneDash (кабинет $a) не запустилась: vampn spawnstatus"
+    return 0
+  done
+}
+
+od_watch() { # из pool_watch: раз в час - привязка, продление, при нехватке живых ячеек - аренда
+  [[ -n $(od_accounts) ]] || return 0
+  od_autorent
+  (( $(now) - $(get od_watch_last) >= OD_WATCH_EVERY )) || return 0
+  put od_watch_last "$(now)"
+  od_link
+  od_renew
+}
+
+od_cell_check() { # FAILS - из check() ячейки на сервере OneDash: перезагрузка через API, через RETIRE_AT мин - удаление
+  local fails=$1 tok t c ok=0 r; t=$(now)
+  tok=$(od_token "${CELL_ACCOUNT:-}") && [[ -n $tok && -n ${CELL_SERVER_ID:-} ]] || return 0
+  if (( fails >= REBOOT_AT && t - $(get last_reboot) >= REBOOT_GAP )); then
+    put last_reboot "$t"
+    r=$(oda "$tok" POST "/vps/$CELL_SERVER_ID/power" '{"action":"reboot"}')
+    if od_ok "$r"; then log "OneDash: перезагрузка сервера $CELL_SERVER_ID (без связи $fails мин)"
+    else log "OneDash: перезагрузка сервера $CELL_SERVER_ID не принята: $(od_err "$r")"; fi
+  fi
+  (( fails >= RETIRE_AT )) || return 0
+  [[ -z $(cell_user_names "$CELL") ]] || return 0
+  for c in $(cell_ids); do [[ $c != "$CELL" ]] && cell_live "$c" && { ok=1; break; }; done
+  if (( ! ok )); then
+    throttle retire_wait 3600 "ячейка $CELL: сервер OneDash не отвечает $fails мин, но ни одна другая ячейка тоже не отвечает - похоже, дело в канале homeserv. Сервер не удаляю"
+    return 0
+  fi
+  r=$(od_delete "$tok" "$CELL_SERVER_ID")
+  notify "ячейка $CELL: сервер OneDash $CELL_SERVER_ID ($(tun_endpoint)) не ожил за $fails мин, основной он ни у кого не остался - удаляю его и убираю ячейку. $r" mail
+  reserve_detach "$CELL" >/dev/null 2>&1 || true
 }
 
 cell_ids() { { echo 1; for f in "$CELLS_DIR"/*.env; do [[ -f $f ]] && basename "$f" .env; done; } | grep -E '^[0-9]+$' | sort -n | uniq; }
@@ -2352,6 +2604,11 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
       printf 'TIMEWEB_TOKEN=%s\nTIMEWEB_SERVER_ID=%s\n' "$tok" "$sid" > "$CELLS_DIR/$n.timeweb.env" )
     cp "$kh" "$CELLS_DIR/$n.known_hosts_public"
     sp_log "ячейка $n, сервер $name (id $sid, кабинет $acct), IPv4 $ip, сеть $net.0/22"
+  elif [[ $(acct_provider "$acct" 2>/dev/null) == onedash ]]; then
+    # OneDash: сервер арендуется через API, пароль root берётся оттуда же и нужен один раз - прописать ключ homeserv
+    SPAWN_OD=1
+    [[ -f $ETC_DIR/spawn.key ]] || ssh-keygen -q -t ed25519 -N '' -C vampn-spawn -f "$ETC_DIR/spawn.key" || sp_fail "не удалось создать ключ ssh для новых серверов"
+    od_rent "$acct"
   else
   sp_step "проверка кабинета $acct"
   tok=$(acct_token "$acct") && [[ -n $tok ]] || sp_fail "нет токена кабинета $acct (vampn account add)"
@@ -2433,7 +2690,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   os_supported $osl || sp_fail "на сервере не Debian 12+ и не Ubuntu 22.04+ (${osl:-?})"
   sp_step "проверка UDP от homeserv до сервера"
   # у усыновлённого и чужого (резервного) сервера своя система: python3 на нём может не быть - UDP проверит рукопожатие туннеля
-  [[ -n ${SPAWN_ADOPT:-}${SPAWN_RESERVE:-} ]] || sp_udp_check "$ip" || sp_fail "UDP от homeserv до $ip не проходит (адрес режется по пути): туннель на нём не поднимется"
+  [[ -n ${SPAWN_ADOPT:-}${SPAWN_RESERVE:-}${SPAWN_OD:-} ]] || sp_udp_check "$ip" || sp_fail "UDP от homeserv до $ip не проходит (адрес режется по пути): туннель на нём не поднимется"
 
   sp_step "подготовка бандла"
   pay=$(mktemp -d); tmp=$pay
@@ -2447,6 +2704,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
                  --key-root "$key_root" --key-users "$(awk '{print $1, $2}' "$ETC_DIR/users.key.pub")" --key-mirror "$(awk '{print $1, $2}' "$ETC_DIR/mirror.key.pub")")
   [[ -z $home_pub ]] || args+=(--home-public-ip "$home_pub")
   [[ -z ${SPAWN_RESERVE:-} ]] || args+=(--open-ssh --ssh-port "${SPAWN_SSH_PORT:-22}" --no-game)   # чужой сервер: хозяин сохраняет вход снаружи
+  [[ -n ${SPAWN_RESERVE:-} || ${SPAWN_SSH_PORT:-22} == 22 ]] || args+=(--open-ssh --ssh-port "$SPAWN_SSH_PORT")   # OneDash со своим портом ssh
   local ak; ak=$(grep -E ' vampn-admin$' ${HOME_AK:-/root/.ssh/authorized_keys} 2>/dev/null | awk '{print $1, $2}' | head -3)
   while read -r k; do [[ -n $k ]] && args+=(--admin-key "$k vampn-admin"); done <<<"$ak"
   sp_step "установка на $name ($ip): AmneziaWG, nftables, sshd, сторож"
@@ -2514,6 +2772,8 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   local moved=""
   if [[ -n ${SPAWN_RESERVE:-} ]]; then
     moved=$(reserve_after "$n")
+  elif [[ -n ${SPAWN_OD:-} ]]; then
+    moved=$(rescue_down "$n")
   elif [[ -n ${SPAWN_ADOPT:-} && ${SPAWN_RESCUE_HOURS:-0} -gt 0 ]]; then
     sp_step "перенос отвалившихся пользователей в ячейку $n"
     local l
@@ -2529,7 +2789,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     sp_notify "🛟 аварийный сервер подключён: резервная ячейка $n на $ip (${SPAWN_OS:-?}). ${moved:-Лежащих ячеек с людьми нет - ячейка ждёт: упадёт любая ячейка, её люди переедут сюда через $RESCUE_AT мин}"
     return 0
   fi
-  [[ -n ${SPAWN_SLOT:-} ]] || sp_notify "развёрнута ячейка $n: сервер $name, $ip (Amsterdam, Debian). У каждого пользователя здесь запасной ключ (письмо «запасной ключ»); основной её делает третий столбец users.conf ($n)."
+  [[ -n ${SPAWN_SLOT:-} ]] || sp_notify "развёрнута ячейка $n: сервер $name, $ip ($([[ -n ${SPAWN_OD:-} ]] && echo "OneDash $(cell_field "$n" CELL_LOCATION), кабинет $acct" || echo "Timeweb Amsterdam")). У каждого пользователя здесь запасной ключ (письмо «запасной ключ»)${moved:+. $moved}"
 }
 
 rescue_main() { # N [--hours Ч] [--dry] - всех «отвалившихся» из ВСЕХ ячеек перенести в ячейку N: она становится их основной, её ключ уходит на почту
@@ -2726,6 +2986,7 @@ SPAWN_REFUSAL='no_paid|prepayment|[Aa]buse|[Ll]imit exceeded|[Ii]nsufficient|[Nn
 spawn_loop() { # КАБИНЕТ - до SPAWN_TRIES (2) попыток: упало после создания сервера - сервер и ячейка удаляются, берём новый сервер;
   # хостинг отказал (SPAWN_REFUSAL) - сервер удаляется, новых попыток нет, админу уходит причина
   local acct=$1 tries=${SPAWN_TRIES:-2} try cell l0 why
+  [[ $(acct_provider "$acct" 2>/dev/null) == onedash ]] && tries=1   # OneDash: каждый новый сервер - деньги с баланса, второй сразу не берём
   install -d -m 700 "$SPAWN_DIR" "$CELLS_DIR"
   for (( try = 1; try <= tries; try++ )); do
     rm -f "$SPAWN_DIR/last_cell"
@@ -2924,8 +3185,13 @@ cell_del() { # N --yes [--force]
   [[ -f $CELLS_DIR/$n.env ]] || die "нет ячейки $n"
   (( yes )) || die "это удалит сервер в Timeweb и ячейку $n. Повторите с --yes"
   us=$(cell_users "$n"); (( us == 0 || force )) || die "в ячейке $n $us пользователей: сначала перенесите их (или --force)"
-  sid=$(cell_field "$n" CELL_SERVER_ID); acct=$(cell_field "$n" CELL_ACCOUNT); tok=$(acct_token "$acct")
+  sid=$(cell_field "$n" CELL_SERVER_ID); acct=$(cell_field "$n" CELL_ACCOUNT); tok=$(acct_token "$acct" 2>/dev/null)
   systemctl disable --now "vampn-cell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
+  if [[ $(cell_field "$n" CELL_PROVIDER) == onedash ]]; then
+    tok=""
+    if [[ -n $sid ]] && od_token "$acct" >/dev/null 2>&1; then od_delete "$(od_token "$acct")" "$sid" || true
+    else echo "OneDash: сервера по заказу $(cell_field "$n" CELL_ORDER_ID) ещё нет или нет кабинета $acct - проверьте заказ в кабинете OneDash"; fi
+  fi
   if [[ -n $tok && -n $sid ]]; then
     local r; r=$(twa "$tok" DELETE "/servers/$sid")
     echo "Timeweb: $(jq -r '.message // .error_code // "запрос принят"' <<<"$r" 2>/dev/null)"
@@ -3528,14 +3794,14 @@ user_route() { # reissue|resend|link|keyconf ИМЯ - выполнить в яч
 keyconfs_main() { # ИМЯ - .conf ключа во всех готовых ячейках (из копий данных на homeserv, без похода на серверы) для встроенного туннеля:
   # порядок - живые ячейки (основная первой), потом основная, если она лежит; лежащие запасные не отдаются. Перед каждым .conf строка
   # «# vampn-cell N IP primary|backup».
-  local n=${1:-} p c out any=0 order="" live=""
+  local n=${1:-} p c out any=0 cand="" live=""
   valid_name "$n"
   p=$(cell_of_user "$n")
   for c in $(cells_active); do cell_live "$c" && live+=" $c"; done
-  [[ -n $p && " $live " == *" $p "* ]] && order=$p
-  for c in $live; do [[ $c == "$p" ]] || order+=" $c"; done
-  [[ -n $p && " $live " != *" $p "* && " $(cells_active | tr '\n' ' ') " == *" $p "* ]] && order+=" $p"
-  for c in $order; do
+  [[ -n $p && " $live " == *" $p "* ]] && cand=$p
+  for c in $live; do [[ $c == "$p" ]] || cand+=" $c"; done
+  [[ -n $p && " $live " != *" $p "* && " $(cells_active | tr '\n' ' ') " == *" $p "* ]] && cand+=" $p"
+  for c in $cand; do
     out=$(VAMPN_CELL=$c "$SELF" keyconf "$n" 2>/dev/null </dev/null) || continue
     [[ $out == *"[Interface]"* ]] || continue
     printf '# vampn-cell %s %s %s\n%s\n' "$c" "$(cell_ip "$c" | grep . || echo -)" "$([[ $c == "$p" ]] && echo primary || echo backup)" "$out"

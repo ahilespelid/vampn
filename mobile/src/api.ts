@@ -188,10 +188,10 @@ export type Cell = {
   bots: boolean;
 };
 
-/** Кабинет хостинга (сейчас Timeweb). Токен в приложение не возвращается никогда. */
+/** Кабинет хостинга (Timeweb или OneDash). Ключ в приложение не возвращается никогда. */
 export type HostingAccount = {
   name: string;
-  /** Хостинг кабинета; сервер пока его не присылает (кабинеты только Timeweb), тогда считаем Timeweb. */
+  /** Хостинг кабинета («Timeweb», «OneDash»); старый сервер его не присылает - тогда Timeweb. */
   provider?: string;
   status: 'ok' | 'denied' | 'none' | string;
   balance: number | null;
@@ -907,7 +907,7 @@ export class ApiClient {
     return this.request<{ok: boolean}>('PATCH', `/v1/admin/users/${encodeURIComponent(name)}`, {body: patch});
   }
 
-  // ---- суперадмин: ячейки (серверы) и аренда новых серверов в Timeweb ----
+  // ---- суперадмин: ячейки (серверы) и аренда новых серверов у хостинга ----
 
   adminCells() {
     return this.request<{cells: Cell[]}>('GET', '/v1/admin/cells', {timeoutMs: 30000});

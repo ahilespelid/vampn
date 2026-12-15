@@ -21,7 +21,7 @@ class FakeVampn extends Vampn
         'keyconf' => "[Interface]\nPrivateKey = TEST\n",
         'keyconfs' => "# vampn-cell 4 192.0.2.4 primary\n[Interface]\nPrivateKey = TEST\n# vampn-cell 2 - backup\n[Interface]\nPrivateKey = TEST2\n",
         'cells' => "ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\tБОТЫ\n1\tvampn\t82.97.246.204\t18\t1000\t89s\tактивна\t1\n2\tvampn_2\t203.0.113.9\t0\t1000\t-\tошибка\t0\n",
-        'account-list' => "main\tok\t5081.8\tRUB\t1\t\nspare\tdenied\t\t\t0\tUnauthorized\n",
+        'account-list' => "main\tok\t5081.8\tRUB\t1\t\nspare\tdenied\t\t\t0\tUnauthorized\nod\tok\t500\tRUB\t0\t\tonedash\n",
         'list' => "ИМЯ                  ЯЧЕЙКА  IP              ПОЧТА                          ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ\ngriga                1       10.77.0.2       griga@example.com              2026-12-08 07:20:11\nmio                  2       -               mio@example.com                ещё не создан на сервере\n\nВсего пользователей: 2, ячеек: 2.\n",
         'spawnstatus' => "состояние: running: создание сервера vampn_3\n2026-11-27 11:00:01 ячейка 3\n",
         'emergency-status' => '{"connected":true,"host":"198.51.100.7","ssh_port":22,"active":false,"job":{"state":"ok"}}',

@@ -1270,6 +1270,108 @@ ok "home_remote: resend и reissue при успехе дают код 0, при
 rm -f "$CELLS_DIR"/[234].env
 
 # ====================================================================================================
+# -- OneDash: кабинет, выбор локации, аренда, продление, привязка, автоаренда, перезагрузка и удаление (API на заглушке)
+OD_LOG=$S/od.log; : > "$OD_LOG"
+oda() { echo "$2 $3 $(tr -d '\n' <<<"${4:-}")" >> "$OD_LOG"
+  case "$2 $3" in
+    "GET /auth/check") [[ $1 == odkey* ]] && echo '{"type":true,"data":{"authorized":true,"client_ip":"195.170.195.92"}}' || echo '{"type":false,"err":"unauthorized","message":"Invalid API key"}' ;;
+    "GET /balance") echo "{\"type\":true,\"data\":{\"balance\":${OD_BAL:-500},\"currency\":\"RUB\"}}" ;;
+    "GET /locations") echo '{"type":true,"data":{"locations":[{"location":"msk","processors":["intel"]},{"location":"nyc","processors":["amd"]},{"location":"ams","processors":["intel","amd"]}]}}' ;;
+    "GET /systems") echo '{"type":true,"data":[{"code":"ubuntu_22","name":"Ubuntu 22"},{"code":"debian_12","name":"Debian 12"},{"code":"debian_13","name":"Debian 13"}]}' ;;
+    "GET /tariffs?location=nyc&processor=amd") echo '{"type":true,"data":{"items":[{"id":6,"name":"Second","prices":[{"period":30,"price":299}]},{"id":5,"name":"First","prices":[{"period":7,"price":49},{"period":30,"price":149}]}]}}' ;;
+    "GET /tariffs?location=ams&processor=intel") echo '{"type":true,"data":{"items":[{"id":5,"name":"First","prices":[{"period":10,"price":59},{"period":60,"price":"300"}]}]}}' ;;
+    "GET /tariffs?location=msk&processor=intel") echo '{"type":true,"data":{"items":[{"id":5,"name":"First","prices":[{"period":30,"price":10}]}]}}' ;;
+    "GET /vps/availability"*) [[ $3 == *"location=${OD_NOAVAIL:-none}&"* ]] && echo '{"type":true,"data":{"can_create":false}}' || echo '{"type":true,"data":{"can_create":true}}' ;;
+    "POST /vps/create") if [[ -n ${OD_CREATE_ERR:-} ]]; then echo "$OD_CREATE_ERR"; else echo '{"type":true,"order_id":9001}'; fi ;;
+    "GET /vps?per_page=100") cat "$S/od_vps.json" 2>/dev/null || echo '{"type":true,"data":{"items":[]}}' ;;
+    "POST /vps/7001/credentials") echo '{"type":true,"data":{"vps_id":7001,"connection":{"host":"203.0.113.77","port":22},"login":"root","password":"S3cret!pw"}}' ;;
+    "POST /vps/7001/delete") echo '{"type":true,"data":{"vps_id":7001,"refund_amount":120,"refund_amount_text":"120 RUB","status":"deleting"}}' ;;
+    "POST /vps/7001/power") echo '{"type":true,"data":{"vps_id":7001,"action":"reboot","power_action_status":"queued"}}' ;;
+    "POST /orders/renew") echo '{"type":true,"order_id":9002}' ;;
+    *) echo '{"type":false,"err":"not_found"}' ;;
+  esac; }
+odvps() { # EXPIRES [IP] - сервер 7001 по заказу 9001 в Нью-Йорке
+  printf '{"type":true,"data":{"items":[{"id":7001,"order_id":9001,"active":true,"credentials_ready":true,"connection":{"host":"%s","port":22},"location":"nyc","expires_at":%s}]}}' "${2:-203.0.113.77}" "$1" > "$S/od_vps.json"; }
+odvps 4102444800
+od_out=$(printf 'odkey-1234567890abcdef\n' | account_main add od 2>&1); od_rc=$?
+ok "account add: ключ OneDash узнан сам, файл 600 с PROVIDER=onedash и автоарендой, ключа в выводе нет, сказан IP для белого списка" '[[ $od_rc == 0 && $(stat -c %a $ACCT_DIR/od.env) == 600 && $(acct_provider od) == onedash && $(od_token od) == odkey-1234567890abcdef && $(od_conf od ONEDASH_AUTO) == 1 && $od_out == *"OneDash"*"500 RUB"* && $od_out == *195.170.195.92* && $od_out != *odkey* ]]'
+ok "account add: кабинет OneDash по умолчанию не становится (spawn без имени - по-прежнему Timeweb)" '[[ $(acct_default) != od ]]'
+ok "account list: кабинет OneDash с балансом и автоарендой; --tsv: 7-й столбец onedash, без ключа" 'l=$(account_main list); t=$(account_main list --tsv); [[ $l == *"od "*"OneDash: 500 RUB"*"автоаренда да"* && $l != *odkey* && $t != *odkey* ]] && grep -qP "^od\tok\t500\tRUB\t0\t\tonedash$" <<<"$t"'
+ok "acct_token кабинета OneDash пуст (код Timeweb его не трогает)" '[[ -z $(acct_token od) ]]'
+pick=$(od_pick odkey-x od)
+ok "od_pick: Москва пропущена; Нью-Йорк, тариф 5 на 30 дн. за 149 (а не 299), Debian 13" '[[ $pick == "nyc amd debian_13 5 149 30" ]]'
+printf 'CELL_NAME=vampn_5\nCELL_NET=10.77.16\nCELL_PROVIDER=onedash\nCELL_ACCOUNT=od\nCELL_LOCATION=nyc\nCELL_STATE=активна\n' > "$CELLS_DIR/5.env"
+pick=$(od_pick odkey-x od)
+ok "od_pick: в Нью-Йорке уже есть наша ячейка - Амстердам (чередование); на 30 дн. нет - ближайший больший срок (60)" '[[ $pick == "ams intel debian_13 5 300 60" ]]'
+rm -f "${CELLS_DIR:?}/5.env"; pick=$(OD_NOAVAIL=nyc od_pick odkey-x od)
+ok "od_pick: в Нью-Йорке нет свободных - Амстердам" '[[ $pick == ams* ]]'
+sed -i 's/^ONEDASH_LOCATIONS=.*/ONEDASH_LOCATIONS=ams/' "$ACCT_DIR/od.env"; pick=$(od_pick odkey-x od); sed -i 's/^ONEDASH_LOCATIONS=.*/ONEDASH_LOCATIONS=/' "$ACCT_DIR/od.env"
+ok "od_pick: ONEDASH_LOCATIONS ограничивает выбор" '[[ $pick == ams* ]]'
+em_orig=$(declare -f em_login); em_login() { echo "em_login $1 $(cat "$2") $3 $4" >> "$CALLS"; echo "vampn-ok debian 13|Debian GNU/Linux 13 (trixie)"; }
+EM_RUN=$S/emrun; : > "$OD_LOG"; for c in 2 3; do rm -f "${CELLS_DIR:?}/$c".* "${AWG_DIR:?}/vampn$c.conf"; sed -i "/vampn-mailrelay-$c/d" "$HOME_AK"; done; spawn_try od
+ok "spawn OneDash: заказ на 30 дн. (тариф 5, Нью-Йорк, amd, Debian 13, confirm), ячейка готова" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && grep -q "^POST /vps/create .*\"period\":30,\"tariff_id\":5,\"location\":\"nyc\",\"processor\":\"amd\",\"system\":\"debian_13\",\"count\":1.*\"confirm\":true" "$OD_LOG"'
+ok "spawn OneDash: в ячейке кабинет, провайдер, id сервера, заказ, локация, адрес и порт ssh" '( . "$CELLS_DIR/2.env"; [[ $CELL_PROVIDER == onedash && $CELL_ACCOUNT == od && $CELL_SERVER_ID == 7001 && $CELL_ORDER_ID == 9001 && $CELL_LOCATION == nyc && $CELL_IP == 203.0.113.77 && $CELL_SSH_PORT == 22 && $CELL_STATE == активна ]] )'
+ok "spawn OneDash: пароль из API ушёл только во вход (ключ homeserv), файл с ним удалён, в журнале пароля нет" 'grep -q "^em_login password S3cret!pw 203.0.113.77 22" $CALLS && ! ls $EM_RUN/od.* >/dev/null 2>&1 && ! grep -q "S3cret" "$SPAWN_DIR/job.log"'
+ok "spawn OneDash: в Timeweb не ходили, установка и туннель как у своих серверов (без открытого наружу ssh)" '! grep -q "^POST /servers" "$TWLOG" && grep -q "systemctl enable --now vampn-cell@2" $CALLS && ! grep -q "open-ssh" "$S/ssh.log"'
+for c in 2 3; do rm -f "${CELLS_DIR:?}/$c".* "${AWG_DIR:?}/vampn$c.conf"; sed -i "/vampn-mailrelay-$c/d" "$HOME_AK"; done; : > "$OD_LOG"; OD_BAL=100 spawn_try od
+ok "spawn OneDash: денег меньше цены - отказ до заказа, причина «пополните баланс»" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "^POST /vps/create" "$OD_LOG" && grep -q "пополните баланс" "$SPAWN_DIR/job.log"'
+loop_od() { : > "$CALLS"; : > "$OD_LOG"; rm -rf "${S:?}/spawn"; mkdir -p "$S/spawn"; ( SELF=$T/fakeself2 spawn_loop od ) >/dev/null 2>&1; }
+for c in 2 3; do rm -f "${CELLS_DIR:?}/$c".*; done; OD_CREATE_ERR='{"type":false,"err":"ip_not_allowed","message":"IP whitelist required"}' loop_od
+ok "spawn OneDash: белый список не настроен - одна попытка, подсказка про IP homeserv, второго заказа нет" '[[ $(grep -c "^POST /vps/create" "$OD_LOG") == 1 ]] && grep -q "белый список ключа API" "$SPAWN_DIR/job.log"'
+for c in 2 3; do rm -f "${CELLS_DIR:?}/$c".* "${AWG_DIR:?}/vampn$c.conf"; sed -i "/vampn-mailrelay-$c/d" "$HOME_AK"; done; INSTALL_FAIL=1 loop_od
+ok "spawn OneDash: установка упала - сервер удалён через API (с возвратом), ячейки нет, второго заказа нет" '[[ $(grep -c "^POST /vps/create" "$OD_LOG") == 1 ]] && grep -q "^POST /vps/7001/delete {\"confirm\":true}" "$OD_LOG" && [[ ! -f $CELLS_DIR/2.env ]]'
+# продление, привязка, автоаренда
+STATE_SAVE=$STATE; STATE=$S/odstate; rm -rf "${STATE:?}"; mkdir -p "$STATE"
+printf 'CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_ACCOUNT=od\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=7001\nCELL_ORDER_ID=9001\nCELL_LOCATION=nyc\nCELL_IP=203.0.113.77\nCELL_STATE=активна\n' > "$CELLS_DIR/3.env"
+odvps $(( $(now) + 3 * 86400 )); : > "$OD_LOG"; : > "$CALLS"; od_renew
+ok "od_renew: до конца 3 дня - не продлевает" '! grep -q "^POST /orders/renew" "$OD_LOG"'
+odvps $(( $(now) + 86400 )); od_renew
+ok "od_renew: до конца сутки - продление заказа 9001 на 30 дн. с confirm, сообщение, новый номер заказа записан" 'grep -q "^POST /orders/renew {\"order_id\":9001,\"period\":30,\"confirm\":true}" "$OD_LOG" && grep -q "NOTIFY OneDash: сервер ячейки 3 .* продлён на 30 дн. за 149 ₽" $CALLS && grep -qx CELL_ORDER_ID=9002 "$CELLS_DIR/3.env"'
+: > "$OD_LOG"; od_renew
+ok "od_renew: в те же сутки второй раз деньги не списывает" '! grep -q "^POST /orders/renew" "$OD_LOG"'
+rm -f "${STATE:?}"/od_renewed_*; : > "$OD_LOG"; : > "$CALLS"; OD_BAL=50 od_renew
+ok "od_renew: на балансе меньше цены продления - не продлевает, тревога «пополните баланс»" '! grep -q "^POST /orders/renew" "$OD_LOG" && grep -q "NOTIFY OneDash: серверу ячейки 3 .* пополните баланс" $CALLS'
+printf 'CELL_NAME=vampn_6\nCELL_NET=10.77.20\nCELL_IP=192.177.26.251\nCELL_STATE=активна\nCELL_RESERVE=1\n' > "$CELLS_DIR/6.env"; odvps $(( $(now) + 86400 * 5 )) 192.177.26.251; : > "$CALLS"; od_link
+ok "od_link: ячейка, подключённая вручную на сервере OneDash, привязана к кабинету по адресу (сервер, заказ, локация)" '( . "$CELLS_DIR/6.env"; [[ $CELL_PROVIDER == onedash && $CELL_ACCOUNT == od && $CELL_SERVER_ID == 7001 && $CELL_ORDER_ID == 9001 && $CELL_LOCATION == nyc && $CELL_RESERVE == 1 ]] ) && grep -q "NOTIFY ячейка 6 (192.177.26.251) - сервер OneDash 7001" $CALLS'
+: > "$CALLS"; od_link
+ok "od_link: уже привязанную не трогает" '! grep -q NOTIFY $CALLS && [[ $(grep -c CELL_PROVIDER "$CELLS_DIR/6.env") == 1 ]]'
+rm -f "${CELLS_DIR:?}/3.env" "${CELLS_DIR:?}/6.env"; : > "$CALLS"
+SELF_SAVE=$SELF; SELF=$T/fakeself2
+put pool_low_since $(( $(now) - 600 )); od_autorent
+ok "автоаренда: живых меньше двух всего 10 мин - ждёт" '! grep -q "self spawn" $CALLS'
+put pool_low_since $(( $(now) - 1000 )); od_autorent
+ok "автоаренда: 16 мин - аренда в кабинете с ONEDASH_AUTO=1, сообщение" 'grep -q "^self spawn od$" $CALLS && grep -q "NOTIFY живых ячеек меньше двух уже 16 мин - арендую сервер в OneDash" $CALLS'
+: > "$CALLS"; od_autorent
+ok "автоаренда: второй раз в течение 6 часов - нет" '! grep -q "self spawn" $CALLS'
+put od_rent_last 0; printf 'CELL_NAME=vampn_7\nCELL_NET=10.77.24\nCELL_STATE=создаётся\n' > "$CELLS_DIR/7.env"; od_autorent; rm -f "${CELLS_DIR:?}/7.env"
+ok "автоаренда: новая ячейка ещё ставится - не арендует" '! grep -q "self spawn" $CALLS'
+sed -i 's/^ONEDASH_AUTO=.*/ONEDASH_AUTO=0/' "$ACCT_DIR/od.env"; od_autorent; sed -i 's/^ONEDASH_AUTO=.*/ONEDASH_AUTO=1/' "$ACCT_DIR/od.env"
+ok "автоаренда: ONEDASH_AUTO=0 - не арендует" '! grep -q "self spawn" $CALLS'
+for c in 3 5 6 7; do printf 'CELL_NAME=v%s\nCELL_PROVIDER=onedash\nCELL_ACCOUNT=od\nCELL_STATE=активна\n' $c > "$CELLS_DIR/$c.env"; done; od_autorent
+for c in 3 5 6 7; do rm -f "${CELLS_DIR:?}/$c.env"; done
+ok "автоаренда: в кабинете уже 4 сервера vampn - не арендует, тревога" '! grep -q "self spawn" $CALLS && grep -q "уже 4 серверов vampn" $CALLS'
+SELF=$SELF_SAVE; STATE=$STATE_SAVE
+# сторож ячейки на сервере OneDash: перезагрузка и удаление
+oc() { ( STATE=$S/oc; mkdir -p "$STATE"; CELL=3 CELL_ACCOUNT=od CELL_SERVER_ID=7001
+  cell_ids() { echo "1 3"; }; cell_live() { [[ " ${OCLIVE:-1} " == *" $1 "* ]]; }; cell_user_names() { echo "${OCUSERS:-}"; }
+  reserve_detach() { echo "detach $1" >> "$CALLS"; }; tun_endpoint() { echo 203.0.113.77; }
+  od_cell_check "$1" ); }
+rm -rf "${S:?}/oc"; : > "$OD_LOG"; : > "$CALLS"; oc 1
+ok "OneDash-ячейка: 1 мин без связи - ничего" '[[ ! -s $OD_LOG ]]'
+oc 2
+ok "OneDash-ячейка: 2 мин - перезагрузка через API" 'grep -q "^POST /vps/7001/power {\"action\":\"reboot\"}" "$OD_LOG"'
+: > "$OD_LOG"; oc 3
+ok "OneDash-ячейка: перезагрузка не чаще раза в 30 мин" '! grep -q power "$OD_LOG"'
+OCUSERS=ann oc 60
+ok "OneDash-ячейка: 60 мин, но у кого-то она основная - не удаляет" '! grep -q delete "$OD_LOG"'
+OCLIVE=3 oc 60
+ok "OneDash-ячейка: живых других нет (канал homeserv) - не удаляет" '! grep -q delete "$OD_LOG"'
+oc 60
+ok "OneDash-ячейка: 60 мин, основной ни у кого, другая жива - сервер удалён через API (с возвратом), ячейка убрана, письмо" 'grep -q "^POST /vps/7001/delete {\"confirm\":true}" "$OD_LOG" && grep -q "^detach 3$" $CALLS && grep -q "NOTIFY ячейка 3: сервер OneDash 7001 .* удаляю его.*120 RUB" $CALLS'
+printf 'CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_ACCOUNT=od\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=7001\nCELL_STATE=активна\n' > "$CELLS_DIR/3.env"; : > "$OD_LOG"
+ok "celldel: ячейка OneDash - сервер удаляется через API OneDash, в Timeweb не ходит" 'o=$(cell_del 3 --yes --force 2>&1); [[ $o == *"OneDash: сервер 7001 удаляется, возврат 120 RUB"* && ! -f $CELLS_DIR/3.env ]] && grep -q "^POST /vps/7001/delete" "$OD_LOG"'
+eval "$em_orig"
+
 echo "== 19. выход ботов (tg) в Telegram: vampn bots и ключ выхода на сервере ячейки (на заглушках)"
 BT=$T/bt; rm -rf "$BT"; mkdir -p "$BT"
 TGKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'

@@ -40,7 +40,10 @@ class AdminTest extends TestCase
         $this->assertSame(['cell' => 1, 'name' => 'vampn', 'ip' => '82.97.246.204', 'users' => 18, 'limit' => 1000, 'handshake' => '89s',
             'state' => 'активна', 'bots' => true], $cells[0]);
         $acc = $this->as($this->ha)->getJson('/v1/admin/hosting/accounts')->assertOk()->json('accounts');
-        $this->assertSame(['name' => 'spare', 'status' => 'denied', 'balance' => null, 'currency' => null, 'default' => false, 'message' => 'Unauthorized'], $acc[1]);
+        $this->assertSame(['name' => 'spare', 'status' => 'denied', 'balance' => null, 'currency' => null, 'default' => false, 'message' => 'Unauthorized',
+            'provider' => 'Timeweb'], $acc[1]);
+        $this->assertSame(['name' => 'od', 'status' => 'ok', 'balance' => 500, 'currency' => 'RUB', 'default' => false, 'message' => null,
+            'provider' => 'OneDash'], $acc[2]);
         $this->assertSame('running', $this->as($this->ha)->getJson('/v1/admin/spawn')->assertOk()->json('state'));
         $users = $this->as($this->ha)->getJson('/v1/admin/cells/users')->assertOk()->json('users');
         $this->assertSame(['name' => 'mio', 'cell' => 2, 'ip' => null, 'email' => 'mio@example.com', 'last' => 'ещё не создан на сервере'], $users[1]);

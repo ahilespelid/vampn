@@ -84,7 +84,7 @@ class AdminController extends Base
             throw ApiError::badRequest('имя кабинета: латиница в нижнем регистре, цифры, _ и -, до 24 знаков; main и spare заняты');
         }
         if (! preg_match(Cells::TOKEN_RE, $token)) {
-            throw ApiError::badRequest('это не похоже на токен API Timeweb');
+            throw ApiError::badRequest('это не похоже на ключ API хостинга (Timeweb или OneDash)');
         }
         Log::info("hosting account add name={$name} by {$this->p($r)->email}");
         return ['ok' => true, 'text' => $this->v($r)->runOk('account-add', $name, stdin: $token."\n")];

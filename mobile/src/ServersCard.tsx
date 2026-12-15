@@ -351,7 +351,7 @@ export function ServersCard() {
       />
       <Btn testID="tools" kind="ghost" arrow title="управление серверами" onPress={() => setToolsOpen(true)} />
       <Btn testID="accounts" kind="ghost" arrow title="кабинеты хостинга" onPress={() => setAccountsOpen(true)} />
-      <Body muted>Новому серверу нужен кабинет хостинга с токеном. Сервер арендуется в Амстердаме по самому дешёвому тарифу.</Body>
+      <Body muted>Новому серверу нужен кабинет хостинга с ключом API. Timeweb - Амстердам, самый дешёвый тариф; OneDash - на 30 дней, локации чередуются (Нью-Йорк, Европа).</Body>
 
       <AccountsSheet visible={accountsOpen} onClose={() => setAccountsOpen(false)} onChanged={load} />
       <ToolsSheet visible={toolsOpen} cells={cells} onClose={() => setToolsOpen(false)} onChanged={load} />

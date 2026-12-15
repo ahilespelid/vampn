@@ -75,7 +75,10 @@ test('замена сервера: предупреждение называет
 });
 
 test('хостинги: пока один, Timeweb; кабинет без поля provider считается Timeweb', () => {
-  expect(PROVIDERS.map(p => p.id)).toEqual(['timeweb']);
+  expect(PROVIDERS.map(p => p.id)).toEqual(['timeweb', 'onedash']);
+  expect(PROVIDERS[1].validToken('  odk_live.AbC-123:xyz=+/0987\n')).toBe(true);
+  expect(PROVIDERS[1].validToken('с пробелом внутри ключ')).toBe(false);
+  expect(PROVIDERS[1].tokenHelp).toContain('195.170.195.92');
   expect(PROVIDERS[0].validToken('eyJ0b2tlbiI6InNlY3JldC10aW1ld2ViIn0.abc-DEF_123456')).toBe(true);
   expect(PROVIDERS[0].validToken('короткий')).toBe(false);
   expect(PROVIDERS[0].tokensUrl).toMatch(/^https:\/\//);
