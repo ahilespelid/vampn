@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\Vampn;
 use App\Support\ApiError;
+use App\Support\KeyConfs;
 use App\Support\KeyPool;
 use App\Support\Security;
 use App\Support\Subs;
@@ -39,7 +41,18 @@ class KeysController extends Base
             $ids = $p->isAdmin() ? [(int) $acc['id'], ...$p->ids()] : $p->ids();
             $this->core->store->markNotification($nid, $ids, 'delivered_at', $this->core->now());
         }
-        return ['name' => $acc['name'], 'link' => $link, 'conf' => $conf];   // ссылка и .conf - секреты, в базе не хранятся
+        // ссылка и .conf - секреты, в базе не хранятся; confs - тот же ключ во всех живых ячейках (основная первой) для встроенного туннеля
+        return ['name' => $acc['name'], 'link' => $link, 'conf' => $conf, 'confs' => $this->confs($v, $acc['name'])];
+    }
+
+    /** Ключ во всех живых ячейках; не вышло (старый vampn, нет копий) - пусто, приложение подключится одним conf. */
+    private function confs(Vampn $v, string $name): array
+    {
+        try {
+            return KeyConfs::parse($v->runOk('keyconfs', $name));
+        } catch (ApiError) {
+            return [];
+        }
     }
 
     public function resend(Request $r, string $name)
@@ -254,10 +267,11 @@ class KeysController extends Base
         if (! $key || ! $key['active']) {
             throw ApiError::conflict('ключ сейчас отключён у владельца');
         }
-        $conf = trim($this->core->vampn->with(['by' => $p->email])->runOk('keyconf', $key['name']));
+        $v = $this->core->vampn->with(['by' => $p->email]);
+        $conf = trim($v->runOk('keyconf', $key['name']));
         if ($conf === '') {
             throw ApiError::commandFailed('vampn не отдал настройки ключа');
         }
-        return ['name' => $key['name'], 'conf' => $conf, 'link' => null];
+        return ['name' => $key['name'], 'conf' => $conf, 'link' => null, 'confs' => $this->confs($v, $key['name'])];
     }
 }

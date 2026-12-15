@@ -16,6 +16,8 @@
 #   vampn mailstatus       кому и когда ушёл ключ (по всем ячейкам), у кого отправка не удалась
 #   vampn mailkey N        прописать на homeserv ключ почты сервера ячейки N (лечит «relay failed ... Permission denied» у resend)
 #   vampn keyconf ИМЯ      показать .conf ключа (из него приложение строит QR); пользователь из любой ячейки
+#   vampn keyconfs ИМЯ     .conf ключа во ВСЕХ ячейках (у каждого ключ в каждой): живые - основная первой, потом запасные; лежащая основная - в конце.
+#                         Перед каждым строка «# vampn-cell N IP primary|backup» - по ним встроенный туннель приложения переключается сам
 #   vampn link ИМЯ         показать строку vpn:// пользователя (из любой ячейки)
 #   vampn users            применить /etc/vampn/users.conf сейчас во всех ячейках (сам применяется в течение минуты)
 #   vampn users sync [--dry-run|--apply|--baseline|--selftest]  (homeserv) двусторонняя синхронизация users.conf <-> база приложения (таблица users);
@@ -1047,7 +1049,7 @@ server_main() {
         snapshot) exec "$SELF" snapshot ;;
         *) die "команда не разрешена: ${a[0]:-}" ;;
       esac ;;
-    *) if [[ " cells bots botsprep account spawn spawnrun spawnresume spawnstatus adopt rescue move celldel cellswap cellswaprun cellswapabort deploy rotate reboot use sync mirror users metrics emergency resendall mailstatus mailkey keyconf mailtest jobs " == *" $cmd "* ]]; then
+    *) if [[ " cells bots botsprep account spawn spawnrun spawnresume spawnstatus adopt rescue move celldel cellswap cellswaprun cellswapabort deploy rotate reboot use sync mirror users metrics emergency resendall mailstatus mailkey keyconf keyconfs mailtest jobs " == *" $cmd "* ]]; then
          echo "vampn: «$cmd» работает на homeserv (там ячейки, Timeweb и почта); на сервере ячейки есть: check status add del list conf qr link resend reissue peers" >&2; exit 1
        fi
        echo "vampn: неизвестная команда «$cmd»" >&2; usage 1 ;;
@@ -3523,6 +3525,25 @@ user_route() { # reissue|resend|link|keyconf ИМЯ - выполнить в яч
   die "нет пользователя $n ни в одной ячейке (vampn list)"
 }
 
+keyconfs_main() { # ИМЯ - .conf ключа во всех готовых ячейках (из копий данных на homeserv, без похода на серверы) для встроенного туннеля:
+  # порядок - живые ячейки (основная первой), потом основная, если она лежит; лежащие запасные не отдаются. Перед каждым .conf строка
+  # «# vampn-cell N IP primary|backup».
+  local n=${1:-} p c out any=0 order="" live=""
+  valid_name "$n"
+  p=$(cell_of_user "$n")
+  for c in $(cells_active); do cell_live "$c" && live+=" $c"; done
+  [[ -n $p && " $live " == *" $p "* ]] && order=$p
+  for c in $live; do [[ $c == "$p" ]] || order+=" $c"; done
+  [[ -n $p && " $live " != *" $p "* && " $(cells_active | tr '\n' ' ') " == *" $p "* ]] && order+=" $p"
+  for c in $order; do
+    out=$(VAMPN_CELL=$c "$SELF" keyconf "$n" 2>/dev/null </dev/null) || continue
+    [[ $out == *"[Interface]"* ]] || continue
+    printf '# vampn-cell %s %s %s\n%s\n' "$c" "$(cell_ip "$c" | grep . || echo -)" "$([[ $c == "$p" ]] && echo primary || echo backup)" "$out"
+    any=1
+  done
+  (( any )) || die "нет ключа $n ни в одной живой ячейке (vampn cells, vampn mirror)"
+}
+
 # ---------- пользовательские команды на homeserv: те же add / del / conf / qr, что и на сервере ячейки ----------
 # На сервере ячейки они работают прямо на нём, на homeserv - через общий /etc/vampn/users.conf (строка «ИМЯ ПОЧТА ЯЧЕЙКА») и применяются в ячейке сразу.
 users_backup() { # прежний users.conf - одной копией рядом с остальными копиями настроек (если каталог есть)
@@ -4788,7 +4809,7 @@ def build_argv(sub: str, arg: str = "") -> list:
         if arg:
             raise Refused("команда без аргументов")
         return [sub]
-    if sub in ("link", "keyconf", "resend", "reissue", "del"):
+    if sub in ("link", "keyconf", "keyconfs", "resend", "reissue", "del"):
         if not valid_name(arg):
             raise Refused("плохое имя пользователя")
         return [sub, arg]
@@ -5179,6 +5200,7 @@ home_main() {
     resendall) if [[ -z ${VAMPN_CELL:-} ]]; then all_cells resendall skipempty; else resend_all; fi; return ;;
     mailstatus) mailstatus; return ;;
     mailkey)    mailkey_main "${2:-}"; return ;;
+    keyconfs)   keyconfs_main "${2:-}"; return ;;
     keyconf)    if [[ -z ${VAMPN_CELL:-} ]]; then user_route keyconf "${2:-}"
                 else key_local conf "${2:-}" || die "нет актуальной копии ключа ${2:-} (vampn mirror)"; fi; return ;;
     list)       if [[ -z ${VAMPN_CELL:-} ]]; then list_all; return; fi ;;

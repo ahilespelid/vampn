@@ -74,7 +74,7 @@ final class VampnArgs
             case 'status': case 'server': case 'list': case 'resendall': case 'mailstatus':
                 self::noArg($arg);
                 return [$sub];
-            case 'link': case 'keyconf': case 'resend': case 'reissue': case 'del':
+            case 'link': case 'keyconf': case 'keyconfs': case 'resend': case 'reissue': case 'del':
                 if (! Security::validName($arg)) {
                     throw ApiError::badRequest('плохое имя пользователя');
                 }

@@ -162,10 +162,12 @@ class KeysSharingTest extends TestCase
         $this->user('boss', 'boss@example.com', ['role' => 'admin']);
         $h = $this->login('ivan@example.com');
         $this->as($h)->postJson('/v1/keys/ivan/link')->assertOk()->assertExactJson(['name' => 'ivan', 'link' => 'vpn://TESTLINK',
-            'conf' => "[Interface]\nPrivateKey = TEST"]);
+            'conf' => "[Interface]\nPrivateKey = TEST", 'confs' => [
+                ['cell' => 4, 'ip' => '192.0.2.4', 'primary' => true, 'conf' => "[Interface]\nPrivateKey = TEST"],
+                ['cell' => 2, 'ip' => null, 'primary' => false, 'conf' => "[Interface]\nPrivateKey = TEST2"]]]);
         $this->as($h)->postJson('/v1/keys/boss/link')->assertStatus(404);
-        $this->vampn->fail = ['keyconf'];
-        $this->as($h)->postJson('/v1/keys/ivan/link')->assertOk()->assertJson(['conf' => null]);
+        $this->vampn->fail = ['keyconf', 'keyconfs'];
+        $this->as($h)->postJson('/v1/keys/ivan/link')->assertOk()->assertJson(['conf' => null, 'confs' => []]);
         $ha = $this->login('boss@example.com');
         $this->as($ha)->postJson('/v1/keys/ivan/link')->assertOk();
     }

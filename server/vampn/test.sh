@@ -1201,6 +1201,24 @@ printf 'a a@x.ru\nf f@x.ru 2\n' > "$S/users.conf"; : > "$MC/calls"
 SELF=$MC/fakeself all_cells resendall skipempty >/dev/null 2>&1
 ok "resendall: ячейки без пользователей пропускаются" 'grep -q "cell=1 resendall" $MC/calls && grep -q "cell=2 resendall" $MC/calls && ! grep -q "cell=3" $MC/calls'
 
+# -- keyconfs: .conf ключа во всех живых ячейках для встроенного туннеля (основная первой)
+eval "$(sed -n '/^keyconfs_main() {/,/^}/p' "$FILE")"
+printf '#!/bin/bash\n[[ $1 == keyconf ]] || exit 1\n[[ ${KCMISS:-} == "${VAMPN_CELL:-1}" ]] && { echo "нет копии" >&2; exit 1; }\nprintf "[Interface]\\nAddress = 10.77.%%s.2/32\\n" "$(( 4 * (${VAMPN_CELL:-1} - 1) ))"\n' > "$MC/kcself"; chmod +x "$MC/kcself"
+printf '# все\na a@x.ru\nf f@x.ru 2\nz z@x.ru 2\n' > "$S/users.conf"
+cl_orig=$(declare -f cell_live); ci_orig=$(declare -f cell_ip)
+cell_live() { [[ " $KCLIVE " == *" $1 "* ]]; }; cell_ip() { echo "203.0.113.$1"; }
+KCLIVE="1 2 3"; k_out=$(SELF=$MC/kcself keyconfs_main f 2>&1); k_rc=$?
+ok "keyconfs: основная (2) первой, потом живые запасные (1, 3); у каждой строка ячейки, IP и роли" '[[ $k_rc == 0 ]] && [[ $(grep "^# vampn-cell" <<<"$k_out" | tr "\n" "|") == "# vampn-cell 2 203.0.113.2 primary|# vampn-cell 1 203.0.113.1 backup|# vampn-cell 3 203.0.113.3 backup|" ]] && [[ $(grep -c "^\[Interface\]" <<<"$k_out") == 3 ]]'
+KCLIVE="1 3"; k_out=$(SELF=$MC/kcself keyconfs_main f 2>&1)
+ok "keyconfs: основная лежит - живые запасные первыми, основная в конце; неактивная 4 не отдаётся" '[[ $(grep "^# vampn-cell" <<<"$k_out" | cut -d" " -f3,5 | tr "\n" "|") == "1 backup|3 backup|2 primary|" ]]'
+KCLIVE="1 2 3"; k_out=$(KCMISS=3 SELF=$MC/kcself keyconfs_main f 2>&1)
+ok "keyconfs: в ячейке нет копии ключа - она пропускается, остальные отдаются" '[[ $(grep -c "^# vampn-cell" <<<"$k_out") == 2 && $k_out != *"vampn-cell 3"* ]]'
+KCLIVE=""; k_out=$(SELF=$MC/kcself keyconfs_main a 2>&1); k_rc=$?
+ok "keyconfs: живых нет - отдаётся основная (1), пусть приложение пробует" '[[ $k_rc == 0 && $(grep "^# vampn-cell" <<<"$k_out") == "# vampn-cell 1 203.0.113.1 primary" ]]'
+k_out=$(KCMISS=1 SELF=$MC/kcself keyconfs_main a 2>&1); k_rc=$?
+ok "keyconfs: ключа нигде нет - отказ; плохое имя - отказ" '[[ $k_rc != 0 && $k_out == *"нет ключа a"* ]] && ! (SELF=$MC/kcself keyconfs_main "a b") >/dev/null 2>&1'
+eval "$cl_orig"; eval "$ci_orig"
+
 # -- mailstatus: пользователи всех ячеек, журнал каждой
 VAMPN_CELLS_STATE=$T/cs; mkdir -p "$T/cs/2"; : > "$STATE/mail-status.tsv"
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' 1000 a a@x.ru key ok "" >> "$STATE/mail-status.tsv"

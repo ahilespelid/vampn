@@ -111,4 +111,16 @@ class SupportTest extends TestCase
         $this->assertNull($s['host']);
         $this->assertSame('idle', $s['job']['state']);
     }
+
+    public function test_key_confs_parse(): void
+    {
+        $out = "# vampn-cell 3 203.0.113.3 primary\n[Interface]\nPrivateKey = A\n\n# vampn-cell 4 - backup\n[Interface]\nPrivateKey = B\n"
+            ."# vampn-cell 5 1.2.3.4 backup\nмусор без интерфейса\n";
+        $this->assertSame([
+            ['cell' => 3, 'ip' => '203.0.113.3', 'primary' => true, 'conf' => "[Interface]\nPrivateKey = A"],
+            ['cell' => 4, 'ip' => null, 'primary' => false, 'conf' => "[Interface]\nPrivateKey = B"],
+        ], \App\Support\KeyConfs::parse($out));
+        $this->assertSame([], \App\Support\KeyConfs::parse(''));
+        $this->assertSame([], \App\Support\KeyConfs::parse("[Interface]\nPrivateKey = A\n"));
+    }
 }

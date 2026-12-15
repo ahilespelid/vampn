@@ -99,7 +99,7 @@ def build_argv(sub: str, arg: str = "") -> list:
         if arg:
             raise Refused("команда без аргументов")
         return [sub]
-    if sub in ("link", "keyconf", "resend", "reissue", "del"):
+    if sub in ("link", "keyconf", "keyconfs", "resend", "reissue", "del"):
         if not valid_name(arg):
             raise Refused("плохое имя пользователя")
         return [sub, arg]
