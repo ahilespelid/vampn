@@ -61,7 +61,8 @@
 #   прислав админу на почту отчёт; ячейка 2+ убирается совсем, у ячейки 1 остаётся пустой слот (vampn cellswap 1 --yes).
 #   Аварийный сервер необязателен: это резервная ячейка на любом сервере, куда переезжают люди упавших ячеек.
 #   vampn emergency add АДРЕС [--port N]   сделать любой сервер (Debian 12+/Ubuntu 22.04+) резервной ячейкой, зная только root: пароль
-#                         (спрашивается и проверяется сразу, до 3 попыток) или приватный ключ ssh на stdin; нигде не сохраняется. Ставит AmneziaWG
+#                         (спрашивается и проверяется сразу, до 3 попыток) или приватный ключ ssh на stdin; нигде не сохраняется. Сервер из кабинета
+#                         OneDash (vampn account add) - пароль homeserv берёт из API сам, спрашивать нечего. Ставит AmneziaWG
 #                         и vampn (ssh снаружи остаётся открыт), в фоне, ход: vampn emergency status. Если какая-то ячейка уже лежит - её люди переезжают сразу
 #   vampn emergency on     перенести людей всех лежащих ячеек в резервную сейчас (не дожидаясь 15 минут)
 #   vampn emergency test   проверить резервную ячейку: туннель и sshd сервера через него (пользователям ничего не уходит)
@@ -1391,7 +1392,14 @@ em_add_main() { # АДРЕС [--port N]; пароль root спрашивает�
   secret=$EM_RUN/secret.$$
   # shellcheck disable=SC2064
   trap "rm -f '$secret'" EXIT
-  if [[ -t 0 ]]; then
+  local odport
+  if odport=$(od_creds "$host" "$secret"); then
+    # сервер из кабинета OneDash: пароль root homeserv берёт из API сам (человеку и в журналы он не попадает) и сразу забывает
+    echo "сервер $host есть в кабинете OneDash: пароль root взят из API"
+    sport=${odport:-$sport}
+    out=$(em_login password "$secret" "$host" "$sport" "$kh"); rc=$?
+    (( rc == 0 )) && [[ $out == *vampn-ok* ]] || die "пароль из OneDash не подошёл: $(em_ssh_error "$out" password)"
+  elif [[ -t 0 ]]; then
     while :; do
       IFS= read -rsp "Пароль root для $host (ввод не виден): " data; echo >&2
       data=${data//[[:cntrl:]]/}       # Ctrl+V в PuTTY и прочие управляющие символы в пароль не входят
@@ -2287,6 +2295,20 @@ od_pick() { # ТОКЕН КАБИНЕТ - «локация процессор с
 od_vps() { # ТОКЕН - список серверов кабинета: строки «id заказ активен пароль_готов адрес порт локация истекает»
   local r; r=$(oda "$1" GET '/vps?per_page=100') && od_ok "$r" || return 1
   jq -r '.data.items[]? | "\(.id) \(.order_id) \(.active) \(.credentials_ready) \(.connection.host // "-") \(.connection.port // 22) \(.location // "-") \(.expires_at // 0)"' <<<"$r"
+}
+od_creds() { # АДРЕС ФАЙЛ - сервер с этим адресом есть в кабинете OneDash: пароль root из API в ФАЙЛ (600), печатает порт ssh; иначе код 1
+  local host=$1 f=$2 a tok line vid port r pw
+  for a in $(od_accounts); do
+    tok=$(od_token "$a") || continue
+    line=$(od_vps "$tok" 2>/dev/null | awk -v h="$host" '$5 == h' | head -1)
+    [[ -n $line ]] || continue
+    read -r vid _ _ _ _ port _ _ <<<"$line"
+    r=$(oda "$tok" POST "/vps/$vid/credentials" '{}')
+    pw=$(jq -r '.data.password // empty' <<<"$r" 2>/dev/null); [[ -n $pw ]] || continue
+    ( umask 077; printf '%s\n' "$pw" > "$f" ); pw=""
+    echo "${port:-22}"; return 0
+  done
+  return 1
 }
 od_delete() { # ТОКЕН VPS - удалить сервер (с возвратом остатка); печатает итог
   local r; r=$(oda "$1" POST "/vps/$2/delete" '{"confirm":true}')

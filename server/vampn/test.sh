@@ -1693,6 +1693,9 @@ emreset; o=$(printf '%s\n' "$PW_EXPECT" | addf 192.0.2.10); rc=$?; waitself
 ok "add: пароль принят, ключ homeserv прописан, сказано где смотреть ход" "[[ $rc == 0 && \$o == *'вход есть (пароль)'* && \$o == *'Ход: vampn emergency status'* ]]"
 ok "add: в фоне запущена установка резервной ячейки с адресом, портом и системой" "grep -q 'self spawnrun reserve env:VAMPN_CELL= RES=192.0.2.10 PORT=22 OS=Debian GNU/Linux 13 (trixie)' $E/self.log"
 ok "add: метка задачи - reserve, состояние queued, пароль нигде не остался" "[[ \$(cat $SPAWN_DIR/kind) == reserve ]] && grep -q '^queued' $SPAWN_DIR/job.state && ! grep -rqF 'p@ss' $EM_RUN $EMJ_DIR $SPAWN_DIR $CALLS"
+odvps 4102444800 192.177.26.251; PW_SAVE=$PW_EXPECT; PW_EXPECT='S3cret!pw'
+emreset; o=$(addf 192.177.26.251 </dev/null); rc=$?; waitself; PW_EXPECT=$PW_SAVE
+ok "add: сервер из кабинета OneDash - пароль root берётся из API сам (stdin пустой), в фоне установка, пароль нигде не остался" "[[ $rc == 0 && \$o == *'пароль root взят из API'* && \$o == *'вход есть (пароль)'* ]] && grep -q 'RES=192.177.26.251' $E/self.log && ! grep -rqF 'S3cret' $EM_RUN $EMJ_DIR $SPAWN_DIR"
 emreset; o=$(printf 'wrong\n' | addf 192.0.2.10); rc=$?
 ok "add: неверный пароль - отказ сразу, в фон ничего не ушло" "[[ $rc != 0 && \$o == *'не принял пароль root'* && ! -e $E/self.log ]]"
 emreset; o=$(printf '%s\r\n' '-----BEGIN OPENSSH PRIVATE KEY-----' KEYBODY '-----END OPENSSH PRIVATE KEY-----' | addf 192.0.2.10 --port 2222); rc=$?
