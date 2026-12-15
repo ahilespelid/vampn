@@ -212,3 +212,79 @@ test('чужой ключ забрали: туннель на нём разры�
   expect(mockModule.disconnect).toHaveBeenCalled();
   await act(async () => tree.unmount());
 });
+
+test('у ключа два сервера: основной молчит 20 с - туннель сам переходит на запасной того же ключа', async () => {
+  jest.useFakeTimers();
+  try {
+    mockModule = makeModule();
+    mockModule.connect.mockImplementation(async (_name: string, conf: string) => {
+      mockState = 'up';
+      mockHandshake = conf.includes('PrivateKey = B') ? Date.now() : 0;   // отвечает только запасной
+    });
+    const confs = [
+      {cell: 4, ip: '192.0.2.4', primary: true, conf: '[Interface]\nPrivateKey = A'},
+      {cell: 2, ip: '192.0.2.2', primary: false, conf: '[Interface]\nPrivateKey = B'},
+    ];
+    mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: confs[0].conf, confs});
+    await mount(['anna']);
+    await act(async () => {
+      await power.press();
+    });
+    expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = A'));
+    expect(power.server).toBe('основной сервер');
+    for (let i = 0; i < 18; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+    }
+    expect(mockModule.connect).toHaveBeenCalledTimes(1);   // 18 с - ещё ждём рукопожатия
+    for (let i = 0; i < 8; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+    }
+    expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = B'));
+    expect(power.phase).toBe('on');
+    expect(power.server).toBe('запасной сервер 192.0.2.2');
+    expect(power.label).toBe('VPN включён · запасной');
+    expect(power.error).toBe('');
+    const calls = mockModule.connect.mock.calls.length;
+    for (let i = 0; i < 60; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+    }
+    expect(mockModule.connect).toHaveBeenCalledTimes(calls);   // запасной отвечает - больше не переключается
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('ни один сервер ключа не отвечает: понятная ошибка, без бесконечного перебора', async () => {
+  jest.useFakeTimers();
+  try {
+    mockModule = makeModule();
+    mockModule.connect.mockImplementation(async () => {
+      mockState = 'up';
+      mockHandshake = 0;
+    });
+    const confs = [
+      {cell: 4, ip: '192.0.2.4', primary: true, conf: '[Interface]\nPrivateKey = A'},
+      {cell: 2, ip: '192.0.2.2', primary: false, conf: '[Interface]\nPrivateKey = B'},
+    ];
+    mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: confs[0].conf, confs});
+    await mount(['anna']);
+    await act(async () => {
+      await power.press();
+    });
+    for (let i = 0; i < 60; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+    }
+    expect(mockModule.connect).toHaveBeenCalledTimes(2);   // основной, запасной - и ждём
+    expect(power.error).toContain('Ни один сервер vampn сейчас не отвечает');
+  } finally {
+    jest.useRealTimers();
+  }
+});

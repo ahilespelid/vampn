@@ -3,6 +3,7 @@ import {ActivityIndicator, Pressable, Text, View} from 'react-native';
 import Svg, {Path} from 'react-native-svg';
 
 import {useAuth} from './auth';
+import {advance, confList, failoverStep, newPlan, serverLabel, settle, type FailoverPlan} from './failover';
 import {describeError} from './format';
 import {tunnelWarning} from './tunnel';
 import {lastTunnelKey, pickTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
@@ -29,6 +30,11 @@ export function useTunnelPower(
   const [fetching, setFetching] = useState(false);
   const [now, setNow] = useState(Date.now());
   const attempt = useRef(0);
+  /** Список серверов ключа и какой из них сейчас поднят: туннель сам переходит на следующий, если сервер не отвечает. */
+  const plan = useRef<FailoverPlan | null>(null);
+  const switching = useRef(false);
+  const gaveUp = useRef(false);
+  const [server, setServer] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -93,13 +99,19 @@ export function useTunnelPower(
         if (mine !== attempt.current) {
           return;
         }
-        const conf = (token.conf ?? '').trim();
-        if (!conf) {
+        const confs = confList(token);
+        if (confs.length === 0) {
           setError(`Сервер не отдал файл настроек ключа «${name}». Откройте ключ на вкладке «ключи».`);
           return;
         }
         setFetching(false);
-        await connect(name, conf);
+        plan.current = newPlan(name, confs, Date.now());
+        gaveUp.current = false;
+        setServer(serverLabel(plan.current));
+        await connect(name, confs[0].conf);
+        if (mine === attempt.current && plan.current) {
+          plan.current = {...plan.current, startedAt: Date.now()};   // ждать рукопожатия - с момента, когда туннель поднят
+        }
       } catch (e) {
         if (mine === attempt.current) {
           setError(describeError(e));
@@ -113,12 +125,52 @@ export function useTunnelPower(
     [api, connect, foreign, setError],
   );
 
+  // Сервер не отвечает (нет рукопожатия 20 с после подключения или оно застыло на 3,5 мин) - тот же ключ на следующем сервере.
+  useEffect(() => {
+    const current = plan.current;
+    if (!current || switching.current || busy !== '' || fetching) {
+      return;
+    }
+    if (status.name && status.name !== current.name) {
+      plan.current = null;   // туннель поднят другим ключом (или чужим приложением) - это уже не наш план
+      setServer('');
+      return;
+    }
+    plan.current = settle(current, status);
+    if (plan.current !== current) {
+      gaveUp.current = false;
+    }
+    const step = failoverStep(plan.current, status, now);
+    if (step === 'giveup') {
+      if (!gaveUp.current) {
+        gaveUp.current = true;
+        setError('Ни один сервер vampn сейчас не отвечает. Приложение пробует снова каждые 2 минуты, пока открыто.');
+      }
+      return;
+    }
+    if (step !== 'next') {
+      return;
+    }
+    const next = advance(plan.current, Date.now());
+    plan.current = next;
+    setServer(serverLabel(next));
+    switching.current = true;
+    connect(next.name, next.confs[next.index].conf).finally(() => {
+      switching.current = false;
+      if (plan.current === next) {
+        plan.current = {...next, startedAt: Date.now()};
+      }
+    });
+  }, [now, status, busy, fetching, connect, setError]);
+
   const press = useCallback(async () => {
     if (phase === 'stopping') {
       return;
     }
     if (phase === 'on' || phase === 'starting') {
       attempt.current += 1; // отменяет подключение, если ключ ещё загружается
+      plan.current = null;
+      setServer('');
       setFetching(false);
       await disconnect();
       return;
@@ -133,6 +185,7 @@ export function useTunnelPower(
     async (name: string) => {
       if (phase === 'on' || phase === 'starting') {
         attempt.current += 1;
+        plan.current = null;
         setFetching(false);
         await disconnect();
       }
@@ -144,7 +197,9 @@ export function useTunnelPower(
   return {
     visible: available && !!keyName,
     phase,
-    label: powerLabel(phase, stalled),
+    label: powerLabel(phase, stalled) + (phase === 'on' && server.startsWith('запасной') ? ' · запасной' : ''),
+    /** Через какой сервер идёт туннель, если у ключа их несколько: «основной сервер» / «запасной сервер IP». */
+    server,
     keyName,
     stalled,
     error: error || (status.state === 'error' ? status.error : ''),

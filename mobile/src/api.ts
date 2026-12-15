@@ -142,8 +142,14 @@ export type AppNotification = {
   created_at: string;
 };
 
-/** Ключ пользователя: link - строка vpn:// (в приложении называется «ключ (токен)»), conf - для QR. */
-export type KeyToken = {name: string; link: string | null; conf?: string | null};
+/** Тот же ключ на одном сервере (ячейке): у каждого человека ключ есть в каждой ячейке, основная - его. */
+export type KeyConf = {cell: number; ip: string | null; primary: boolean; conf: string};
+
+/**
+ * Ключ пользователя: link - строка vpn:// (в приложении называется «ключ (токен)»), conf - для QR,
+ * confs - тот же ключ во всех живых ячейках (основная первой): по ним встроенный туннель переключается сам.
+ */
+export type KeyToken = {name: string; link: string | null; conf?: string | null; confs?: KeyConf[]};
 
 export type ManagedUser = {
   id: number;
