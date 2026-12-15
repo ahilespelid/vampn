@@ -1,5 +1,5 @@
-# /etc/systemd/system/vampn-jobs.service (homeserv): исполнитель журнала заданий API vampn (таблица jobs).
-# Выполняет только команды из белого списка (тот же, что был в sudoers прежнего API). Журнал: journalctl -u vampn-jobs
+# /etc/systemd/system/vampnjobs.service (homeserv): исполнитель журнала заданий API vampn (таблица jobs).
+# Выполняет только команды из белого списка (тот же, что был в sudoers прежнего API). Журнал: journalctl -u vampnjobs
 [Unit]
 Description=vampn jobs (исполнитель заданий API)
 After=network-online.target docker.service

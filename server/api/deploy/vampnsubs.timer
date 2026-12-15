@@ -1,4 +1,4 @@
-# /etc/systemd/system/vampn-subs.timer: каждые 15 минут.
+# /etc/systemd/system/vampnsubs.timer: каждые 15 минут.
 [Unit]
 Description=vampn: проверка сроков подписки
 

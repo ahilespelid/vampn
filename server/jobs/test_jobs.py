@@ -42,7 +42,7 @@ def main():
     with open(os.path.join(jobs_dir, "%d.in" % ids[4]), "w") as f:
         f.write("SECRET-TOKEN\n")
     env = dict(os.environ, VAMPN_JOBS_MYSQL=MYSQL, VAMPN_SELF=fake, VAMPN_JOBS_DIR=jobs_dir, PATH=tmp + ":" + os.environ["PATH"])
-    r = subprocess.run([sys.executable, os.path.join(HERE, "vampn-jobs.py"), "once"], env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "vampnjobs.py"), "once"], env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr + r.stdout
     dec = lambda h: bytes.fromhex(h).decode() if h else ""
     rows = {int(x[0]): [x[1], x[2], dec(x[3]), dec(x[4])] for x in
@@ -61,7 +61,7 @@ def main():
     # перезапуск: зависшее running становится failed и не повторяется
     q("UPDATE jobs SET status='running', output=NULL WHERE id=%d;" % ids[0])
     subprocess.run([sys.executable, "-c", "import importlib.util,sys;s=importlib.util.spec_from_file_location('j',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);m.recover()",
-                    os.path.join(HERE, "vampn-jobs.py")], env=env, check=True)
+                    os.path.join(HERE, "vampnjobs.py")], env=env, check=True)
     assert q("SELECT status FROM jobs WHERE id=%d;" % ids[0])[0][0] == "failed"
     q("DELETE FROM jobs;")
     print("test_jobs: ok (%d заданий)" % len(ids))

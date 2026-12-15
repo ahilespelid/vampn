@@ -1,6 +1,6 @@
 """Подписка vampn: тарифы, состояние учётки, красивые имена, чеки, письма о сроке и отзыв ключа после срока.
 
-Запуск по таймеру (deploy/vampn-subs.timer): python3 -m vampn_api.subscriptions
+Запуск по таймеру (deploy/vampnsubs.timer): python3 -m vampn_api.subscriptions
 """
 import base64
 import binascii

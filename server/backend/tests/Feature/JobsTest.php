@@ -15,7 +15,7 @@ class JobsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->dir = sys_get_temp_dir().'/vampn-jobs-test-'.getmypid();
+        $this->dir = sys_get_temp_dir().'/vampnjobs-test-'.getmypid();
         @mkdir($this->dir, 0700, true);
         array_map('unlink', glob($this->dir.'/*') ?: []);
         config(['vampn.jobs.dir' => $this->dir, 'vampn.jobs.pickup_seconds' => 1]);

@@ -23,7 +23,7 @@
 #   vampn users sync [--dry-run|--apply|--baseline|--selftest]  (homeserv) двусторонняя синхронизация users.conf <-> база приложения (таблица users);
 #                         таймер зовёт её раз в минуту с --apply; отозванные в базе не удаляются, а помечаются; без параметров - справка
 #   vampn metrics [--dry-run|--selftest]  (homeserv) собрать метрики и статистику по ключам в базу приложения; таймер зовёт её раз в минуту
-#   vampn jobs [run|once|status|selftest]  (homeserv) исполнитель журнала заданий API (таблица jobs): run - служба vampn-jobs,
+#   vampn jobs [run|once|status|selftest]  (homeserv) исполнитель журнала заданий API (таблица jobs): run - служба vampnjobs,
 #                         once - выполнить ждущие и выйти, status - что в журнале; выполняет только команды из белого списка API
 #   vampn rotate [--force] сменить IP сервера ячейки сейчас (VAMPN_CELL=N - ячейки N); --force - без резерва и пауз по лимиту
 #   vampn reboot [hard]    перезагрузить VPN-сервер через API Timeweb
@@ -77,7 +77,7 @@
 set -uo pipefail
 SELF=/usr/local/sbin/vampn
 # Ячейка = отдельный VPN-сервер со своими ключами, адресом и туннелем (до ~1000 клиентов на ячейку). Ячейка 1 - исходная,
-# её состояние и файлы остались прежними. Для остальных: VAMPN_CELL=N vampn ... (так их запускает vampn-cell@N.timer),
+# её состояние и файлы остались прежними. Для остальных: VAMPN_CELL=N vampn ... (так их запускает vampncell@N.timer),
 # настройки ячейки лежат в /etc/vampn/cells/N.env (CELL_NET - три октета адресов туннеля, CELL_NAME, CELL_LIMIT).
 CELL=${VAMPN_CELL:-1}
 [[ $CELL =~ ^[0-9]{1,3}$ ]] && (( CELL >= 1 )) || { echo "vampn: плохой номер ячейки '$CELL'" >&2; exit 1; }
@@ -1433,7 +1433,7 @@ em_add_main() { # АДРЕС [--port N]; пароль root спрашивает�
   local -a envs=(SPAWN_RESERVE="$host" SPAWN_SSH_PORT="$sport" SPAWN_KH="$kh" SPAWN_OS="${osl#*|}" SPAWN_KEEPLOG=1)
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
     local -a e=(); for c in "${envs[@]}"; do e+=(-E "$c"); done
-    systemd-run -q --collect --unit "vampn-reserve-$(date +%s)" "${e[@]}" "$SELF" spawnrun reserve >/dev/null
+    systemd-run -q --collect --unit "vampnreserve-$(date +%s)" "${e[@]}" "$SELF" spawnrun reserve >/dev/null
   else env "${envs[@]}" nohup setsid "$SELF" spawnrun reserve >/dev/null 2>&1 </dev/null & fi
   echo "установка резервной ячейки на $host запущена в фоне (до 10 минут). Ход: vampn emergency status"
 }
@@ -1463,7 +1463,7 @@ rescue_down() { # N - людей всех лежащих ячеек перене
 reserve_detach() { # N - убрать резервную ячейку из системы (сервер не трогаем)
   local n=${1:?}
   [[ $n =~ ^[0-9]+$ ]] && (( n >= 2 )) || die "reserve_detach: плохой номер ячейки «$n»"
-  systemctl disable --now "vampn-cell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
+  systemctl disable --now "vampncell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
   sed -i "/ vampn-mailrelay-$n\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
   rm -f "${CELLS_DIR:?}/$n.env" "${CELLS_DIR:?}/$n.known_hosts" "${CELLS_DIR:?}/$n.known_hosts_public" "${AWG_DIR:?}/vampn$n.conf"
   rm -rf "${VAMPN_CELLS_STATE:-/var/lib/vampn/cells}/${n:?}"
@@ -2787,7 +2787,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     cp "$CELLS_DIR/1.known_hosts" "$ETC_DIR/known_hosts_1"; chmod 600 "$ETC_DIR/known_hosts_1"
   else
     cell_units
-    systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || sp_fail "таймер сторожа ячейки не включился"
+    systemctl enable --now "vampncell@$n.timer" >/dev/null 2>&1 || sp_fail "таймер сторожа ячейки не включился"
   fi
   # Сначала люди лежащих ячеек (резервная) или отвалившиеся (adopt) получают эту ячейку основной: тогда её ключ уходит им сразу как основной,
   # а не сперва «запасным» и следом ещё раз. Остальным при заведении уходит запасной ключ этой ячейки (у каждого ключ в каждой ячейке).
@@ -2951,13 +2951,13 @@ adopt_main() { # IP [--hours Ч] [--no-rescue] - сервер, поднятый 
   rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: усыновление $ip" > "$SPAWN_DIR/job.state"; : > "$SPAWN_DIR/job.log"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
-    systemd-run -q --collect --unit "vampn-adopt-$(date +%s)" -E "SPAWN_ADOPT=$ip" -E "SPAWN_RESCUE_HOURS=$hours" -E SPAWN_KEEPLOG=1 "$SELF" spawnrun main >/dev/null
+    systemd-run -q --collect --unit "vampnadopt-$(date +%s)" -E "SPAWN_ADOPT=$ip" -E "SPAWN_RESCUE_HOURS=$hours" -E SPAWN_KEEPLOG=1 "$SELF" spawnrun main >/dev/null
   else SPAWN_ADOPT=$ip SPAWN_RESCUE_HOURS=$hours SPAWN_KEEPLOG=1 nohup setsid "$SELF" spawnrun main >/dev/null 2>&1 </dev/null & fi
   echo "усыновление запущено в фоне. Ход: vampn spawnstatus 40"
 }
 
-cell_units() { # шаблон сторожа ячейки: vampn-cell@N.service/.timer (то же самое, что vampn.timer для ячейки 1)
-  cat > "${VAMPN_UNITS:-/etc/systemd/system}/vampn-cell@.service" <<'UNIT'
+cell_units() { # шаблон сторожа ячейки: vampncell@N.service/.timer (то же самое, что vampn.timer для ячейки 1)
+  cat > "${VAMPN_UNITS:-/etc/systemd/system}/vampncell@.service" <<'UNIT'
 [Unit]
 Description=vampn: watch VPN cell %i
 After=network-online.target awg-quick@vampn%i.service
@@ -2966,7 +2966,7 @@ Type=oneshot
 Environment=VAMPN_CELL=%i
 ExecStart=/usr/local/sbin/vampn check
 UNIT
-  cat > "${VAMPN_UNITS:-/etc/systemd/system}/vampn-cell@.timer" <<'UNIT'
+  cat > "${VAMPN_UNITS:-/etc/systemd/system}/vampncell@.timer" <<'UNIT'
 [Unit]
 Description=vampn: check VPN cell %i every minute
 [Timer]
@@ -2989,7 +2989,7 @@ spawn_main() { # [КАБИНЕТ] - запускает аренду в фоне 
   rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: старт" > "$SPAWN_DIR/job.state"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
-    systemd-run -q --collect --unit "vampn-spawn-$(date +%s)" "$SELF" spawnrun "$acct" >/dev/null
+    systemd-run -q --collect --unit "vampnspawn-$(date +%s)" "$SELF" spawnrun "$acct" >/dev/null
   else nohup setsid "$SELF" spawnrun "$acct" >/dev/null 2>&1 </dev/null & fi
   echo "аренда запущена в фоне (кабинет $acct). Ход: vampn spawnstatus"
 }
@@ -3039,7 +3039,7 @@ spawn_resume_main() { # N - продолжить развёртывание на
   rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: продолжение ячейки $n" > "$SPAWN_DIR/job.state"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
-    systemd-run -q --collect --unit "vampn-spawn-$(date +%s)" -E "SPAWN_RESUME=$n" "$SELF" spawnrun "${acct:-main}" >/dev/null
+    systemd-run -q --collect --unit "vampnspawn-$(date +%s)" -E "SPAWN_RESUME=$n" "$SELF" spawnrun "${acct:-main}" >/dev/null
   else SPAWN_RESUME=$n nohup setsid "$SELF" spawnrun "${acct:-main}" >/dev/null 2>&1 </dev/null & fi
   echo "продолжаю развёртывание ячейки $n в фоне. Ход: vampn spawnstatus"
 }
@@ -3119,7 +3119,7 @@ swap_main() { # N --yes [--force] - запускает замену в фоне 
   rm -f "${SPAWN_DIR:?}/kind"
   echo "queued: замена сервера ячейки $n" > "$SPAWN_DIR/job.state"
   if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
-    systemd-run -q --collect --unit "vampn-swap-$(date +%s)" "$SELF" cellswaprun "$n" "$acct" >/dev/null
+    systemd-run -q --collect --unit "vampnswap-$(date +%s)" "$SELF" cellswaprun "$n" "$acct" >/dev/null
   else nohup setsid "$SELF" cellswaprun "$n" "$acct" >/dev/null 2>&1 </dev/null & fi
   echo "замена сервера ячейки $n запущена в фоне (кабинет $acct). Ход: vampn spawnstatus 40"
 }
@@ -3128,14 +3128,15 @@ swap_abort() { # N - остановить идущую замену и верн�
   [[ $n =~ ^[0-9]+$ ]] || die "vampn cellswapabort N"
   (( n > 1 )) && ifc=vampn$n
   [[ -d $SWAP_DIR/$n ]] || die "нет тайника замены ячейки $n ($SWAP_DIR/$n): останавливать нечего"
-  for u in $(systemctl list-units --all --no-legend 'vampn-swap-*.service' 2>/dev/null | awk '{print $1}'); do systemctl stop "$u" >/dev/null 2>&1 || true; done
+  # vampn-swap-* - прежнее имя временной службы замены
+  for u in $(systemctl list-units --all --no-legend 'vampnswap-*.service' 'vampn-swap-*.service' 2>/dev/null | awk '{print $1}'); do systemctl stop "$u" >/dev/null 2>&1 || true; done
   pkill -f "cellswaprun $n " >/dev/null 2>&1 || true; sleep 1
   : > "$SPAWN_DIR/job.log"; SPAWN_KEEPLOG=1
   sp_step "остановка замены ячейки $n"
   ( SPAWN_SLOT=$n swap_discard "$n" )
   swap_restore "$n"
   systemctl start "awg-quick@$ifc" >/dev/null 2>&1 || true
-  if (( n == 1 )); then systemctl start vampn.timer >/dev/null 2>&1 || true; else systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || true; fi
+  if (( n == 1 )); then systemctl start vampn.timer >/dev/null 2>&1 || true; else systemctl enable --now "vampncell@$n.timer" >/dev/null 2>&1 || true; fi
   echo "failed: замена остановлена, прежняя ячейка $n возвращена в работу" > "$SPAWN_DIR/job.state"
   sp_log "замена остановлена, прежняя ячейка $n и её сервер возвращены в работу"
 }
@@ -3162,14 +3163,14 @@ swap_run() { # N КАБИНЕТ - сама замена
   sp_step "прежняя ячейка $n: копия файлов, остановка сторожа и туннеля"
   swap_stash "$n"
   if (( n == 1 )); then systemctl stop vampn.timer >/dev/null 2>&1 || true
-  else systemctl disable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || true; fi
+  else systemctl disable --now "vampncell@$n.timer" >/dev/null 2>&1 || true; fi
   systemctl stop "awg-quick@$ifc" >/dev/null 2>&1 || true
   ( SPAWN_SLOT=$n spawn_loop "$acct" )
   if [[ $(cut -d: -f1 "$SPAWN_DIR/job.state" 2>/dev/null) != done ]]; then
     sp_step "новый сервер не заработал: возвращаю прежнюю ячейку $n"
     swap_restore "$n"
     systemctl start "awg-quick@$ifc" >/dev/null 2>&1 || true
-    if (( n == 1 )); then systemctl start vampn.timer >/dev/null 2>&1 || true; else systemctl enable --now "vampn-cell@$n.timer" >/dev/null 2>&1 || true; fi
+    if (( n == 1 )); then systemctl start vampn.timer >/dev/null 2>&1 || true; else systemctl enable --now "vampncell@$n.timer" >/dev/null 2>&1 || true; fi
     sp_notify "замена сервера ячейки $n не удалась: новый сервер не заработал и удалён, прежняя ячейка и её сервер ${old_ip:-} работают как раньше. Причина: vampn spawnstatus 40${other:+. Боты (Telegram) остались на ячейке $other}"
     echo "failed: замена не удалась, прежняя ячейка $n возвращена в работу" > "$SPAWN_DIR/job.state"
     return 1
@@ -3208,7 +3209,7 @@ cell_del() { # N --yes [--force]
   (( yes )) || die "это удалит сервер в Timeweb и ячейку $n. Повторите с --yes"
   us=$(cell_users "$n"); (( us == 0 || force )) || die "в ячейке $n $us пользователей: сначала перенесите их (или --force)"
   sid=$(cell_field "$n" CELL_SERVER_ID); acct=$(cell_field "$n" CELL_ACCOUNT); tok=$(acct_token "$acct" 2>/dev/null)
-  systemctl disable --now "vampn-cell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
+  systemctl disable --now "vampncell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
   if [[ $(cell_field "$n" CELL_PROVIDER) == onedash ]]; then
     tok=""
     if [[ -n $sid ]] && od_token "$acct" >/dev/null 2>&1; then od_delete "$(od_token "$acct")" "$sid" || true
@@ -4994,7 +4995,7 @@ USERSYNC_EOF
 }
 # <<< vampn-users-sync.py
 
-# >>> vampn-jobs.py (встроено командой embed.sh, не править здесь)
+# >>> vampnjobs.py (встроено командой embed.sh, не править здесь)
 jobs_py() { cat <<'JOBS_EOF'
 #!/usr/bin/env python3
 """vampn jobs: исполнитель журнала заданий (таблица jobs в базе vampn) на homeserv.
@@ -5478,7 +5479,7 @@ if __name__ == "__main__":
     sys.exit(main())
 JOBS_EOF
 }
-# <<< vampn-jobs.py
+# <<< vampnjobs.py
 
 home_main() {
   local cmd=${1:-}

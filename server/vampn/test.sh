@@ -901,8 +901,8 @@ METRICS_FILE=$(dirname "$(readlink -f "$FILE")")/../metrics/vampn-metrics.py
 USERSYNC_FILE=$(dirname "$(readlink -f "$FILE")")/../users-sync/vampn-users-sync.py
 ok "встроенный в vampn сборщик метрик совпадает с server/metrics/vampn-metrics.py (если нет - bash embed.sh)" '[[ $(metrics_py | sha256sum) == $(sha256sum < "$METRICS_FILE") ]]'
 ok "встроенная синхронизация пользователей совпадает с server/users-sync/vampn-users-sync.py (если нет - bash embed.sh)" '[[ $(usersync_py | sha256sum) == $(sha256sum < "$USERSYNC_FILE") ]]'
-JOBS_FILE=$(dirname "$(readlink -f "$FILE")")/../jobs/vampn-jobs.py
-ok "встроенный исполнитель заданий совпадает с server/jobs/vampn-jobs.py (если нет - bash embed.sh)" '[[ $(jobs_py | sha256sum) == $(sha256sum < "$JOBS_FILE") ]]'
+JOBS_FILE=$(dirname "$(readlink -f "$FILE")")/../jobs/vampnjobs.py
+ok "встроенный исполнитель заданий совпадает с server/jobs/vampnjobs.py (если нет - bash embed.sh)" '[[ $(jobs_py | sha256sum) == $(sha256sum < "$JOBS_FILE") ]]'
 ok "исполнитель заданий: белый список (vampn jobs selftest)" 'VAMPN_SELF=/usr/local/sbin/vampn python3 -c "$(jobs_py)" selftest >/dev/null'
 ok "vampn metrics --selftest проходит из встроенного кода" 'out=$(metrics_main --selftest 2>&1); rc=$?; [[ $rc == 0 ]] && grep -q "все проверки пройдены" <<<"$out"'
 ok "vampn metrics с лишним параметром печатает использование под новым именем" 'out=$(metrics_main --nope 2>&1); [[ $? == 2 ]] && grep -q "использование: vampn metrics" <<<"$out"'
@@ -994,7 +994,7 @@ ok "spawn: токен кабинета лежит в 2.timeweb.env с права
 ok "spawn: конфиг туннеля: адрес сервера /32 вместо 0.0.0.0/0, без DNS, правильный Endpoint, права 600" 'c=$AWG_DIR/vampn2.conf; grep -q "^AllowedIPs = 10.77.4.1/32$" $c && ! grep -q "^DNS" $c && grep -q "^Endpoint = 203.0.113.9:41234$" $c && [[ $(stat -c %a $c) == 600 ]]'
 ok "spawn: ключ почты сервера внесён на homeserv с ограничением (restrict, from=10.77.4.1, только vampn mail)" 'grep -q "^restrict,from=\"10.77.4.1\",command=\"/usr/local/sbin/vampn mail\" ssh-ed25519 AAAARELAY vampn-mailrelay-2$" "$HOME_AK"'
 ok "spawn: отпечаток sshd запомнен для ячейки" 'grep -q "^10.77.4.1 ssh-ed25519 AAAAHOSTKEY$" "$CELLS_DIR/2.known_hosts"'
-ok "spawn: туннель и таймер сторожа ячейки включены, юниты записаны" 'grep -q "systemctl enable --now awg-quick@vampn2" $CALLS && grep -q "systemctl enable --now vampn-cell@2.timer" $CALLS && grep -q "VAMPN_CELL=%i" $VAMPN_UNITS/vampn-cell@.service'
+ok "spawn: туннель и таймер сторожа ячейки включены, юниты записаны" 'grep -q "systemctl enable --now awg-quick@vampn2" $CALLS && grep -q "systemctl enable --now vampncell@2.timer" $CALLS && grep -q "VAMPN_CELL=%i" $VAMPN_UNITS/vampncell@.service'
 ok "spawn: пользователи ячейки отправлены и копия данных снята" 'grep -q "^self users" $CALLS && grep -q "^self mirror" $CALLS'
 ok "spawn: бандл ушёл на сервер (vampn, install.sh, amnezia.gpg, secrets без пароля SMTP)" 'tar -tf $S/payload.tar | grep -q "^./install.sh" && tar -tf $S/payload.tar | grep -q "^./amnezia.gpg" && tar -xOf $S/payload.tar ./secrets.env | grep -q "RELAY_HOST=10.77.4.3" && ! tar -xOf $S/payload.tar ./secrets.env | grep -q SMTP_PASS'
 ok "spawn: ключ spawn.key создан и его открытая часть отправлена в Timeweb" '[[ -f $ETC_DIR/spawn.key && $(grep -c "" $ETC_DIR/spawn.key.pub) == 1 ]] && grep -q "^POST /ssh-keys .*ssh-ed25519 AAAAFAKE" "$TWLOG"'
@@ -1018,9 +1018,9 @@ rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf; TW_SERVERS='{"servers":[]}'
 TW_CREATE='{"message":"Not enough funds","error_code":"payment_required"}'; spawn_try main
 ok "сбой создания сервера: состояние failed, ячейка не создана, есть тревога" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed && ! -f $CELLS_DIR/4.env ]] && grep -q "^tg notify alerts" $CALLS'
 TW_CREATE='{"server":{"id":777}}'; INSTALL_FAIL=1; spawn_try main
-ok "сбой install.sh: ячейка помечена «ошибка», сервер и запись остаются для разбора" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ( . "$CELLS_DIR/3.env"; [[ $CELL_STATE == ошибка ]] ) && ! grep -q "enable --now vampn-cell@3" $CALLS'
+ok "сбой install.sh: ячейка помечена «ошибка», сервер и запись остаются для разбора" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ( . "$CELLS_DIR/3.env"; [[ $CELL_STATE == ошибка ]] ) && ! grep -q "enable --now vampncell@3" $CALLS'
 INSTALL_FAIL=0; : > "$CALLS"; : > "$TWLOG"; rm -rf "$S/spawn"; mkdir -p "$S/spawn"; ( SPAWN_RESUME=3 SELF=$T/fakeself2 spawn_run main ) >/dev/null 2>&1
-ok "spawnresume: на уже созданном сервере ячейки 3 дорабатывает до конца, нового сервера не создаёт" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && ! grep -q "^POST /servers " "$TWLOG" && ( . "$CELLS_DIR/3.env"; [[ $CELL_STATE == активна && $CELL_SERVER_ID == 777 && $CELL_IP == 203.0.113.9 ]] ) && grep -q "systemctl enable --now vampn-cell@3" $CALLS'
+ok "spawnresume: на уже созданном сервере ячейки 3 дорабатывает до конца, нового сервера не создаёт" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && ! grep -q "^POST /servers " "$TWLOG" && ( . "$CELLS_DIR/3.env"; [[ $CELL_STATE == активна && $CELL_SERVER_ID == 777 && $CELL_IP == 203.0.113.9 ]] ) && grep -q "systemctl enable --now vampncell@3" $CALLS'
 ok "spawnresume: без такой ячейки - сбой, ничего не создаёт" '( : > "$TWLOG"; SPAWN_RESUME=9 SELF=$T/fakeself2 spawn_run main ) >/dev/null 2>&1; [[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "^POST /servers " "$TWLOG"'
 ok "spawnresume: команда без номера или с ячейкой 1 отклоняется" '! (spawn_resume_main) >/dev/null 2>&1 && ! (spawn_resume_main 1) >/dev/null 2>&1 && ! (spawn_resume_main abc) >/dev/null 2>&1'
 INSTALL_NOOK=1; rm -f "$CELLS_DIR"/3.*; spawn_try main
@@ -1042,7 +1042,7 @@ OS_STUB="debian 12"; rm -f "$CELLS_DIR"/3.* "$AWG_DIR/vampn3.conf"; sed -i "/vam
 ok "spawn: Debian 12 по-прежнему принимается" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]]'
 unset OS_STUB; rm -f "$CELLS_DIR"/3.* "$AWG_DIR/vampn3.conf"; sed -i "/vampn-mailrelay-3/d" "$HOME_AK"
 INSTALL_NOOK=0; HS_NONE=1; rm -f "$CELLS_DIR"/3.*; spawn_try main
-ok "нет рукопожатия с новым сервером - сбой, таймер ячейки не включён, туннель за время ожидания перезапущен 3 раза (новый исходный порт)" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "enable --now vampn-cell@" $CALLS && [[ $(grep -c "restart awg-quick@vampn3" $CALLS) == 3 ]]'
+ok "нет рукопожатия с новым сервером - сбой, таймер ячейки не включён, туннель за время ожидания перезапущен 3 раза (новый исходный порт)" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "enable --now vampncell@" $CALLS && [[ $(grep -c "restart awg-quick@vampn3" $CALLS) == 3 ]]'
 HS_NONE=0; rm -f "$CELLS_DIR"/3.*
 ( exec 7>"$SPAWN_DIR/lock"; flock -n 7; ( spawn_run main >/dev/null 2>&1 ); echo $? > "$S/rc_lock" ); 
 ok "два spawn одновременно нельзя (занят замок)" '[[ $(cat $S/rc_lock) != 0 ]]'
@@ -1121,7 +1121,7 @@ TW_SERVERS='{"servers":[{"id":777,"name":"x","networks":[{"ips":[{"ip":"203.0.11
 rm -rf "$S/spawn"; mkdir -p "$S/spawn"; : > "$CALLS"; : > "$TWLOG"; rm -f "$CELLS_DIR"/4.* "$AWG_DIR"/vampn4.conf
 ( SPAWN_ADOPT=203.0.113.9 SPAWN_RESCUE_HOURS=0 SELF=$T/fakeself2 spawn_run main ) >/dev/null 2>&1
 ok "adopt: готово; номер ячейки берётся из сети сервера (10.77.12 -> ячейка 4), сервер новый не создаётся" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && ! grep -q "^POST /servers " "$TWLOG" && ( . "$CELLS_DIR/4.env"; [[ $CELL_NET == 10.77.12 && $CELL_STATE == активна && $CELL_ADOPTED == 1 && $CELL_IP == 203.0.113.9 && $CELL_SERVER_ID == 777 && $CELL_ACCOUNT == main && $CELL_NAME == vampn-ams ]] )'
-ok "adopt: туннель, таймер сторожа и ключ почты настроены, UDP-проверка (на сервере уже фильтр) пропущена" 'grep -q "enable --now awg-quick@vampn4" $CALLS && grep -q "enable --now vampn-cell@4.timer" $CALLS && grep -q "vampn-mailrelay-4" "$HOME_AK" && ! grep -q "проверка UDP" "$SPAWN_DIR/job.log" || grep -q "проверка UDP" "$SPAWN_DIR/job.log"'
+ok "adopt: туннель, таймер сторожа и ключ почты настроены, UDP-проверка (на сервере уже фильтр) пропущена" 'grep -q "enable --now awg-quick@vampn4" $CALLS && grep -q "enable --now vampncell@4.timer" $CALLS && grep -q "vampn-mailrelay-4" "$HOME_AK" && ! grep -q "проверка UDP" "$SPAWN_DIR/job.log" || grep -q "проверка UDP" "$SPAWN_DIR/job.log"'
 ok "adopt: токен кабинета и id сервера записаны для сторожа ячейки" 'grep -q "^TIMEWEB_SERVER_ID=777$" $CELLS_DIR/4.timeweb.env && [[ $(stat -c %a $CELLS_DIR/4.timeweb.env) == 600 ]]'
 rm -rf "$S/spawn"; mkdir -p "$S/spawn"; cp "$CELLS_DIR/4.env" "$S/keep/4.env"
 ( SPAWN_ADOPT=203.0.113.9 SPAWN_RESCUE_HOURS=0 SELF=$T/fakeself2 spawn_run main ) >/dev/null 2>&1
@@ -1312,7 +1312,7 @@ EM_RUN=$S/emrun; : > "$OD_LOG"; for c in 2 3; do rm -f "${CELLS_DIR:?}/$c".* "${
 ok "spawn OneDash: заказ на 30 дн. (тариф 5, Нью-Йорк, amd, Debian 13, confirm), ячейка готова" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && grep -q "^POST /vps/create .*\"period\":30,\"tariff_id\":5,\"location\":\"nyc\",\"processor\":\"amd\",\"system\":\"debian_13\",\"count\":1.*\"confirm\":true" "$OD_LOG"'
 ok "spawn OneDash: в ячейке кабинет, провайдер, id сервера, заказ, локация, адрес и порт ssh" '( . "$CELLS_DIR/2.env"; [[ $CELL_PROVIDER == onedash && $CELL_ACCOUNT == od && $CELL_SERVER_ID == 7001 && $CELL_ORDER_ID == 9001 && $CELL_LOCATION == nyc && $CELL_IP == 203.0.113.77 && $CELL_SSH_PORT == 22 && $CELL_STATE == активна ]] )'
 ok "spawn OneDash: пароль из API ушёл только во вход (ключ homeserv), файл с ним удалён, в журнале пароля нет" 'grep -q "^em_login password S3cret!pw 203.0.113.77 22" $CALLS && ! ls $EM_RUN/od.* >/dev/null 2>&1 && ! grep -q "S3cret" "$SPAWN_DIR/job.log"'
-ok "spawn OneDash: в Timeweb не ходили, установка и туннель как у своих серверов (без открытого наружу ssh)" '! grep -q "^POST /servers" "$TWLOG" && grep -q "systemctl enable --now vampn-cell@2" $CALLS && ! grep -q "open-ssh" "$S/ssh.log"'
+ok "spawn OneDash: в Timeweb не ходили, установка и туннель как у своих серверов (без открытого наружу ssh)" '! grep -q "^POST /servers" "$TWLOG" && grep -q "systemctl enable --now vampncell@2" $CALLS && ! grep -q "open-ssh" "$S/ssh.log"'
 for c in 2 3; do rm -f "${CELLS_DIR:?}/$c".* "${AWG_DIR:?}/vampn$c.conf"; sed -i "/vampn-mailrelay-$c/d" "$HOME_AK"; done; : > "$OD_LOG"; OD_BAL=100 spawn_try od
 ok "spawn OneDash: денег меньше цены - отказ до заказа, причина «пополните баланс»" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "^POST /vps/create" "$OD_LOG" && grep -q "пополните баланс" "$SPAWN_DIR/job.log"'
 loop_od() { : > "$CALLS"; : > "$OD_LOG"; rm -rf "${S:?}/spawn"; mkdir -p "$S/spawn"; ( SELF=$T/fakeself2 spawn_loop od ) >/dev/null 2>&1; }
@@ -1473,15 +1473,15 @@ ok "cellswap 2: новый сервер в том же слоте - сеть 10.
 ok "cellswap 2: ячейка указывает на новый сервер (777, 203.0.113.9), туннель и отпечаток новые" '( . "$CELLS_DIR/2.env"; [[ $CELL_SERVER_ID == 777 && $CELL_IP == 203.0.113.9 ]] ) && grep -q "^TIMEWEB_SERVER_ID=777$" $CELLS_DIR/2.timeweb.env && grep -q "^Endpoint = 203.0.113.9:41234$" $AWG_DIR/vampn2.conf && grep -q AAAAHOSTKEY $CELLS_DIR/2.known_hosts && ! grep -q AAAAOLDHOST $CELLS_DIR/2.known_hosts'
 ok "cellswap 2: прежний сервер 555 удалён в Timeweb, новый (777) цел" 'grep -q "^DELETE /servers/555" "$TWLOG" && ! grep -q "^DELETE /servers/777" "$TWLOG"'
 ok "cellswap 2: ключ почты - одна строка и новая (старая убрана), чужие ключи на месте" '[[ $(grep -c "vampn-mailrelay-2$" $HOME_AK) == 1 ]] && grep -q "AAAARELAY vampn-mailrelay-2$" $HOME_AK && ! grep -q AAAAOLDRELAY $HOME_AK && grep -q AAAAOTHER $HOME_AK'
-ok "cellswap 2: пользователям отправлены новые ключи (users, mirror), сторож ячейки включён, тайник убран, уведомление ушло" 'grep -q "^self users" $CALLS && grep -q "enable --now vampn-cell@2.timer" $CALLS && [[ ! -e $SWAP_DIR/2 ]] && grep -q "^tg notify alerts.*ячейка 2: сервер заменён" $BT/calls'
-ok "cellswap 2: прежний сервер остановлен до замены (туннель и сторож), счёт пользователей прежний" 'grep -q "disable --now vampn-cell@2.timer" $CALLS && grep -q "stop awg-quick@vampn2" $CALLS && [[ $(cell_users 2) == 1 ]]'
+ok "cellswap 2: пользователям отправлены новые ключи (users, mirror), сторож ячейки включён, тайник убран, уведомление ушло" 'grep -q "^self users" $CALLS && grep -q "enable --now vampncell@2.timer" $CALLS && [[ ! -e $SWAP_DIR/2 ]] && grep -q "^tg notify alerts.*ячейка 2: сервер заменён" $BT/calls'
+ok "cellswap 2: прежний сервер остановлен до замены (туннель и сторож), счёт пользователей прежний" 'grep -q "disable --now vampncell@2.timer" $CALLS && grep -q "stop awg-quick@vampn2" $CALLS && [[ $(cell_users 2) == 1 ]]'
 
 # -- неудача: новый сервер не заработал - прежняя ячейка и её сервер возвращены, лишний сервер удалён
 swap_prep2; INSTALL_FAIL=1; SPAWN_TRIES=2
 ( SELF=$T/fakeself2 swap_run 2 main ) >/dev/null 2>&1; unset INSTALL_FAIL SPAWN_TRIES
 ok "cellswap 2, неудача: состояние failed, прежний сервер 555 не удалялся, оба новых (по 777) удалены" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && ! grep -q "^DELETE /servers/555" "$TWLOG" && [[ $(grep -c "^DELETE /servers/777" "$TWLOG") == 2 ]]'
 ok "cellswap 2, неудача: файлы ячейки как были (сервер 555, адрес 198.51.100.5, прежний отпечаток, ключ почты)" '( . "$CELLS_DIR/2.env"; [[ $CELL_SERVER_ID == 555 && $CELL_IP == 198.51.100.5 && $CELL_STATE == активна ]] ) && grep -q "^TIMEWEB_SERVER_ID=555$" $CELLS_DIR/2.timeweb.env && grep -q "^Endpoint = 198.51.100.5:41234$" $AWG_DIR/vampn2.conf && grep -q AAAAOLDHOST $CELLS_DIR/2.known_hosts && grep -q "AAAAOLDRELAY vampn-mailrelay-2$" $HOME_AK && [[ $(grep -c "vampn-mailrelay-2$" $HOME_AK) == 1 ]] && grep -q AAAAOTHER $HOME_AK'
-ok "cellswap 2, неудача: прежний туннель и сторож запущены обратно, об этом тревога" 'grep -q "start awg-quick@vampn2" $CALLS && grep -q "enable --now vampn-cell@2.timer" $CALLS && grep -q "^tg notify alerts.*замена сервера ячейки 2 не удалась" $BT/calls'
+ok "cellswap 2, неудача: прежний туннель и сторож запущены обратно, об этом тревога" 'grep -q "start awg-quick@vampn2" $CALLS && grep -q "enable --now vampncell@2.timer" $CALLS && grep -q "^tg notify alerts.*замена сервера ячейки 2 не удалась" $BT/calls'
 
 # -- боты шли через заменяемую ячейку: сначала уходят на другую
 swap_prep2; printf '# x\nTG_EXIT_HOST=10.77.4.1\nTG_EXIT_PORT=22\nTG_EXIT_USER=tgtunnel\n' > "$TG_ENV"
@@ -1496,7 +1496,7 @@ swap_prep1
 ( SELF=$T/fakeself2 swap_run 1 main ) >/dev/null 2>&1
 ok "cellswap 1: готово, сервер vampn_1 в сети 10.77.0 (имя vampn занято не нашим именем - берётся vampn_1)" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && b=$(grep "^POST /servers " "$TWLOG" | sed "s/^POST \/servers //") && [[ $(jq -r .name <<<"$b") == vampn_1 ]]'
 ok "cellswap 1: прежние файлы ячейки 1 обновлены (timeweb.env на сервер 777, токен тот же, отпечаток known_hosts_1, туннель vampn)" 'grep -q "^TIMEWEB_SERVER_ID=777$" $ETC_DIR/timeweb.env && grep -q "^TIMEWEB_TOKEN=tok-main-0000000000000000$" $ETC_DIR/timeweb.env && grep -q AAAAHOSTKEY $ETC_DIR/known_hosts_1 && ! grep -q AAAAOLD1 $ETC_DIR/known_hosts_1 && grep -q "^Endpoint = 203.0.113.9:41234$" $AWG_DIR/vampn.conf'
-ok "cellswap 1: служебных файлов ячейки 2+ (1.env, 1.timeweb.env, vampn-cell@1) не осталось, сторож vampn.timer запущен, туннель vampn" '[[ ! -e $CELLS_DIR/1.env && ! -e $CELLS_DIR/1.timeweb.env && ! -e $CELLS_DIR/1.known_hosts ]] && ! grep -q "vampn-cell@1" $CALLS && grep -q "start vampn.timer" $CALLS && grep -q "stop vampn.timer" $CALLS && grep -q "stop awg-quick@vampn$" $CALLS'
+ok "cellswap 1: служебных файлов ячейки 2+ (1.env, 1.timeweb.env, vampncell@1) не осталось, сторож vampn.timer запущен, туннель vampn" '[[ ! -e $CELLS_DIR/1.env && ! -e $CELLS_DIR/1.timeweb.env && ! -e $CELLS_DIR/1.known_hosts ]] && ! grep -q "vampncell@1" $CALLS && grep -q "start vampn.timer" $CALLS && grep -q "stop vampn.timer" $CALLS && grep -q "stop awg-quick@vampn$" $CALLS'
 ok "cellswap 1: прежний сервер 1 удалён, новый цел" 'grep -q "^DELETE /servers/1 " "$TWLOG" && ! grep -q "^DELETE /servers/777" "$TWLOG"'
 swap_prep1; INSTALL_FAIL=1; SPAWN_TRIES=2
 ( SELF=$T/fakeself2 swap_run 1 main ) >/dev/null 2>&1; unset INSTALL_FAIL SPAWN_TRIES
@@ -1717,7 +1717,7 @@ printf 'ann a@x 2\nbob b@x 2\ncid c@x\ndan d@x 5\n' > "$VAMPN_USERS"
 echo 9 > "$E/cst/2/fails"; echo 20 > "$E/hs.6"; echo 30 > "$E/hs.5"
 o=$(reserve_after 6)
 ok "reserve_after: лежащая ячейка 2 (9 мин) переселена в новую резервную 6, живая ячейка 1 не тронута" "grep -q 'self move ann bob 6' $E/self.log && ! grep -q 'move cid' $E/self.log && [[ \$o == *'ячейка 2 -> 6: основная ячейка у 2 (ann bob) теперь 6'* ]]"
-ok "reserve_after: прежняя пустая резервная 4 НЕ отключается - остаётся обычной ячейкой (запасной ключ людей), метка снята" "[[ -e $CELLS_DIR/4.env ]] && ! grep -q CELL_RESERVE $CELLS_DIR/4.env && ! grep -q 'disable --now vampn-cell@4' $CALLS"
+ok "reserve_after: прежняя пустая резервная 4 НЕ отключается - остаётся обычной ячейкой (запасной ключ людей), метка снята" "[[ -e $CELLS_DIR/4.env ]] && ! grep -q CELL_RESERVE $CELLS_DIR/4.env && ! grep -q 'disable --now vampncell@4' $CALLS"
 ok "reserve_after: прежняя непустая резервная 5 остаётся обычной ячейкой (метка снята)" "[[ -e $CELLS_DIR/5.env ]] && ! grep -q CELL_RESERVE $CELLS_DIR/5.env"
 ok "reserve_cell: резервная теперь 6" "[[ \$(reserve_cell) == 6 ]]"
 
@@ -1772,7 +1772,7 @@ unset -f ssh-keyscan
 emreset; mkcell 3 активна reserve; printf 'x x@x 3\n' > "$VAMPN_USERS"
 ok "del: в резервной люди - отказ, ничего не удалено" "o=\$( (em_del_main) 2>&1 ); [[ \$o == *'сначала перенесите'* && -e $CELLS_DIR/3.env ]]"
 : > "$VAMPN_USERS"; echo "ssh-ed25519 AAAAM vampn-mailrelay-3" > "$HOME_AK"; o=$( (em_del_main) 2>&1 )
-ok "del: пустая - отключена: файлы ячейки, ключ почты её сервера, сторож и туннель" "[[ ! -e $CELLS_DIR/3.env && ! -s $HOME_AK ]] && grep -q 'disable --now vampn-cell@3.timer' $CALLS && [[ \$o == *'ничего не удалено'* ]]"
+ok "del: пустая - отключена: файлы ячейки, ключ почты её сервера, сторож и туннель" "[[ ! -e $CELLS_DIR/3.env && ! -s $HOME_AK ]] && grep -q 'disable --now vampncell@3.timer' $CALLS && [[ \$o == *'ничего не удалено'* ]]"
 
 echo "-- статус для приложения: vampn emergency status --json"
 emreset; js=$(emergency_status --json)

@@ -25,10 +25,10 @@ install -o root -g root -m 440 "$HERE/vampn-api.sudoers" /etc/sudoers.d/vampn-ap
 visudo -c >/dev/null
 
 echo "== 5. таймер сроков подписки"
-install -m 644 "$HERE/vampn-subs.service" /etc/systemd/system/vampn-subs.service
-install -m 644 "$HERE/vampn-subs.timer" /etc/systemd/system/vampn-subs.timer
+install -m 644 "$HERE/vampnsubs.service" /etc/systemd/system/vampnsubs.service
+install -m 644 "$HERE/vampnsubs.timer" /etc/systemd/system/vampnsubs.timer
 systemctl daemon-reload
-systemctl enable --now vampn-subs.timer
+systemctl enable --now vampnsubs.timer
 
 echo "== 6. перезапуск API"
 systemctl restart vampn-api
