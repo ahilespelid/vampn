@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Один исполняемый файл vampn (vampn.exe на Windows, vampn.app на macOS):
+      без аргументов: окно (и значок в трее или строке меню);
+      ключ service: служба Windows или демон launchd, держит ядро amnezia-box (sing-box) с правами системы;
+      ключи install-service и uninstall-service: установить или убрать службу Windows (нужны права администратора).
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>vampn</AssemblyName>
+    <RootNamespace>Vampn.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\vampn.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.16" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vampn.Core\Vampn.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Vampn.App.ViewModels"
+        xmlns:v="using:Vampn.App.Views"
+        x:Class="Vampn.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="vampn"
+        Icon="/Assets/vampn.ico"
+        Width="1040" Height="720" MinWidth="820" MinHeight="560"
+        WindowStartupLocation="CenterScreen">
+  <Grid ColumnDefinitions="230,*">
+    <!-- меню слева -->
+    <Border Grid.Column="0" Background="{DynamicResource VSurface}" BorderBrush="{DynamicResource VBorder}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="14,20,14,16">
+        <StackPanel DockPanel.Dock="Top" Margin="8,0,0,22">
+          <TextBlock Classes="logo" Text="vampn" />
+          <TextBlock Classes="muted small mono" Text="desktop" />
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Classes="muted small mono" Margin="8,0,0,0" Text="your network." />
+        <StackPanel Spacing="4">
+          <Button Classes="nav" Classes.active="{Binding IsHome}" Command="{Binding GoCommand}" CommandParameter="home" Content="Главная" />
+          <Button Classes="nav" Classes.active="{Binding IsKeys}" Command="{Binding GoCommand}" CommandParameter="keys" Content="Ключи" />
+          <Button Classes="nav" Classes.active="{Binding IsRoutes}" Command="{Binding GoCommand}" CommandParameter="routes" Content="Маршруты" />
+          <Button Classes="nav" Classes.active="{Binding IsSettings}" Command="{Binding GoCommand}" CommandParameter="settings" Content="Настройки" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- страница -->
+    <ContentControl Grid.Column="1" Content="{Binding Current}">
+      <ContentControl.DataTemplates>
+        <DataTemplate DataType="vm:HomeViewModel"><v:HomeView /></DataTemplate>
+        <DataTemplate DataType="vm:KeysViewModel"><v:KeysView /></DataTemplate>
+        <DataTemplate DataType="vm:RoutesViewModel"><v:RoutesView /></DataTemplate>
+        <DataTemplate DataType="vm:SettingsViewModel"><v:SettingsView /></DataTemplate>
+      </ContentControl.DataTemplates>
+    </ContentControl>
+  </Grid>
+</Window>

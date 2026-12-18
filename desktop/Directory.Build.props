@@ -1,0 +1,15 @@
+<Project>
+  <!-- Общие настройки всех проектов desktop: .NET 10 (LTS), C# последней версии, nullable включён. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>0.1.0</Version>
+    <Product>vampn</Product>
+    <Company>vampn</Company>
+    <Copyright>vampn</Copyright>
+    <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>

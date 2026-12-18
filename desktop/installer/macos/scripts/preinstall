@@ -1,0 +1,4 @@
+#!/bin/bash
+# Перед установкой новой версии останавливаем демон vampn (вместе с ядром).
+launchctl bootout system/com.vampn.service 2>/dev/null || true
+exit 0

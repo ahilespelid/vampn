@@ -1,0 +1,474 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Vampn.App.State;
+using Vampn.Core.Api;
+using Vampn.Core.Ipc;
+using Vampn.Core.Keys;
+using Vampn.Core.Routing;
+using Vampn.Core.SingBox;
+
+namespace Vampn.App.Controller;
+
+/// <summary>
+/// Сердце окна: настройки, ключи (аккаунта vampn и добавленные вручную), маршруты, связь со службой.
+/// Любое изменение ключей или маршрутов при включённом VPN через секунду применяется - ядро перезапускается с новым конфигом.
+/// </summary>
+public sealed partial class AppController : ObservableObject
+{
+    private static AppController? _instance;
+    private readonly IpcClient _ipc = new();
+    private readonly DispatcherTimer _poll;
+    private readonly DispatcherTimer _apply;
+    private bool _applying;
+
+    private AppController()
+    {
+        State = StateStore.Load();
+        Api = NewApi();
+        LoadKeys();
+        _poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _poll.Tick += async (_, _) => await PollAsync();
+        _apply = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+        _apply.Tick += async (_, _) =>
+        {
+            _apply.Stop();
+            if (Status.Running || Status.State == "starting")
+            {
+                await ConnectAsync();
+            }
+        };
+    }
+
+    public static AppController Instance => _instance ??= new AppController();
+
+    public AppState State { get; }
+
+    public VampnApi Api { get; private set; }
+
+    /// <summary>Все ключи: сначала аккаунта vampn, потом добавленные вручную.</summary>
+    public List<VpnKey> Keys { get; private set; } = new();
+
+    public event Action? KeysChanged;
+
+    public event Action? StatusChanged;
+
+    [ObservableProperty]
+    private CoreStatus _status = new();
+
+    /// <summary>Служба не отвечает (не установлена или остановлена) - текст для человека.</summary>
+    [ObservableProperty]
+    private string? _serviceError;
+
+    [ObservableProperty]
+    private string? _lastError;
+
+    [ObservableProperty]
+    private List<string> _warnings = new();
+
+    [ObservableProperty]
+    private bool _busy;
+
+    [ObservableProperty]
+    private SessionUser? _user;
+
+    public bool LoggedIn => State.SessionToken is { Length: > 0 };
+
+    public void Start()
+    {
+        _poll.Start();
+        _ = PollAsync();
+        if (LoggedIn)
+        {
+            _ = RefreshAccountAsync(quiet: true);
+        }
+        if (State.ConnectOnStart || State.WasConnected)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(1500);
+                await Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    if (!Status.Running)
+                    {
+                        await ConnectAsync();
+                    }
+                });
+            });
+        }
+    }
+
+    public void Save() => StateStore.Save(State);
+
+    // ---------- аккаунт ----------
+
+    public async Task RequestCodeAsync(string email) => await Api.RequestCodeAsync(email.Trim());
+
+    public async Task VerifyAsync(string email, string code)
+    {
+        var result = await Api.VerifyAsync(email.Trim(), code.Trim());
+        State.Email = result.User.Email;
+        State.SessionToken = result.Token;
+        Save();
+        User = result.User;
+        OnPropertyChanged(nameof(LoggedIn));
+        await RefreshAccountAsync(quiet: false);
+    }
+
+    public async Task LogoutAsync()
+    {
+        await Api.LogoutAsync();
+        State.SessionToken = null;
+        State.Keys.RemoveAll(k => k.Source == KeySource.Account);
+        Save();
+        User = null;
+        LoadKeys();
+        OnPropertyChanged(nameof(LoggedIn));
+        ScheduleApply();
+    }
+
+    /// <summary>Ключи аккаунта с сервера vampn: свои рабочие (кроме отданных друзьям) и ключ друга, если он у меня.</summary>
+    public async Task RefreshAccountAsync(bool quiet)
+    {
+        if (!LoggedIn)
+        {
+            return;
+        }
+        try
+        {
+            Busy = true;
+            User = await Api.MeAsync();
+            var mine = await Api.MyKeysAsync();
+            var lent = new HashSet<string>(User.Lent ?? new List<string>());
+            var fresh = new List<VpnKey>();
+            var problems = new List<string>();
+            foreach (var k in mine.Keys.Where(k => k.InPool && k.Active && !lent.Contains(k.Name)))
+            {
+                try
+                {
+                    fresh.Add(AccountKeys.FromToken(await Api.KeyLinkAsync(k.Name), k.Profile, k.Name));
+                }
+                catch (Exception e) when (e is ApiException or KeyParseException)
+                {
+                    problems.Add($"{k.Profile ?? k.Name}: {e.Message}");
+                }
+            }
+            if (User.SharedKey is { Status: "accepted" } shared)
+            {
+                try
+                {
+                    var key = AccountKeys.FromToken(await Api.ShareConfAsync(shared.Id), shared.Profile ?? shared.Name, "share-" + shared.Id);
+                    key.Name += " (ключ друга)";
+                    fresh.Add(key);
+                }
+                catch (Exception e) when (e is ApiException or KeyParseException)
+                {
+                    problems.Add($"ключ друга: {e.Message}");
+                }
+            }
+            var old = State.Keys.Where(k => k.Source == KeySource.Account).ToDictionary(k => k.Id);
+            State.Keys.RemoveAll(k => k.Source == KeySource.Account);
+            var stored = fresh.Select(k =>
+            {
+                if (old.TryGetValue(k.Id, out var prev))
+                {
+                    k.Enabled = prev.Enabled;
+                }
+                return AppState.Store(k);
+            }).ToList();
+            State.Keys.InsertRange(0, stored);
+            if (State.Routing.MainKeyId is null && fresh.Count > 0)
+            {
+                State.Routing.MainKeyId = fresh[0].Id;
+            }
+            Save();
+            LoadKeys();
+            LastError = problems.Count > 0 ? string.Join("\n", problems) : null;
+            ScheduleApply();
+        }
+        catch (ApiException e) when (e.Unauthorized)
+        {
+            State.SessionToken = null;
+            Save();
+            OnPropertyChanged(nameof(LoggedIn));
+            LastError = "Вход в аккаунт vampn устарел - войдите заново. Сохранённые ключи продолжают работать.";
+        }
+        catch (ApiException e)
+        {
+            // Сервер vampn недоступен - работаем с сохранёнными ключами.
+            if (!quiet)
+            {
+                LastError = e.Message;
+            }
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    // ---------- ключи ----------
+
+    public void LoadKeys()
+    {
+        var keys = new List<VpnKey>();
+        var broken = 0;
+        foreach (var k in State.Keys)
+        {
+            if (AppState.Load(k) is { } key)
+            {
+                keys.Add(key);
+            }
+            else
+            {
+                broken++;
+            }
+        }
+        Keys = keys;
+        if (broken > 0)
+        {
+            LastError = $"Не удалось прочитать ключей: {broken} (настройки перенесены с другой учётной записи?). Добавьте их заново.";
+        }
+        KeysChanged?.Invoke();
+    }
+
+    public VpnKey AddImported(ParsedKey parsed, string? subscriptionUrl = null)
+    {
+        var key = new VpnKey { Id = VpnKey.NewImportedId(), Name = parsed.Name, Source = KeySource.Imported, Servers = parsed.Servers };
+        State.Keys.Add(AppState.Store(key, subscriptionUrl));
+        State.Routing.MainKeyId ??= key.Id;
+        Save();
+        LoadKeys();
+        ScheduleApply();
+        return key;
+    }
+
+    public void RemoveKey(string id)
+    {
+        State.Keys.RemoveAll(k => k.Id == id);
+        foreach (var r in State.Routing.Rules.Where(r => r.KeyId == id))
+        {
+            r.KeyId = null;
+        }
+        if (State.Routing.MainKeyId == id)
+        {
+            State.Routing.MainKeyId = State.Keys.FirstOrDefault()?.Id;
+        }
+        Save();
+        LoadKeys();
+        ScheduleApply();
+    }
+
+    public void RenameKey(string id, string name)
+    {
+        if (State.Keys.FirstOrDefault(k => k.Id == id) is { } k && name.Trim().Length > 0)
+        {
+            k.Name = name.Trim();
+            Save();
+            LoadKeys();
+        }
+    }
+
+    public void SetKeyEnabled(string id, bool enabled)
+    {
+        if (State.Keys.FirstOrDefault(k => k.Id == id) is { } k && k.Enabled != enabled)
+        {
+            k.Enabled = enabled;
+            Save();
+            LoadKeys();
+            ScheduleApply();
+        }
+    }
+
+    /// <summary>Обновить серверы подписки.</summary>
+    public async Task RefreshSubscriptionAsync(string id)
+    {
+        if (State.Keys.FirstOrDefault(k => k.Id == id) is not { SubscriptionUrl: { } url } stored)
+        {
+            return;
+        }
+        var content = await Api.DownloadTextAsync(url);
+        var parsed = KeyParser.ParseSubscription(content, stored.Name);
+        if (parsed.Keys.Count == 0)
+        {
+            throw new KeyParseException(parsed.Errors.FirstOrDefault() ?? "В подписке нет серверов.");
+        }
+        var key = new VpnKey { Id = id, Name = stored.Name, Source = KeySource.Imported, Enabled = stored.Enabled, Servers = parsed.Keys[0].Servers };
+        var index = State.Keys.IndexOf(stored);
+        State.Keys[index] = AppState.Store(key, url);
+        Save();
+        LoadKeys();
+        ScheduleApply();
+    }
+
+    // ---------- маршруты ----------
+
+    /// <summary>Маршруты изменились: сохранить и, если VPN включён, применить.</summary>
+    public void RoutesChanged()
+    {
+        Save();
+        ScheduleApply();
+    }
+
+    public void ScheduleApply()
+    {
+        _apply.Stop();
+        _apply.Start();
+    }
+
+    // ---------- служба ----------
+
+    public BuildResult BuildConfig() => ConfigBuilder.Build(Keys, State.Routing, new BuildOptions
+    {
+        ApiHost = Api.Host,
+        DirectDns = State.DirectDns,
+        Windows = OperatingSystem.IsWindows(),
+    });
+
+    public async Task<bool> ConnectAsync()
+    {
+        if (_applying)
+        {
+            ScheduleApply();
+            return false;
+        }
+        _applying = true;
+        Busy = true;
+        try
+        {
+            var build = BuildConfig();
+            Warnings = build.Warnings;
+            var request = new JsonObject
+            {
+                ["op"] = IpcOps.Start,
+                ["config"] = build.Config,
+                ["groups"] = JsonSerializer.SerializeToNode(build.Groups, IpcJson.Options),
+                ["boot"] = State.ConnectAtBoot,
+            };
+            await _ipc.SendAsync(request, TimeSpan.FromSeconds(60));
+            State.WasConnected = true;
+            Save();
+            LastError = null;
+            ServiceError = null;
+            await PollAsync();
+            return true;
+        }
+        catch (IpcException e)
+        {
+            LastError = e.Message;
+            await PollAsync();
+            return false;
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException)
+        {
+            LastError = "Служба vampn не ответила: " + e.Message;
+            return false;
+        }
+        finally
+        {
+            Busy = false;
+            _applying = false;
+        }
+    }
+
+    public async Task DisconnectAsync()
+    {
+        Busy = true;
+        try
+        {
+            await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Stop, ["forget_boot"] = true });
+            State.WasConnected = false;
+            Save();
+            LastError = null;
+        }
+        catch (Exception e) when (e is IpcException or OperationCanceledException or IOException)
+        {
+            LastError = e.Message;
+        }
+        finally
+        {
+            Busy = false;
+            await PollAsync();
+        }
+    }
+
+    public async Task SelectServerAsync(string group, string member)
+    {
+        try
+        {
+            await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Select, ["group"] = group, ["member"] = member });
+            await PollAsync();
+        }
+        catch (IpcException e)
+        {
+            LastError = e.Message;
+        }
+    }
+
+    public async Task<List<LogLine>> LogsAsync(long after)
+    {
+        try
+        {
+            var r = await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Logs, ["after"] = after }, TimeSpan.FromSeconds(5));
+            return r["lines"].Deserialize<List<LogLine>>(IpcJson.Options) ?? new List<LogLine>();
+        }
+        catch (Exception e) when (e is IpcException or OperationCanceledException or IOException)
+        {
+            return new List<LogLine>();
+        }
+    }
+
+    public async Task<(string? Service, string? Core)> VersionAsync()
+    {
+        try
+        {
+            var r = await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Version }, TimeSpan.FromSeconds(10));
+            return (r["service"]?.ToString(), r["core"]?.ToString());
+        }
+        catch (Exception e) when (e is IpcException or OperationCanceledException or IOException)
+        {
+            return (null, null);
+        }
+    }
+
+    private async Task PollAsync()
+    {
+        try
+        {
+            Status = await _ipc.StatusAsync();
+            ServiceError = null;
+        }
+        catch (Exception e) when (e is IpcException or OperationCanceledException or IOException or JsonException)
+        {
+            Status = new CoreStatus { State = "stopped" };
+            ServiceError = IpcClient.ServiceMissingMessage;
+        }
+        StatusChanged?.Invoke();
+    }
+
+    // ---------- настройки ----------
+
+    public void SetApiUrl(string url)
+    {
+        var u = url.Trim().TrimEnd('/');
+        if (u.Length == 0)
+        {
+            u = VampnApi.DefaultUrl;
+        }
+        if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            u = "https://" + u;
+        }
+        if (u == State.ApiUrl)
+        {
+            return;
+        }
+        State.ApiUrl = u;
+        Save();
+        Api = NewApi();
+        ScheduleApply();
+    }
+
+    private VampnApi NewApi() => new(State.ApiUrl, () => State.SessionToken);
+}

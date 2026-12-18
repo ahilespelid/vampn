@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vampn.App.ViewModels"
+             x:Class="Vampn.App.Views.KeysView"
+             x:DataType="vm:KeysViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:KeyRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" VerticalAlignment="Center" Margin="0,0,10,0"
+                    ToolTip.Tip="Использовать ключ в маршрутах" />
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Border Classes="badge"><TextBlock Classes="small mono" Text="{Binding Protocol}" /></Border>
+              <Border Classes="badge" IsVisible="{Binding IsMain}"><TextBlock Classes="small ok" Text="основной" /></Border>
+            </StackPanel>
+            <TextBlock Classes="muted small" Text="{Binding Servers}" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="ghost" Content="основной" Command="{Binding MakeMainCommand}" IsVisible="{Binding !IsMain}"
+                    ToolTip.Tip="Им идут записи без своего ключа и весь остальной трафик" />
+            <Button Classes="ghost" Content="обновить" Command="{Binding RefreshSubscriptionCommand}" IsVisible="{Binding IsSubscription}" />
+            <Button Classes="ghost" Content="имя" Command="{Binding RenameCommand}" IsVisible="{Binding IsImported}" />
+            <Button Classes="ghost danger" Content="удалить" Command="{Binding RemoveCommand}" IsVisible="{Binding IsImported}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer>
+    <StackPanel Margin="36,30" Spacing="18" MaxWidth="900">
+      <TextBlock Classes="h1" Text="Ключи" />
+
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Аккаунт vampn" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="primary" Content="Войти по почте" Command="{Binding LoginCommand}" IsVisible="{Binding !LoggedIn}" />
+              <Button Classes="ghost" Content="Обновить" Command="{Binding SyncCommand}" IsVisible="{Binding LoggedIn}" IsEnabled="{Binding !Busy}" />
+              <Button Classes="ghost" Content="Выйти" Command="{Binding LogoutCommand}" IsVisible="{Binding LoggedIn}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="muted" Text="{Binding AccountText}" TextWrapping="Wrap" />
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="3" />
+          <ItemsControl ItemsSource="{Binding AccountKeys}" IsVisible="{Binding HasAccountKeys}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Другие ключи" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="primary" Content="Добавить ключ" Command="{Binding AddKeyCommand}" />
+          </Grid>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Любой ключ: vpn:// (AmneziaVPN), файл .conf AmneziaWG или WireGuard, vless://, vmess://, trojan://, ss://, hysteria2://, tuic://, anytls://, socks://, JSON sing-box или Xray, QR-код с картинки и ссылка на подписку." />
+          <ItemsControl ItemsSource="{Binding ImportedKeys}" IsVisible="{Binding HasImportedKeys}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="row" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{DynamicResource VSignal}" />
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

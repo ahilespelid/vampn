@@ -5,3 +5,6 @@ server/vampn/*.py text eol=lf
 # то же для файлов, которые уходят на сервер как есть (git archive с Windows иначе отдаёт CRLF)
 server/docker-compose.yml text eol=lf
 server/jobs/* text eol=lf
+# скрипты пакета macOS для десктопа (собираются в GitHub Actions на macOS): всегда LF
+desktop/installer/macos/build-pkg.sh text eol=lf
+desktop/installer/macos/scripts/* text eol=lf

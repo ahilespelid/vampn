@@ -1,0 +1,88 @@
+name: macOS
+
+# Десктопный vampn для macOS (Apple Silicon и Intel): ядро amnezia-box из исходников по тегу, тесты,
+# vampn.app и пакет .pkg с демоном launchd com.vampn.service. Подпись ad-hoc (без сертификата Apple):
+# первый запуск пакета - правый клик -> «Открыть» или «Всё равно открыть» в «Конфиденциальность и безопасность».
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AMNEZIA_BOX_TAG: v1.260910.0
+  AMNEZIA_BOX_COMMIT: 16724484cfa00d9b2c14d8280dc055564e2e12ba
+  CORE_TAGS: with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_awg
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  build:
+    name: Build pkg (${{ matrix.rid }})
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: osx-arm64
+            goarch: arm64
+            tests: true
+          - rid: osx-x64
+            goarch: amd64
+            tests: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+          cache: false
+
+      - name: Version
+        run: echo "VAMPN_VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Build core (amnezia-box)
+        run: |
+          git clone --depth 1 --branch "$AMNEZIA_BOX_TAG" https://github.com/amnezia-vpn/amnezia-box "$RUNNER_TEMP/ab"
+          test "$(git -C "$RUNNER_TEMP/ab" rev-parse HEAD)" = "$AMNEZIA_BOX_COMMIT"
+          mkdir -p desktop/out/core
+          cd "$RUNNER_TEMP/ab"
+          GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=${{ matrix.goarch }} go build -trimpath -tags "$CORE_TAGS" \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${AMNEZIA_BOX_TAG#v} -s -w -buildid=" \
+            -o "$GITHUB_WORKSPACE/desktop/out/core/amnezia-box" ./cmd/sing-box
+          file "$GITHUB_WORKSPACE/desktop/out/core/amnezia-box"
+
+      - name: Tests (configs checked by the core itself)
+        if: matrix.tests
+        run: VAMPN_SINGBOX="$GITHUB_WORKSPACE/desktop/out/core/amnezia-box" dotnet test desktop/tests/Vampn.Core.Tests -c Release
+
+      - name: Publish app
+        run: dotnet publish desktop/src/Vampn.App -c Release -r ${{ matrix.rid }} --self-contained true -p:Version="$VAMPN_VERSION" -o desktop/out/publish
+
+      - name: Package (.app + .pkg)
+        run: bash desktop/installer/macos/build-pkg.sh ${{ matrix.rid }} "$VAMPN_VERSION" desktop/out/publish desktop/out/core/amnezia-box
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: vampn-macos-${{ matrix.rid }}
+          path: desktop/out/vampn-*.pkg
+          if-no-files-found: error

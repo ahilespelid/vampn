@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Vampn.App.ViewModels"
+        x:Class="Vampn.App.Views.AppPickerWindow"
+        x:DataType="vm:AppPickerViewModel"
+        Title="Программы" Width="640" Height="620"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel Margin="20">
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,10">
+      <TextBlock Classes="h2" Text="Выберите программы" />
+      <TextBlock Classes="muted" TextWrapping="Wrap" Text="Отметьте программы - они появятся в маршрутах с галочкой «через VPN». Сначала идут запущенные." />
+      <TextBox Watermark="поиск" Text="{Binding Search}" />
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,10,0,0">
+      <Button Classes="ghost" Content="Обзор…" Command="{Binding BrowseCommand}" />
+      <Button Classes="primary" Content="Добавить отмеченные" Command="{Binding AddCommand}" />
+    </StackPanel>
+    <Panel>
+      <ProgressBar IsIndeterminate="True" IsVisible="{Binding Loading}" Height="3" VerticalAlignment="Top" />
+      <ListBox ItemsSource="{Binding Items}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="vm:AppRow">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+              <CheckBox Grid.Column="0" IsChecked="{Binding Selected}" VerticalAlignment="Center" />
+              <Panel Grid.Column="1" Width="30" Height="30" Margin="4,0,10,0">
+                <Border CornerRadius="8" Background="{DynamicResource VSurfaceAlt}"
+                        IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNull}}">
+                  <TextBlock Text="{Binding Initial}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
+                </Border>
+                <Image Source="{Binding Icon}" Width="28" Height="28"
+                       IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </Panel>
+              <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="muted small" Text="{Binding Path}" TextTrimming="PathSegmentEllipsis" />
+              </StackPanel>
+              <TextBlock Grid.Column="3" Classes="ok small" Text="запущена" VerticalAlignment="Center" IsVisible="{Binding Running}" Margin="8,0,0,0" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Panel>
+  </DockPanel>
+</Window>

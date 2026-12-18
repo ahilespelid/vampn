@@ -1,0 +1,50 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Vampn.App.App"
+             Name="vampn"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <!-- Цвета и шрифты как в мобильном vampn (проект support): IBM Plex Sans/Mono, Doto для заголовков, красный сигнал. -->
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="VBg" Color="#f4f4f2" />
+          <SolidColorBrush x:Key="VSurface" Color="#ffffff" />
+          <SolidColorBrush x:Key="VSurfaceAlt" Color="#e8e8e4" />
+          <SolidColorBrush x:Key="VText" Color="#111111" />
+          <SolidColorBrush x:Key="VMuted" Color="#62625f" />
+          <SolidColorBrush x:Key="VBorder" Color="#dcdcd7" />
+          <SolidColorBrush x:Key="VSignal" Color="#d71921" />
+          <SolidColorBrush x:Key="VOk" Color="#1f8f4e" />
+          <SolidColorBrush x:Key="VButton" Color="#111111" />
+          <SolidColorBrush x:Key="VButtonText" Color="#ffffff" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="VBg" Color="#0b0c0e" />
+          <SolidColorBrush x:Key="VSurface" Color="#151618" />
+          <SolidColorBrush x:Key="VSurfaceAlt" Color="#222326" />
+          <SolidColorBrush x:Key="VText" Color="#f4f4f2" />
+          <SolidColorBrush x:Key="VMuted" Color="#a7a8ae" />
+          <SolidColorBrush x:Key="VBorder" Color="#292a2e" />
+          <SolidColorBrush x:Key="VSignal" Color="#e8545a" />
+          <SolidColorBrush x:Key="VOk" Color="#3ecf7a" />
+          <SolidColorBrush x:Key="VButton" Color="#f4f4f2" />
+          <SolidColorBrush x:Key="VButtonText" Color="#000000" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <FontFamily x:Key="SansFont">avares://vampn/Assets/Fonts#IBM Plex Sans</FontFamily>
+      <FontFamily x:Key="MonoFont">avares://vampn/Assets/Fonts#IBM Plex Mono</FontFamily>
+      <FontFamily x:Key="DisplayFont">avares://vampn/Assets/Fonts#Doto</FontFamily>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#1f8f4e" RegionColor="#f4f4f2" BaseHigh="#111111" />
+        <ColorPaletteResources x:Key="Dark" Accent="#3ecf7a" RegionColor="#0b0c0e" BaseHigh="#f4f4f2" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://vampn/Styles/Vampn.axaml" />
+  </Application.Styles>
+</Application>

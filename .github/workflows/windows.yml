@@ -1,0 +1,107 @@
+name: Windows
+
+# Десктопный vampn для Windows: ядро amnezia-box (sing-box с AmneziaWG от Amnezia) из исходников по тегу,
+# wintun.dll, тесты логики (конфиги проверяет само ядро), приложение и установщик Inno Setup.
+# Артефакт vampn-windows: vampn-setup-ВЕРСИЯ.exe и архив без установки.
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AMNEZIA_BOX_TAG: v1.260910.0
+  AMNEZIA_BOX_COMMIT: 16724484cfa00d9b2c14d8280dc055564e2e12ba
+  CORE_TAGS: with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,with_awg
+  WINTUN_URL: https://www.wintun.net/builds/wintun-0.14.1.zip
+  WINTUN_SHA256: 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  build:
+    name: Build installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+          cache: false
+
+      - name: Version
+        run: echo "VAMPN_VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Build core (amnezia-box)
+        run: |
+          git clone --depth 1 --branch "$AMNEZIA_BOX_TAG" https://github.com/amnezia-vpn/amnezia-box "$RUNNER_TEMP/ab"
+          test "$(git -C "$RUNNER_TEMP/ab" rev-parse HEAD)" = "$AMNEZIA_BOX_COMMIT"
+          mkdir -p desktop/out/core
+          cd "$RUNNER_TEMP/ab"
+          GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags "$CORE_TAGS" \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${AMNEZIA_BOX_TAG#v} -s -w -buildid=" \
+            -o "$GITHUB_WORKSPACE/desktop/out/core/amnezia-box.exe" ./cmd/sing-box
+          cp LICENSE "$GITHUB_WORKSPACE/desktop/out/core/LICENSE-amnezia-box.txt"
+          printf 'amnezia-box %s (%s)\nhttps://github.com/amnezia-vpn/amnezia-box/tree/%s\n' "$AMNEZIA_BOX_TAG" "$AMNEZIA_BOX_COMMIT" "$AMNEZIA_BOX_TAG" \
+            > "$GITHUB_WORKSPACE/desktop/out/core/SOURCE.txt"
+          "$GITHUB_WORKSPACE/desktop/out/core/amnezia-box.exe" version
+
+      - name: Wintun
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/wintun.zip" "$WINTUN_URL"
+          echo "$WINTUN_SHA256  $RUNNER_TEMP/wintun.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/wintun.zip" -d "$RUNNER_TEMP/wintun"
+          cp "$RUNNER_TEMP/wintun/wintun/bin/amd64/wintun.dll" desktop/out/core/
+          cp "$RUNNER_TEMP/wintun/wintun/LICENSE.txt" desktop/out/core/LICENSE-wintun.txt
+
+      - name: Tests (configs checked by the core itself)
+        run: VAMPN_SINGBOX="$GITHUB_WORKSPACE/desktop/out/core/amnezia-box.exe" dotnet test desktop/tests/Vampn.Core.Tests -c Release
+
+      - name: Publish app
+        run: |
+          dotnet publish desktop/src/Vampn.App -c Release -r win-x64 --self-contained true -p:Version="$VAMPN_VERSION" -o desktop/out/app
+          mkdir -p desktop/out/app/core
+          cp desktop/out/core/* desktop/out/app/core/
+
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp "/DAppVersion=$env:VAMPN_VERSION" "desktop\installer\windows\vampn.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Portable zip
+        shell: pwsh
+        run: Compress-Archive -Path desktop/out/app/* -DestinationPath "desktop/out/vampn-windows-portable-$env:VAMPN_VERSION.zip"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: vampn-windows
+          path: |
+            desktop/out/vampn-setup-*.exe
+            desktop/out/vampn-windows-portable-*.zip
+          if-no-files-found: error

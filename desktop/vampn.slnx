@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Vampn.App/Vampn.App.csproj" />
+    <Project Path="src/Vampn.Core/Vampn.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Vampn.Core.Tests/Vampn.Core.Tests.csproj" />
+  </Folder>
+</Solution>

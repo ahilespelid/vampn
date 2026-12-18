@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Общая логика без окна: ключи, маршруты, конфиг ядра sing-box, API vampn, обмен со службой. Работает на Windows, macOS и Linux (тесты). -->
+  <PropertyGroup>
+    <RootNamespace>Vampn.Core</RootNamespace>
+    <AssemblyName>Vampn.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vampn.Core.Tests" />
+  </ItemGroup>
+</Project>

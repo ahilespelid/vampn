@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vampn.App.ViewModels"
+             x:Class="Vampn.App.Views.HomeView"
+             x:DataType="vm:HomeViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,30" Spacing="18" Width="600" HorizontalAlignment="Center">
+      <Border Classes="card" Padding="28">
+        <StackPanel Spacing="16" HorizontalAlignment="Center">
+          <Button Classes="power" Background="{Binding PowerBrush}" Command="{Binding ToggleCommand}"
+                  HorizontalAlignment="Center" IsEnabled="{Binding !Busy}">
+            <TextBlock Text="{Binding PowerText}" FontSize="22" FontWeight="SemiBold" Foreground="White" />
+          </Button>
+          <TextBlock Classes="h1" Text="{Binding StateText}" HorizontalAlignment="Center" />
+          <TextBlock Classes="muted mono small" Text="{Binding DetailText}" HorizontalAlignment="Center"
+                     IsVisible="{Binding DetailText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card" IsVisible="{Binding NoKeys}">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Ключей пока нет" />
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Войдите в аккаунт vampn - ключи появятся сами. Или добавьте любой ключ: vpn://, .conf AmneziaWG и WireGuard, vless://, vmess://, trojan://, ss://, hysteria2://, tuic:// или подписку." />
+          <Button Classes="primary" Content="Открыть ключи" Command="{Binding OpenKeysCommand}" />
+        </StackPanel>
+      </Border>
+
+      <ItemsControl ItemsSource="{Binding Groups}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:GroupRow">
+            <Border Classes="row">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                  <TextBlock Text="{Binding KeyName}" FontWeight="SemiBold" />
+                  <TextBlock Classes="muted small" Text="{Binding Server}" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Health}" Foreground="{Binding HealthBrush}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Classes="row" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{DynamicResource VSignal}" />
+      </Border>
+      <Border Classes="row" IsVisible="{Binding Warnings, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <SelectableTextBlock Text="{Binding Warnings}" TextWrapping="Wrap" Foreground="{DynamicResource VMuted}" />
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

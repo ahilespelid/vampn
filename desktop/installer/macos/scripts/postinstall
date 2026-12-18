@@ -1,0 +1,11 @@
+#!/bin/bash
+# После установки: права на файл демона и запуск демона vampn.
+PLIST=/Library/LaunchDaemons/com.vampn.service.plist
+chown root:wheel "$PLIST"
+chmod 644 "$PLIST"
+xattr -dr com.apple.quarantine /Applications/vampn.app 2>/dev/null || true
+launchctl bootout system/com.vampn.service 2>/dev/null || true
+launchctl bootstrap system "$PLIST"
+launchctl enable system/com.vampn.service
+launchctl kickstart -k system/com.vampn.service
+exit 0

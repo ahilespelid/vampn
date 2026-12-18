@@ -1,0 +1,22 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Vampn.App.ViewModels"
+        x:Class="Vampn.App.Views.LoginWindow"
+        x:DataType="vm:LoginViewModel"
+        Title="Вход в vampn" Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="24" Spacing="12">
+    <TextBlock Classes="h2" Text="Вход в аккаунт vampn" />
+    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Почта, на которую приходят ключи vampn. На неё придёт код из 4 цифр, он действует 10 минут." />
+    <TextBox Watermark="почта" Text="{Binding Email}" IsEnabled="{Binding !CodeSent}" />
+    <Button Classes="primary" Content="Получить код" Command="{Binding RequestCodeCommand}" IsVisible="{Binding !CodeSent}" IsEnabled="{Binding !Busy}" />
+    <StackPanel Spacing="12" IsVisible="{Binding CodeSent}">
+      <TextBlock Classes="muted" Text="Код отправлен. Введите его:" />
+      <TextBox Watermark="код из письма" Text="{Binding Code}" MaxLength="8" FontSize="20" />
+      <Button Classes="primary" Content="Войти" Command="{Binding VerifyCommand}" IsEnabled="{Binding !Busy}" />
+    </StackPanel>
+    <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="3" />
+    <TextBlock Classes="signal" Text="{Binding Error}" TextWrapping="Wrap"
+               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+  </StackPanel>
+</Window>

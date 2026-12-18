@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vampn.App.ViewModels"
+             x:Class="Vampn.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="36,30" Spacing="18" MaxWidth="900">
+      <TextBlock Classes="h1" Text="Настройки" />
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Запуск" />
+          <CheckBox IsChecked="{Binding RunAtLogin}" Content="Запускать vampn при входе в систему (в трее)" />
+          <CheckBox IsChecked="{Binding ConnectOnStart}" Content="Включать VPN при запуске vampn" />
+          <CheckBox IsChecked="{Binding ConnectAtBoot}" Content="Включать VPN при включении компьютера (ещё до входа)" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Тема" VerticalAlignment="Center" />
+            <ComboBox SelectedIndex="{Binding ThemeIndex}" Width="200">
+              <ComboBoxItem Content="как в системе" />
+              <ComboBoxItem Content="светлая" />
+              <ComboBoxItem Content="тёмная" />
+            </ComboBox>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Сервер vampn и DNS" />
+          <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto" RowSpacing="8">
+            <TextBlock Grid.Row="0" Text="Адрес сервера vampn" VerticalAlignment="Center" />
+            <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ApiUrl}" />
+            <TextBlock Grid.Row="1" Text="DNS для прямых соединений" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding DirectDns}" />
+          </Grid>
+          <Button Classes="primary" Content="Сохранить" Command="{Binding SaveServerCommand}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Служба и журнал ядра" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="ghost" Content="Обновить" Command="{Binding RefreshCommand}" />
+              <Button Classes="ghost" Content="Копировать журнал" Command="{Binding CopyLogCommand}" />
+              <Button Classes="ghost" Content="Установить службу" Command="{Binding InstallServiceCommand}" IsVisible="{Binding IsWindows}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="muted" Text="{Binding ServiceText}" TextWrapping="Wrap" />
+          <Border Classes="row" MaxHeight="360">
+            <ScrollViewer>
+              <SelectableTextBlock Classes="mono" Text="{Binding LogText}" TextWrapping="Wrap" />
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap"
+                 IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
