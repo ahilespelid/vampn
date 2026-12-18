@@ -69,12 +69,16 @@ jobs:
           "$GITHUB_WORKSPACE/desktop/out/core/amnezia-box.exe" version
 
       - name: Wintun
+        shell: pwsh
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/wintun.zip" "$WINTUN_URL"
-          echo "$WINTUN_SHA256  $RUNNER_TEMP/wintun.zip" | sha256sum -c -
-          unzip -q -o "$RUNNER_TEMP/wintun.zip" -d "$RUNNER_TEMP/wintun"
-          cp "$RUNNER_TEMP/wintun/wintun/bin/amd64/wintun.dll" desktop/out/core/
-          cp "$RUNNER_TEMP/wintun/wintun/LICENSE.txt" desktop/out/core/LICENSE-wintun.txt
+          $zip = Join-Path $env:RUNNER_TEMP 'wintun.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'wintun'
+          Invoke-WebRequest -Uri $env:WINTUN_URL -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:WINTUN_SHA256) { throw "wintun.zip: sha256 $hash, ожидался $env:WINTUN_SHA256" }
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Copy-Item (Join-Path $dir 'wintun\bin\amd64\wintun.dll') 'desktop\out\core\'
+          Copy-Item (Join-Path $dir 'wintun\LICENSE.txt') 'desktop\out\core\LICENSE-wintun.txt'
 
       - name: Tests (configs checked by the core itself)
         run: VAMPN_SINGBOX="$GITHUB_WORKSPACE/desktop/out/core/amnezia-box.exe" dotnet test desktop/tests/Vampn.Core.Tests -c Release
