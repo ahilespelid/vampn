@@ -10,15 +10,15 @@
           <StackPanel Spacing="2" VerticalAlignment="Center">
             <WrapPanel>
               <TextBlock FontWeight="SemiBold" Text="{Binding Title}" Margin="0,0,8,0" VerticalAlignment="Center" />
-              <Border Classes="badge"><TextBlock Classes="small" Classes.signal="{Binding NeedsCheck}" Text="{Binding StatusText}" /></Border>
+              <Border Classes="badge" Classes.signal="{Binding NeedsCheck}"><TextBlock Text="{Binding StatusText}" /></Border>
             </WrapPanel>
             <SelectableTextBlock Classes="small" Text="{Binding Who}" />
             <TextBlock Classes="muted small" Text="{Binding Details}" TextWrapping="Wrap" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="ghost mini" Content="чек" Command="{Binding ReceiptCommand}" IsVisible="{Binding HasReceipt}" />
-            <Button Classes="primary mini" Content="сходится" Command="{Binding VerifyCommand}" IsVisible="{Binding NeedsCheck}" />
-            <Button Classes="ghost mini danger" Content="отклонить…" Command="{Binding RejectCommand}" IsVisible="{Binding CanReject}" />
+            <Button Classes="ghost mini" Content="Чек" Command="{Binding ReceiptCommand}" IsVisible="{Binding HasReceipt}" />
+            <Button Classes="primary mini" Content="Сходится" Command="{Binding VerifyCommand}" IsVisible="{Binding NeedsCheck}" />
+            <Button Classes="ghost mini danger" Content="Отклонить…" Command="{Binding RejectCommand}" IsVisible="{Binding CanReject}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -48,7 +48,7 @@
       <Border Classes="card">
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="h2" Text="Реквизиты для оплаты" VerticalAlignment="Center" />
+            <TextBlock Classes="label" Text="РЕКВИЗИТЫ ДЛЯ ОПЛАТЫ" VerticalAlignment="Center" />
             <Button Grid.Column="1" Classes="primary" Content="Добавить…" Command="{Binding AddMethodCommand}" />
           </Grid>
           <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Включённые реквизиты видит покупатель, когда оплачивает подписку." />

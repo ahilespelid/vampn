@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vampn.App.ViewModels"
+             xmlns:v="using:Vampn.App.Views"
              x:Class="Vampn.App.Views.RoutesView"
              x:DataType="vm:RoutesViewModel">
   <UserControl.DataTemplates>
@@ -11,7 +12,7 @@
           <CheckBox Grid.Column="0" IsChecked="{Binding ViaVpn}" Content="через VPN" VerticalAlignment="Center" Margin="0,0,12,0"
                     ToolTip.Tip="Снята - этот трафик идёт напрямую, без VPN" />
           <Panel Grid.Column="1" Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center">
-            <Border CornerRadius="8" Background="{DynamicResource VSurfaceAlt}"
+            <Border CornerRadius="10" Background="{DynamicResource VSurfaceAlt}"
                     IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNull}}">
               <TextBlock Text="{Binding Initial}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
             </Border>
@@ -20,72 +21,79 @@
           </Panel>
           <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1">
             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-            <TextBlock Classes="muted small" Text="{Binding Subtitle}" TextTrimming="PathSegmentEllipsis"
+            <TextBlock Classes="muted mono small" Text="{Binding Subtitle}" TextTrimming="PathSegmentEllipsis"
                        IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
           <ComboBox Grid.Column="3" Width="260" Margin="10,0" VerticalAlignment="Center"
                     ItemsSource="{Binding Targets}" SelectedItem="{Binding SelectedTarget}" IsVisible="{Binding ViaVpn}" />
           <TextBlock Grid.Column="3" Width="260" Margin="10,0" VerticalAlignment="Center" Classes="muted"
                      Text="напрямую, без VPN" IsVisible="{Binding !ViaVpn}" />
-          <Button Grid.Column="4" Classes="ghost danger" Content="✕" Command="{Binding RemoveCommand}" VerticalAlignment="Center"
-                  ToolTip.Tip="Убрать запись" />
+          <Button Grid.Column="4" Classes="ghost icon danger" Command="{Binding RemoveCommand}" VerticalAlignment="Center"
+                  ToolTip.Tip="Убрать запись">
+            <v:LineIcon Data="{StaticResource IconClose}" />
+          </Button>
         </Grid>
       </Border>
     </DataTemplate>
   </UserControl.DataTemplates>
 
-  <DockPanel Margin="36,30,36,20">
-    <StackPanel DockPanel.Dock="Top" Spacing="14" Margin="0,0,0,14">
-      <TextBlock Classes="h1" Text="Маршруты" />
-      <Border Classes="card" Padding="18">
-        <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
-          <TextBlock Grid.Row="0" Grid.Column="0" Text="Основной ключ" VerticalAlignment="Center" />
-          <ComboBox Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding MainKeys}" SelectedItem="{Binding MainKey}"
-                    PlaceholderText="нет ключей" />
-          <TextBlock Grid.Row="0" Grid.Column="2" Text="Всё остальное" VerticalAlignment="Center" />
-          <ComboBox Grid.Row="0" Grid.Column="3" HorizontalAlignment="Stretch" SelectedIndex="{Binding OtherIndex}">
-            <ComboBoxItem Content="через VPN (основной ключ)" />
-            <ComboBoxItem Content="напрямую" />
-          </ComboBox>
-          <CheckBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" IsChecked="{Binding KillSwitch}"
-                    Content="Kill switch: ключ не отвечает - не пускать напрямую" />
-          <CheckBox Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" IsChecked="{Binding LanDirect}"
-                    Content="Локальная сеть (роутер, принтер) напрямую" />
-          <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="4" Classes="muted small" TextWrapping="Wrap"
+  <DockPanel Margin="40,32,40,20">
+    <StackPanel DockPanel.Dock="Top" Spacing="20" Margin="0,0,0,20" MaxWidth="1100">
+      <v:PageHeader Title="Свой маршрут." Subtitle="Программы, сайты и адреса: через VPN нужным ключом или напрямую." />
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <TextBlock Classes="label" Text="ОСНОВНОЙ КЛЮЧ И ОСТАЛЬНОЙ ТРАФИК" />
+          <Grid ColumnDefinitions="*,16,*" RowDefinitions="Auto,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="ОСНОВНОЙ КЛЮЧ" Margin="0,0,0,6" />
+            <ComboBox Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch" ItemsSource="{Binding MainKeys}" SelectedItem="{Binding MainKey}"
+                      PlaceholderText="нет ключей" />
+            <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" Text="ВСЁ ОСТАЛЬНОЕ" Margin="0,0,0,6" />
+            <ComboBox Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" SelectedIndex="{Binding OtherIndex}">
+              <ComboBoxItem Content="через VPN (основной ключ)" />
+              <ComboBoxItem Content="напрямую" />
+            </ComboBox>
+          </Grid>
+          <WrapPanel>
+            <CheckBox IsChecked="{Binding KillSwitch}" Margin="0,0,28,8"
+                      Content="Kill switch: ключ не отвечает - не пускать напрямую" />
+            <CheckBox IsChecked="{Binding LanDirect}" Margin="0,0,0,8"
+                      Content="Локальная сеть (роутер, принтер) напрямую" />
+          </WrapPanel>
+          <TextBlock Classes="muted small" TextWrapping="Wrap"
                      Text="Порядок: «заблокировать» → сайты → адреса → локальная сеть → программы → всё остальное. Сайт или адрес важнее программы: «youtube.com через ключ Б» работает и в браузере, который сам идёт напрямую." />
-        </Grid>
+        </StackPanel>
       </Border>
     </StackPanel>
 
-    <TabControl>
-      <TabItem Header="Программы">
-        <DockPanel Margin="0,10,0,0">
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
-            <Button Classes="primary" Content="Добавить программы" Command="{Binding AddAppsCommand}" />
-            <Button Classes="ghost" Content="Все через VPN" Command="{Binding AllOnCommand}" CommandParameter="App" />
-            <Button Classes="ghost" Content="Все напрямую" Command="{Binding AllOffCommand}" CommandParameter="App" />
-          </StackPanel>
-          <ScrollViewer><ItemsControl ItemsSource="{Binding Apps}" /></ScrollViewer>
+    <TabControl Classes="seg" MaxWidth="1100">
+      <TabItem Header="программы">
+        <DockPanel>
+          <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Button Classes="primary" Content="Добавить программы" Command="{Binding AddAppsCommand}" Margin="0,0,8,8" />
+            <Button Classes="ghost" Content="Все через VPN" Command="{Binding AllOnCommand}" CommandParameter="App" Margin="0,0,8,8" />
+            <Button Classes="ghost" Content="Все напрямую" Command="{Binding AllOffCommand}" CommandParameter="App" Margin="0,0,8,8" />
+          </WrapPanel>
+          <ScrollViewer><ItemsControl ItemsSource="{Binding Apps}" Margin="0,0,14,0" /></ScrollViewer>
         </DockPanel>
       </TabItem>
-      <TabItem Header="Сайты">
-        <DockPanel Margin="0,10,0,0">
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
-            <Button Classes="primary" Content="Добавить сайты" Command="{Binding AddSitesCommand}" />
-            <Button Classes="ghost" Content="Все через VPN" Command="{Binding AllOnCommand}" CommandParameter="Site" />
-            <Button Classes="ghost" Content="Все напрямую" Command="{Binding AllOffCommand}" CommandParameter="Site" />
-          </StackPanel>
-          <ScrollViewer><ItemsControl ItemsSource="{Binding Sites}" /></ScrollViewer>
+      <TabItem Header="сайты">
+        <DockPanel>
+          <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Button Classes="primary" Content="Добавить сайты" Command="{Binding AddSitesCommand}" Margin="0,0,8,8" />
+            <Button Classes="ghost" Content="Все через VPN" Command="{Binding AllOnCommand}" CommandParameter="Site" Margin="0,0,8,8" />
+            <Button Classes="ghost" Content="Все напрямую" Command="{Binding AllOffCommand}" CommandParameter="Site" Margin="0,0,8,8" />
+          </WrapPanel>
+          <ScrollViewer><ItemsControl ItemsSource="{Binding Sites}" Margin="0,0,14,0" /></ScrollViewer>
         </DockPanel>
       </TabItem>
-      <TabItem Header="Адреса">
-        <DockPanel Margin="0,10,0,0">
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
-            <Button Classes="primary" Content="Добавить адреса" Command="{Binding AddAddressesCommand}" />
-            <Button Classes="ghost" Content="Все через VPN" Command="{Binding AllOnCommand}" CommandParameter="Address" />
-            <Button Classes="ghost" Content="Все напрямую" Command="{Binding AllOffCommand}" CommandParameter="Address" />
-          </StackPanel>
-          <ScrollViewer><ItemsControl ItemsSource="{Binding Addresses}" /></ScrollViewer>
+      <TabItem Header="адреса">
+        <DockPanel>
+          <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Button Classes="primary" Content="Добавить адреса" Command="{Binding AddAddressesCommand}" Margin="0,0,8,8" />
+            <Button Classes="ghost" Content="Все через VPN" Command="{Binding AllOnCommand}" CommandParameter="Address" Margin="0,0,8,8" />
+            <Button Classes="ghost" Content="Все напрямую" Command="{Binding AllOffCommand}" CommandParameter="Address" Margin="0,0,8,8" />
+          </WrapPanel>
+          <ScrollViewer><ItemsControl ItemsSource="{Binding Addresses}" Margin="0,0,14,0" /></ScrollViewer>
         </DockPanel>
       </TabItem>
     </TabControl>

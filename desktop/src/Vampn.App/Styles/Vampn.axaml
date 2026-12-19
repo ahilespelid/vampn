@@ -1,5 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:Vampn.App.Views">
+  <!-- Оформление как в мобильном vampn: src/ui.tsx (Card, Btn, Label, Pill, Segmented, Toggle, Notice), src/theme.ts, src/Shell.tsx. -->
+
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="{StaticResource SansFont}" />
     <Setter Property="Background" Value="{DynamicResource VBg}" />
@@ -7,19 +10,47 @@
     <Setter Property="FontSize" Value="14" />
   </Style>
 
-  <!-- текст -->
+  <!-- ===== текст ===== -->
+  <!-- Heading: гротеск semibold с тугим трекингом -->
   <Style Selector="TextBlock.h1">
-    <Setter Property="FontSize" Value="26" />
+    <Setter Property="FontSize" Value="34" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Margin" Value="0,0,0,4" />
+    <Setter Property="LetterSpacing" Value="-1.2" />
+    <Setter Property="LineHeight" Value="41" />
   </Style>
+  <!-- заголовок окна-шторки -->
   <Style Selector="TextBlock.h2">
-    <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontSize" Value="22" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-0.3" />
   </Style>
+  <!-- Label: моноширинный капс с разрядкой (текст пишется прописными) -->
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="LetterSpacing" Value="1.5" />
+    <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
+  </Style>
+  <!-- крупное значение главной карточки (IP-адрес в приложении) -->
+  <Style Selector="TextBlock.value">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="27" />
+    <Setter Property="LetterSpacing" Value="-1" />
+  </Style>
+  <Style Selector="TextBlock.footer">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="LetterSpacing" Value="2" />
+    <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
+  </Style>
+  <!-- знак VAMPN -->
   <Style Selector="TextBlock.logo">
-    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
-    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="LetterSpacing" Value="2" />
+  </Style>
+  <Style Selector="TextBlock.strong">
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="TextBlock.muted">
     <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
@@ -29,9 +60,13 @@
   </Style>
   <Style Selector="TextBlock.mono">
     <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="TextBlock.mono.small">
+    <Setter Property="FontSize" Value="12" />
   </Style>
   <Style Selector="TextBlock.signal">
-    <Setter Property="Foreground" Value="{DynamicResource VSignal}" />
+    <Setter Property="Foreground" Value="{DynamicResource VSignalSoft}" />
   </Style>
   <Style Selector="TextBlock.ok">
     <Setter Property="Foreground" Value="{DynamicResource VOk}" />
@@ -41,7 +76,7 @@
     <Setter Property="FontSize" Value="12" />
   </Style>
 
-  <!-- карточки -->
+  <!-- ===== карточки и плашки ===== -->
   <Style Selector="Border.card">
     <Setter Property="Background" Value="{DynamicResource VSurface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
@@ -49,105 +84,528 @@
     <Setter Property="CornerRadius" Value="22" />
     <Setter Property="Padding" Value="20" />
   </Style>
-  <!-- полоса сверху окна: обновление вот-вот поставится -->
-  <Style Selector="Border.notice">
-    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
-    <Setter Property="BorderThickness" Value="0,0,0,1" />
-    <Setter Property="Padding" Value="36,10" />
+  <!-- главная карточка -->
+  <Style Selector="Border.card.hero">
+    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="Padding" Value="24" />
+    <Setter Property="ClipToBounds" Value="True" />
   </Style>
+  <!-- строка списка внутри карточки -->
   <Style Selector="Border.row">
-    <Setter Property="Background" Value="{DynamicResource VSurface}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="12,8" />
-  </Style>
-  <Style Selector="Border.badge">
-    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="8,2" />
-  </Style>
-
-  <!-- кнопки -->
-  <Style Selector="Button">
-    <Setter Property="CornerRadius" Value="12" />
-  </Style>
-  <Style Selector="Button.primary">
-    <Setter Property="Background" Value="{DynamicResource VButton}" />
-    <Setter Property="Foreground" Value="{DynamicResource VButtonText}" />
-    <Setter Property="Padding" Value="16,8" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-  </Style>
-  <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource VButton}" />
-    <Setter Property="Foreground" Value="{DynamicResource VButtonText}" />
-    <Setter Property="Opacity" Value="0.85" />
-  </Style>
-  <Style Selector="Button.ghost">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
     <Setter Property="BorderThickness" Value="1" />
-  </Style>
-  <Style Selector="Button.danger">
-    <Setter Property="Foreground" Value="{DynamicResource VSignal}" />
-  </Style>
-  <Style Selector="Button.nav">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="HorizontalAlignment" Value="Stretch" />
-    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="CornerRadius" Value="16" />
     <Setter Property="Padding" Value="14,10" />
-    <Setter Property="FontSize" Value="15" />
   </Style>
-  <Style Selector="Button.nav.active">
+  <Style Selector="Border.hr">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource VBorder}" />
+  </Style>
+  <!-- колонка нижней строки главной карточки: черта слева, у первой нет -->
+  <Style Selector="Border.statcol">
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="BorderThickness" Value="1,0,0,0" />
+    <Setter Property="Padding" Value="20,0,12,0" />
+  </Style>
+  <Style Selector="Border.statcol.first">
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0,0,12,0" />
+  </Style>
+  <!-- красная метка перед «ваш личный контроль» -->
+  <Style Selector="Border.marker">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="4" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+  </Style>
+  <!-- IconBadge: квадрат 40 со значком, красноватый для главного действия -->
+  <Style Selector="Border.iconbadge">
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-
-  <!-- большая кнопка VPN: круг, красный - выключен, зелёный - работает -->
-  <Style Selector="Button.power">
-    <Setter Property="Width" Value="190" />
-    <Setter Property="Height" Value="190" />
-    <Setter Property="CornerRadius" Value="95" />
-    <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="FontSize" Value="20" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+  <Style Selector="Border.iconbadge v|LineIcon">
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="Stroke" Value="{DynamicResource VText}" />
   </Style>
-  <Style Selector="Button.power:pointerover /template/ ContentPresenter">
-    <Setter Property="Opacity" Value="0.9" />
+  <Style Selector="Border.iconbadge.signal">
+    <Setter Property="Background" Value="{DynamicResource VSignalTint}" />
   </Style>
-
-  <!-- вкладки админки -->
-  <Style Selector="Button.tab">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Padding" Value="14,7" />
-    <Setter Property="CornerRadius" Value="10" />
+  <Style Selector="Border.iconbadge.signal v|LineIcon">
+    <Setter Property="Stroke" Value="{DynamicResource VSignalSoft}" />
   </Style>
-  <Style Selector="Button.tab.active">
-    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+  <!-- Pill: обводка цветом, моноширинный текст -->
+  <Style Selector="Border.badge">
+    <Setter Property="BorderBrush" Value="{DynamicResource VMuted}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="10,2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <!-- мелкие кнопки действий в строках админки -->
-  <Style Selector="Button.mini">
-    <Setter Property="Padding" Value="9,3" />
+  <Style Selector="Border.badge > TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
+  </Style>
+  <Style Selector="Border.badge.ok">
+    <Setter Property="BorderBrush" Value="{DynamicResource VOk}" />
+  </Style>
+  <Style Selector="Border.badge.ok > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource VOk}" />
+  </Style>
+  <Style Selector="Border.badge.signal">
+    <Setter Property="BorderBrush" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <Style Selector="Border.badge.signal > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <!-- плашка состояния: точка и текст на подкрашенном фоне (StatusPill, PowerPill) -->
+  <Style Selector="Border.status">
+    <Setter Property="Background" Value="{DynamicResource VMutedPill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VMutedPillLine}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="12,6" />
+  </Style>
+  <Style Selector="Border.status Ellipse">
+    <Setter Property="Width" Value="6" />
+    <Setter Property="Height" Value="6" />
+    <Setter Property="Fill" Value="{DynamicResource VMuted}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.status TextBlock">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.status.ok">
+    <Setter Property="Background" Value="{DynamicResource VOkPill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VOkPillLine}" />
+  </Style>
+  <Style Selector="Border.status.ok Ellipse">
+    <Setter Property="Fill" Value="{DynamicResource VOk}" />
+  </Style>
+  <Style Selector="Border.status.ok TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource VOk}" />
+  </Style>
+  <Style Selector="Border.status.signal">
+    <Setter Property="Background" Value="{DynamicResource VSignalPill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VSignalPillLine}" />
+  </Style>
+  <Style Selector="Border.status.signal Ellipse">
+    <Setter Property="Fill" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <Style Selector="Border.status.signal TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <!-- Notice: рамка и точка; ошибка - красная -->
+  <Style Selector="Border.note">
+    <Setter Property="BorderBrush" Value="{DynamicResource VMuted}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="12" />
+  </Style>
+  <Style Selector="Border.note Ellipse">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="Margin" Value="0,6,10,0" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Fill" Value="{DynamicResource VMuted}" />
+  </Style>
+  <Style Selector="Border.note.error">
+    <Setter Property="BorderBrush" Value="{DynamicResource VSignal}" />
+  </Style>
+  <Style Selector="Border.note.error Ellipse">
+    <Setter Property="Fill" Value="{DynamicResource VSignal}" />
+  </Style>
+  <!-- полоса сверху окна (как баннер уведомления в приложении): цвет кнопки, красная точка -->
+  <Style Selector="Border.banner">
+    <Setter Property="Background" Value="{DynamicResource VButton}" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="14,12" />
+  </Style>
+  <Style Selector="Border.banner TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource VButtonText}" />
+  </Style>
+  <!-- дорожка «таблеток» (Segmented) -->
+  <Style Selector="Border.seg">
+    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="4" />
   </Style>
   <Style Selector="Border.dim">
     <Setter Property="Opacity" Value="0.55" />
   </Style>
   <Style Selector="Border.log">
     <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
-    <Setter Property="CornerRadius" Value="10" />
-    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="12,8" />
   </Style>
 
-  <Style Selector="TabItem">
-    <Setter Property="FontSize" Value="15" />
+  <!-- ===== кнопки (Btn): primary - цвет текста, ghost - рамка, signal - красная ===== -->
+  <Style Selector="Button">
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="20,0" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+    <Setter Property="Cursor" Value="Hand" />
   </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+  </Style>
+  <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+  </Style>
+  <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+  </Style>
+  <Style Selector="Button:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource VButton}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VButton}" />
+    <Setter Property="Foreground" Value="{DynamicResource VButtonText}" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource VButton}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VButton}" />
+    <Setter Property="Foreground" Value="{DynamicResource VButtonText}" />
+  </Style>
+  <Style Selector="Button.signal">
+    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VSignal}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.signal:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.signal:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.signal:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VSignal}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.primary:pointerover, Button.signal:pointerover">
+    <Setter Property="Opacity" Value="0.88" />
+  </Style>
+  <Style Selector="Button.primary:pressed, Button.signal:pressed">
+    <Setter Property="Opacity" Value="0.8" />
+  </Style>
+  <Style Selector="Button.ghost">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <!-- удалить, отозвать: рамка, красный текст -->
+  <Style Selector="Button.danger">
+    <Setter Property="Foreground" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <!-- маленькие кнопки в строках -->
+  <Style Selector="Button.mini">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+  <!-- квадратная кнопка со значком (убрать запись) -->
+  <Style Selector="Button.icon">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+  <Style Selector="Button.icon v|LineIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Stroke" Value="{DynamicResource VMuted}" />
+  </Style>
+  <Style Selector="Button.icon.danger v|LineIcon">
+    <Setter Property="Stroke" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <!-- круг аккаунта -->
+  <Style Selector="Button.avatar">
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Background" Value="{DynamicResource VSurface}" />
+    <Setter Property="FontSize" Value="14" />
+  </Style>
+  <!-- кнопка на полосе цвета кнопки -->
+  <Style Selector="Button.onbanner">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VButtonText}" />
+    <Setter Property="Foreground" Value="{DynamicResource VButtonText}" />
+  </Style>
+  <Style Selector="Button.onbanner:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.onbanner:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VButtonText}" />
+    <Setter Property="Foreground" Value="{DynamicResource VButtonText}" />
+  </Style>
+
+  <!-- большая кнопка VPN: круг в центре «радара», красный - выключено, зелёный - работает; ореол вокруг (PowerButton) -->
+  <Style Selector="Button.power">
+    <Setter Property="Width" Value="134" />
+    <Setter Property="Height" Value="134" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Ellipse Name="halo" Fill="{DynamicResource VSignalHalo}" Stroke="{DynamicResource VSignalHaloLine}" StrokeThickness="1" />
+          <Border Name="core" Width="112" Height="112" CornerRadius="56" Background="{DynamicResource VSignal}"
+                  BoxShadow="0 4 12 0 #59d71921" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.power.on /template/ Ellipse#halo">
+    <Setter Property="Fill" Value="{DynamicResource VOkHalo}" />
+    <Setter Property="Stroke" Value="{DynamicResource VOkHaloLine}" />
+  </Style>
+  <Style Selector="Button.power.on /template/ Border#core">
+    <Setter Property="Background" Value="{DynamicResource VOk}" />
+    <Setter Property="BoxShadow" Value="0 4 12 0 #592fae66" />
+  </Style>
+  <Style Selector="Button.power:pointerover /template/ Border#core">
+    <Setter Property="Opacity" Value="0.92" />
+  </Style>
+  <Style Selector="Button.power:pressed /template/ Border#core">
+    <Setter Property="RenderTransform" Value="scale(0.96)" />
+  </Style>
+  <!-- вращение пока туннель поднимается или закрывается -->
+  <Style Selector="v|LineIcon.spin">
+    <Setter Property="RenderTransform">
+      <RotateTransform />
+    </Setter>
+    <Style.Animations>
+      <Animation Duration="0:0:0.9" IterationCount="Infinite">
+        <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- ===== Segmented: выбранная «таблетка» закрашена цветом текста ===== -->
+  <Style Selector="RadioButton.seg">
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="pill" Background="{TemplateBinding Background}" CornerRadius="999" Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.seg:pointerover">
+    <Setter Property="Background" Value="{DynamicResource VBorder}" />
+  </Style>
+  <Style Selector="RadioButton.seg:checked">
+    <Setter Property="Background" Value="{DynamicResource VText}" />
+    <Setter Property="Foreground" Value="{DynamicResource VBg}" />
+  </Style>
+  <!-- вкладки админки: те же «таблетки» на кнопках -->
+  <Style Selector="Button.tab">
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="pill" Background="{TemplateBinding Background}" CornerRadius="999" Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tab:pointerover">
+    <Setter Property="Background" Value="{DynamicResource VBorder}" />
+  </Style>
+  <Style Selector="Button.tab.active">
+    <Setter Property="Background" Value="{DynamicResource VText}" />
+    <Setter Property="Foreground" Value="{DynamicResource VBg}" />
+  </Style>
+  <!-- разделы маршрутов: вкладки в виде «таблеток» -->
+  <Style Selector="TabControl.seg">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Classes="seg" HorizontalAlignment="Left">
+            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+          </Border>
+          <ContentPresenter Name="PART_SelectedContentHost" Margin="0,14,0,0"
+                            Content="{TemplateBinding SelectedContent}" ContentTemplate="{TemplateBinding SelectedContentTemplate}" />
+        </DockPanel>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="TabControl.seg TabItem">
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="Padding" Value="18,0" />
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="pill" Background="{TemplateBinding Background}" CornerRadius="999" Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                            Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="TabControl.seg TabItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource VBorder}" />
+  </Style>
+  <Style Selector="TabControl.seg TabItem:selected">
+    <Setter Property="Background" Value="{DynamicResource VText}" />
+    <Setter Property="Foreground" Value="{DynamicResource VBg}" />
+  </Style>
+
+  <!-- ===== Toggle: выключатель, выключен серым, включён красным (все галочки, кроме выбора из списка) ===== -->
+  <Style Selector="CheckBox:not(.pick)">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*" Background="Transparent">
+          <Border Name="track" Width="48" Height="28" CornerRadius="14" Background="{DynamicResource VBorder}" VerticalAlignment="Center">
+            <Border.Transitions>
+              <Transitions><BrushTransition Property="Background" Duration="0:0:0.15" /></Transitions>
+            </Border.Transitions>
+            <Border Name="knob" Width="20" Height="20" CornerRadius="10" Background="White" HorizontalAlignment="Left" Margin="4,0,0,0">
+              <Border.Transitions>
+                <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" /></Transitions>
+              </Border.Transitions>
+            </Border>
+          </Border>
+          <ContentPresenter Name="PART_ContentPresenter" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                            Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                            IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:not(.pick):checked /template/ Border#track">
+    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+  </Style>
+  <Style Selector="CheckBox:not(.pick):checked /template/ Border#knob">
+    <Setter Property="RenderTransform" Value="translateX(20px)" />
+  </Style>
+  <Style Selector="CheckBox:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <!-- ===== поля (Field): рамка, скругление 12, крупнее текст ===== -->
   <Style Selector="TextBox">
     <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="14,11" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="Background" Value="{DynamicResource VSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox[AcceptsReturn=True]">
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource VSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VMuted}" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource VSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VText}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Background" Value="{DynamicResource VSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="ProgressBar">
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
+    <Setter Property="MinHeight" Value="3" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+
+  <!-- ===== меню слева: значок в «таблетке», выбранный пункт красный с чертой у края (вкладки приложения) ===== -->
+  <Style Selector="v|NavButton">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid Background="{TemplateBinding Background}" Height="52" ColumnDefinitions="Auto,Auto,*">
+          <Border Name="bar" Width="2" Height="28" CornerRadius="0,2,2,0" Background="{DynamicResource VSignal}" IsVisible="False"
+                  HorizontalAlignment="Left" VerticalAlignment="Center" />
+          <Border Name="pill" Grid.Column="1" Width="48" Height="32" CornerRadius="12" Margin="12,0,12,0" VerticalAlignment="Center">
+            <v:LineIcon Width="20" Height="20" Data="{TemplateBinding Icon}" Stroke="{TemplateBinding Foreground}" />
+          </Border>
+          <ContentPresenter Name="PART_ContentPresenter" Grid.Column="2" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                            VerticalAlignment="Center" FontSize="15" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="v|NavButton:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource VText}" />
+  </Style>
+  <Style Selector="v|NavButton.active">
+    <Setter Property="Foreground" Value="{DynamicResource VSignalSoft}" />
+  </Style>
+  <Style Selector="v|NavButton.active /template/ Border#bar">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="v|NavButton.active /template/ Border#pill">
+    <Setter Property="Background" Value="{DynamicResource VSignalTint}" />
   </Style>
 </Styles>

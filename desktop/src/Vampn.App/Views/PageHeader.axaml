@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Vampn.App.Views.PageHeader">
+  <!-- шапка страницы как в мобильном vampn: красная метка, «ваш личный контроль», крупный заголовок, подпись; справа круг аккаунта -->
+  <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,24">
+    <StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+        <Border Classes="marker" VerticalAlignment="Center" />
+        <TextBlock Classes="label" Text="ВАШ ЛИЧНЫЙ КОНТРОЛЬ" VerticalAlignment="Center" />
+      </StackPanel>
+      <TextBlock Name="TitleText" Classes="h1" TextWrapping="Wrap" />
+      <TextBlock Name="SubtitleText" Classes="muted" TextWrapping="Wrap" Margin="0,8,0,0" />
+    </StackPanel>
+    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+      <ContentPresenter Name="RightHost" VerticalAlignment="Center" />
+      <Button Name="Avatar" Classes="avatar" VerticalAlignment="Center" Click="OnAvatar" />
+    </StackPanel>
+  </Grid>
+</UserControl>

@@ -36,8 +36,15 @@ internal static class UpdateFormat
     /// <summary>Полоса сверху окна: только когда установка вот-вот начнётся или идёт.</summary>
     public static string? Notice(UpdateStatus? u) => u?.State switch
     {
-        "ready" when u.InstallAt is not null => $"vampn обновится до версии {u.Latest} через {SecondsLeft(u)} с: VPN выключится примерно на минуту и включится сам, окно откроется снова.",
-        "installing" => $"vampn обновляется до версии {u.Latest}…",
+        "ready" when u.InstallAt is not null => $"через {SecondsLeft(u)} с · VPN выключится примерно на минуту и включится сам, окно откроется снова",
+        "installing" => "устанавливается · VPN и окно вернутся сами",
+        _ => null,
+    };
+
+    public static string? NoticeTitle(UpdateStatus? u) => u?.State switch
+    {
+        "ready" => $"vampn обновится до версии {u.Latest}",
+        "installing" => $"vampn обновляется до версии {u.Latest}",
         _ => null,
     };
 

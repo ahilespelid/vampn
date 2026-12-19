@@ -12,8 +12,8 @@
             <TextBlock Classes="muted small" Text="{Binding Info}" TextWrapping="Wrap" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding Live}">
-            <Button Classes="primary mini" Content="выполнить" Command="{Binding ApproveCommand}" />
-            <Button Classes="ghost mini" Content="отклонить…" Command="{Binding RejectCommand}" />
+            <Button Classes="primary mini" Content="Выполнить" Command="{Binding ApproveCommand}" />
+            <Button Classes="ghost mini" Content="Отклонить…" Command="{Binding RejectCommand}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -25,7 +25,7 @@
             <TextBlock Classes="mono small" FontWeight="SemiBold" Text="{Binding Title}" Classes.signal="{Binding Failed}" TextTrimming="CharacterEllipsis" />
             <TextBlock Classes="muted small" Text="{Binding Info}" TextTrimming="CharacterEllipsis" />
           </StackPanel>
-          <Button Grid.Column="1" Classes="ghost mini" Content="вывод" Command="{Binding OpenCommand}" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="ghost mini" Content="Вывод" Command="{Binding OpenCommand}" VerticalAlignment="Center" />
         </Grid>
       </Border>
     </DataTemplate>
@@ -36,7 +36,7 @@
       <Border Classes="card">
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto,Auto">
-            <TextBlock Classes="h2" Text="Голоса людей" VerticalAlignment="Center" />
+            <TextBlock Classes="label" Text="ГОЛОСА ЛЮДЕЙ" VerticalAlignment="Center" />
             <CheckBox Grid.Column="1" IsChecked="{Binding AllVotes}" Content="все" Margin="0,0,10,0" />
             <Button Grid.Column="2" Classes="ghost" Content="Обновить" Command="{Binding LoadCommand}" />
           </Grid>
@@ -48,7 +48,7 @@
       </Border>
       <Border Classes="card">
         <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Журнал заданий vampn" />
+          <TextBlock Classes="label" Text="ЖУРНАЛ ЗАДАНИЙ VAMPN" />
           <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Каждое действие из приложений и голосований: что, кто, когда и чем кончилось." />
           <ItemsControl ItemsSource="{Binding Jobs}" />
         </StackPanel>

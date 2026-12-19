@@ -1,22 +1,39 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Vampn.App.ViewModels"
+        xmlns:v="using:Vampn.App.Views"
         x:Class="Vampn.App.Views.LoginWindow"
         x:DataType="vm:LoginViewModel"
         Title="Вход в vampn" Width="460" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner">
-  <StackPanel Margin="24" Spacing="12">
-    <TextBlock Classes="h2" Text="Вход в аккаунт vampn" />
-    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Почта, на которую приходят ключи vampn. На неё придёт код из 4 цифр, он действует 10 минут." />
-    <TextBox Watermark="почта" Text="{Binding Email}" IsEnabled="{Binding !CodeSent}" />
-    <Button Classes="primary" Content="Получить код" Command="{Binding RequestCodeCommand}" IsVisible="{Binding !CodeSent}" IsEnabled="{Binding !Busy}" />
-    <StackPanel Spacing="12" IsVisible="{Binding CodeSent}">
-      <TextBlock Classes="muted" Text="Код отправлен. Введите его:" />
-      <TextBox Watermark="код из письма" Text="{Binding Code}" MaxLength="8" FontSize="20" />
-      <Button Classes="primary" Content="Войти" Command="{Binding VerifyCommand}" IsEnabled="{Binding !Busy}" />
+  <!-- как экран входа приложения: знак VAMPN, подсказка, поле с подписью капсом, большая кнопка -->
+  <StackPanel Margin="28" Spacing="16">
+    <StackPanel Orientation="Horizontal" Spacing="10">
+      <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource VSignal}">
+        <v:LineIcon Width="24" Height="24" Data="{StaticResource IconShield}" Stroke="White" />
+      </Border>
+      <TextBlock Classes="logo" Text="VAMPN" VerticalAlignment="Center" />
     </StackPanel>
-    <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="3" />
-    <TextBlock Classes="signal" Text="{Binding Error}" TextWrapping="Wrap"
-               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <TextBlock Classes="muted" TextWrapping="Wrap" Text="Почта, на которую приходят ключи vampn. На неё придёт код из 4 цифр, он действует 10 минут." />
+    <StackPanel Spacing="6">
+      <TextBlock Classes="label" Text="ПОЧТА" />
+      <TextBox Watermark="name@example.com" Text="{Binding Email}" IsEnabled="{Binding !CodeSent}" />
+    </StackPanel>
+    <Button Classes="primary" Content="Получить код" Command="{Binding RequestCodeCommand}" IsVisible="{Binding !CodeSent}" IsEnabled="{Binding !Busy}"
+            HorizontalAlignment="Stretch" MinHeight="48" />
+    <StackPanel Spacing="16" IsVisible="{Binding CodeSent}">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="label" Text="КОД ИЗ ПИСЬМА" />
+        <TextBox Watermark="1234" Text="{Binding Code}" MaxLength="8" FontSize="20" FontFamily="{StaticResource MonoFont}" />
+      </StackPanel>
+      <Button Classes="primary" Content="Войти" Command="{Binding VerifyCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" MinHeight="48" />
+    </StackPanel>
+    <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" />
+    <Border Classes="note error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Grid ColumnDefinitions="Auto,*">
+        <Ellipse />
+        <TextBlock Grid.Column="1" Text="{Binding Error}" TextWrapping="Wrap" />
+      </Grid>
+    </Border>
   </StackPanel>
 </Window>

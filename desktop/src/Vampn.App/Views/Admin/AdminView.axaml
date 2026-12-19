@@ -2,28 +2,31 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vampn.App.ViewModels.Admin"
              xmlns:v="using:Vampn.App.Views.Admin"
+             xmlns:vv="using:Vampn.App.Views"
              x:Class="Vampn.App.Views.Admin.AdminView"
              x:DataType="vm:AdminViewModel">
-  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="30,26,30,16">
-    <!-- заголовок и что сейчас выполняется -->
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="0,0,0,10">
-      <TextBlock Classes="h1" Text="Админ" VerticalAlignment="Center" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" HorizontalAlignment="Right"
-                  IsVisible="{Binding IsRunning}">
-        <ProgressBar IsIndeterminate="True" Width="80" Height="3" VerticalAlignment="Center" />
-        <TextBlock Classes="muted small" Text="{Binding RunningText}" TextTrimming="CharacterEllipsis" MaxWidth="520" VerticalAlignment="Center" />
-      </StackPanel>
-    </Grid>
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="40,32,40,16">
+    <!-- шапка как у остальных страниц; справа - что сейчас выполняется -->
+    <vv:PageHeader Grid.Row="0" Title="Всё в ваших руках." Subtitle="Люди, ключи, ячейки, оплаты и сервер: только для суперадмина.">
+      <vv:PageHeader.Right>
+        <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsRunning}">
+          <ProgressBar IsIndeterminate="True" Width="80" VerticalAlignment="Center" />
+          <TextBlock Classes="muted mono small" Text="{Binding RunningText}" TextTrimming="CharacterEllipsis" MaxWidth="420" VerticalAlignment="Center" />
+        </StackPanel>
+      </vv:PageHeader.Right>
+    </vv:PageHeader>
 
-    <!-- вкладки -->
-    <WrapPanel Grid.Row="1" Margin="0,0,0,12">
-      <Button Classes="tab" Classes.active="{Binding IsUsers}" Command="{Binding GoCommand}" CommandParameter="users" Content="Люди и ключи" />
-      <Button Classes="tab" Classes.active="{Binding IsCells}" Command="{Binding GoCommand}" CommandParameter="cells" Content="Ячейки" />
-      <Button Classes="tab" Classes.active="{Binding IsEmergency}" Command="{Binding GoCommand}" CommandParameter="emergency" Content="Аварийный сервер" />
-      <Button Classes="tab" Classes.active="{Binding IsAccounts}" Command="{Binding GoCommand}" CommandParameter="accounts" Content="Кабинеты хостинга" />
-      <Button Classes="tab" Classes.active="{Binding IsPayments}" Command="{Binding GoCommand}" CommandParameter="payments" Content="Оплаты" />
-      <Button Classes="tab" Classes.active="{Binding IsJournal}" Command="{Binding GoCommand}" CommandParameter="journal" Content="Голоса и задания" />
-    </WrapPanel>
+    <!-- вкладки - «таблетки», как переключатели приложения -->
+    <Border Grid.Row="1" Classes="seg" HorizontalAlignment="Left" Margin="0,0,0,16">
+      <WrapPanel>
+        <Button Classes="tab" Classes.active="{Binding IsUsers}" Command="{Binding GoCommand}" CommandParameter="users" Content="люди и ключи" />
+        <Button Classes="tab" Classes.active="{Binding IsCells}" Command="{Binding GoCommand}" CommandParameter="cells" Content="ячейки" />
+        <Button Classes="tab" Classes.active="{Binding IsEmergency}" Command="{Binding GoCommand}" CommandParameter="emergency" Content="аварийный сервер" />
+        <Button Classes="tab" Classes.active="{Binding IsAccounts}" Command="{Binding GoCommand}" CommandParameter="accounts" Content="кабинеты хостинга" />
+        <Button Classes="tab" Classes.active="{Binding IsPayments}" Command="{Binding GoCommand}" CommandParameter="payments" Content="оплаты" />
+        <Button Classes="tab" Classes.active="{Binding IsJournal}" Command="{Binding GoCommand}" CommandParameter="journal" Content="голоса и задания" />
+      </WrapPanel>
+    </Border>
 
     <!-- открытая вкладка -->
     <ContentControl Grid.Row="2" Content="{Binding Tab}">
@@ -40,11 +43,11 @@
     <GridSplitter Grid.Row="3" Height="6" Background="Transparent" ResizeDirection="Rows" IsVisible="{Binding HasLog}" />
 
     <!-- ответы сервера: новые сверху -->
-    <Border Grid.Row="4" Classes="card" Padding="14,10" MaxHeight="420" IsVisible="{Binding HasLog}">
+    <Border Grid.Row="4" Classes="card" Padding="16,12" MaxHeight="420" IsVisible="{Binding HasLog}">
       <DockPanel>
         <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
-          <TextBlock Classes="h2" FontSize="14" Text="Ответы сервера" VerticalAlignment="Center" />
-          <Button Grid.Column="1" Classes="ghost mini" Content="очистить" Command="{Binding ClearLogCommand}" />
+          <TextBlock Classes="label" Text="ОТВЕТЫ СЕРВЕРА" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="ghost mini" Content="Очистить" Command="{Binding ClearLogCommand}" />
         </Grid>
         <ScrollViewer MaxHeight="300">
           <ItemsControl ItemsSource="{Binding Log}">
@@ -59,7 +62,7 @@
                       <TextBlock Classes="mono small muted" Text="{Binding Time}" Margin="0,0,8,0" VerticalAlignment="Center" />
                       <TextBlock Grid.Column="1" Classes="small" FontWeight="SemiBold" Text="{Binding Title}" Classes.signal="{Binding IsError}"
                                  TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                      <Button Grid.Column="2" Classes="ghost mini" Content="открыть" Command="{Binding OpenCommand}" IsVisible="{Binding HasText}" />
+                      <Button Grid.Column="2" Classes="ghost mini" Content="Открыть" Command="{Binding OpenCommand}" IsVisible="{Binding HasText}" />
                     </Grid>
                     <SelectableTextBlock Classes="mono" Text="{Binding Text}" TextWrapping="Wrap" MaxHeight="140" IsVisible="{Binding HasText}" />
                   </StackPanel>

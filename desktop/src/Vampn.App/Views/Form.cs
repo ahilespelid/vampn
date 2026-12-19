@@ -31,7 +31,7 @@ public static class Form
     {
         Dictionary<string, string>? result = null;
         var getters = new List<(string Key, Func<string> Get)>();
-        var panel = new StackPanel { Spacing = 10 };
+        var panel = new StackPanel { Spacing = 14 };
         if (hint is { Length: > 0 })
         {
             panel.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } });
@@ -128,7 +128,7 @@ public static class Form
 
     private static Control Labeled(string label, Control input) => new StackPanel
     {
-        Spacing = 4,
-        Children = { new TextBlock { Text = label, Classes = { "small", "muted" } }, input },
+        Spacing = 6,
+        Children = { new TextBlock { Text = label.ToUpperInvariant(), Classes = { "label" } }, input },
     };
 }

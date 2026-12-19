@@ -5,21 +5,31 @@
         x:DataType="vm:AddKeyViewModel"
         Title="Добавить ключ" Width="640" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner">
-  <StackPanel Margin="24" Spacing="12">
+  <StackPanel Margin="24" Spacing="14">
     <TextBlock Classes="h2" Text="Добавить ключ" />
     <TextBlock Classes="muted" TextWrapping="Wrap"
                Text="Вставьте ключ: vpn://, содержимое .conf, vless://, vmess://, trojan://, ss://, hysteria2://, tuic://, anytls://, socks:// (можно несколько, по одному в строке), JSON sing-box или Xray, или ссылку https:// на подписку." />
-    <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" Height="190" FontFamily="{StaticResource MonoFont}" FontSize="12"
-             Watermark="ключ, ссылка или содержимое файла" />
-    <StackPanel Orientation="Horizontal" Spacing="8">
-      <Button Classes="ghost" Content="Вставить" Command="{Binding PasteCommand}" />
-      <Button Classes="ghost" Content="Из файла…" Command="{Binding FromFileCommand}" />
-      <Button Classes="ghost" Content="QR с картинки…" Command="{Binding FromQrCommand}" />
+    <StackPanel Spacing="6">
+      <TextBlock Classes="label" Text="КЛЮЧ" />
+      <TextBox Text="{Binding Text}" AcceptsReturn="True" TextWrapping="Wrap" Height="190" FontFamily="{StaticResource MonoFont}" FontSize="12"
+               Watermark="ключ, ссылка или содержимое файла" />
     </StackPanel>
-    <TextBox Text="{Binding Name}" Watermark="имя ключа (необязательно)" />
-    <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="3" />
-    <TextBlock Classes="signal" Text="{Binding Error}" TextWrapping="Wrap"
-               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <WrapPanel>
+      <Button Classes="ghost mini" Content="Вставить" Command="{Binding PasteCommand}" Margin="0,0,8,0" />
+      <Button Classes="ghost mini" Content="Из файла…" Command="{Binding FromFileCommand}" Margin="0,0,8,0" />
+      <Button Classes="ghost mini" Content="QR с картинки…" Command="{Binding FromQrCommand}" />
+    </WrapPanel>
+    <StackPanel Spacing="6">
+      <TextBlock Classes="label" Text="ИМЯ КЛЮЧА" />
+      <TextBox Text="{Binding Name}" Watermark="необязательно" />
+    </StackPanel>
+    <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" />
+    <Border Classes="note error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Grid ColumnDefinitions="Auto,*">
+        <Ellipse />
+        <TextBlock Grid.Column="1" Text="{Binding Error}" TextWrapping="Wrap" />
+      </Grid>
+    </Border>
     <Button Classes="primary" Content="Добавить" Command="{Binding AddCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Right" />
   </StackPanel>
 </Window>

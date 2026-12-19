@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vampn.App.Controller;
@@ -13,16 +12,21 @@ public sealed class GroupRow
     public required string KeyName { get; init; }
     public required string Server { get; init; }
     public required string Health { get; init; }
-    public required IBrush HealthBrush { get; init; }
+    public bool Ok { get; init; }
+    public bool Bad { get; init; }
+}
+
+/// <summary>Цифра в нижней строке главной карточки: подпись капсом и значение.</summary>
+public sealed class HeroStat
+{
+    public required string Label { get; init; }
+    public required string Value { get; init; }
+    /// <summary>Первая колонка - без черты слева.</summary>
+    public bool First { get; init; }
 }
 
 public sealed partial class HomeViewModel : ObservableObject
 {
-    private static readonly IBrush Red = new SolidColorBrush(Color.Parse("#d71921"));
-    private static readonly IBrush Green = new SolidColorBrush(Color.Parse("#1f9d57"));
-    private static readonly IBrush Amber = new SolidColorBrush(Color.Parse("#c98a10"));
-    private static readonly IBrush Grey = new SolidColorBrush(Color.Parse("#7a7b80"));
-
     private readonly AppController _c;
     private readonly MainWindowViewModel _main;
 
@@ -38,17 +42,45 @@ public sealed partial class HomeViewModel : ObservableObject
 
     public ObservableCollection<GroupRow> Groups { get; } = new();
 
+    public ObservableCollection<HeroStat> Stats { get; } = new();
+
+    /// <summary>Туннель работает: кнопка зелёная.</summary>
     [ObservableProperty]
-    private string _powerText = "ВКЛ";
+    private bool _isOn;
+
+    /// <summary>Туннель поднимается или закрывается: на кнопке вращение.</summary>
+    [ObservableProperty]
+    private bool _spinning;
 
     [ObservableProperty]
-    private IBrush _powerBrush = Red;
+    private string _powerTip = "";
 
     [ObservableProperty]
-    private string _stateText = "";
+    private string _powerLabel = "";
 
     [ObservableProperty]
-    private string _detailText = "";
+    private bool _powerOk;
+
+    [ObservableProperty]
+    private bool _powerAlert;
+
+    [ObservableProperty]
+    private string _serviceLabel = "";
+
+    [ObservableProperty]
+    private bool _serviceOk;
+
+    [ObservableProperty]
+    private bool _serviceDown;
+
+    [ObservableProperty]
+    private string _heroCaption = "";
+
+    [ObservableProperty]
+    private string _heroValue = "";
+
+    [ObservableProperty]
+    private string _heroDetail = "";
 
     [ObservableProperty]
     private string? _error;
@@ -58,6 +90,9 @@ public sealed partial class HomeViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _noKeys;
+
+    [ObservableProperty]
+    private bool _hasGroups;
 
     [ObservableProperty]
     private bool _busy;
@@ -85,42 +120,74 @@ public sealed partial class HomeViewModel : ObservableObject
     private void Refresh()
     {
         var s = _c.Status;
+        var service = _c.ServiceError is null;
         Busy = _c.Busy;
         NoKeys = _c.Keys.Count == 0;
-        var on = s.Running;
-        PowerBrush = on ? Green : s.State == "starting" || _c.Busy ? Amber : Red;
-        PowerText = _c.Busy ? "…" : on ? "ВЫКЛ" : "ВКЛ";
-        StateText = _c.ServiceError is not null ? "Служба vampn не отвечает"
-            : on ? "VPN включён"
+        IsOn = s.Running && !_c.Busy;
+        Spinning = _c.Busy || s.State == "starting";
+        PowerTip = IsOn || s.State == "starting" ? "Выключить VPN" : "Включить VPN";
+        PowerLabel = !service ? "VPN недоступен"
+            : _c.Busy ? "Минутку…"
+            : s.Running ? "VPN включён"
             : s.State == "starting" ? "Подключаюсь…"
             : s.State == "error" ? "Ошибка ядра"
             : "VPN выключен";
+        PowerOk = service && s.Running && !_c.Busy;
+        PowerAlert = service && (s.State is "starting" or "error" || _c.Busy);
+        ServiceLabel = service ? "Служба работает" : "Служба не отвечает";
+        ServiceOk = service;
+        ServiceDown = !service;
+
         var main = _c.Keys.FirstOrDefault(k => k.Id == _c.State.Routing.MainKeyId && k.Enabled) ?? _c.Keys.FirstOrDefault(k => k.Enabled);
-        DetailText = on
-            ? $"↑ {Format.Bytes(s.Up)}   ↓ {Format.Bytes(s.Down)}   соединений: {s.Connections}" + (s.Since is { } since ? $"   с {DateTimeOffset.FromUnixTimeMilliseconds(since).ToLocalTime():HH:mm}" : "")
-            : main is null ? "" : $"основной ключ: {main.Name} · записей в маршрутах: {_c.State.Routing.Rules.Count}";
+        var mainGroup = s.Running ? s.Groups.FirstOrDefault(g => g.KeyId == main?.Id) ?? s.Groups.FirstOrDefault() : null;
+        HeroCaption = s.Running ? "Подключено ключом" : "Основной ключ";
+        HeroValue = mainGroup?.KeyName is { Length: > 0 } running ? running : main?.Name ?? "—";
+        HeroDetail = mainGroup is not null ? $"{mainGroup.CurrentLabel} · {Row(mainGroup).Health}"
+            : main is null ? "ключей нет: добавьте ключ или войдите в аккаунт"
+            : $"{main.Protocol} · серверов: {main.Servers.Count}";
+
+        Stats.Clear();
+        if (s.Running)
+        {
+            Stats.Add(new HeroStat { Label = "ПЕРЕДАНО", Value = Format.Bytes(s.Up), First = true });
+            Stats.Add(new HeroStat { Label = "ПРИНЯТО", Value = Format.Bytes(s.Down) });
+            Stats.Add(new HeroStat { Label = "СОЕДИНЕНИЙ", Value = s.Connections.ToString() });
+            Stats.Add(new HeroStat
+            {
+                Label = "ВКЛЮЧЁН С",
+                Value = s.Since is { } since ? DateTimeOffset.FromUnixTimeMilliseconds(since).ToLocalTime().ToString("HH:mm") : "—",
+            });
+        }
+        else
+        {
+            Stats.Add(new HeroStat { Label = "КЛЮЧЕЙ", Value = _c.Keys.Count(k => k.Enabled).ToString(), First = true });
+            Stats.Add(new HeroStat { Label = "ЗАПИСЕЙ В МАРШРУТАХ", Value = _c.State.Routing.Rules.Count.ToString() });
+            Stats.Add(new HeroStat { Label = "KILL SWITCH", Value = _c.State.Routing.KillSwitch ? "включён" : "выключен" });
+        }
+
         Error = _c.ServiceError ?? s.Error ?? _c.LastError;
         Warnings = _c.Warnings.Count > 0 ? string.Join("\n", _c.Warnings) : null;
         Groups.Clear();
-        if (on)
+        if (s.Running)
         {
             foreach (var g in s.Groups)
             {
                 Groups.Add(Row(g));
             }
         }
+        HasGroups = Groups.Count > 0;
     }
 
     private static GroupRow Row(GroupStatus g)
     {
-        var (health, brush) = g.Alive switch
+        var (health, ok, bad) = g.Alive switch
         {
-            true when g.Current == "direct" => ("напрямую: серверы ключа не отвечают", Amber),
-            true => (g.DelayMs is { } d ? $"отвечает, {d} мс" : "отвечает", Green),
-            false => ("не отвечает", Red),
-            null => ("проверяю…", Grey),
+            true when g.Current == "direct" => ("напрямую: серверы ключа не отвечают", false, true),
+            true => (g.DelayMs is { } d ? $"отвечает, {d} мс" : "отвечает", true, false),
+            false => ("не отвечает", false, true),
+            null => ("проверяю…", false, false),
         };
-        return new GroupRow { KeyName = g.KeyName, Server = g.CurrentLabel, Health = health, HealthBrush = brush };
+        return new GroupRow { KeyName = g.KeyName, Server = g.CurrentLabel, Health = health, Ok = ok, Bad = bad };
     }
 }
 

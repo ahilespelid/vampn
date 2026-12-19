@@ -10,32 +10,40 @@
         Icon="/Assets/vampn.ico"
         Width="1040" Height="720" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen">
-  <Grid ColumnDefinitions="230,*">
-    <!-- меню слева -->
+  <Grid ColumnDefinitions="236,*">
+    <!-- меню слева: знак VAMPN, разделы со значками (как вкладки мобильного приложения), внизу «your network.» -->
     <Border Grid.Column="0" Background="{DynamicResource VSurface}" BorderBrush="{DynamicResource VBorder}" BorderThickness="0,0,1,0">
-      <DockPanel Margin="14,20,14,16">
-        <StackPanel DockPanel.Dock="Top" Margin="8,0,0,22">
-          <TextBlock Classes="logo" Text="vampn" />
-          <TextBlock Classes="muted small mono" Text="desktop" />
+      <DockPanel Margin="0,22,0,18">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="22,0,0,28">
+          <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource VSignal}">
+            <v:LineIcon Width="24" Height="24" Data="{StaticResource IconShield}" Stroke="White" />
+          </Border>
+          <TextBlock Classes="logo" Text="VAMPN" VerticalAlignment="Center" />
         </StackPanel>
-        <TextBlock DockPanel.Dock="Bottom" Classes="muted small mono" Margin="8,0,0,0" Text="your network." />
-        <StackPanel Spacing="4">
-          <Button Classes="nav" Classes.active="{Binding IsHome}" Command="{Binding GoCommand}" CommandParameter="home" Content="Главная" />
-          <Button Classes="nav" Classes.active="{Binding IsKeys}" Command="{Binding GoCommand}" CommandParameter="keys" Content="Ключи" />
-          <Button Classes="nav" Classes.active="{Binding IsRoutes}" Command="{Binding GoCommand}" CommandParameter="routes" Content="Маршруты" />
-          <Button Classes="nav" Classes.active="{Binding IsSettings}" Command="{Binding GoCommand}" CommandParameter="settings" Content="Настройки" />
-          <Button Classes="nav" Classes.active="{Binding IsAdmin}" Command="{Binding GoCommand}" CommandParameter="admin" Content="Админ"
-                  IsVisible="{Binding ShowAdmin}" Margin="0,12,0,0" />
+        <TextBlock DockPanel.Dock="Bottom" Classes="footer" Margin="24,0,0,0" Text="YOUR NETWORK." />
+        <StackPanel Spacing="2">
+          <v:NavButton Classes.active="{Binding IsHome}" Command="{Binding GoCommand}" CommandParameter="home" Icon="{StaticResource IconShield}" Content="главная" />
+          <v:NavButton Classes.active="{Binding IsKeys}" Command="{Binding GoCommand}" CommandParameter="keys" Icon="{StaticResource IconKey}" Content="ключи" />
+          <v:NavButton Classes.active="{Binding IsRoutes}" Command="{Binding GoCommand}" CommandParameter="routes" Icon="{StaticResource IconGlobe}" Content="маршруты" />
+          <v:NavButton Classes.active="{Binding IsSettings}" Command="{Binding GoCommand}" CommandParameter="settings" Icon="{StaticResource IconSliders}" Content="настройки" />
+          <v:NavButton Classes.active="{Binding IsAdmin}" Command="{Binding GoCommand}" CommandParameter="admin" Icon="{StaticResource IconUsers}" Content="админ"
+                       IsVisible="{Binding ShowAdmin}" />
         </StackPanel>
       </DockPanel>
     </Border>
 
-    <!-- страница; сверху - полоса перед установкой обновления -->
+    <!-- страница; сверху - полоса перед установкой обновления (как баннер уведомления в приложении) -->
     <DockPanel Grid.Column="1">
-      <Border DockPanel.Dock="Top" Classes="notice" IsVisible="{Binding UpdateNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="{Binding UpdateNotice}" TextWrapping="Wrap" VerticalAlignment="Center" />
-          <Button Grid.Column="1" Classes="ghost" Margin="12,0,0,0" Content="Сейчас" Command="{Binding UpdateNowCommand}" IsVisible="{Binding ShowUpdateNow}" />
+      <Border DockPanel.Dock="Top" Classes="banner" Margin="20,16,20,0"
+              IsVisible="{Binding UpdateNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Ellipse Width="10" Height="10" Fill="{DynamicResource VSignal}" VerticalAlignment="Center" Margin="0,0,12,0" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+            <TextBlock Text="{Binding UpdateTitle}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding UpdateNotice}" FontFamily="{StaticResource MonoFont}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="2" Classes="onbanner" Margin="12,0,0,0" Content="Сейчас" Command="{Binding UpdateNowCommand}"
+                  IsVisible="{Binding ShowUpdateNow}" VerticalAlignment="Center" />
         </Grid>
       </Border>
       <ContentControl Content="{Binding Current}">

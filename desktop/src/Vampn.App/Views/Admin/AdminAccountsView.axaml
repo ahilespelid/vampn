@@ -10,14 +10,14 @@
           <StackPanel Spacing="2" VerticalAlignment="Center">
             <WrapPanel>
               <TextBlock FontWeight="SemiBold" Text="{Binding Name}" Margin="0,0,8,0" VerticalAlignment="Center" />
-              <Border Classes="badge" Margin="0,0,6,0"><TextBlock Classes="small" Text="{Binding Provider}" /></Border>
-              <Border Classes="badge" Margin="0,0,6,0" IsVisible="{Binding IsDefault}"><TextBlock Classes="small ok" Text="по умолчанию" /></Border>
+              <Border Classes="badge" Margin="0,0,6,0"><TextBlock Text="{Binding Provider}" /></Border>
+              <Border Classes="badge ok" Margin="0,0,6,0" IsVisible="{Binding IsDefault}"><TextBlock Text="по умолчанию" /></Border>
             </WrapPanel>
             <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding Info}" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="ghost mini" Content="по умолчанию" Command="{Binding MakeDefaultCommand}" IsVisible="{Binding !IsDefault}" />
-            <Button Classes="ghost mini danger" Content="убрать" Command="{Binding DeleteCommand}" IsVisible="{Binding !Reserved}" />
+            <Button Classes="ghost mini" Content="По умолчанию" Command="{Binding MakeDefaultCommand}" IsVisible="{Binding !IsDefault}" />
+            <Button Classes="ghost mini danger" Content="Убрать" Command="{Binding DeleteCommand}" IsVisible="{Binding !Reserved}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -34,7 +34,7 @@
       <ItemsControl ItemsSource="{Binding Accounts}" />
       <Border Classes="card">
         <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Добавить кабинет" />
+          <TextBlock Classes="label" Text="ДОБАВИТЬ КАБИНЕТ" />
           <TextBox Text="{Binding NewName}" Watermark="имя: латиница, цифры, _ и - (например onedash)" />
           <TextBox Text="{Binding NewToken}" PasswordChar="•" Watermark="ключ API хостинга" />
           <Button Classes="primary" Content="Добавить" Command="{Binding AddCommand}" HorizontalAlignment="Left" />

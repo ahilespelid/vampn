@@ -9,6 +9,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 {
     public MainWindowViewModel(AppController controller)
     {
+        Instance = this;
         Controller = controller;
         Home = new HomeViewModel(controller, this);
         KeysPage = new KeysViewModel(controller);
@@ -18,6 +19,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         controller.StatusChanged += () =>
         {
             OnPropertyChanged(nameof(UpdateNotice));
+            OnPropertyChanged(nameof(UpdateTitle));
             OnPropertyChanged(nameof(ShowUpdateNow));
         };
         controller.PropertyChanged += (_, e) =>
@@ -33,6 +35,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         };
     }
 
+    /// <summary>Окно одно: шапки страниц переходят по нему (круг аккаунта открывает «Ключи»).</summary>
+    public static MainWindowViewModel? Instance { get; private set; }
+
     private AdminViewModel? _admin;
 
     /// <summary>Админка - только суперадмину; создаётся при первом открытии.</summary>
@@ -42,6 +47,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>«vampn обновится через N с»: видно на любой странице, пока служба готовится ставить обновление.</summary>
     public string? UpdateNotice => UpdateFormat.Notice(Controller.Status.Update);
+
+    public string? UpdateTitle => UpdateFormat.NoticeTitle(Controller.Status.Update);
 
     public bool ShowUpdateNow => Controller.Status.Update?.State == "ready";
 

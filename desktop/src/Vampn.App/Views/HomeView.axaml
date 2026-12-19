@@ -1,56 +1,125 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vampn.App.ViewModels"
+             xmlns:v="using:Vampn.App.Views"
              x:Class="Vampn.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
   <ScrollViewer>
-    <StackPanel Margin="36,30" Spacing="18" Width="600" HorizontalAlignment="Center">
-      <Border Classes="card" Padding="28">
-        <StackPanel Spacing="16" HorizontalAlignment="Center">
-          <Button Classes="power" Background="{Binding PowerBrush}" Command="{Binding ToggleCommand}"
-                  HorizontalAlignment="Center" IsEnabled="{Binding !Busy}">
-            <TextBlock Text="{Binding PowerText}" FontSize="22" FontWeight="SemiBold" Foreground="White" />
-          </Button>
-          <TextBlock Classes="h1" Text="{Binding StateText}" HorizontalAlignment="Center" />
-          <TextBlock Classes="muted mono small" Text="{Binding DetailText}" HorizontalAlignment="Center"
-                     IsVisible="{Binding DetailText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        </StackPanel>
+    <StackPanel Margin="40,32,40,32" Spacing="20" MaxWidth="900">
+      <v:PageHeader Title="Всё под контролем." Subtitle="VPN одним нажатием. Без лишних движений." />
+
+      <!-- главная карточка как в приложении: «радар» в углу, круглая кнопка VPN, плашки состояния, ключ, цифры -->
+      <Border Classes="card hero">
+        <Grid RowDefinitions="Auto,Auto">
+          <!-- «радар» и кнопка на холсте нулевого размера у правого края: высоту карточки задаёт текст, как в приложении.
+               Центр - 106 от правого края и 96 от верха содержимого (130 и 120 от краёв карточки). -->
+          <Canvas Width="0" Height="0" HorizontalAlignment="Right" VerticalAlignment="Top">
+            <v:Radar Width="260" Height="260" Canvas.Left="-236" Canvas.Top="-34" Stroke="{DynamicResource VBorder}" />
+            <Button Classes="power" Classes.on="{Binding IsOn}" Canvas.Left="-173" Canvas.Top="29"
+                    Command="{Binding ToggleCommand}" IsEnabled="{Binding !Busy}" ToolTip.Tip="{Binding PowerTip}">
+              <Panel>
+                <v:LineIcon Width="42" Height="42" Data="{StaticResource IconPower}" Stroke="White" Thickness="2.2" IsVisible="{Binding !Spinning}" />
+                <v:LineIcon Classes="spin" Width="40" Height="40" Data="{StaticResource IconSpin}" Stroke="White" Thickness="2.4" IsVisible="{Binding Spinning}" />
+              </Panel>
+            </Button>
+          </Canvas>
+
+          <StackPanel Margin="0,0,200,0" MinHeight="144">
+            <WrapPanel>
+              <Border Classes="status" Classes.ok="{Binding ServiceOk}" Classes.signal="{Binding ServiceDown}" Margin="0,0,8,8">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Ellipse />
+                  <TextBlock Text="{Binding ServiceLabel}" />
+                </StackPanel>
+              </Border>
+              <Border Classes="status" Classes.ok="{Binding PowerOk}" Classes.signal="{Binding PowerAlert}" Margin="0,0,8,8">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Ellipse />
+                  <TextBlock Text="{Binding PowerLabel}" />
+                </StackPanel>
+              </Border>
+            </WrapPanel>
+            <TextBlock Classes="muted" Text="{Binding HeroCaption}" Margin="0,20,0,0" />
+            <SelectableTextBlock Classes="value" Text="{Binding HeroValue}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
+                                 FontFamily="{StaticResource MonoFont}" FontSize="27" LetterSpacing="-1" />
+            <TextBlock Classes="muted mono small" Text="{Binding HeroDetail}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          </StackPanel>
+
+          <ItemsControl Grid.Row="1" ItemsSource="{Binding Stats}" Margin="0,24,0,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:HeroStat">
+                <Border BorderBrush="{DynamicResource VBorder}" BorderThickness="0,1,0,0" Padding="0,16,0,0">
+                  <Border Classes="statcol" Classes.first="{Binding First}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Classes="label" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="strong" Text="{Binding Value}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Border>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </Border>
+
+      <Border Classes="note error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="Auto,*">
+          <Ellipse />
+          <SelectableTextBlock Grid.Column="1" Text="{Binding Error}" TextWrapping="Wrap" />
+        </Grid>
+      </Border>
+      <Border Classes="note" IsVisible="{Binding Warnings, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="Auto,*">
+          <Ellipse />
+          <SelectableTextBlock Grid.Column="1" Text="{Binding Warnings}" TextWrapping="Wrap" />
+        </Grid>
       </Border>
 
       <Border Classes="card" IsVisible="{Binding NoKeys}">
-        <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Ключей пока нет" />
+        <StackPanel Spacing="14">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Border Classes="iconbadge signal"><v:LineIcon Data="{StaticResource IconKey}" /></Border>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Classes="strong" FontSize="15" Text="Ключей пока нет" />
+              <TextBlock Classes="label" Text="ВОЙДИТЕ ИЛИ ДОБАВЬТЕ КЛЮЧ" />
+            </StackPanel>
+          </StackPanel>
           <TextBlock Classes="muted" TextWrapping="Wrap"
                      Text="Войдите в аккаунт vampn - ключи появятся сами. Или добавьте любой ключ: vpn://, .conf AmneziaWG и WireGuard, vless://, vmess://, trojan://, ss://, hysteria2://, tuic:// или подписку." />
-          <Button Classes="primary" Content="Открыть ключи" Command="{Binding OpenKeysCommand}" />
+          <Button Classes="primary" Content="Открыть ключи" Command="{Binding OpenKeysCommand}" HorizontalAlignment="Left" />
         </StackPanel>
       </Border>
 
-      <ItemsControl ItemsSource="{Binding Groups}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate DataType="vm:GroupRow">
-            <Border Classes="row">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel>
-                  <TextBlock Text="{Binding KeyName}" FontWeight="SemiBold" />
-                  <TextBlock Classes="muted small" Text="{Binding Server}" />
-                </StackPanel>
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Health}" Foreground="{Binding HealthBrush}" />
-              </Grid>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-
-      <Border Classes="row" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{DynamicResource VSignal}" />
-      </Border>
-      <Border Classes="row" IsVisible="{Binding Warnings, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <SelectableTextBlock Text="{Binding Warnings}" TextWrapping="Wrap" Foreground="{DynamicResource VMuted}" />
-      </Border>
+      <StackPanel Spacing="10" IsVisible="{Binding HasGroups}">
+        <TextBlock Classes="label" Text="КЛЮЧИ В РАБОТЕ" />
+        <ItemsControl ItemsSource="{Binding Groups}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:GroupRow">
+              <Border Classes="card" Padding="16">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Border Classes="iconbadge" Margin="0,0,12,0"><v:LineIcon Data="{StaticResource IconKey}" /></Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Classes="mono strong" Text="{Binding KeyName}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="muted mono small" Text="{Binding Server}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <Border Grid.Column="2" Classes="status" Classes.ok="{Binding Ok}" Classes.signal="{Binding Bad}" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Ellipse />
+                      <TextBlock Text="{Binding Health}" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

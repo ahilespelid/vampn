@@ -1,74 +1,88 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vampn.App.ViewModels"
+             xmlns:v="using:Vampn.App.Views"
              x:Class="Vampn.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
   <ScrollViewer>
-    <StackPanel Margin="36,30" Spacing="18" MaxWidth="900">
-      <TextBlock Classes="h1" Text="Настройки" />
+    <StackPanel Margin="40,32,40,32" Spacing="20" MaxWidth="900">
+      <v:PageHeader Title="На вашей стороне." Subtitle="Запуск, оформление, обновления и подключение." />
 
       <Border Classes="card">
-        <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Запуск" />
+        <StackPanel Spacing="14">
+          <TextBlock Classes="label" Text="ЗАПУСК" />
           <CheckBox IsChecked="{Binding RunAtLogin}" Content="Запускать vampn при входе в систему (в трее)" />
           <CheckBox IsChecked="{Binding ConnectOnStart}" Content="Включать VPN при запуске vampn" />
           <CheckBox IsChecked="{Binding ConnectAtBoot}" Content="Включать VPN при включении компьютера (ещё до входа)" />
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <TextBlock Text="Тема" VerticalAlignment="Center" />
-            <ComboBox SelectedIndex="{Binding ThemeIndex}" Width="200">
-              <ComboBoxItem Content="как в системе" />
-              <ComboBoxItem Content="светлая" />
-              <ComboBoxItem Content="тёмная" />
-            </ComboBox>
-          </StackPanel>
         </StackPanel>
       </Border>
 
+      <!-- как в приложении: «таблетки» как в системе / светлая / тёмная -->
       <Border Classes="card">
-        <StackPanel Spacing="10">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="h2" Text="Обновления" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button Classes="ghost" Content="Страница выпуска" Command="{Binding OpenReleasePageCommand}" IsVisible="{Binding HasReleasePage}" />
-              <Button Classes="ghost" Content="Проверить" Command="{Binding CheckUpdatesCommand}" />
-              <Button Classes="primary" Content="{Binding InstallUpdateText}" Command="{Binding InstallUpdateCommand}" IsVisible="{Binding CanInstallUpdate}" />
-            </StackPanel>
-          </Grid>
-          <TextBlock Text="{Binding UpdateText}" TextWrapping="Wrap" />
-          <CheckBox IsChecked="{Binding AutoUpdate}" Content="Обновлять автоматически (служба сама скачает, проверит и поставит новую версию)" />
-          <Border Classes="row" MaxHeight="200" IsVisible="{Binding UpdateNotes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-            <ScrollViewer>
-              <SelectableTextBlock Classes="muted" Text="{Binding UpdateNotes}" TextWrapping="Wrap" />
-            </ScrollViewer>
+        <StackPanel Spacing="12">
+          <TextBlock Classes="label" Text="ОФОРМЛЕНИЕ" />
+          <Border Classes="seg" MaxWidth="520" HorizontalAlignment="Left">
+            <UniformGrid Rows="1">
+              <RadioButton Classes="seg" GroupName="theme" Content="как в системе"
+                           IsChecked="{Binding ThemeIndex, Converter={x:Static v:IntEqualsConverter.Instance}, ConverterParameter=0}" />
+              <RadioButton Classes="seg" GroupName="theme" Content="светлая"
+                           IsChecked="{Binding ThemeIndex, Converter={x:Static v:IntEqualsConverter.Instance}, ConverterParameter=1}" />
+              <RadioButton Classes="seg" GroupName="theme" Content="тёмная"
+                           IsChecked="{Binding ThemeIndex, Converter={x:Static v:IntEqualsConverter.Instance}, ConverterParameter=2}" />
+            </UniformGrid>
           </Border>
         </StackPanel>
       </Border>
 
       <Border Classes="card">
-        <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Сервер vampn и DNS" />
-          <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto" RowSpacing="8">
-            <TextBlock Grid.Row="0" Text="Адрес сервера vampn" VerticalAlignment="Center" />
-            <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding ApiUrl}" />
-            <TextBlock Grid.Row="1" Text="DNS для прямых соединений" VerticalAlignment="Center" />
-            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding DirectDns}" />
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="label" Text="ОБНОВЛЕНИЯ" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="ghost mini" Content="Страница выпуска" Command="{Binding OpenReleasePageCommand}" IsVisible="{Binding HasReleasePage}" />
+              <Button Classes="ghost mini" Content="Проверить" Command="{Binding CheckUpdatesCommand}" />
+            </StackPanel>
           </Grid>
-          <Button Classes="primary" Content="Сохранить" Command="{Binding SaveServerCommand}" />
+          <TextBlock Text="{Binding UpdateText}" TextWrapping="Wrap" />
+          <Border Classes="row" MaxHeight="200" IsVisible="{Binding UpdateNotes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <ScrollViewer>
+              <SelectableTextBlock Text="{Binding UpdateNotes}" TextWrapping="Wrap" Foreground="{DynamicResource VMuted}" />
+            </ScrollViewer>
+          </Border>
+          <Button Classes="primary" Content="{Binding InstallUpdateText}" Command="{Binding InstallUpdateCommand}" IsVisible="{Binding CanInstallUpdate}"
+                  HorizontalAlignment="Left" />
+          <CheckBox IsChecked="{Binding AutoUpdate}" Content="Обновлять автоматически: служба сама скачает, проверит и поставит новую версию" />
         </StackPanel>
       </Border>
 
       <Border Classes="card">
-        <StackPanel Spacing="10">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="label" Text="СЕРВЕР VAMPN И DNS" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="Обычно менять ничего не нужно. Свой адрес нужен, если у вас отдельный сервер vampn." />
+          <StackPanel Spacing="6">
+            <TextBlock Classes="label" Text="АДРЕС СЕРВЕРА" />
+            <TextBox Text="{Binding ApiUrl}" />
+          </StackPanel>
+          <StackPanel Spacing="6">
+            <TextBlock Classes="label" Text="DNS ДЛЯ ПРЯМЫХ СОЕДИНЕНИЙ" />
+            <TextBox Text="{Binding DirectDns}" />
+          </StackPanel>
+          <Button Classes="primary" Content="Сохранить" Command="{Binding SaveServerCommand}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="h2" Text="Служба и журнал ядра" VerticalAlignment="Center" />
+            <TextBlock Classes="label" Text="СЛУЖБА И ЖУРНАЛ ЯДРА" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button Classes="ghost" Content="Обновить" Command="{Binding RefreshCommand}" />
-              <Button Classes="ghost" Content="Копировать журнал" Command="{Binding CopyLogCommand}" />
-              <Button Classes="ghost" Content="Установить службу" Command="{Binding InstallServiceCommand}" IsVisible="{Binding IsWindows}" />
+              <Button Classes="ghost mini" Content="Обновить" Command="{Binding RefreshCommand}" />
+              <Button Classes="ghost mini" Content="Копировать журнал" Command="{Binding CopyLogCommand}" />
+              <Button Classes="ghost mini" Content="Установить службу" Command="{Binding InstallServiceCommand}" IsVisible="{Binding IsWindows}" />
             </StackPanel>
           </Grid>
-          <TextBlock Classes="muted" Text="{Binding ServiceText}" TextWrapping="Wrap" />
-          <Border Classes="row" MaxHeight="360">
+          <TextBlock Classes="muted mono small" Text="{Binding ServiceText}" TextWrapping="Wrap" />
+          <Border Classes="log" MaxHeight="360">
             <ScrollViewer>
               <SelectableTextBlock Classes="mono" Text="{Binding LogText}" TextWrapping="Wrap" />
             </ScrollViewer>
@@ -76,8 +90,12 @@
         </StackPanel>
       </Border>
 
-      <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap"
-                 IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <Border Classes="note" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="Auto,*">
+          <Ellipse />
+          <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" />
+        </Grid>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

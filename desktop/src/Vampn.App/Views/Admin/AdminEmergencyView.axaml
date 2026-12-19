@@ -8,7 +8,7 @@
       <Border Classes="card">
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="h2" Text="Сейчас" VerticalAlignment="Center" />
+            <TextBlock Classes="label" Text="СЕЙЧАС" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
               <Button Classes="ghost" Content="Проверить" Command="{Binding TestCommand}" IsVisible="{Binding Connected}"
                       ToolTip.Tip="Туннель и sshd сервера; людям ничего не уходит" />
@@ -22,7 +22,7 @@
 
       <Border Classes="card">
         <StackPanel Spacing="10">
-          <TextBlock Classes="h2" Text="Подключить сервер" />
+          <TextBlock Classes="label" Text="ПОДКЛЮЧИТЬ СЕРВЕР" />
           <TextBlock Classes="muted" TextWrapping="Wrap"
                      Text="Любой сервер с Debian 12/13 или Ubuntu 22.04+ становится резервной ячейкой: туда переезжают люди упавших ячеек. Нужен только root: пароль или приватный ключ ssh. Приложение отправит его вашему серверу vampn один раз и нигде не сохранит." />
           <Grid ColumnDefinitions="*,10,110">
@@ -31,12 +31,12 @@
           </Grid>
           <TextBox Text="{Binding Password}" PasswordChar="•" Watermark="пароль root" IsVisible="{Binding !HasKey}" />
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Classes="ghost" Content="ключ ssh из файла…" Command="{Binding LoadKeyCommand}" IsVisible="{Binding !HasKey}" />
+            <Button Classes="ghost" Content="Ключ ssh из файла…" Command="{Binding LoadKeyCommand}" IsVisible="{Binding !HasKey}" />
             <TextBlock Classes="muted" VerticalAlignment="Center" IsVisible="{Binding HasKey}">
               <Run Text="ключ: " />
               <Run Text="{Binding KeyName}" />
             </TextBlock>
-            <Button Classes="ghost mini" Content="убрать ключ" Command="{Binding ForgetKeyCommand}" IsVisible="{Binding HasKey}" />
+            <Button Classes="ghost mini" Content="Убрать ключ" Command="{Binding ForgetKeyCommand}" IsVisible="{Binding HasKey}" />
           </StackPanel>
           <TextBlock Classes="small signal" TextWrapping="Wrap"
                      Text="Если какая-то ячейка сейчас лежит, её люди переедут на этот сервер сразу и получат новые ключи. Сервер с выходом в России так не подключайте: людям в России такой выход не нужен." />
