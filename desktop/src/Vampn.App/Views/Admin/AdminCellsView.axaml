@@ -1,0 +1,89 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vampn.App.ViewModels.Admin"
+             x:Class="Vampn.App.Views.Admin.AdminCellsView"
+             x:DataType="vm:AdminCellsViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:CellRow">
+      <Border Classes="card" Padding="16,12" Margin="0,0,0,10">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <WrapPanel>
+              <TextBlock FontWeight="SemiBold" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <Border Classes="badge" Margin="0,0,6,0">
+                <TextBlock Classes="small" Classes.ok="{Binding IsAlive}" Classes.signal="{Binding !IsAlive}" Text="{Binding State}" />
+              </Border>
+              <Border Classes="badge" Margin="0,0,6,0" IsVisible="{Binding Bots}"><TextBlock Classes="small" Text="боты Telegram" /></Border>
+            </WrapPanel>
+            <SelectableTextBlock Classes="mono" Text="{Binding Address}" />
+            <TextBlock Classes="muted small" Text="{Binding Details}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="ghost mini" Content="состояние" Command="{Binding StatusCommand}" />
+            <Button Classes="ghost mini" Content="сменить IP…" Command="{Binding RotateCommand}" />
+            <Button Classes="ghost mini" Content="⋯" ToolTip.Tip="Остальные действия с ячейкой">
+              <Button.Flyout>
+                <MenuFlyout>
+                  <MenuItem Header="перезагрузить" Command="{Binding RebootCommand}" />
+                  <MenuItem Header="перезагрузить жёстко (через хостинг)" Command="{Binding RebootHardCommand}" />
+                  <Separator />
+                  <MenuItem Header="разослать ключи людям ячейки" Command="{Binding ResendAllCommand}" />
+                  <MenuItem Header="спасти отвалившихся сюда…" Command="{Binding RescueCommand}" />
+                  <MenuItem Header="пустить ботов Telegram через неё" Command="{Binding SetBotsCommand}" />
+                  <Separator />
+                  <MenuItem Header="отправить список людей на сервер" Command="{Binding PushUsersCommand}" />
+                  <MenuItem Header="синхронизировать" Command="{Binding SyncCommand}" />
+                  <MenuItem Header="зеркало" Command="{Binding MirrorCommand}" />
+                  <MenuItem Header="прописать ключ почты сервера" Command="{Binding MailKeyCommand}" />
+                  <Separator />
+                  <MenuItem Header="заменить сервер (платно)…" Command="{Binding SwapCommand}" IsVisible="{Binding CanSwap}" />
+                  <MenuItem Header="прервать замену" Command="{Binding SwapAbortCommand}" />
+                  <MenuItem Header="продолжить развёртывание" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
+                  <Separator />
+                  <MenuItem Header="удалить ячейку и сервер…" Command="{Binding DeleteCommand}" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer>
+    <StackPanel Spacing="12" Margin="0,0,16,0" MaxWidth="1000">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
+          <ProgressBar IsIndeterminate="True" Width="60" Height="3" IsVisible="{Binding Loading}" VerticalAlignment="Center" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="ghost" Content="Обновить" Command="{Binding LoadCommand}" />
+      </Grid>
+
+      <ItemsControl ItemsSource="{Binding Cells}" />
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Серверы и люди" />
+          <WrapPanel>
+            <Button Classes="primary" Content="Арендовать сервер…" Command="{Binding SpawnCommand}" Margin="0,0,8,6"
+                    ToolTip.Tip="vampn сам арендует сервер у хостинга и развернёт ячейку (платно)" />
+            <Button Classes="ghost" Content="Подключить сервер…" Command="{Binding AdoptCommand}" Margin="0,0,8,6"
+                    ToolTip.Tip="Сервер, где уже сделан bash vampn init, становится ячейкой" />
+            <Button Classes="ghost" Content="Перенести людей…" Command="{Binding MoveUsersCommand}" Margin="0,0,8,6" />
+            <Button Classes="ghost" Content="Люди по ячейкам" Command="{Binding CellUsersCommand}" Margin="0,0,8,6" />
+          </WrapPanel>
+          <WrapPanel>
+            <Button Classes="ghost mini" Content="ход аренды" Command="{Binding SpawnLogCommand}" Margin="0,0,6,4" />
+            <Button Classes="ghost mini" Content="боты: где сейчас" Command="{Binding BotsCommand}" Margin="0,0,6,4" />
+            <Button Classes="ghost mini" Content="список людей на все серверы" Command="{Binding PushUsersAllCommand}" Margin="0,0,6,4" />
+            <Button Classes="ghost mini" Content="обновить скрипт на серверах" Command="{Binding DeployCommand}" Margin="0,0,6,4" />
+            <Button Classes="ghost mini" Content="снимок настроек" Command="{Binding SnapshotCommand}" Margin="0,0,6,4" />
+          </WrapPanel>
+          <SelectableTextBlock Classes="mono" Text="{Binding SpawnText}" TextWrapping="Wrap"
+                               IsVisible="{Binding SpawnText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

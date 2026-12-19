@@ -76,11 +76,12 @@ public sealed class ApiException(int status, string code, string message) : Exce
 /// <summary>
 /// API vampn (тот же, что у мобильного приложения): вход по коду на почту, мои ключи, настройки ключа во всех ячейках.
 /// </summary>
-public sealed class VampnApi
+public sealed partial class VampnApi
 {
     public const string DefaultUrl = "https://vamp.new.litewms.ru";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(60);
     private readonly HttpClient _http;
     private readonly Func<string?> _token;
 
@@ -89,7 +90,7 @@ public sealed class VampnApi
         BaseUrl = baseUrl.TrimEnd('/');
         _token = token;
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
-        _http.Timeout = TimeSpan.FromSeconds(60);
+        _http.Timeout = Timeout.InfiniteTimeSpan;   // срок у каждого запроса свой: команды админа на сервере идут до 10 минут
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("vampn-desktop/" + typeof(VampnApi).Assembly.GetName().Version);
     }
@@ -134,7 +135,9 @@ public sealed class VampnApi
     /// <summary>Содержимое подписки (текст списка серверов).</summary>
     public async Task<string> DownloadTextAsync(string url, CancellationToken ct = default)
     {
-        using var response = await _http.GetAsync(url, ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(DefaultTimeout);
+        using var response = await _http.GetAsync(url, limit.Token);
         if (!response.IsSuccessStatusCode)
         {
             throw new ApiException((int)response.StatusCode, "http", $"Подписка не скачалась: ответ {(int)response.StatusCode}.");
@@ -142,23 +145,54 @@ public sealed class VampnApi
         return await response.Content.ReadAsStringAsync(ct);
     }
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, bool auth, CancellationToken ct)
+    private Task<T> SendAsync<T>(HttpMethod method, string path, object? body, bool auth, CancellationToken ct) =>
+        SendAsync<T>(method, path, body, auth, null, Json, ct);
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, bool auth, TimeSpan? timeout,
+        JsonSerializerOptions options, CancellationToken ct)
+    {
+        var (text, status) = await SendRawAsync(method, path, body, auth, timeout, options, ct, asText: true);
+        try
+        {
+            return JsonSerializer.Deserialize<T>(text.Length == 0 ? "{}" : text, options)
+                ?? throw new ApiException(status, "bad_response", "Сервер вернул пустой ответ.");
+        }
+        catch (JsonException)
+        {
+            throw new ApiException(status, "bad_response", "Сервер вернул непонятный ответ.");
+        }
+    }
+
+    /// <summary>Запрос с ответом-текстом (asText) или без разбора; ошибки сервера - ApiException с его сообщением.</summary>
+    private async Task<(string Text, int Status)> SendRawAsync(HttpMethod method, string path, object? body, bool auth, TimeSpan? timeout,
+        JsonSerializerOptions options, CancellationToken ct, bool asText)
+    {
+        var (bytes, _, status) = await SendBytesAsync(method, path, body, auth, timeout, options, ct);
+        return (asText ? Encoding.UTF8.GetString(bytes) : "", status);
+    }
+
+    private async Task<(byte[] Data, string? ContentType, int Status)> SendBytesAsync(HttpMethod method, string path, object? body, bool auth,
+        TimeSpan? timeout, JsonSerializerOptions options, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, BaseUrl + path);
         if (body is not null)
         {
-            request.Content = new StringContent(JsonSerializer.Serialize(body, Json), Encoding.UTF8, "application/json");
+            request.Content = new StringContent(JsonSerializer.Serialize(body, options), Encoding.UTF8, "application/json");
         }
         if (auth && _token() is { Length: > 0 } token)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(timeout ?? DefaultTimeout);
         HttpResponseMessage response;
+        byte[] data;
         try
         {
-            response = await _http.SendAsync(request, ct);
+            response = await _http.SendAsync(request, limit.Token);
+            data = await response.Content.ReadAsByteArrayAsync(limit.Token);
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new ApiException(0, "timeout", "Сервер vampn не ответил вовремя.");
         }
@@ -168,19 +202,19 @@ public sealed class VampnApi
         }
         using (response)
         {
-            var text = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
                 string code = $"http_{(int)response.StatusCode}";
                 string message = response.StatusCode switch
                 {
                     HttpStatusCode.Unauthorized => "Вход устарел: войдите заново.",
+                    HttpStatusCode.Forbidden => "Нет прав: это только для суперадмина.",
                     >= HttpStatusCode.BadGateway and <= HttpStatusCode.GatewayTimeout => "Сервер vampn сейчас не отвечает.",
                     _ => $"Ошибка {(int)response.StatusCode}.",
                 };
                 try
                 {
-                    if (JsonNode.Parse(text) is JsonObject o)
+                    if (JsonNode.Parse(Encoding.UTF8.GetString(data)) is JsonObject o)
                     {
                         code = o["error"]?.ToString() ?? code;
                         message = o["message"]?.ToString() ?? message;
@@ -191,15 +225,7 @@ public sealed class VampnApi
                 }
                 throw new ApiException((int)response.StatusCode, code, message);
             }
-            try
-            {
-                return JsonSerializer.Deserialize<T>(text.Length == 0 ? "{}" : text, Json)
-                    ?? throw new ApiException((int)response.StatusCode, "bad_response", "Сервер вернул пустой ответ.");
-            }
-            catch (JsonException)
-            {
-                throw new ApiException((int)response.StatusCode, "bad_response", "Сервер вернул непонятный ответ.");
-            }
+            return (data, response.Content.Headers.ContentType?.MediaType, (int)response.StatusCode);
         }
     }
 }

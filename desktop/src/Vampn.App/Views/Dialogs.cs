@@ -134,6 +134,77 @@ public static class Dialogs
         }
     }
 
+    /// <summary>Длинный текст (вывод команды, журнал) в отдельном окне, можно выделить и скопировать.</summary>
+    public static async Task ShowTextAsync(string title, string text)
+    {
+        var copy = new Button { Content = "Копировать", Classes = { "ghost" } };
+        var close = new Button { Content = "Закрыть", Classes = { "primary" } };
+        var w = new Window
+        {
+            Title = title,
+            Width = 820,
+            Height = 560,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new DockPanel
+            {
+                Margin = new Thickness(18),
+                Children =
+                {
+                    new TextBlock { Text = title, Classes = { "h2" }, Margin = new Thickness(0, 0, 0, 10), [DockPanel.DockProperty] = Dock.Top },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        Margin = new Thickness(0, 10, 0, 0),
+                        [DockPanel.DockProperty] = Dock.Bottom,
+                        Children = { copy, close },
+                    },
+                    new ScrollViewer
+                    {
+                        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                        Content = new SelectableTextBlock { Text = text, Classes = { "mono" } },
+                    },
+                },
+            },
+        };
+        copy.Click += async (_, _) => await CopyAsync(text);
+        close.Click += (_, _) => w.Close();
+        await ShowAsync(w);
+    }
+
+    /// <summary>Картинка (чек об оплате).</summary>
+    public static async Task ShowImageAsync(string title, byte[] data)
+    {
+        using var stream = new MemoryStream(data);
+        var bitmap = new Avalonia.Media.Imaging.Bitmap(stream);
+        var close = new Button { Content = "Закрыть", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Right };
+        var w = new Window
+        {
+            Title = title,
+            Width = Math.Min(900, Math.Max(420, bitmap.Size.Width + 40)),
+            Height = Math.Min(860, Math.Max(360, bitmap.Size.Height + 110)),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new DockPanel
+            {
+                Margin = new Thickness(16),
+                Children =
+                {
+                    new Border { Child = close, Margin = new Thickness(0, 10, 0, 0), [DockPanel.DockProperty] = Dock.Bottom },
+                    new ScrollViewer
+                    {
+                        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                        Content = new Image { Source = bitmap, Stretch = Avalonia.Media.Stretch.Uniform, StretchDirection = Avalonia.Media.StretchDirection.DownOnly },
+                    },
+                },
+            },
+        };
+        close.Click += (_, _) => w.Close();
+        await ShowAsync(w);
+    }
+
+    public static Task ShowWindowAsync(Window w) => ShowAsync(w);
+
     private static Window Frame(string title, Control content) => new()
     {
         Title = title,

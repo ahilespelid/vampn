@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vampn.App.ViewModels.Admin"
+             x:Class="Vampn.App.Views.Admin.AdminPaymentsView"
+             x:DataType="vm:AdminPaymentsViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:OrderRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <WrapPanel>
+              <TextBlock FontWeight="SemiBold" Text="{Binding Title}" Margin="0,0,8,0" VerticalAlignment="Center" />
+              <Border Classes="badge"><TextBlock Classes="small" Classes.signal="{Binding NeedsCheck}" Text="{Binding StatusText}" /></Border>
+            </WrapPanel>
+            <SelectableTextBlock Classes="small" Text="{Binding Who}" />
+            <TextBlock Classes="muted small" Text="{Binding Details}" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="ghost mini" Content="чек" Command="{Binding ReceiptCommand}" IsVisible="{Binding HasReceipt}" />
+            <Button Classes="primary mini" Content="сходится" Command="{Binding VerifyCommand}" IsVisible="{Binding NeedsCheck}" />
+            <Button Classes="ghost mini danger" Content="отклонить…" Command="{Binding RejectCommand}" IsVisible="{Binding CanReject}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <DataTemplate DataType="vm:MethodRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <SelectableTextBlock Text="{Binding Title}" />
+            <TextBlock Classes="muted small" Text="{Binding Info}" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="ghost mini" Content="{Binding ToggleText}" Command="{Binding ToggleCommand}" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer>
+    <StackPanel Spacing="12" Margin="0,0,16,0" MaxWidth="1000">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <ComboBox ItemsSource="{Binding Filters}" SelectedIndex="{Binding FilterIndex}" MinWidth="180" />
+        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Empty}" VerticalAlignment="Center" Margin="12,0" />
+        <Button Grid.Column="2" Classes="ghost" Content="Обновить" Command="{Binding LoadCommand}" />
+      </Grid>
+      <ItemsControl ItemsSource="{Binding Orders}" />
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Реквизиты для оплаты" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="primary" Content="Добавить…" Command="{Binding AddMethodCommand}" />
+          </Grid>
+          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Включённые реквизиты видит покупатель, когда оплачивает подписку." />
+          <ItemsControl ItemsSource="{Binding Methods}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -75,6 +75,11 @@ public sealed partial class AppController : ObservableObject
 
     public bool LoggedIn => State.SessionToken is { Length: > 0 };
 
+    /// <summary>Вошёл суперадмин: в меню появляется «Админ».</summary>
+    public bool IsAdmin => LoggedIn && User?.Role == "admin";
+
+    partial void OnUserChanged(SessionUser? value) => OnPropertyChanged(nameof(IsAdmin));
+
     public void Start()
     {
         _poll.Start();

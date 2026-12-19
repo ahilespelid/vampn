@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vampn.App.ViewModels.Admin"
+             x:Class="Vampn.App.Views.Admin.AdminUsersView"
+             x:DataType="vm:AdminUsersViewModel">
+  <UserControl.DataTemplates>
+    <!-- один ключ человека -->
+    <DataTemplate DataType="vm:AdminUserRow">
+      <Border Classes="row" Classes.dim="{Binding !Active}" Margin="0,0,0,6">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <WrapPanel>
+              <TextBlock Classes="mono" FontWeight="SemiBold" Text="{Binding Name}" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <Border Classes="badge" Margin="0,0,6,0"><TextBlock Classes="small" Text="{Binding CellText}" /></Border>
+              <Border Classes="badge" Margin="0,0,6,0" IsVisible="{Binding IsAdmin}"><TextBlock Classes="small ok" Text="суперадмин" /></Border>
+              <Border Classes="badge" Margin="0,0,6,0" IsVisible="{Binding !Active}"><TextBlock Classes="small signal" Text="не действует" /></Border>
+            </WrapPanel>
+            <TextBlock Classes="muted small" TextWrapping="Wrap" Text="{Binding Details}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="ghost mini" Content="в ячейку…" Command="{Binding MoveCommand}" IsVisible="{Binding Active}"
+                    ToolTip.Tip="Перенести ключ в другую ячейку: человеку уйдёт новый ключ" />
+            <Button Classes="ghost mini" Content="история" Command="{Binding HistoryCommand}" />
+            <Button Classes="ghost mini" Content="⋯" ToolTip.Tip="Роль, подписка, почта, доступ">
+              <Button.Flyout>
+                <MenuFlyout>
+                  <MenuItem Header="{Binding ToggleRoleText}" Command="{Binding ToggleRoleCommand}" />
+                  <MenuItem Header="{Binding ToggleExemptText}" Command="{Binding ToggleExemptCommand}" />
+                  <MenuItem Header="сменить почту…" Command="{Binding ChangeEmailCommand}" />
+                  <Separator />
+                  <MenuItem Header="отозвать доступ" Command="{Binding RevokeCommand}" IsVisible="{Binding Active}" />
+                  <MenuItem Header="восстановить доступ" Command="{Binding RestoreCommand}" IsVisible="{Binding !Active}" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <!-- человек: почта и его ключи -->
+    <DataTemplate DataType="vm:PersonRow">
+      <Border Classes="card" Padding="16,12" Margin="0,0,0,10">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="1" VerticalAlignment="Center">
+              <SelectableTextBlock Text="{Binding Email}" FontWeight="SemiBold" />
+              <TextBlock Classes="muted small" Text="{Binding Info}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="primary mini" Content="выдать ключ…" Command="{Binding IssueKeyCommand}" VerticalAlignment="Center"
+                    ToolTip.Tip="Ещё один ключ этому человеку из выбранной ячейки - в том числе сверх трёх положенных" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Keys}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer>
+    <StackPanel Spacing="12" Margin="0,0,16,0" MaxWidth="1000" HorizontalAlignment="Stretch">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <TextBox Text="{Binding Search}" Watermark="найти по имени ключа или почте" Margin="0,0,10,0" />
+        <CheckBox Grid.Column="1" IsChecked="{Binding ShowHistory}" Content="история" Margin="0,0,10,0"
+                  ToolTip.Tip="Показать и отозванные, и заменённые ключи" />
+        <Button Grid.Column="2" Classes="ghost" Content="Обновить" Command="{Binding LoadCommand}" Margin="0,0,8,0" />
+        <Button Grid.Column="3" Classes="primary" Content="Добавить человека" Command="{Binding AddPersonCommand}" />
+      </Grid>
+
+      <WrapPanel>
+        <TextBlock Classes="muted small" Text="Почта:" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <Button Classes="ghost mini" Content="ключ всем заново" Command="{Binding ResendAllCommand}" Margin="0,0,6,4" />
+        <Button Classes="ghost mini" Content="кому ушёл ключ" Command="{Binding MailStatusCommand}" Margin="0,0,6,4" />
+        <Button Classes="ghost mini" Content="проверить почту" Command="{Binding MailTestCommand}" Margin="0,0,6,4"
+                ToolTip.Tip="Тестовое письмо на вашу почту" />
+        <Button Classes="ghost mini" Content="проверить тревогу" Command="{Binding MailAlertCommand}" Margin="0,0,6,4"
+                ToolTip.Tip="Письмо-тревога на адрес тревог vampn" />
+      </WrapPanel>
+
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Classes="muted" Text="{Binding Summary}" />
+        <ProgressBar IsIndeterminate="True" Width="60" Height="3" IsVisible="{Binding Loading}" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <ItemsControl ItemsSource="{Binding People}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

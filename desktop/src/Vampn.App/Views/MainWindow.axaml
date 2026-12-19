@@ -2,6 +2,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Vampn.App.ViewModels"
         xmlns:v="using:Vampn.App.Views"
+        xmlns:avm="using:Vampn.App.ViewModels.Admin"
+        xmlns:av="using:Vampn.App.Views.Admin"
         x:Class="Vampn.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="vampn"
@@ -22,6 +24,8 @@
           <Button Classes="nav" Classes.active="{Binding IsKeys}" Command="{Binding GoCommand}" CommandParameter="keys" Content="Ключи" />
           <Button Classes="nav" Classes.active="{Binding IsRoutes}" Command="{Binding GoCommand}" CommandParameter="routes" Content="Маршруты" />
           <Button Classes="nav" Classes.active="{Binding IsSettings}" Command="{Binding GoCommand}" CommandParameter="settings" Content="Настройки" />
+          <Button Classes="nav" Classes.active="{Binding IsAdmin}" Command="{Binding GoCommand}" CommandParameter="admin" Content="Админ"
+                  IsVisible="{Binding ShowAdmin}" Margin="0,12,0,0" />
         </StackPanel>
       </DockPanel>
     </Border>
@@ -33,6 +37,7 @@
         <DataTemplate DataType="vm:KeysViewModel"><v:KeysView /></DataTemplate>
         <DataTemplate DataType="vm:RoutesViewModel"><v:RoutesView /></DataTemplate>
         <DataTemplate DataType="vm:SettingsViewModel"><v:SettingsView /></DataTemplate>
+        <DataTemplate DataType="avm:AdminViewModel"><av:AdminView /></DataTemplate>
       </ContentControl.DataTemplates>
     </ContentControl>
   </Grid>

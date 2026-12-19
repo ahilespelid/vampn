@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vampn.App.ViewModels.Admin"
+             x:Class="Vampn.App.Views.Admin.AdminJournalView"
+             x:DataType="vm:AdminJournalViewModel">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:VoteRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock FontWeight="SemiBold" Text="{Binding Title}" Classes.signal="{Binding Alerted}" />
+            <TextBlock Classes="muted small" Text="{Binding Info}" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding Live}">
+            <Button Classes="primary mini" Content="выполнить" Command="{Binding ApproveCommand}" />
+            <Button Classes="ghost mini" Content="отклонить…" Command="{Binding RejectCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <DataTemplate DataType="vm:JobRow">
+      <Border Classes="row" Margin="0,0,0,6">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="1" VerticalAlignment="Center">
+            <TextBlock Classes="mono small" FontWeight="SemiBold" Text="{Binding Title}" Classes.signal="{Binding Failed}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Classes="muted small" Text="{Binding Info}" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="ghost mini" Content="вывод" Command="{Binding OpenCommand}" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer>
+    <StackPanel Spacing="12" Margin="0,0,16,0" MaxWidth="1000">
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Classes="h2" Text="Голоса людей" VerticalAlignment="Center" />
+            <CheckBox Grid.Column="1" IsChecked="{Binding AllVotes}" Content="все" Margin="0,0,10,0" />
+            <Button Grid.Column="2" Classes="ghost" Content="Обновить" Command="{Binding LoadCommand}" />
+          </Grid>
+          <TextBlock Classes="muted small" TextWrapping="Wrap"
+                     Text="Люди просят сменить IP, перезагрузить сервер или подключить аварийный. Тревога - когда голосов больше порога." />
+          <TextBlock Classes="muted" Text="{Binding VotesEmpty}" IsVisible="{Binding VotesEmpty, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ItemsControl ItemsSource="{Binding Votes}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Журнал заданий vampn" />
+          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Каждое действие из приложений и голосований: что, кто, когда и чем кончилось." />
+          <ItemsControl ItemsSource="{Binding Jobs}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

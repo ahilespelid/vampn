@@ -1,0 +1,195 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Vampn.Core.Api;
+using Xunit;
+
+namespace Vampn.Core.Tests;
+
+/// <summary>API суперадмина: пути, тела запросов (snake_case, без пустых полей) и разбор ответов как у сервера.</summary>
+public class AdminApiTests
+{
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        public readonly List<(string Method, string Path, string? Body, string? Auth)> Requests = new();
+        public readonly Dictionary<string, (HttpStatusCode Code, string Body, string Type)> Responses = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+            var path = request.RequestUri!.PathAndQuery;
+            Requests.Add((request.Method.Method, path, body, request.Headers.Authorization?.ToString()));
+            var (code, text, type) = Responses.TryGetValue(request.Method.Method + " " + path, out var r) ? r : (HttpStatusCode.NotFound, "{}", "application/json");
+            return new HttpResponseMessage(code) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(text)) { Headers = { { "Content-Type", type } } } };
+        }
+    }
+
+    private static (VampnApi Api, FakeHandler H) Make()
+    {
+        var h = new FakeHandler();
+        return (new VampnApi("https://api.test", () => "tok", h), h);
+    }
+
+    private static void Reply(FakeHandler h, string key, string json, HttpStatusCode code = HttpStatusCode.OK, string type = "application/json") =>
+        h.Responses[key] = (code, json, type);
+
+    [Fact]
+    public async Task UsersAreParsedFromSnakeCase()
+    {
+        var (api, h) = Make();
+        Reply(h, "GET /v1/admin/users", """
+            {"users":[{"id":22,"name":"ahilespelid","email":"a@yandex.ru","role":"admin","active":true,"revoked_at":null,"revoked_reason":null,
+              "created_at":"2026-12-14T12:35:16+00:00","subscription_exempt":false,"paid_until":null,"reminded_at":null,"cell":4,
+              "subscription":{"state":"admin","paid_until":null,"exempt":false}},
+             {"id":2,"name":"ahilespelid.1214","email":"a@yandex.ru","role":"admin","active":false,"revoked_at":"2026-12-14T12:35:16+00:00",
+              "revoked_reason":"replaced","created_at":null,"subscription_exempt":true,"paid_until":"2027-01-01T00:00:00+00:00","cell":null,"subscription":null}]}
+            """);
+        var users = await api.AdminUsersAsync();
+        Assert.Equal(2, users.Count);
+        Assert.True(users[0].IsAdmin);
+        Assert.Equal(4, users[0].Cell);
+        Assert.Equal("admin", users[0].Subscription!.State);
+        Assert.False(users[1].Active);
+        Assert.Equal("replaced", users[1].RevokedReason);
+        Assert.True(users[1].SubscriptionExempt);
+        Assert.Equal("2027-01-01T00:00:00+00:00", users[1].PaidUntil);
+        Assert.Null(users[1].Cell);
+        Assert.Equal("Bearer tok", h.Requests[0].Auth);
+    }
+
+    [Fact]
+    public async Task CreateUserSendsCellOnlyWhenGiven()
+    {
+        var (api, h) = Make();
+        Reply(h, "POST /v1/admin/users", """{"id":40,"note":"ключ ушёл","placed":true}""");
+        var r = await api.AdminCreateUserAsync("admin4", "a@gmail.com", "user", 3);
+        Assert.Equal(40, r.Id);
+        Assert.True(r.Placed);
+        var sent = JsonNode.Parse(h.Requests[0].Body!)!.AsObject();
+        Assert.Equal("admin4", (string?)sent["name"]);
+        Assert.Equal(3, (int?)sent["cell"]);
+        await api.AdminCreateUserAsync("admin5", "a@gmail.com", "user", null);
+        Assert.False(JsonNode.Parse(h.Requests[1].Body!)!.AsObject().ContainsKey("cell"));
+    }
+
+    [Fact]
+    public async Task PatchSendsOnlyChangedFieldsInSnakeCase()
+    {
+        var (api, h) = Make();
+        Reply(h, "PATCH /v1/admin/users/anna%20b", """{"ok":true}""");
+        var r = await api.AdminPatchUserAsync("anna b", new UserPatch(SubscriptionExempt: true));
+        Assert.True(r.Ok);
+        var sent = JsonNode.Parse(h.Requests[0].Body!)!.AsObject();
+        Assert.Single(sent);
+        Assert.True((bool?)sent["subscription_exempt"]);
+    }
+
+    [Fact]
+    public async Task CellsSpawnAndEmergencyAreParsed()
+    {
+        var (api, h) = Make();
+        Reply(h, "GET /v1/admin/cells", """
+            {"cells":[{"cell":4,"name":"vampn_4","ip":"77.233.213.217","users":21,"limit":1000,"handshake":"43s","state":"активна","bots":true},
+            {"cell":1,"name":"vampn","ip":"72.56.124.28","users":0,"limit":1000,"handshake":null,"state":"сервер удалён","bots":false}]}
+            """);
+        Reply(h, "GET /v1/admin/spawn", """{"state":"failed","detail":"новый сервер не заработал","log":["07:07 подготовка","07:20 откат"]}""");
+        Reply(h, "GET /v1/admin/emergency", """
+            {"connected":true,"host":"77.233.213.217","ssh_port":22,"os":"Debian 13","firewall":"nftables","added":1797600000,
+            "active":true,"script_current":true,"job":{"kind":"add","state":"done","step":null,"message":"готова","updated":1797600100},
+            "last_test":{"ts":1797600200,"ok":false,"message":"туннель молчит"}}
+            """);
+        var cells = await api.AdminCellsAsync();
+        Assert.Equal(2, cells.Count);
+        Assert.True(cells[0].Bots);
+        Assert.Equal(21, cells[0].Users);
+        Assert.Null(cells[1].Handshake);
+        var spawn = await api.AdminSpawnStatusAsync();
+        Assert.Equal("failed", spawn.State);
+        Assert.Equal(2, spawn.Log!.Count);
+        var em = await api.AdminEmergencyAsync();
+        Assert.True(em.Connected);
+        Assert.Equal(22, em.SshPort);
+        Assert.True(em.ScriptCurrent);
+        Assert.Equal("done", em.Job!.State);
+        Assert.False(em.LastTest!.Ok);
+    }
+
+    [Fact]
+    public async Task ActionsHaveConfirmAndOptionalFields()
+    {
+        var (api, h) = Make();
+        Reply(h, "POST /v1/admin/cells/move", """{"ok":true,"text":"перенесено 2"}""");
+        Reply(h, "POST /v1/admin/cells/rescue", """{"ok":true,"dry":true,"text":"перенёс бы: anna"}""");
+        Reply(h, "POST /v1/admin/cells/adopt", """{"ok":true,"text":"идёт в фоне"}""");
+        var move = await api.AdminMoveUsersAsync(new[] { "anna", "boris" }, 5);
+        Assert.Equal("перенесено 2", move.Output);
+        var moved = JsonNode.Parse(h.Requests[0].Body!)!.AsObject();
+        Assert.True((bool?)moved["confirm"]);
+        Assert.Equal(2, moved["names"]!.AsArray().Count);
+        var dry = await api.AdminRescueAsync(5, null, dry: true);
+        Assert.True(dry.Dry);
+        var rescue = JsonNode.Parse(h.Requests[1].Body!)!.AsObject();
+        Assert.False(rescue.ContainsKey("hours"));
+        Assert.False((bool?)rescue["confirm"]);
+        await api.AdminAdoptAsync("48.103.130.64", rescue: false, hours: null);
+        var adopt = JsonNode.Parse(h.Requests[2].Body!)!.AsObject();
+        Assert.False((bool?)adopt["rescue"]);
+        Assert.Equal("48.103.130.64", (string?)adopt["ip"]);
+    }
+
+    [Fact]
+    public async Task ServerMessageBecomesError()
+    {
+        var (api, h) = Make();
+        Reply(h, "GET /v1/admin/users", """{"error":"forbidden","message":"только для суперадмина"}""", HttpStatusCode.Forbidden);
+        var e = await Assert.ThrowsAsync<ApiException>(() => api.AdminUsersAsync());
+        Assert.Equal(403, e.Status);
+        Assert.Equal("только для суперадмина", e.Message);
+    }
+
+    [Fact]
+    public async Task OrdersAndReceipt()
+    {
+        var (api, h) = Make();
+        Reply(h, "GET /v1/admin/orders?status=receipt_uploaded", """
+            {"orders":[{"id":7,"account":"anna","months":3,"amount":600,"status":"receipt_uploaded",
+            "requisites":{"kind":"transfer","bank":"Т-Банк","holder":"Иван И.","card":"2200 0000 0000 0000","phone":null,"alipay":null},"receipt":true,
+            "created_at":"2026-12-18T10:00:00+00:00","receipt_at":"2026-12-18T10:05:00+00:00","period_from":null,"period_until":null,"checked_at":null,
+            "reject_reason":null,"email":"anna@mail.ru","checked_by":null,"account_state":"pending"}]}
+            """);
+        Reply(h, "GET /v1/admin/orders/7/receipt", "PNGDATA", type: "image/png");
+        var orders = await api.AdminOrdersAsync("receipt_uploaded");
+        Assert.Single(orders);
+        Assert.Equal("Т-Банк", orders[0].Requisites!.Bank);
+        Assert.Equal("pending", orders[0].AccountState);
+        var (data, type) = await api.AdminOrderReceiptAsync(7);
+        Assert.Equal("image/png", type);
+        Assert.Equal("PNGDATA", Encoding.UTF8.GetString(data));
+    }
+
+    [Fact]
+    public async Task VotesAndJobs()
+    {
+        var (api, h) = Make();
+        Reply(h, "GET /v1/admin/votes?status=live", """
+            {"votes":[{"id":3,"action":"rotate","title":"Сменить IP","cell":4,"status":"alerted","presses":5,"voters":4,
+            "active":10,"percent":40,"alert_percent":20,"window_minutes":60,"my_presses":0,"opened_at":null,"last_press_at":null,"alerted_at":null,
+            "decided_at":null,"decision_note":null,"job_id":null}]}
+            """);
+        Reply(h, "GET /v1/admin/jobs?limit=60", """
+            {"jobs":[{"id":91,"sub":"cellswap","arg":"1","cell":null,"status":"done","exit_code":0,"source":"admin",
+            "requested_by":"a@yandex.ru","vote_id":null,"created_at":null,"started_at":null,"finished_at":null}]}
+            """);
+        Reply(h, "GET /v1/admin/jobs/91", """
+            {"id":91,"sub":"cellswap","arg":"1","cell":null,"status":"done","exit_code":0,"source":"admin","requested_by":null,
+            "vote_id":null,"created_at":null,"started_at":null,"finished_at":null,"output":"готово","error":""}
+            """);
+        var votes = await api.AdminVotesAsync();
+        Assert.Equal(40, votes[0].Percent);
+        Assert.Equal(20, votes[0].AlertPercent);
+        var jobs = await api.AdminJobsAsync();
+        Assert.Equal("cellswap", jobs[0].Sub);
+        Assert.Null(jobs[0].Output);
+        Assert.Equal("готово", (await api.AdminJobAsync(91)).Output);
+    }
+}

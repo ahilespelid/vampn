@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vampn.App.Controller;
+using Vampn.App.ViewModels.Admin;
 
 namespace Vampn.App.ViewModels;
 
@@ -14,7 +15,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Routes = new RoutesViewModel(controller);
         Settings = new SettingsViewModel(controller);
         _current = Home;
+        controller.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(AppController.IsAdmin) or nameof(AppController.User) or nameof(AppController.LoggedIn))
+            {
+                OnPropertyChanged(nameof(ShowAdmin));
+                if (!controller.IsAdmin && Current is AdminViewModel)
+                {
+                    Current = Home;
+                }
+            }
+        };
     }
+
+    private AdminViewModel? _admin;
+
+    /// <summary>Админка - только суперадмину; создаётся при первом открытии.</summary>
+    public AdminViewModel AdminPage => _admin ??= new AdminViewModel(Controller);
+
+    public bool ShowAdmin => Controller.IsAdmin;
 
     public AppController Controller { get; }
 
@@ -27,7 +46,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public SettingsViewModel Settings { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsKeys), nameof(IsRoutes), nameof(IsSettings))]
+    [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsKeys), nameof(IsRoutes), nameof(IsSettings), nameof(IsAdmin))]
     private ObservableObject _current;
 
     public bool IsHome => Current == Home;
@@ -38,6 +57,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public bool IsSettings => Current == Settings;
 
+    public bool IsAdmin => Current is AdminViewModel;
+
     [RelayCommand]
     private void Go(string page)
     {
@@ -46,11 +67,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
             "keys" => KeysPage,
             "routes" => Routes,
             "settings" => Settings,
+            "admin" when Controller.IsAdmin => AdminPage,
             _ => Home,
         };
         if (Current == Settings)
         {
             _ = Settings.RefreshAsync();
+        }
+        if (Current is AdminViewModel admin)
+        {
+            _ = admin.OpenAsync();
         }
     }
 }
