@@ -1078,6 +1078,8 @@ ok "celldel: в ячейке есть пользователи - отказ бе
 ok "celldel: ячейку 1 удалить нельзя" '! (cell_del 1 --yes) >/dev/null 2>&1'
 printf 'a a@x.ru\n' > "$S/users.conf"; : > "$TWLOG"
 ok "celldel: пустую ячейку убирает и просит Timeweb удалить сервер" 'cell_del 2 --yes >/dev/null 2>&1 && [[ ! -f $CELLS_DIR/2.env && ! -f $AWG_DIR/vampn2.conf ]] && grep -q "^DELETE /servers/777" "$TWLOG"'
+cp "$S/keep/2.env" "$CELLS_DIR/2.env"; echo CELL_LINKED=1 >> "$CELLS_DIR/2.env"; : > "$TWLOG"
+ok "celldel: сервер подключён вручную (найден по адресу, CELL_LINKED=1) - у хостинга не удаляется, как и раньше" 'o=$(cell_del 2 --yes 2>&1); [[ ! -f $CELLS_DIR/2.env && $o == *"подключён к ячейке вручную - его не удаляю"* && $o == *"ячейка 2 убрана из системы" ]] && ! grep -q "^DELETE" "$TWLOG"'
 ok "cell_users: считает по третьему столбцу, без номера - ячейка 1" 'printf "a a@x.ru\nb b@x.ru 2\nc c@x.ru 2\n" > $S/users.conf; [[ $(cell_users 1) == 1 && $(cell_users 2) == 2 && $(cell_users 3) == 0 ]]'
 
 # -- rescue: «отвалившиеся» из всех ячеек переезжают в выбранную
@@ -1821,6 +1823,112 @@ ok "retire: ячейка 2 - сервер удалён, ячейка убира�
 unset -f api cell_del throttle mailpy
 mailpy() { echo "mailpy $*" >> "$CALLS"; cat > /dev/null; }
 unset VAMPN_USERS
+
+echo "== 24. сервера ячейки больше нет у хостинга: ячейка убирается; люди без сервера; привязка к кабинету Timeweb (на заглушках)"
+G=$T/gone; rm -rf "$G"; mkdir -p "$G"
+# gone_check: что ответил хостинг - GST, люди ячейки - GUSERS, перенос удаётся - GEVAC=0, боты - GBOTS, свой сервер Timeweb - GTW=1
+gc() { ( STATE=$G/st; mkdir -p "$STATE"; echo "журнал ячейки" > "$STATE/vampn.log"; CELL=${GCELL:-4}; CELLS_DIR=$G/cells; mkdir -p "$CELLS_DIR"; HOME_AK=$G/ak; touch "$HOME_AK"; ARCHIVE_DIR=$G/arch
+  host_server_state() { echo "hss $1" >> "$CALLS"; echo "$GST"; }
+  cell_user_names() { [[ -n ${GUSERS:-} ]] && printf '%s\n' $GUSERS; true; }
+  evacuate_cell() { echo "evac $1" >> "$CALLS"; case ${GEVAC:-1} in 0) echo "ячейка $1 -> 5: основная ячейка у 2 (ann bob) теперь 5"; return 0 ;;
+    2) echo "ячейка $1 -> 5: перенос не удался: нет места"; return 1 ;; esac; echo "ячейка $1: перенести 2 польз. некуда"; return 1; }
+  reserve_detach() { echo "detach $1" >> "$CALLS"; }
+  bots_cell() { echo "${GBOTS:-1}"; }
+  tun_endpoint() { echo 77.233.213.217; }
+  systemctl() { echo "systemctl $*" >> "$CALLS"; }
+  notify() { echo "NOTIFY $1 ${2:-}" >> "$CALLS"; }
+  gone_check "$1" "${GTW:-0}"; echo "rc=$?" >> "$CALLS" ); }
+gr() { : > "$CALLS"; rm -rf "${G:?}/st" "${G:?}/arch"; FAKE_NOW=1000000; }
+gr; GST="gone сервера 9839931 в кабинете Timeweb main больше нет" gc 29
+ok "gone: 29 мин без связи - хостинг не спрашивает" '! grep -q hss $CALLS && grep -q "rc=1" $CALLS'
+gr; GST=exists gc 30
+ok "gone: 30 мин, сервер на месте - ячейку не убирает, следующая проверка через 30 мин" '! grep -q detach $CALLS && grep -q "rc=1" $CALLS && [[ $(cat $G/st/gone_next) == 1001800 ]]'
+: > "$CALLS"; FAKE_NOW=1001000; GST=exists gc 47
+ok "gone: до следующей проверки хостинг не спрашивает" '! grep -q hss $CALLS'
+gr; GST="unknown Timeweb не ответил" gc 30
+ok "gone: кабинет не ответил - ничего не делает, повтор через 10 мин" '! grep -q detach $CALLS && ! grep -q NOTIFY $CALLS && [[ $(cat $G/st/gone_next) == 1000600 ]]'
+gr; GST=none gc 30
+ok "gone: сервера нет ни в одном кабинете (чужой сервер) - не трогает" '! grep -q detach $CALLS && ! grep -q evac $CALLS'
+gr; GUSERS="ann bob" GEVAC=0 GST="gone сервера 9839931 в кабинете Timeweb main больше нет" gc 30
+ok "gone: сервера нет, живая ячейка есть - люди перенесены, ячейка убрана, сообщение с причиной в Telegram и на почту" 'grep -q "evac 4" $CALLS && grep -q "detach 4" $CALLS && grep -q "NOTIFY 🗑 ячейка 4: сервера 77.233.213.217 у хостинга больше нет (сервера 9839931 в кабинете Timeweb main больше нет) - ячейка убрана из системы. ячейка 4 -> 5.* mail$" $CALLS && grep -q "rc=0" $CALLS'
+gr; GUSERS="ann bob" GBOTS=4 GST="gone у сервера 9839931 в кабинете Timeweb main больше нет адреса 77.233.213.217" gc 30
+ok "gone: живых ячеек нет - ячейка всё равно убрана, люди без сервера, предупреждение (и про ботов)" 'grep -q "detach 4" $CALLS && grep -q "NOTIFY ⚠️ ячейка 4: .*больше нет адреса.*Людям (2: ann bob) переехать некуда.*заберёт их сама. Боты Telegram пока ходят напрямую. Архив данных ячейки: .* mail$" $CALLS'
+ok "gone: перед тем как убрать ячейку - архив её данных (600) на homeserv, путь в сообщении" 'f=$(ls $G/arch/cell4-*.tar.gz) && [[ $(stat -c %a $f) == 600 ]] && tar -tzf $f | grep -q vampn.log && grep -qF "Архив данных ячейки: $f" $CALLS'
+gr; GUSERS="ann bob" GEVAC=2 GST="gone сервера 9839931 в кабинете Timeweb main больше нет" gc 30
+ok "gone: перенос не удался по другой причине - ячейка убрана, в сообщении причина, а не «живых нет»" 'grep -q "detach 4" $CALLS && grep -q "NOTIFY ⚠️ .*Людей (2: ann bob) перенести не вышло (перенос не удался: нет места) - пока они без сервера, сторож повторяет перенос сам" $CALLS && ! grep -q "живых ячеек нет" $CALLS'
+gr; GST="gone сервера 1 в кабинете OneDash od больше нет" gc 45
+ok "gone: людей в ячейке нет - просто убрана" 'grep -q "detach 4" $CALLS && grep -q "NOTIFY 🗑 .*Людей в ней не было" $CALLS && ! grep -q evac $CALLS'
+gr; mkdir -p "$G/cells"; echo x > "$G/cells/4.timeweb.env"; echo "ssh-ed25519 AAAAM vampn-mailrelay-4" > "$G/ak"; GTW=1 GST="gone сервера 55 в кабинете Timeweb больше нет" gc 31
+ok "gone: свой сервер Timeweb - доступ ячейки и ключ почты её сервера убраны, у хостинга ничего не удаляется" 'grep -q "hss 1" $CALLS && [[ ! -e $G/cells/4.timeweb.env && ! -s $G/ak ]] && ! grep -q "API DELETE" $CALLS'
+gr; GCELL=1 GTW=1 TIMEWEB_SERVER_ID=55 GST="gone сервера 55 в кабинете Timeweb больше нет" gc 30
+ok "gone: ячейка 1 - слот пустой (метка server_deleted), туннель остановлен, сама ячейка остаётся" '[[ -e $G/st/server_deleted ]] && grep -q "systemctl disable --now awg-quick@" $CALLS && ! grep -q detach $CALLS && grep -q "vampn cellswap 1 --yes" $CALLS'
+
+# что отвечает хостинг: host_server_state на заглушках API
+TWP0='{"meta":{"total":1},"servers":[{"id":111}]}'
+hs() { ( twa() { echo "twa $2 $3" >> "$CALLS"; case "$3" in /servers/9839931) echo "$TWR" ;; "/servers?limit=100&offset=0") echo "$TWP0" ;; "/servers?limit=100&offset=2") echo "$TWP2" ;; *) echo '{}' ;; esac; }
+  od_vps() { [[ ${ODFAIL:-} == 1 ]] && return 1; printf '%s\n' "${ODL:-}"; }
+  acct_token() { [[ $1 == main ]] && echo tok-main; }; od_token() { [[ $1 == od ]] && echo odkey; }
+  tun_endpoint() { echo 77.233.213.217; }
+  host_server_state "${1:-0}" ); }
+TWR='{"status_code":404,"error_code":"not_found","message":"Server not found"}'
+ok "хостинг: Timeweb, привязанный сервер - 404 по id, в списке кабинета его нет: gone с кабинетом" '[[ $(CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=9839931 hs) == "gone сервера 9839931 в кабинете Timeweb main больше нет" ]]'
+TWR='{"status_code":403,"error_code":"forbidden","message":"Forbidden"}'
+ok "хостинг: Timeweb отдаёт 403 Forbidden (так он отвечает про удалённый сервер), в списке кабинета его нет: gone" '[[ $(CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=9839931 hs) == "gone сервера 9839931 в кабинете Timeweb main больше нет" ]]'
+ok "хостинг: 403, а список кабинета не получен - unknown (ячейку не трогаем)" '[[ $(TWP0="{\"status_code\":403,\"message\":\"Forbidden\"}" CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=9839931 hs) == "unknown Timeweb: Forbidden" ]]'
+ok "хостинг: 403, а в списке кабинета сервер есть (на второй странице) - unknown, не gone" '[[ $(TWP0="{\"meta\":{\"total\":3},\"servers\":[{\"id\":1},{\"id\":2}]}" TWP2="{\"meta\":{\"total\":3},\"servers\":[{\"id\":9839931}]}" CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=9839931 hs) == "unknown Timeweb: сервер 9839931 в списке кабинета есть"* ]]'
+TWR='{"server":{"id":9839931,"networks":[{"ips":[{"ip":"77.233.213.217","type":"ipv4"}]}]}}'
+ok "хостинг: сервер есть и адрес у него - exists" '[[ $(CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=9839931 hs) == exists ]]'
+TWR='{"server":{"id":9839931,"networks":[{"ips":[{"ip":"5.6.7.8","type":"ipv4"}]}]}}'
+ok "хостинг: сервер есть, а адреса ячейки у него нет - gone (адрес удалён)" '[[ $(CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=9839931 hs) == "gone у сервера 9839931 в кабинете Timeweb main больше нет адреса 77.233.213.217 (сейчас у него 5.6.7.8)" ]]'
+TWR='{"status_code":502,"message":"Bad gateway"}'
+ok "хостинг: Timeweb ответил ошибкой - unknown (ячейку не трогаем)" '[[ $(CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=9839931 hs) == "unknown Timeweb: Bad gateway" ]]'
+ok "хостинг: нет ключа кабинета - unknown" '[[ $(CELL_PROVIDER=timeweb CELL_ACCOUNT=other CELL_SERVER_ID=9839931 hs) == unknown* ]]'
+ok "хостинг: ячейка без кабинета (чужой сервер) - none" '[[ $(CELL_PROVIDER= CELL_ACCOUNT= CELL_SERVER_ID= hs) == none ]]'
+TWR='{"status_code":404}'
+ok "хостинг: свой сервер Timeweb (TW=1) - по id, без проверки адреса" '[[ $(TIMEWEB_TOKEN=t TIMEWEB_SERVER_ID=9839931 hs 1) == "gone сервера 9839931 в кабинете Timeweb больше нет" ]]'
+ODL="7001 9001 true true 203.0.113.77 22 nyc 0"
+ok "хостинг: OneDash - сервера с таким id в кабинете нет: gone" '[[ $(CELL_PROVIDER=onedash CELL_ACCOUNT=od CELL_SERVER_ID=7002 hs) == "gone сервера 7002 в кабинете OneDash od больше нет" ]]'
+ok "хостинг: OneDash - сервер есть, но адрес другой: gone" '[[ $(CELL_PROVIDER=onedash CELL_ACCOUNT=od CELL_SERVER_ID=7001 hs) == gone*"теперь адрес 203.0.113.77"* ]]'
+ODL="7001 9001 true true 77.233.213.217 22 nyc 0"
+ok "хостинг: OneDash - сервер на месте: exists" '[[ $(CELL_PROVIDER=onedash CELL_ACCOUNT=od CELL_SERVER_ID=7001 hs) == exists ]]'
+ok "хостинг: OneDash не ответил - unknown" '[[ $(ODFAIL=1 CELL_PROVIDER=onedash CELL_ACCOUNT=od CELL_SERVER_ID=7001 hs) == "unknown OneDash не ответил" ]]'
+ODL=""
+ok "хостинг: в кабинете OneDash серверов нет вовсе - gone" '[[ $(CELL_PROVIDER=onedash CELL_ACCOUNT=od CELL_SERVER_ID=7001 hs) == gone* ]]'
+
+# люди без сервера
+printf 'a a@x.ru\nb b@x.ru 4\nc c@x.ru 5\nd d@x.ru 9\n' > "$G/users.conf"
+ok "люди без сервера: те, чьей ячейки больше нет" '[[ $( ( VAMPN_USERS=$G/users.conf; cell_ids() { printf "1\n5\n"; }; cell_slot_empty() { false; }; orphan_names ) | tr "\n" " ") == "b d " ]]'
+ok "люди без сервера: и ячейка 1 с пустым слотом (без номера - тоже ячейка 1)" '[[ $( ( VAMPN_USERS=$G/users.conf; cell_ids() { printf "1\n5\n"; }; cell_slot_empty() { [[ $1 == 1 ]]; }; orphan_names ) | tr "\n" " ") == "a b d " ]]'
+printf '#!/bin/bash\necho "self $*" >> %s\n' "$CALLS" > "$G/self"; chmod +x "$G/self"
+orr() { ( VAMPN_USERS=$G/users.conf; SELF=$G/self
+  cell_ids() { printf "1\n5\n"; }; cell_slot_empty() { [[ $1 == 1 ]]; }; best_live_cell() { echo "${OLIVE:-}"; }; bots_cell() { echo "${OBOTS:-4}"; }
+  notify() { echo "NOTIFY $1 ${2:-}" >> "$CALLS"; }; throttle() { echo "THROTTLE $3" >> "$CALLS"; }
+  orphans_rescue ); }
+: > "$CALLS"; orr
+ok "люди без сервера: живых ячеек нет - ждут, ничего не трогается" '[[ ! -s $CALLS ]]'
+: > "$CALLS"; OLIVE=5 orr
+ok "люди без сервера: появилась живая ячейка - переезжают туда (vampn move), боты тоже, сообщение" 'grep -qx "self move a b d 5" $CALLS && grep -qx "self bots 5" $CALLS && grep -q "NOTIFY 🛟 люди без сервера (3: a b d) перенесены в живую ячейку 5.*боты Telegram тоже переведены на ячейку 5 mail" $CALLS'
+: > "$CALLS"; OLIVE=5 OBOTS=5 orr
+ok "люди без сервера: боты уже в живой ячейке - их не трогает" '! grep -q "self bots" $CALLS'
+
+# привязка ячеек на серверах Timeweb к кабинету
+tl() { ( STATE=$G/tl; mkdir -p "$STATE"; CELLS_DIR=$G/tlcells
+  acct_names() { echo main; echo od; }; acct_provider() { [[ $1 == od ]] && echo onedash || echo timeweb; }; acct_token() { echo "tok-$1"; }
+  cell_ids() { printf "1\n4\n6\n7\n"; }
+  twa() { echo "twa $1 $2 $3" >> "$CALLS"; echo "$TWL"; }
+  log() { echo "LOG $*" >> "$CALLS"; }
+  tw_link ); }
+rm -rf "$G/tlcells" "$G/tl"; mkdir -p "$G/tlcells"
+printf 'CELL_NAME=vampn_4\nCELL_NET=10.77.12\nCELL_LIMIT=1000\nCELL_ACCOUNT=\nCELL_SERVER_ID=\nCELL_IP=77.233.213.217\nCELL_STATE=активна\nCELL_RESERVE=1\n' > "$G/tlcells/4.env"
+printf 'CELL_NAME=vampn_6\nCELL_NET=10.77.20\nCELL_IP=203.0.113.6\nCELL_STATE=активна\nCELL_PROVIDER=onedash\nCELL_ACCOUNT=od\nCELL_SERVER_ID=7001\n' > "$G/tlcells/6.env"
+printf 'CELL_NAME=vampn_7\nCELL_NET=10.77.24\nCELL_IP=1.2.3.4\nCELL_STATE=активна\nCELL_ACCOUNT=main\nCELL_SERVER_ID=555\n' > "$G/tlcells/7.env"
+TWL='{"servers":[{"id":111,"networks":[{"ips":[{"ip":"1.2.3.4","type":"ipv4"}]}]},{"id":9839931,"networks":[{"type":"public","ips":[{"ip":"2a03::1","type":"ipv6"},{"ip":"77.233.213.217","type":"ipv4"}]}]}]}'
+: > "$CALLS"; FAKE_NOW=2000000; tl
+ok "tw_link: ячейка на сервере Timeweb, подключённая вручную, привязана к кабинету по адресу (без доступа к управлению сервером), метка CELL_LINKED" '( . "$G/tlcells/4.env"; [[ $CELL_PROVIDER == timeweb && $CELL_ACCOUNT == main && $CELL_SERVER_ID == 9839931 && $CELL_LINKED == 1 && $CELL_RESERVE == 1 ]] ) && [[ ! -e $G/tlcells/4.timeweb.env ]] && [[ $(grep -c "^CELL_ACCOUNT=" $G/tlcells/4.env) == 1 && $(grep -c "^CELL_SERVER_ID=" $G/tlcells/4.env) == 1 ]]'
+ok "tw_link: ячейку, у которой id сервера уже есть, не трогает (метки CELL_LINKED у неё нет)" '( . "$G/tlcells/7.env"; [[ -z ${CELL_PROVIDER:-} && $CELL_SERVER_ID == 555 && -z ${CELL_LINKED:-} ]] )'
+ok "tw_link: ячейку OneDash и кабинет OneDash не трогает" '( . "$G/tlcells/6.env"; [[ $CELL_PROVIDER == onedash && $CELL_SERVER_ID == 7001 ]] ) && ! grep -q "twa tok-od" $CALLS'
+: > "$CALLS"; tl
+ok "tw_link: не чаще раза в час" '! grep -q twa $CALLS'
 
 echo; echo "итого: $pass прошло, $failn не прошло"
 rm -rf "$T"

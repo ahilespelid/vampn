@@ -57,6 +57,9 @@
 #   vampn installscript   установочный бандл для чистого Debian или Ubuntu (install.sh)
 #   VAMPN_CELL=N vampn ... любая команда homeserv для ячейки N (status, rotate, users, mirror, resendall ...)
 #   Ячейка без связи 15 минут: сторож сам переносит её пользователей в самую свободную живую ячейку (новые ключи на почту), там они и остаются.
+#   Ячейка без связи 30 минут: сторож спрашивает кабинет хостинга (Timeweb, OneDash), есть ли ещё её сервер и его адрес. Нет - ячейка сразу
+#   убирается из системы: люди - в живую ячейку, а если живых нет - остаются без сервера (предупреждение в Telegram), первая живая ячейка
+#   заберёт их сама. Сервер, которого нет ни в одном кабинете (подключён по IP и паролю у хостинга без API), так не проверяется.
 #   Через 60 минут сервер, который не оживить (новый IP не берёт, Timeweb не даёт новых IP, не включается), сторож удаляет в Timeweb,
 #   прислав админу на почту отчёт; ячейка 2+ убирается совсем, у ячейки 1 остаётся пустой слот (vampn cellswap 1 --yes).
 #   Аварийный сервер необязателен: это резервная ячейка на любом сервере, куда переезжают люди упавших ячеек.
@@ -1092,6 +1095,7 @@ MAX_ROT_PER_DAY=4 MIRROR_EVERY=600
 IP_LIMIT=10 IP_RESERVE=1   # Timeweb даёт 10 новых IP в сутки на аккаунт (считается каждый созданный, даже удалённый); 1 оставляем на ручную смену
 HS_WAIT=150 HS_WAIT_EXTRA=120
 RESCUE_AT=15   # минут без связи - пользователи ячейки переезжают в живую ячейку
+GONE_AT=30 GONE_RECHECK=1800 GONE_RETRY=600   # минут без связи - проверить у хостинга, есть ли ещё сервер; повтор, если на месте / если кабинет не ответил (с)
 DEAD_AT=2      # с этого числа минут без связи ячейка считается лежащей для emergency add / on (переезд сразу)
 srv_ssh_init() { # свой отпечаток ключа у каждого сервера (/etc/vampn/known_hosts_1 и _2): ключи tunnel-пира у серверов одни, а хосты разные,
   # и homeserv не должен молча говорить не с тем сервером. Нет файла - общий mirror.known_hosts, как раньше.
@@ -1798,6 +1802,8 @@ auto_rescue() { # FAILS - из check(): ячейка лежит RESCUE_AT мин
 POOL_MIN=2 POOL_ALERT_EVERY=$((6*3600))
 pool_watch() {
   local c n; local -a alive=()
+  orphans_rescue
+  tw_link
   for c in $(cell_ids); do cell_live "$c" && alive+=("$c"); done
   n=${#alive[@]}
   if (( n >= POOL_MIN )); then
@@ -1868,6 +1874,151 @@ foreign_detach() { # FAILS - из check(): ячейка на чужом серв
   notify "ячейка $CELL (сервер $ip, не Timeweb) не отвечает $fails мин, основной она ни у кого не осталась - убираю её из системы. На самом сервере ничего не удалено; ожил и нужен - vampn emergency add $ip" mail
   reserve_detach "$CELL" >/dev/null 2>&1 || true
 }
+# ---------- сервера ячейки больше нет у хостинга: ячейка убирается ----------
+# Ячейка лежит GONE_AT мин - сторож спрашивает кабинет хостинга, есть ли ещё её сервер: свой сервер Timeweb - по id, сервер, найденный
+# в кабинете по адресу (Timeweb - tw_link, OneDash - od_link) - по id и адресу. Сервер удалён или адреса у него больше нет - ячейка сразу
+# убирается из системы: люди - в самую свободную живую ячейку, а если живых нет - остаются без сервера (в users.conf у них номер убранной
+# ячейки) и в Telegram уходит предупреждение; первая живая ячейка заберёт их сама (orphans_rescue). Сервер, которого нет ни в одном кабинете
+# (подключён по IP и паролю у хостинга без API), не трогаем: проверить его нечем. Кабинет не ответил или ответ непонятный - ничего не делаем,
+# повтор через GONE_RETRY; сервер на месте - следующая проверка через GONE_RECHECK.
+tw_srv_ids() { # ТОКЕН - id всех серверов кабинета Timeweb, по строке (все страницы); код 1 - список не получен
+  local off=0 r n total
+  while :; do
+    r=$(twa "$1" GET "/servers?limit=100&offset=$off" 2>/dev/null) || return 1
+    jq -e '.servers | type == "array"' >/dev/null 2>&1 <<<"$r" || return 1
+    jq -r '.servers[].id' <<<"$r"
+    n=$(jq '.servers | length' <<<"$r"); total=$(jq '.meta.total // 0' <<<"$r")
+    off=$(( off + n ))
+    (( n > 0 && off < total && off < 1000 )) || return 0
+  done
+}
+tw_srv_state() { # ТОКЕН ID [IP] - сервер Timeweb: «gone ПРИЧИНА» | exists | «unknown ПРИЧИНА»; IP - проверить, что адрес ещё у сервера
+  local r code ips ids
+  r=$(twa "$1" GET "/servers/$2" 2>/dev/null) || { echo "unknown Timeweb не ответил"; return 0; }
+  if ! jq -e '.server.id' >/dev/null 2>&1 <<<"$r"; then
+    code=$(jq -r '.status_code // empty' <<<"$r" 2>/dev/null)
+    # удалённый (не свой) сервер Timeweb отдаёт то 404, то 403 Forbidden: «сервера нет» - только если список серверов кабинета получен и его там нет
+    if [[ $code == 404 || $code == 403 ]] && ids=$(tw_srv_ids "$1"); then
+      if grep -qx "$2" <<<"$ids"; then echo "unknown Timeweb: сервер $2 в списке кабинета есть, а открыть его нельзя ($(jq -r '.message // .error_code' <<<"$r" 2>/dev/null | head -c 80))"
+      else echo "gone сервера $2 в кабинете Timeweb больше нет"; fi
+      return 0
+    fi
+    echo "unknown Timeweb: $(jq -r '.message // .error_code // "непонятный ответ"' <<<"$r" 2>/dev/null | head -c 120)"; return 0
+  fi
+  [[ -n ${3:-} ]] || { echo exists; return 0; }
+  ips=$(jq -r '[.server.networks[]?.ips[]? | select(.type=="ipv4") | .ip] | join(" ")' <<<"$r" 2>/dev/null)
+  if [[ " $ips " == *" $3 "* ]]; then echo exists; else echo "gone у сервера $2 в кабинете Timeweb больше нет адреса $3${ips:+ (сейчас у него $ips)}"; fi
+}
+od_srv_state() { # ТОКЕН ID IP - сервер OneDash: «gone ПРИЧИНА» | exists | «unknown ПРИЧИНА»
+  local list row host
+  list=$(od_vps "$1") || { echo "unknown OneDash не ответил"; return 0; }
+  row=$(awk -v id="$2" '$1 == id' <<<"$list" | head -1)
+  [[ -n $row ]] || { echo "gone сервера $2 в кабинете OneDash больше нет"; return 0; }
+  host=$(awk '{print $5}' <<<"$row")
+  if [[ -z ${3:-} || $host == - || $host == "$3" ]]; then echo exists; else echo "gone у сервера $2 в кабинете OneDash теперь адрес $host, а не $3"; fi
+}
+host_server_state() { # TW - сервер этой ячейки у хостинга: «gone ПРИЧИНА» | exists | «unknown ПРИЧИНА» | none (кабинета нет - проверить нечем)
+  # TW=1 - свой сервер Timeweb, доступ уже открыт в check() (tw_use): TIMEWEB_TOKEN и TIMEWEB_SERVER_ID
+  local tok
+  if [[ ${1:-0} == 1 ]]; then tw_srv_state "$TIMEWEB_TOKEN" "$TIMEWEB_SERVER_ID"; return 0; fi
+  [[ -n ${CELL_ACCOUNT:-} && -n ${CELL_SERVER_ID:-} ]] || { echo none; return 0; }
+  case ${CELL_PROVIDER:-} in
+    timeweb) tok=$(acct_token "$CELL_ACCOUNT" 2>/dev/null) && [[ -n $tok ]] || { echo "unknown нет ключа кабинета $CELL_ACCOUNT"; return 0; }
+             tw_srv_state "$tok" "$CELL_SERVER_ID" "$(tun_endpoint)" | sed "s/кабинете Timeweb/кабинете Timeweb $CELL_ACCOUNT/" ;;
+    onedash) tok=$(od_token "$CELL_ACCOUNT" 2>/dev/null) && [[ -n $tok ]] || { echo "unknown нет ключа кабинета $CELL_ACCOUNT"; return 0; }
+             od_srv_state "$tok" "$CELL_SERVER_ID" "$(tun_endpoint)" | sed "s/кабинете OneDash/кабинете OneDash $CELL_ACCOUNT/" ;;
+    *) echo none ;;
+  esac
+}
+gone_check() { # FAILS TW - из check(): ячейка лежит GONE_AT мин, а её сервера у хостинга больше нет - убрать ячейку. Код 0 - ячейка убрана
+  local fails=$1 tw=${2:-0} st why ip names cnt out msg arch
+  (( fails >= GONE_AT )) || return 1
+  (( $(now) >= $(get gone_next) )) || return 1
+  st=$(host_server_state "$tw")
+  case $st in
+    "gone "*) ;;
+    exists) put gone_next $(( $(now) + GONE_RECHECK ))
+            log "сервер ячейки у хостинга на месте - ячейку не убираю (следующая проверка через $(( GONE_RECHECK / 60 )) мин)"; return 1 ;;
+    none)   put gone_next $(( $(now) + GONE_RECHECK )); return 1 ;;
+    *)      put gone_next $(( $(now) + GONE_RETRY ))
+            log "проверить сервер у хостинга не вышло (${st#unknown }) - повтор через $(( GONE_RETRY / 60 )) мин"; return 1 ;;
+  esac
+  why=${st#gone }; ip=$(tun_endpoint)
+  names=$(cell_user_names "$CELL" | tr '\n' ' '); names=${names% }; cnt=$(wc -w <<<"$names")
+  msg="ячейка $CELL: сервера $ip у хостинга больше нет ($why) - ячейка убрана из системы."
+  if (( cnt == 0 )); then msg="🗑 $msg Людей в ней не было"
+  elif out=$(evacuate_cell "$CELL"); then msg="🗑 $msg $out"
+  else
+    if [[ $out == *некуда* ]]; then
+      msg="⚠️ $msg Людям ($cnt: $names) переехать некуда - живых ячеек нет: они остаются без сервера, первая живая ячейка (аренда, vampn emergency add, vampn adopt) заберёт их сама"
+    else
+      msg="⚠️ $msg Людей ($cnt: $names) перенести не вышло (${out#*: }) - пока они без сервера, сторож повторяет перенос сам"
+    fi
+    [[ $(bots_cell) == "$CELL" ]] && msg+=". Боты Telegram пока ходят напрямую"
+  fi
+  arch=$(cell_archive); msg+=". Архив данных ячейки: $arch"   # копия данных сервера с ключами и журнал сторожа - до того, как ячейка уберётся
+  if (( CELL == 1 )); then
+    printf '%s %s %s\n' "$(now)" "${TIMEWEB_SERVER_ID:-?}" "$ip" > "$STATE/server_deleted"
+    systemctl disable --now "awg-quick@$IFACE" >/dev/null 2>&1 || true
+    notify "$msg. Слот ячейки 1 пустой: новый сервер - vampn cellswap 1 --yes" mail
+    return 0
+  fi
+  notify "$msg" mail
+  # сервера уже нет: у хостинга ничего не удаляем, только сама ячейка на homeserv (таймер, туннель, файлы, каталог состояния)
+  sed -i "/ vampn-mailrelay-$CELL\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
+  rm -f "${CELLS_DIR:?}/$CELL.timeweb.env"
+  reserve_detach "$CELL" >/dev/null 2>&1 || true
+  return 0
+}
+orphan_names() { # люди без сервера: их основной ячейки больше нет (убрана) или у ячейки 1 пустой слот
+  local ids e1=0; ids=" $(cell_ids | tr '\n' ' ') "; cell_slot_empty 1 && e1=1
+  awk -v ids="$ids" -v e1="$e1" '/^[[:space:]]*#/ || NF==0 {next}
+    { cc=(NF==3 && $3 ~ /^[0-9]+$/) ? $3+0 : 1; if (index(ids, " " cc " ") == 0 || (cc == 1 && e1 == 1)) print $1 }' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null
+}
+orphans_rescue() { # из pool_watch: люди без сервера переезжают в самую свободную живую ячейку, как только она есть (ключи на почту)
+  local names cnt to out bc bots=""
+  names=$(orphan_names | tr '\n' ' '); names=${names% }
+  [[ -n $names ]] || return 0
+  cnt=$(wc -w <<<"$names")
+  to=$(best_live_cell "" "$cnt"); [[ -n $to ]] || return 0
+  # shellcheck disable=SC2086
+  if out=$(env -u VAMPN_CELL "$SELF" move $names "$to" 2>&1 </dev/null); then
+    bc=$(bots_cell)
+    if [[ -z $bc || " $(cell_ids | tr '\n' ' ') " != *" $bc "* ]] || cell_slot_empty "$bc"; then
+      env -u VAMPN_CELL "$SELF" bots "$to" >/dev/null 2>&1 </dev/null && bots="; боты Telegram тоже переведены на ячейку $to"
+    fi
+    notify "🛟 люди без сервера ($cnt: $names) перенесены в живую ячейку $to, ключи ушли им на почту$bots" mail
+  else
+    throttle orphans_fail 3600 "людей без сервера ($cnt) перенести в ячейку $to не вышло: $(tail -c 200 <<<"$out" | tr '\n' ' ')" mail
+  fi
+}
+TW_LINK_EVERY=3600
+tw_link() { # сторож ячейки 1, раз в час: ячейки на серверах Timeweb, подключённые вручную (emergency add), привязать к кабинету по адресу.
+  # Только чтобы gone_check мог спросить, есть ли ещё сервер: перезагрузок и смены IP у таких ячеек по-прежнему нет,
+  # а метка CELL_LINKED=1 не даёт celldel удалить сервер у хостинга (раньше у таких ячеек id не было - и сервер не удалялся)
+  (( $(now) - $(get tw_link_last) >= TW_LINK_EVERY )) || return 0
+  put tw_link_last "$(now)"
+  local a tok list c ip sid todo=""
+  for c in $(cell_ids); do
+    [[ $c == 1 || -n $(cell_field "$c" CELL_PROVIDER) || -n $(cell_field "$c" CELL_SERVER_ID) || -f $CELLS_DIR/$c.timeweb.env ]] && continue
+    [[ -n $(cell_field "$c" CELL_IP) ]] && todo+=" $c"
+  done
+  [[ -n $todo ]] || return 0
+  for a in $(acct_names); do
+    [[ $(acct_provider "$a") == timeweb ]] || continue
+    tok=$(acct_token "$a") && [[ -n $tok ]] || continue
+    list=$(twa "$tok" GET '/servers?limit=100' 2>/dev/null) || continue
+    for c in $todo; do
+      [[ -n $(cell_field "$c" CELL_PROVIDER) ]] && continue
+      ip=$(cell_field "$c" CELL_IP)
+      sid=$(jq -r --arg ip "$ip" '.servers[]? | select([.networks[]?.ips[]? | select(.type=="ipv4") | .ip] | index($ip)) | .id' <<<"$list" 2>/dev/null | head -1)
+      [[ -n $sid && $sid != null ]] || continue
+      sed -i '/^CELL_ACCOUNT=/d; /^CELL_PROVIDER=/d; /^CELL_SERVER_ID=/d; /^CELL_LINKED=/d' "$CELLS_DIR/$c.env"
+      printf 'CELL_ACCOUNT=%s\nCELL_PROVIDER=timeweb\nCELL_SERVER_ID=%s\nCELL_LINKED=1\n' "$a" "$sid" >> "$CELLS_DIR/$c.env"
+      log "ячейка $c ($ip) - сервер Timeweb $sid в кабинете $a: если ячейка ляжет, сторож проверит, есть ли ещё сервер"
+    done
+  done
+}
 retire_report() { # FAILS ПРИЧИНА АРХИВ - текст письма админу
   local fails=$1 why=$2 arch=$3 ds lm
   ds=$(get down_since); lm=$(get last_mirror)
@@ -1891,6 +2042,15 @@ $(tail -n 10 "$STATE/rotations" 2>/dev/null | while read -r t o n f; do echo "  
 $(tail -n 60 "$STATE/vampn.log" 2>/dev/null | sed 's/^/  /')
 EOF
 }
+cell_archive() { # архив состояния ячейки (копия данных сервера с ключами, журнал сторожа) на homeserv, 600; печатает путь
+  local arch
+  install -d -m 700 "$ARCHIVE_DIR"
+  arch=$ARCHIVE_DIR/cell$CELL-$(date +%Y%m%d-%H%M%S).tar.gz
+  # каталог состояния ячейки 1 - общий корень: чужие ячейки, задачи и сами архивы в её архив не берём; 1 у tar - файл менялся при чтении
+  tar -C "$STATE" -czf "$arch" --exclude=./cells --exclude=./archive --exclude=./emergency --exclude=./jobs --exclude=./spawn \
+    --exclude=./swap --exclude=./mail-sent --exclude=./once_retire_arch . 2>/dev/null
+  if (( $? <= 1 )) && [[ -s $arch ]]; then chmod 600 "$arch"; echo "$arch"; else echo "(архив не записался)"; return 1; fi
+}
 retire_server() { # FAILS ПРИЧИНА
   local fails=$1 why=$2 arch r ip sid=$TIMEWEB_SERVER_ID
   [[ -n $sid && -n ${TIMEWEB_TOKEN:-} ]] || return 0
@@ -1899,12 +2059,7 @@ retire_server() { # FAILS ПРИЧИНА
   ip=$(tun_endpoint)
   arch=$(cat "$STATE/once_retire_arch" 2>/dev/null)     # архив один на аварию (once_* сбрасываются, когда связь вернулась)
   if [[ -z $arch || ! -s $arch ]]; then
-    install -d -m 700 "$ARCHIVE_DIR"
-    arch=$ARCHIVE_DIR/cell$CELL-$(date +%Y%m%d-%H%M%S).tar.gz
-    # каталог состояния ячейки 1 - общий корень: чужие ячейки, задачи и сами архивы в её архив не берём; 1 у tar - файл менялся при чтении
-    tar -C "$STATE" -czf "$arch" --exclude=./cells --exclude=./archive --exclude=./emergency --exclude=./jobs --exclude=./spawn \
-      --exclude=./swap --exclude=./mail-sent --exclude=./once_retire_arch . 2>/dev/null
-    if (( $? <= 1 )) && [[ -s $arch ]]; then chmod 600 "$arch"; echo "$arch" > "$STATE/once_retire_arch"; else arch="(архив не записался)"; fi
+    arch=$(cell_archive) && echo "$arch" > "$STATE/once_retire_arch"
   fi
   if ! retire_report "$fails" "$why" "$arch" | mailpy --alert "ячейка $CELL: сервер $ip удаляется (не работает, оживить нечем)" >/dev/null 2>&1; then
     throttle retire_mail 3600 "ячейка $CELL: сервер пора удалить ($why), но письмо админу с отчётом не ушло - не удаляю, повторю"
@@ -1966,6 +2121,7 @@ check() {
   [[ -f $STATE/down_since ]] || put down_since "$(now)"
   log "туннель мёртв (рукопожатие $(hs_age) с назад), минут без связи: $fails"
   (( fails < REBOOT_AT )) && return 0
+  if gone_check "$fails" "$tw"; then (( CELL == 1 )) && return 0; exit 0; fi   # сервера у хостинга больше нет: ячейка убрана
   if (( ! tw )); then   # резервная ячейка: сервер не наш, перезагрузить и сменить IP нечем
     once em_offer "ячейка $CELL ($([[ ${CELL_PROVIDER:-} == onedash ]] && echo "OneDash: перезагружаю через API" || echo "без Timeweb")): сервер $(tun_endpoint) недоступен $fails мин. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, через $RETIRE_AT мин $([[ ${CELL_PROVIDER:-} == onedash ]] && echo "сервер удалю, а" || echo "") ячейка уберётся из системы"
     auto_rescue "$fails"
@@ -3215,13 +3371,16 @@ cell_del() { # N --yes [--force]
     if [[ -n $sid ]] && od_token "$acct" >/dev/null 2>&1; then od_delete "$(od_token "$acct")" "$sid" || true
     else echo "OneDash: сервера по заказу $(cell_field "$n" CELL_ORDER_ID) ещё нет или нет кабинета $acct - проверьте заказ в кабинете OneDash"; fi
   fi
-  if [[ -n $tok && -n $sid ]]; then
+  if [[ -n $tok && -n $sid && $(cell_field "$n" CELL_LINKED) == 1 ]]; then
+    echo "Timeweb: сервер $sid (кабинет $acct) подключён к ячейке вручную - его не удаляю; если он не нужен, удалите его в панели сами"; sid=""
+  elif [[ -n $tok && -n $sid ]]; then
     local r; r=$(twa "$tok" DELETE "/servers/$sid")
     echo "Timeweb: $(jq -r '.message // .error_code // "запрос принят"' <<<"$r" 2>/dev/null)"
   fi
   rm -f "$CELLS_DIR/$n.env" "$CELLS_DIR/$n.timeweb.env" "$CELLS_DIR/$n.known_hosts" "$CELLS_DIR/$n.known_hosts_public" "$AWG_DIR/vampn$n.conf"
   rm -rf "/var/lib/vampn/cells/$n"
-  echo "ячейка $n убрана из системы. Сервер $sid в Timeweb: если токен без права удаления без подтверждения, удалите его в панели вручную"
+  if [[ -n $sid ]]; then echo "ячейка $n убрана из системы. Сервер $sid в Timeweb: если токен без права удаления без подтверждения, удалите его в панели вручную"
+  else echo "ячейка $n убрана из системы"; fi
 }
 
 # >>> install.sh (встроено командой embed.sh, не править здесь)
