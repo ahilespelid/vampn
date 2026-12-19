@@ -20,4 +20,13 @@ internal static class ServicePaths
     public static string BootFile => Path.Combine(DataDir, "boot.json");
 
     public static string LogFile => Path.Combine(DataDir, "core.log");
+
+    /// <summary>Подключение, которое было включено перед установкой обновления: новая служба подключается так же и удаляет файл.</summary>
+    public static string ResumeFile => Path.Combine(DataDir, "resume.json");
+
+    /// <summary>Скачанные установщики, сценарий установки и его журнал (в каталоге службы: писать туда могут только система и администраторы).</summary>
+    public static string UpdateDir => Path.Combine(DataDir, "update");
+
+    /// <summary>Настройки обновления: автообновление, неудачные попытки, ожидаемая после установки версия.</summary>
+    public static string UpdateSettingsFile => Path.Combine(DataDir, "update.json");
 }

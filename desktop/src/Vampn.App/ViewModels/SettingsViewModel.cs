@@ -5,6 +5,7 @@ using Vampn.App.Controller;
 using Vampn.App.Platform;
 using Vampn.App.Service;
 using Vampn.App.Views;
+using Vampn.Core.Ipc;
 
 namespace Vampn.App.ViewModels;
 
@@ -31,6 +32,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             _ => 0,
         };
         _loading = false;
+        c.StatusChanged += ShowUpdate;
+        ShowUpdate();
     }
 
     public bool IsWindows => OperatingSystem.IsWindows();
@@ -62,6 +65,85 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private string? _message;
+
+    // ---------- обновления ----------
+
+    private bool _updateLoading;
+
+    [ObservableProperty]
+    private bool _autoUpdate = true;
+
+    [ObservableProperty]
+    private string _updateText = "";
+
+    [ObservableProperty]
+    private string? _updateNotes;
+
+    [ObservableProperty]
+    private bool _canInstallUpdate;
+
+    [ObservableProperty]
+    private string _installUpdateText = "Обновить";
+
+    [ObservableProperty]
+    private bool _hasReleasePage;
+
+    private void ShowUpdate()
+    {
+        var u = _c.Status.Update;
+        _updateLoading = true;
+        try
+        {
+            if (u is not null)
+            {
+                AutoUpdate = u.Auto;
+            }
+            UpdateText = UpdateFormat.Describe(u);
+            UpdateNotes = u is { Latest: not null, Notes.Length: > 0 } && u.State is "available" or "manual" or "downloading" or "ready" ? u.Notes : null;
+            CanInstallUpdate = u is { Latest: not null } && u.State is "available" or "ready" or "error";
+            InstallUpdateText = u?.State == "ready" ? "Обновить сейчас" : $"Обновить до {u?.Latest}";
+            HasReleasePage = u is { Url.Length: > 0, Latest: not null };
+        }
+        finally
+        {
+            _updateLoading = false;
+        }
+    }
+
+    partial void OnAutoUpdateChanged(bool value)
+    {
+        if (!_updateLoading)
+        {
+            _ = UpdateCommandAsync(IpcOps.UpdateAuto, value);
+        }
+    }
+
+    [RelayCommand]
+    private Task CheckUpdates() => UpdateCommandAsync(IpcOps.UpdateCheck);
+
+    [RelayCommand]
+    private Task InstallUpdate() => UpdateCommandAsync(IpcOps.UpdateInstall);
+
+    [RelayCommand]
+    private void OpenReleasePage()
+    {
+        if (_c.Status.Update?.Url is { } url)
+        {
+            Relauncher.OpenUrl(url);
+        }
+    }
+
+    private async Task UpdateCommandAsync(string op, bool? auto = null)
+    {
+        try
+        {
+            await _c.UpdateCommandAsync(op, auto);
+        }
+        catch (Exception e) when (e is IpcException or OperationCanceledException or IOException)
+        {
+            Message = e.Message;
+        }
+    }
 
     partial void OnConnectOnStartChanged(bool value)
     {

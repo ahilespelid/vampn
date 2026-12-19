@@ -27,6 +27,33 @@ public static class IpcOps
     public const string Check = "check";
     public const string Version = "version";
     public const string Select = "select";
+    public const string UpdateCheck = "update_check";
+    public const string UpdateInstall = "update_install";
+    public const string UpdateAuto = "update_auto";
+}
+
+/// <summary>Обновление приложения: служба сама проверяет выпуски, качает, проверяет и ставит (окно только показывает и командует).</summary>
+public sealed class UpdateStatus
+{
+    /// <summary>
+    /// off (для этой системы выпусков нет), idle, checking, uptodate, available (есть новая, автообновление выключено),
+    /// manual (vampn поставлен без установщика - обновить можно только вручную), downloading, ready (скачано и проверено, ставится в install_at),
+    /// installing, error.
+    /// </summary>
+    [JsonPropertyName("state")] public string State { get; set; } = "idle";
+    [JsonPropertyName("current")] public string Current { get; set; } = "";
+    [JsonPropertyName("latest")] public string? Latest { get; set; }
+    [JsonPropertyName("title")] public string? Title { get; set; }
+    [JsonPropertyName("notes")] public string? Notes { get; set; }
+    [JsonPropertyName("url")] public string? Url { get; set; }
+    [JsonPropertyName("progress")] public int? Progress { get; set; }
+    [JsonPropertyName("error")] public string? Error { get; set; }
+    [JsonPropertyName("checked_at")] public long? CheckedAt { get; set; }
+    [JsonPropertyName("auto")] public bool Auto { get; set; } = true;
+    /// <summary>Когда служба начнёт ставить скачанное (unix, секунды): окно заранее закрывается и откроется само после установки.</summary>
+    [JsonPropertyName("install_at")] public long? InstallAt { get; set; }
+    /// <summary>С какой версии vampn только что обновился (после удачной установки, до следующей проверки).</summary>
+    [JsonPropertyName("updated_from")] public string? UpdatedFrom { get; set; }
 }
 
 /// <summary>Группа ключа в работе: какой сервер сейчас держит служба и отвечает ли он.</summary>
@@ -55,6 +82,7 @@ public sealed class CoreStatus
     [JsonPropertyName("core_version")] public string? CoreVersion { get; set; }
     [JsonPropertyName("service_version")] public string? ServiceVersion { get; set; }
     [JsonPropertyName("autostart")] public bool Autostart { get; set; }
+    [JsonPropertyName("update")] public UpdateStatus? Update { get; set; }
 
     [JsonIgnore] public bool Running => State == "running";
 }

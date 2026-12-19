@@ -15,7 +15,7 @@ namespace Vampn.App.Service;
 /// Приём команд от окна. Windows: канал \\.\pipe\vampn (система и администраторы - полный доступ, вошедшие пользователи -
 /// чтение и запись). macOS: сокет /var/run/vampn.sock (rw для всех пользователей этого Mac).
 /// </summary>
-internal sealed class IpcServer(CoreRunner runner, ILogger<IpcServer> log) : BackgroundService
+internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcServer> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -132,7 +132,9 @@ internal sealed class IpcServer(CoreRunner runner, ILogger<IpcServer> log) : Bac
         switch (op)
         {
             case IpcOps.Status:
-                return Ok(new JsonObject { ["status"] = JsonSerializer.SerializeToNode(runner.Status, IpcJson.Options) });
+                var status = runner.Status;
+                status.Update = updater.Status;
+                return Ok(new JsonObject { ["status"] = JsonSerializer.SerializeToNode(status, IpcJson.Options) });
             case IpcOps.Start:
                 var config = request["config"] as JsonObject ?? throw new InvalidDataException("нет config");
                 var groups = request["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
@@ -158,6 +160,13 @@ internal sealed class IpcServer(CoreRunner runner, ILogger<IpcServer> log) : Bac
             case IpcOps.Select:
                 var ok = await runner.SelectAsync(request["group"]?.ToString() ?? "", request["member"]?.ToString() ?? "", ct);
                 return ok ? Ok() : Error("сервер не выбран: VPN выключен или сервера нет");
+            case IpcOps.UpdateCheck:
+                return Ok(new JsonObject { ["update"] = JsonSerializer.SerializeToNode(updater.RequestCheck(), IpcJson.Options) });
+            case IpcOps.UpdateInstall:
+                return Ok(new JsonObject { ["update"] = JsonSerializer.SerializeToNode(updater.RequestInstall(), IpcJson.Options) });
+            case IpcOps.UpdateAuto:
+                var auto = request["auto"]?.GetValue<bool>() ?? throw new InvalidDataException("нет auto");
+                return Ok(new JsonObject { ["update"] = JsonSerializer.SerializeToNode(updater.SetAuto(auto), IpcJson.Options) });
             default:
                 return Error($"неизвестная команда «{op}»");
         }

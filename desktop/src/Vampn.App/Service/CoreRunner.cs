@@ -37,6 +37,8 @@ internal sealed class CoreRunner : IAsyncDisposable
     private List<CoreGroup> _groups = new();
     private CoreStatus _status = new();
     private bool _desired;
+    private JsonObject? _lastStart;
+    private bool _lastBoot;
     private int _restarts;
     private string? _coreVersion;
 
@@ -69,6 +71,12 @@ internal sealed class CoreRunner : IAsyncDisposable
             await StopCoreAsync();
             EnsureDataDir();
             var bootDoc = new JsonObject { ["config"] = config.DeepClone(), ["groups"] = JsonSerializer.SerializeToNode(groups, IpcJson.Options) };
+            lock (_gate)
+            {
+                _lastStart = (JsonObject)bootDoc.DeepClone();
+                _lastBoot = boot;
+            }
+            File.Delete(ServicePaths.ResumeFile);
             if (boot)
             {
                 WriteSecret(ServicePaths.BootFile, bootDoc.ToJsonString());
@@ -131,6 +139,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             await StopCoreAsync();
             if (forgetBoot)
             {
+                File.Delete(ServicePaths.ResumeFile);
                 File.Delete(ServicePaths.BootFile);
                 lock (_gate)
                 {
@@ -144,9 +153,37 @@ internal sealed class CoreRunner : IAsyncDisposable
         }
     }
 
-    /// <summary>Подключение, запомненное для включения компьютера (если человек это разрешил).</summary>
+    /// <summary>Перед установкой обновления: запомнить включённое подключение, чтобы новая служба сразу подключилась так же.</summary>
+    public void SaveResume()
+    {
+        JsonObject doc;
+        lock (_gate)
+        {
+            if (!_desired || _lastStart is null)
+            {
+                return;
+            }
+            doc = (JsonObject)_lastStart.DeepClone();
+            doc["boot"] = _lastBoot;
+        }
+        doc["at"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        EnsureDataDir();
+        WriteSecret(ServicePaths.ResumeFile, doc.ToJsonString());
+    }
+
+    /// <summary>Обновление не встало, служба осталась прежней: запомненное подключение больше не нужно.</summary>
+    public static void DropResume() => File.Delete(ServicePaths.ResumeFile);
+
+    /// <summary>
+    /// Запуск службы: подключение, которое было включено перед обновлением (не старше 30 минут), иначе - запомненное для включения
+    /// компьютера (если человек это разрешил).
+    /// </summary>
     public async Task StartFromBootAsync(CancellationToken ct)
     {
+        if (await StartFromResumeAsync(ct))
+        {
+            return;
+        }
         if (!File.Exists(ServicePaths.BootFile))
         {
             return;
@@ -163,6 +200,36 @@ internal sealed class CoreRunner : IAsyncDisposable
         {
             _log.LogError(e, "boot start failed");
             Line("не удалось подключиться при включении: " + e.Message);
+        }
+    }
+
+    private async Task<bool> StartFromResumeAsync(CancellationToken ct)
+    {
+        if (!File.Exists(ServicePaths.ResumeFile))
+        {
+            return false;
+        }
+        try
+        {
+            var doc = JsonNode.Parse(await File.ReadAllTextAsync(ServicePaths.ResumeFile, ct))!.AsObject();
+            File.Delete(ServicePaths.ResumeFile);
+            var at = doc["at"]?.GetValue<long>() ?? 0;
+            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - at > 1800)
+            {
+                return false;
+            }
+            var config = doc["config"]!.AsObject();
+            var groups = doc["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
+            Line("подключение после обновления vampn");
+            await StartAsync((JsonObject)config.DeepClone(), groups, boot: doc["boot"]?.GetValue<bool>() ?? false, ct);
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log.LogError(e, "resume start failed");
+            Line("не удалось подключиться после обновления: " + e.Message);
+            File.Delete(ServicePaths.ResumeFile);
+            return false;
         }
     }
 
@@ -563,7 +630,7 @@ internal sealed class CoreRunner : IAsyncDisposable
     }
 
     /// <summary>Каталог службы доступен только системе и администраторам.</summary>
-    private static void EnsureDataDir()
+    internal static void EnsureDataDir()
     {
         var dir = ServicePaths.DataDir;
         if (OperatingSystem.IsWindows())
@@ -592,7 +659,7 @@ internal sealed class CoreRunner : IAsyncDisposable
         }
     }
 
-    private static void WriteSecret(string file, string text)
+    internal static void WriteSecret(string file, string text)
     {
         File.WriteAllText(file, text);
         if (!OperatingSystem.IsWindows())

@@ -36,6 +36,7 @@ public partial class App : Application
             SetupTray(controller);
             SingleInstance.ListenShow(() => Dispatcher.UIThread.Post(ShowMain));
             controller.StatusChanged += UpdateTray;
+            controller.UpdateExitRequested += Quit;
             controller.Start();
             if (!Program.StartHidden)
             {

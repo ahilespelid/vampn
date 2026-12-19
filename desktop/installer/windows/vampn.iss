@@ -2,6 +2,7 @@
 ;   ISCC /DAppVersion=0.1.N desktop\installer\windows\vampn.iss
 ; Кладёт приложение в Program Files\vampn (ядро amnezia-box и wintun.dll - в подпапке core),
 ; ставит и запускает службу vampn (vampn.exe --service), при удалении убирает службу.
+; Обновление: служба сама качает установщик нового выпуска (desktop-vX.Y.Z) и запускает его тихо, см. Service/Updater.cs.
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
@@ -55,12 +56,23 @@ Filename: "{app}\vampn.exe"; Description: "Запустить vampn"; Flags: now
 Filename: "{app}\vampn.exe"; Parameters: "--uninstall-service"; Flags: runhidden waituntilterminated; RunOnceId: "vampnservice"
 
 [Code]
-// Перед обновлением служба останавливается (вместе с ядром), иначе файлы заняты.
+// Перед обновлением служба останавливается (вместе с ядром), иначе файлы заняты. sc stop только просит службу остановиться,
+// поэтому ждём состояния STOPPED (до 30 с; службы нет - первая установка); ядро, пережившее службу, закрывается принудительно.
+// Так же и при тихой установке, которую запускает сама служба (обновление): /VERYSILENT /SUPPRESSMSGBOXES /FORCECLOSEAPPLICATIONS.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  ResultCode: Integer;
+  ResultCode, I: Integer;
 begin
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop vampn', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Sleep(3000);
+  for I := 1 to 30 do
+  begin
+    if Exec(ExpandConstant('{cmd}'), '/c sc query vampn | find "STOPPED" >nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+      Break;
+    Exec(ExpandConstant('{sys}\sc.exe'), 'query vampn', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if ResultCode = 1060 then
+      Break;
+    Sleep(1000);
+  end;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM amnezia-box.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
 end;

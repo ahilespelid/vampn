@@ -12,6 +12,8 @@ internal static class ServiceMain
         var builder = Host.CreateApplicationBuilder(args.Where(a => a != "--service").ToArray());
         builder.Services.AddWindowsService(o => o.ServiceName = ServicePaths.ServiceName);
         builder.Services.AddSingleton<CoreRunner>();
+        builder.Services.AddSingleton<Updater>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<Updater>());
         builder.Services.AddHostedService<IpcServer>();
         builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(15));
         using var host = builder.Build();

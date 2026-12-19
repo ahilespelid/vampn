@@ -49,6 +49,13 @@
     <Setter Property="CornerRadius" Value="22" />
     <Setter Property="Padding" Value="20" />
   </Style>
+  <!-- полоса сверху окна: обновление вот-вот поставится -->
+  <Style Selector="Border.notice">
+    <Setter Property="Background" Value="{DynamicResource VSurfaceAlt}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="36,10" />
+  </Style>
   <Style Selector="Border.row">
     <Setter Property="Background" Value="{DynamicResource VSurface}" />
     <Setter Property="BorderBrush" Value="{DynamicResource VBorder}" />

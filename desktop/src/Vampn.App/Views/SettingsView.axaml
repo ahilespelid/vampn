@@ -26,6 +26,26 @@
 
       <Border Classes="card">
         <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="h2" Text="Обновления" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="ghost" Content="Страница выпуска" Command="{Binding OpenReleasePageCommand}" IsVisible="{Binding HasReleasePage}" />
+              <Button Classes="ghost" Content="Проверить" Command="{Binding CheckUpdatesCommand}" />
+              <Button Classes="primary" Content="{Binding InstallUpdateText}" Command="{Binding InstallUpdateCommand}" IsVisible="{Binding CanInstallUpdate}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{Binding UpdateText}" TextWrapping="Wrap" />
+          <CheckBox IsChecked="{Binding AutoUpdate}" Content="Обновлять автоматически (служба сама скачает, проверит и поставит новую версию)" />
+          <Border Classes="row" MaxHeight="200" IsVisible="{Binding UpdateNotes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <ScrollViewer>
+              <SelectableTextBlock Classes="muted" Text="{Binding UpdateNotes}" TextWrapping="Wrap" />
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
           <TextBlock Classes="h2" Text="Сервер vampn и DNS" />
           <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto" RowSpacing="8">
             <TextBlock Grid.Row="0" Text="Адрес сервера vampn" VerticalAlignment="Center" />

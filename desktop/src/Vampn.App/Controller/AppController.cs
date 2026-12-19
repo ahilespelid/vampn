@@ -2,12 +2,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Vampn.App.Platform;
 using Vampn.App.State;
 using Vampn.Core.Api;
 using Vampn.Core.Ipc;
 using Vampn.Core.Keys;
 using Vampn.Core.Routing;
 using Vampn.Core.SingBox;
+using Vampn.Core.Update;
 
 namespace Vampn.App.Controller;
 
@@ -450,6 +452,42 @@ public sealed partial class AppController : ObservableObject
             ServiceError = IpcClient.ServiceMissingMessage;
         }
         StatusChanged?.Invoke();
+        CheckUpdateExit();
+    }
+
+    // ---------- обновление приложения (ставит служба, окно показывает и командует) ----------
+
+    /// <summary>Служба вот-вот начнёт ставить обновление: окно закрывается, помощник откроет его после установки.</summary>
+    public event Action? UpdateExitRequested;
+
+    private string? _exitFor;
+
+    private void CheckUpdateExit()
+    {
+        var u = Status.Update;
+        if (u?.Latest is not { } latest || _exitFor == latest || !AppVersion.TryParse(latest, out var want))
+        {
+            return;
+        }
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (u.State == "installing" || (u.State == "ready" && u.InstallAt is { } at && at - now <= 4))
+        {
+            _exitFor = latest;
+            Relauncher.Spawn(want);
+            UpdateExitRequested?.Invoke();
+        }
+    }
+
+    /// <summary>update_check, update_install или update_auto (с auto).</summary>
+    public async Task UpdateCommandAsync(string op, bool? auto = null)
+    {
+        var request = new JsonObject { ["op"] = op };
+        if (auto is { } a)
+        {
+            request["auto"] = a;
+        }
+        await _ipc.SendAsync(request, TimeSpan.FromSeconds(10));
+        await PollAsync();
     }
 
     // ---------- настройки ----------

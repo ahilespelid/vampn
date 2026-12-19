@@ -15,6 +15,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Routes = new RoutesViewModel(controller);
         Settings = new SettingsViewModel(controller);
         _current = Home;
+        controller.StatusChanged += () =>
+        {
+            OnPropertyChanged(nameof(UpdateNotice));
+            OnPropertyChanged(nameof(ShowUpdateNow));
+        };
         controller.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(AppController.IsAdmin) or nameof(AppController.User) or nameof(AppController.LoggedIn))
@@ -34,6 +39,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public AdminViewModel AdminPage => _admin ??= new AdminViewModel(Controller);
 
     public bool ShowAdmin => Controller.IsAdmin;
+
+    /// <summary>«vampn обновится через N с»: видно на любой странице, пока служба готовится ставить обновление.</summary>
+    public string? UpdateNotice => UpdateFormat.Notice(Controller.Status.Update);
+
+    public bool ShowUpdateNow => Controller.Status.Update?.State == "ready";
+
+    [RelayCommand]
+    private async Task UpdateNow()
+    {
+        try
+        {
+            await Controller.UpdateCommandAsync(Vampn.Core.Ipc.IpcOps.UpdateInstall);
+        }
+        catch (Exception e) when (e is Vampn.Core.Ipc.IpcException or OperationCanceledException or IOException)
+        {
+            Controller.LastError = e.Message;
+        }
+    }
 
     public AppController Controller { get; }
 
