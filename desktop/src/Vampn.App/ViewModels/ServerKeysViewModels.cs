@@ -65,6 +65,7 @@ public sealed partial class ServerKeyRow : ObservableObject
             "offered" when via == "file" => "отправлен файлом или ссылкой: ждём, пока друг откроет",
             "offered" when via == "qr" => "показан QR-код",
             "offered" => $"предложен: {to}",
+            _ when IsPausedKey(k) => "отозван вами: не работает, пока вы его не вернёте",
             _ => k.State switch
             {
                 "pending" => "ждёт оплаты",
@@ -75,7 +76,13 @@ public sealed partial class ServerKeyRow : ObservableObject
         };
         Shared = share is not null;
         CanShare = k.InPool && k.Active && share is null;
+        // отозвать сам: свой работающий ключ, не у друга (отданный - «отозвать у друга»); новый сервер присылает pinned
+        CanRevoke = CanShare && k.Pinned is not null;
+        Paused = IsPausedKey(k);
+        RecallText = status == "accepted" ? "Отозвать у друга" : "Отменить передачу";
     }
+
+    private static bool IsPausedKey(MyKey k) => k.InPool && !k.Active && k.RevokedReason == "revoked_by_owner";
 
     public string Name => _k.Name;
 
@@ -93,6 +100,12 @@ public sealed partial class ServerKeyRow : ObservableObject
 
     public bool CanShare { get; }
 
+    public bool CanRevoke { get; }
+
+    public bool Paused { get; }
+
+    public string RecallText { get; }
+
     [RelayCommand]
     private Task TogglePin() => ServerKeyActions.Pin(_c, Name, Pinned);
 
@@ -106,11 +119,24 @@ public sealed partial class ServerKeyRow : ObservableObject
     private async Task Recall()
     {
         var accepted = _k.Share?["status"]?.GetValue<string>() == "accepted";
-        if (!accepted || await Dialogs.ConfirmAsync("Забрать ключ у друга?", $"Ключ «{Title}» перевыпустится: у друга он перестанет работать, а у вас заработает снова."))
+        if (!accepted || await Dialogs.ConfirmAsync("Отозвать ключ у друга?", $"Ключ «{Title}» перевыпустится: у друга он перестанет работать, а у вас заработает снова."))
         {
             await _c.ServerKeyActionAsync(api => api.RecallAsync(Name));
         }
     }
+
+    /// <summary>Отозвать свой ключ: перестаёт работать везде (и в AmneziaVPN), остаётся в моих ключах, вернуть можно.</summary>
+    [RelayCommand]
+    private async Task Revoke()
+    {
+        if (await Dialogs.ConfirmAsync("Отозвать ключ?", $"«{Title}» сразу перестанет работать везде, в том числе в AmneziaVPN. Он останется в ваших ключах: вернуть его можно в любой момент, с новыми ключами шифрования."))
+        {
+            await _c.ServerKeyActionAsync(api => api.RevokeKeyAsync(Name));
+        }
+    }
+
+    [RelayCommand]
+    private Task Restore() => _c.ServerKeyActionAsync(api => api.RestoreKeyAsync(Name));
 
     [RelayCommand]
     private async Task Delete()

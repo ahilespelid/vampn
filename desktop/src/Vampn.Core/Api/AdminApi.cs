@@ -193,8 +193,16 @@ public sealed partial class VampnApi
         AdminAsync<CreatedUser>(HttpMethod.Post, "/users", new { name, email, role, cell },
             cell is null ? null : TimeSpan.FromSeconds(200), ct);
 
-    public Task<CommandResult> AdminPatchUserAsync(string name, UserPatch patch, CancellationToken ct = default) =>
-        AdminAsync<CommandResult>(HttpMethod.Patch, "/users/" + Seg(name), patch, ct: ct);
+    /// <summary>Изменить ключ и человека: почта, роль, «без подписки», доступ (отозвать / вернуть). Notes - что сделал сервер.</summary>
+    public Task<SubscriptionChanged> AdminPatchUserAsync(string name, UserPatch patch, CancellationToken ct = default) =>
+        AdminAsync<SubscriptionChanged>(HttpMethod.Patch, "/users/" + Seg(name), patch, TimeSpan.FromMinutes(4), ct);
+
+    /// <summary>
+    /// Удалить любой ключ насовсем (и отданный другу): перестаёт работать везде, уходит из ключей человека, место освобождается;
+    /// запись и история остаются. Последнего суперадмина сервер не удалит. Подтверждение (confirm) уходит в запросе.
+    /// </summary>
+    public Task<SubscriptionChanged> AdminDeleteUserAsync(string name, CancellationToken ct = default) =>
+        AdminAsync<SubscriptionChanged>(HttpMethod.Post, "/users/" + Seg(name) + "/delete", new { confirm = true }, TimeSpan.FromMinutes(4), ct);
 
     /// <summary>
     /// Срок подписки человека (на все его ключи): продлить на N месяцев, оплачено до даты, снять срок (ключи работают)

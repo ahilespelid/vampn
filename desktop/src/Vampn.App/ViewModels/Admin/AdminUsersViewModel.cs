@@ -25,6 +25,13 @@ public sealed partial class AdminUserRow : ObservableObject
 
     public bool Active => User.Active;
 
+    /// <summary>Удалён или заменён новым: только в истории, не возвращается и второй раз не удаляется.</summary>
+    public bool Gone => !User.Active && User.RevokedReason is "deleted" or "replaced";
+
+    public bool CanRestore => !User.Active && !Gone;
+
+    public bool CanDelete => !Gone;
+
     public bool IsAdmin => User.IsAdmin;
 
     public string CellText => User.Cell is int n ? $"ячейка {n}" : "без ячейки";
@@ -75,6 +82,9 @@ public sealed partial class AdminUserRow : ObservableObject
 
     [RelayCommand]
     private Task Restore() => _owner.RestoreAsync(this);
+
+    [RelayCommand]
+    private Task Delete() => _owner.DeleteAsync(this);
 }
 
 /// <summary>Человек = почта; у него ключи: до трёх своих и сколько угодно выданных суперадмином.</summary>
@@ -363,17 +373,33 @@ public sealed partial class AdminUsersViewModel : ObservableObject
 
     public async Task RevokeAsync(AdminUserRow row)
     {
-        if (await Dialogs.ConfirmAsync("Отозвать доступ?", $"Ключ «{row.Name}» перестанет работать, сессии этой почты завершатся. Запись и история останутся."))
+        if (await Dialogs.ConfirmAsync("Отозвать ключ?",
+                $"Ключ «{row.Name}» сразу перестанет работать (и у друга, если отдан ему), входы с ним закроются. Запись и история останутся, вернуть можно."))
         {
             await Patch(row, "отозван " + row.Name, new UserPatch(Active: false));
         }
     }
 
-    public async Task RestoreAsync(AdminUserRow row) => await Patch(row, "восстановлен " + row.Name, new UserPatch(Active: true));
+    public async Task RestoreAsync(AdminUserRow row) => await Patch(row, "возвращён " + row.Name, new UserPatch(Active: true));
+
+    /// <summary>Удалить насовсем: ключ уходит из ключей человека (место освобождается), запись и история остаются.</summary>
+    public async Task DeleteAsync(AdminUserRow row)
+    {
+        if (!await Dialogs.ConfirmAsync($"Удалить ключ «{row.Name}» насовсем?",
+                "Ключ перестанет работать везде, в том числе у друга, и уйдёт из ключей человека: место освободится. Запись и история останутся, но вернуть ключ нельзя."))
+        {
+            return;
+        }
+        var (ok, _) = await _a.RunAsync("удалён " + row.Name, ct => _a.Api.AdminDeleteUserAsync(row.Name, ct), r => r.Output);
+        if (ok)
+        {
+            await LoadAsync();
+        }
+    }
 
     private async Task Patch(AdminUserRow row, string title, UserPatch patch)
     {
-        var (ok, _) = await _a.RunAsync(title, ct => _a.Api.AdminPatchUserAsync(row.Name, patch, ct), _ => "готово");
+        var (ok, _) = await _a.RunAsync(title, ct => _a.Api.AdminPatchUserAsync(row.Name, patch, ct), r => r.Output);
         if (ok)
         {
             await LoadAsync();

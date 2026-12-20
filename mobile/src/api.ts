@@ -11,7 +11,7 @@ export const TIMEOUT_MESSAGE = 'Сервер не отвечает';
 export type Role = 'admin' | 'user';
 /** Подписка ключа: admin и exempt не платят никогда, active - оплачено, unpaid - ключ работает, но не оплачен,
  * pending - почта подтверждена, ждём чек, suspended - ключ отключён (чек не подтвердился или срок прошёл). */
-export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'unpaid' | 'pending' | 'suspended';
+export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'unpaid' | 'pending' | 'suspended' | 'paused';
 export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean};
 /** profile - имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna), так же называется профиль в AmneziaVPN;
  * пока ячейка неизвестна (ключ только что выпущен) - нет, показывается name. */
@@ -864,11 +864,30 @@ export class ApiClient {
     );
   }
 
-  /** Удалить свой ключ насовсем: место освобождается, ключ остаётся в истории. Последний свой ключ сервер не удалит. */
+  /**
+   * Удалить свой ключ насовсем (и отданный другу - у него тоже перестанет работать): место освобождается, ключ остаётся
+   * в истории. Последний свой работающий ключ сервер не удалит.
+   */
   deleteKey(name: string) {
     return this.request<{ok: boolean; name: string; user: SessionUser}>('POST', `/v1/keys/${encodeURIComponent(name)}/delete`, {
       timeoutMs: 90000,
       command: `vampn del ${name}`,
+    });
+  }
+
+  /** Отозвать свой ключ: сразу перестаёт работать везде, остаётся моим (место занято), вернуть могу сам. Отданный другу - recallKey. */
+  revokeKey(name: string) {
+    return this.request<{ok: boolean; name: string; user: SessionUser}>('POST', `/v1/keys/${encodeURIComponent(name)}/revoke`, {
+      timeoutMs: 90000,
+      command: `vampn del ${name}`,
+    });
+  }
+
+  /** Вернуть свой отозванный ключ: снова работает с новыми ключами шифрования (придут на почту). Кончилась подписка - 402. */
+  restoreKey(name: string) {
+    return this.request<{ok: boolean; name: string; note?: string; user: SessionUser}>('POST', `/v1/keys/${encodeURIComponent(name)}/restore`, {
+      timeoutMs: 200000,
+      command: `vampn add ${name}`,
     });
   }
 
@@ -882,7 +901,7 @@ export class ApiClient {
     return this.request<AppRelease>('GET', `/v1/app/latest?platform=${platform}`, {timeoutMs: 30000});
   }
 
-  /** Забрать ключ у друга: ключ перевыпускается, копия у друга перестаёт работать. */
+  /** Отозвать ключ у друга (забрать): ключ перевыпускается, копия у друга перестаёт работать, у меня снова работает. */
   recallKey(name: string) {
     return this.request<{ok: boolean; reissued: boolean}>('POST', `/v1/keys/${encodeURIComponent(name)}/recall`, {
       timeoutMs: 90000,
@@ -985,6 +1004,18 @@ export class ApiClient {
     return this.request<{ok: boolean; notes?: string[]; subscription?: Subscription}>('PATCH', `/v1/admin/users/${encodeURIComponent(name)}`, {
       body: patch,
       timeoutMs: 240000,
+    });
+  }
+
+  /**
+   * Суперадмин: удалить любой ключ насовсем (и отданный другу): перестаёт работать везде, уходит из ключей человека,
+   * запись и история остаются. Последнего суперадмина сервер не удалит.
+   */
+  adminDeleteUser(name: string) {
+    return this.request<{ok: boolean; notes?: string[]}>('POST', `/v1/admin/users/${encodeURIComponent(name)}/delete`, {
+      body: {confirm: true},
+      timeoutMs: 240000,
+      command: `vampn del ${name}`,
     });
   }
 

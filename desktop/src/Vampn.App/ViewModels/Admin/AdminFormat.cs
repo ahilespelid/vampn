@@ -55,7 +55,9 @@ public static partial class AdminFormat
     {
         null or "" => "отозван",
         "replaced" => "заменён новым ключом",
-        "revoked_in_app" => "отозван в приложении",
+        "deleted" => "удалён",
+        "revoked_in_app" => "отозван суперадмином",
+        "revoked_by_owner" => "отозван владельцем",
         "awaiting_payment" => "ждёт оплаты",
         "payment_rejected" => "оплата отклонена",
         "subscription_expired" => "подписка кончилась",

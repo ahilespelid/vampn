@@ -106,6 +106,31 @@ public class AdminApiTests
     }
 
     [Fact]
+    public async Task DeleteAnyKeyGoesWithConfirmAndShowsServerNotes()
+    {
+        var (api, h) = Make();
+        Reply(h, "POST /v1/admin/users/ivan2/delete", """{"ok":true,"notes":["ключ удалён; место у человека освободилось","у f@x.ru ключ тоже перестал работать"]}""");
+        Reply(h, "PATCH /v1/admin/users/ivan", """{"ok":true,"notes":["ключ отозван: перестал работать на серверах; вернуть можно"]}""");
+        var r = await api.AdminDeleteUserAsync("ivan2");
+        Assert.Equal("ключ удалён; место у человека освободилось; у f@x.ru ключ тоже перестал работать", r.Output);
+        Assert.True((bool?)JsonNode.Parse(h.Requests[0].Body!)!["confirm"]);
+        var p = await api.AdminPatchUserAsync("ivan", new UserPatch(Active: false));
+        Assert.Contains("вернуть можно", p.Output);
+        Assert.Equal("""{"active":false}""", h.Requests[1].Body);
+    }
+
+    [Fact]
+    public async Task OwnerRevokesAndReturnsOwnKey()
+    {
+        var (api, h) = Make();
+        Reply(h, "POST /v1/keys/anna2/revoke", """{"ok":true,"name":"anna2"}""");
+        Reply(h, "POST /v1/keys/anna2/restore", """{"ok":true,"name":"anna2","note":"ключ придёт на почту"}""");
+        Assert.Equal("anna2", (string?)(await api.RevokeKeyAsync("anna2"))["name"]);
+        Assert.Equal("ключ придёт на почту", (string?)(await api.RestoreKeyAsync("anna2"))["note"]);
+        Assert.Equal(["POST /v1/keys/anna2/revoke", "POST /v1/keys/anna2/restore"], h.Requests.Select(r => r.Method + " " + r.Path).ToArray());
+    }
+
+    [Fact]
     public async Task PatchSendsOnlyChangedFieldsInSnakeCase()
     {
         var (api, h) = Make();

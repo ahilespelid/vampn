@@ -6,7 +6,7 @@ import {useAuth} from '../auth';
 import {describeError, formatDate, formatTime, groupByDay, keyReasonLabel, notificationStatus} from '../format';
 import {KeyActions} from '../KeyActions';
 import {canPickFiles, pickKeyFile} from '../files';
-import {keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, retiredLabel, shareCodeFrom, usableByOwner} from '../keysModel';
+import {isPaused, keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, retiredLabel, shareCodeFrom, usableByOwner} from '../keysModel';
 import {QrScanner} from '../QrScanner';
 import {ShareKeySheet} from '../ShareKeySheet';
 import {useTheme} from '../theme';
@@ -59,6 +59,8 @@ function KeyCard({
   onPin,
   onLabel,
   onDelete,
+  onRevoke,
+  onRestore,
 }: {
   item: MyKey;
   busy: string;
@@ -67,14 +69,17 @@ function KeyCard({
   onRecall: (key: MyKey) => void;
   onPay: (name: string) => void;
   onChanged: () => void;
-  /** Закрепить, подписать, удалить - нет у старого сервера. */
+  /** Закрепить, подписать, удалить, отозвать и вернуть - нет у старого сервера. */
   onPin?: (key: MyKey) => void;
   onLabel?: (key: MyKey) => void;
   onDelete?: (key: MyKey) => void;
+  onRevoke?: (key: MyKey) => void;
+  onRestore?: (key: MyKey) => void;
 }) {
   const t = useTheme();
   const badge = keyBadge(item);
-  const payable = item.in_pool && (item.state === 'pending' || item.state === 'suspended');
+  const paused = isPaused(item);
+  const payable = item.in_pool && !paused && (item.state === 'pending' || item.state === 'suspended');
   const sub = keySubtitle(item);
   return (
     <Card style={{gap: 12, opacity: item.in_pool ? 1 : 0.55, borderColor: item.pinned ? t.goldLine : t.border}}>
@@ -105,7 +110,7 @@ function KeyCard({
           <Btn
             small
             kind="ghost"
-            title={item.share.status === 'accepted' ? 'забрать ключ' : 'отменить передачу'}
+            title={item.share.status === 'accepted' ? 'отозвать у друга' : 'отменить передачу'}
             onPress={() => onRecall(item)}
             busy={busy === `recall-${item.name}`}
             disabled={!!busy}
@@ -115,6 +120,12 @@ function KeyCard({
       ) : null}
       {payable ? (
         <Btn small kind="signal" title="оплатить подписку" onPress={() => onPay(item.name)} disabled={!!busy} testID={`pay-key-${item.name}`} />
+      ) : null}
+      {paused && onRestore ? (
+        <View style={{gap: 10}}>
+          <Body muted>Вы отозвали этот ключ: он не работает, пока вы его не вернёте.</Body>
+          <Btn small title="вернуть ключ" onPress={() => onRestore(item)} busy={busy === `restore-${item.name}`} disabled={!!busy} testID={`restore-${item.name}`} />
+        </View>
       ) : null}
       {usableByOwner(item) && !item.share ? (
         <View style={{gap: 10}}>
@@ -128,6 +139,17 @@ function KeyCard({
               onPress={() => onShare(item.name)}
               disabled={!!busy}
               testID={`share-${item.name}`}
+            />
+          ) : null}
+          {onRevoke ? (
+            <Btn
+              small
+              kind="ghost"
+              title="отозвать ключ"
+              onPress={() => onRevoke(item)}
+              busy={busy === `revoke-${item.name}`}
+              disabled={!!busy}
+              testID={`revoke-${item.name}`}
             />
           ) : null}
         </View>
@@ -315,11 +337,40 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       go();
       return;
     }
-    Alert.alert('Забрать ключ у друга?', `Ключ «${key.name}» перевыпустится: у друга он перестанет работать, а новый придёт вам на почту.`, [
+    Alert.alert('Отозвать ключ у друга?', `Ключ «${key.name}» перевыпустится: у друга он перестанет работать, а новый придёт вам на почту.`, [
       {text: 'Отмена', style: 'cancel'},
-      {text: 'Забрать', style: 'destructive', onPress: go},
+      {text: 'Отозвать', style: 'destructive', onPress: go},
     ]);
   };
+
+  // отозвать свой ключ: перестаёт работать везде, остаётся моим, вернуть можно самому
+  const revoke = (key: MyKey) =>
+    Alert.alert(
+      'Отозвать ключ?',
+      `«${keyTitle(key)}» сразу перестанет работать везде, в том числе в AmneziaVPN. Он останется в ваших ключах: вернуть его можно в любой момент, с новыми ключами шифрования.`,
+      [
+        {text: 'Отмена', style: 'cancel'},
+        {
+          text: 'Отозвать',
+          style: 'destructive',
+          onPress: () =>
+            run(`revoke-${key.name}`, async () => {
+              const out = await api.revokeKey(key.name);
+              applyUser(out.user);
+              setMessage({kind: 'info', text: `Ключ «${keyTitle(key)}» отозван. Вернуть его можно здесь же.`});
+              changed();
+            }),
+        },
+      ],
+    );
+
+  const restore = (key: MyKey) =>
+    run(`restore-${key.name}`, async () => {
+      const out = await api.restoreKey(key.name);
+      applyUser(out.user);
+      setMessage({kind: 'info', text: `Ключ «${keyTitle(key)}» снова работает: новые настройки придут на почту, vampn подхватит их сам.`});
+      changed();
+    });
 
   // закрепить и подписать: свои и принятые ключи (сервер хранит это у вас, другим не видно)
   const pin = (key: {name: string | null; pinned?: boolean}) =>
@@ -430,6 +481,8 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     onPin: prefsOn ? pin : undefined,
     onLabel: prefsOn ? (key: MyKey) => setLabeling({name: key.name, text: key.label ?? ''}) : undefined,
     onDelete: prefsOn ? remove : undefined,
+    onRevoke: prefsOn ? revoke : undefined,
+    onRestore: prefsOn ? restore : undefined,
   };
 
   return (

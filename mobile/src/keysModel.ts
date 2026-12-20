@@ -89,6 +89,9 @@ export function keyBadge(key: MyKey, now: number = Date.now()): KeyBadge {
     }
     return {text: 'предложен другу', tone: 'muted'};
   }
+  if (isPaused(key)) {
+    return {text: 'отозван вами', tone: 'muted'};
+  }
   switch (key.state) {
     case 'pending':
       return {text: 'ждёт оплаты', tone: 'signal'};
@@ -99,6 +102,11 @@ export function keyBadge(key: MyKey, now: number = Date.now()): KeyBadge {
     default:
       return {text: 'работает', tone: 'ok'};
   }
+}
+
+/** Свой ключ, который человек сам отозвал: не работает, место занято, вернуть может он сам. */
+export function isPaused(key: MyKey): boolean {
+  return key.in_pool && !key.active && key.revoked_reason === 'revoked_by_owner';
 }
 
 /** Можно ли пользоваться ключом самому (показать, на почту, подключить): он мой, работает и не у друга. */

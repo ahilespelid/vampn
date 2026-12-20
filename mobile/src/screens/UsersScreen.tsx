@@ -14,6 +14,15 @@ import {subscriptionLabel} from '../purchase';
 import {Body, Btn, Card, Empty, ErrorNote, Field, Label, Notice, Page, Pill, Segmented, Sheet, Toggle} from '../ui';
 import {PaymentsAdmin} from './PaymentsAdmin';
 
+/** Ключ удалён или заменён новым: остался только в истории (сервер его не вернёт). */
+function isGone(u: ManagedUser): boolean {
+  return !u.active && (u.revoked_reason === 'deleted' || u.revoked_reason === 'replaced');
+}
+
+function goneLabel(u: ManagedUser): string | null {
+  return u.active ? null : u.revoked_reason === 'deleted' ? 'удалён' : u.revoked_reason === 'replaced' ? 'заменён новым' : null;
+}
+
 function AddUser({onDone}: {onDone: () => void}) {
   const {api} = useAuth();
   const [name, setName] = useState('');
@@ -192,71 +201,116 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
     }
   };
 
+  const gone = isGone(user);
+
   const toggleActive = () => {
     if (user.active) {
-      Alert.alert(`Отозвать «${user.name}»?`, 'Доступ закроется, сессии завершатся. Запись и история останутся.', [
-        {text: 'Отмена', style: 'cancel'},
-        {text: 'Отозвать', style: 'destructive', onPress: () => patch({active: false}, 'Доступ отозван')},
-      ]);
+      Alert.alert(
+        `Отозвать ключ «${user.name}»?`,
+        'Ключ сразу перестанет работать (и у друга, если отдан ему), входы с ним закроются. Запись и история останутся, вернуть можно.',
+        [
+          {text: 'Отмена', style: 'cancel'},
+          {text: 'Отозвать', style: 'destructive', onPress: () => patch({active: false}, 'Ключ отозван')},
+        ],
+      );
     } else {
-      patch({active: true}, 'Доступ восстановлен');
+      patch({active: true}, 'Ключ возвращён');
     }
   };
+
+  // удалить насовсем: ключ уходит из ключей человека, запись и история остаются
+  const drop = async () => {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      const res = await api.adminDeleteUser(user.name);
+      setNote(res.notes && res.notes.length ? res.notes.join('; ') : 'Ключ удалён');
+      onChanged();
+      setEvents((await api.adminEvents(user.name)).events);
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = () =>
+    Alert.alert(
+      `Удалить ключ «${user.name}» насовсем?`,
+      'Ключ перестанет работать везде, в том числе у друга, и уйдёт из ключей человека: место освободится. Запись и история останутся, но вернуть ключ нельзя.',
+      [
+        {text: 'Отмена', style: 'cancel'},
+        {text: 'Удалить', style: 'destructive', onPress: drop},
+      ],
+    );
 
   return (
     <View style={{gap: 14}}>
       <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
         <Pill text={roleLabel(user.role)} tone={user.role === 'admin' ? 'signal' : 'muted'} />
-        <Pill text={user.active ? 'активен' : 'отозван'} tone={user.active ? 'ok' : 'muted'} />
+        <Pill text={user.active ? 'активен' : (goneLabel(user) ?? 'отозван')} tone={user.active ? 'ok' : 'muted'} />
       </View>
       {error ? <Notice kind="error" text={error} /> : null}
       {note ? <Notice kind="info" text={note} /> : null}
-      <Field label="Почта" value={email} onChangeText={setEmail} keyboardType="email-address" />
-      <Btn
-        small
-        kind="ghost"
-        title="сохранить почту"
-        onPress={() => (validEmail(email) ? patch({email: email.trim().toLowerCase()}, 'Почта изменена, ключ уйдёт на новый адрес') : setError('Введите почту целиком'))}
-        disabled={busy || email.trim().toLowerCase() === user.email}
-      />
-      <Segmented
-        value={user.role}
-        onChange={role => (role !== user.role ? patch({role}, 'Роль изменена') : undefined)}
-        options={[
-          {value: 'user', label: 'пользователь'},
-          {value: 'admin', label: 'суперадмин'},
-        ]}
-      />
-      {user.role !== 'admin' ? (
-        <View style={{gap: 6}}>
-          <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12}}>
-            <View style={{flex: 1}}>
-              <Body weight="600">без подписки</Body>
-              <Body muted style={{fontSize: 12, lineHeight: 18}}>
-                окно оплаты этому человеку не показывается никогда
-              </Body>
+      {gone ? <Body muted>{`Ключ ${goneLabel(user)}: он остался только в истории, вернуть его нельзя - выдайте человеку новый.`}</Body> : null}
+      {gone ? null : (
+        <>
+          <Field label="Почта" value={email} onChangeText={setEmail} keyboardType="email-address" />
+          <Btn
+            small
+            kind="ghost"
+            title="сохранить почту"
+            onPress={() => (validEmail(email) ? patch({email: email.trim().toLowerCase()}, 'Почта изменена, ключ уйдёт на новый адрес') : setError('Введите почту целиком'))}
+            disabled={busy || email.trim().toLowerCase() === user.email}
+          />
+          <Segmented
+            value={user.role}
+            onChange={role => (role !== user.role ? patch({role}, 'Роль изменена') : undefined)}
+            options={[
+              {value: 'user', label: 'пользователь'},
+              {value: 'admin', label: 'суперадмин'},
+            ]}
+          />
+          {user.role !== 'admin' ? (
+            <View style={{gap: 6}}>
+              <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12}}>
+                <View style={{flex: 1}}>
+                  <Body weight="600">без подписки</Body>
+                  <Body muted style={{fontSize: 12, lineHeight: 18}}>
+                    окно оплаты этому человеку не показывается никогда
+                  </Body>
+                </View>
+                <Toggle
+                  value={!!user.subscription_exempt}
+                  onValueChange={next => patch({subscription_exempt: next}, next ? 'Отмечен «без подписки»' : 'Отметка «без подписки» снята')}
+                  label="без подписки"
+                  disabled={busy}
+                  testID="user-exempt"
+                />
+              </View>
+              {user.subscription ? <Body muted>{subscriptionLabel(user.subscription)}</Body> : null}
+              <SubscriptionPeriod user={user} busy={busy} onPatch={patch} />
             </View>
-            <Toggle
-              value={!!user.subscription_exempt}
-              onValueChange={next => patch({subscription_exempt: next}, next ? 'Отмечен «без подписки»' : 'Отметка «без подписки» снята')}
-              label="без подписки"
-              disabled={busy}
-              testID="user-exempt"
-            />
-          </View>
-          {user.subscription ? <Body muted>{subscriptionLabel(user.subscription)}</Body> : null}
-          <SubscriptionPeriod user={user} busy={busy} onPatch={patch} />
-        </View>
-      ) : null}
-      {user.active ? <KeyActions name={user.name} /> : null}
-      {user.active ? (
-        moving ? (
-          <MoveUser name={user.name} />
-        ) : (
-          <Btn small kind="ghost" title="сервер пользователя" onPress={() => setMoving(true)} testID="user-move-open" />
-        )
-      ) : null}
-      <Btn kind={user.active ? 'signal' : 'primary'} title={user.active ? 'отозвать доступ' : 'восстановить доступ'} onPress={toggleActive} disabled={busy} />
+          ) : null}
+          {user.active ? <KeyActions name={user.name} /> : null}
+          {user.active ? (
+            moving ? (
+              <MoveUser name={user.name} />
+            ) : (
+              <Btn small kind="ghost" title="сервер пользователя" onPress={() => setMoving(true)} testID="user-move-open" />
+            )
+          ) : null}
+          <Btn
+            kind={user.active ? 'signal' : 'primary'}
+            title={user.active ? 'отозвать ключ' : 'вернуть ключ'}
+            onPress={toggleActive}
+            disabled={busy}
+            testID={user.active ? 'user-revoke' : 'user-restore'}
+          />
+          <Btn kind="ghost" title="удалить ключ" onPress={remove} disabled={busy} testID="user-delete" />
+        </>
+      )}
       <Label style={{marginTop: 6}}>история</Label>
       {events.length === 0 ? <Body muted>Записей нет</Body> : null}
       {events.map(e => (
@@ -374,6 +428,7 @@ export function UsersScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [section, setSection] = useState<'people' | 'payments'>('people');
+  const [showHistory, setShowHistory] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -397,7 +452,9 @@ export function UsersScreen() {
   const needle = query.trim().toLowerCase();
   const shown = needle ? users.filter(u => u.name.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle)) : users;
   const active = shown.filter(u => u.active);
-  const revoked = shown.filter(u => !u.active);
+  const revoked = shown.filter(u => !u.active && !isGone(u));
+  // удалённые и заменённые - история: по умолчанию свёрнуты
+  const history = shown.filter(u => isGone(u));
   const current = users.find(u => u.name === selected) ?? null;
 
   const renderUser = (u: ManagedUser) => (
@@ -422,7 +479,7 @@ export function UsersScreen() {
           ) : null}
           {!u.active ? (
             <Body muted mono style={{fontSize: 12}}>
-              отозван {formatDate(u.revoked_at)}
+              {goneLabel(u) ?? 'отозван'} {formatDate(u.revoked_at)}
             </Body>
           ) : null}
         </View>
@@ -462,6 +519,16 @@ export function UsersScreen() {
         {users.length > 0 && shown.length === 0 ? <Empty text="Никого не нашлось" /> : null}
         {revoked.length > 0 ? <Label>отозванные · {revoked.length}</Label> : null}
         {revoked.map(renderUser)}
+        {history.length > 0 ? (
+          <Btn
+            small
+            kind="ghost"
+            title={showHistory ? 'скрыть удалённые и заменённые' : `удалённые и заменённые · ${history.length}`}
+            onPress={() => setShowHistory(v => !v)}
+            testID="users-history"
+          />
+        ) : null}
+        {showHistory ? history.map(renderUser) : null}
         </>
       )}
 

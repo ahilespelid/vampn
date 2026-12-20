@@ -33,8 +33,9 @@
                   <MenuItem Header="{Binding ToggleRoleText}" Command="{Binding ToggleRoleCommand}" />
                   <MenuItem Header="сменить почту…" Command="{Binding ChangeEmailCommand}" />
                   <Separator />
-                  <MenuItem Header="отозвать доступ" Command="{Binding RevokeCommand}" IsVisible="{Binding Active}" />
-                  <MenuItem Header="восстановить доступ" Command="{Binding RestoreCommand}" IsVisible="{Binding !Active}" />
+                  <MenuItem Header="отозвать ключ…" Command="{Binding RevokeCommand}" IsVisible="{Binding Active}" />
+                  <MenuItem Header="вернуть ключ" Command="{Binding RestoreCommand}" IsVisible="{Binding CanRestore}" />
+                  <MenuItem Header="удалить ключ…" Command="{Binding DeleteCommand}" IsVisible="{Binding CanDelete}" />
                 </MenuFlyout>
               </Button.Flyout>
             </Button>

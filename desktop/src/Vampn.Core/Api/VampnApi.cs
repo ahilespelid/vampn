@@ -175,6 +175,14 @@ public sealed partial class VampnApi
     public Task<JsonObject> DeleteKeyAsync(string name, CancellationToken ct = default) =>
         SendAsync<JsonObject>(HttpMethod.Post, $"/v1/keys/{K(name)}/delete", null, auth: true, TimeSpan.FromMinutes(2), Json, ct);
 
+    /// <summary>Отозвать свой ключ: сразу перестаёт работать везде, остаётся моим (место занято), вернуть можно самому.</summary>
+    public Task<JsonObject> RevokeKeyAsync(string name, CancellationToken ct = default) =>
+        SendAsync<JsonObject>(HttpMethod.Post, $"/v1/keys/{K(name)}/revoke", null, auth: true, TimeSpan.FromMinutes(2), Json, ct);
+
+    /// <summary>Вернуть свой отозванный ключ: снова работает с новыми ключами шифрования (кончилась подписка - 402).</summary>
+    public Task<JsonObject> RestoreKeyAsync(string name, CancellationToken ct = default) =>
+        SendAsync<JsonObject>(HttpMethod.Post, $"/v1/keys/{K(name)}/restore", null, auth: true, TimeSpan.FromMinutes(4), Json, ct);
+
     /// <summary>Закрепить и/или подписать ключ (свой или принятый); null - не менять.</summary>
     public Task<JsonObject> KeyPrefsAsync(string name, bool? pinned, string? label, CancellationToken ct = default)
     {

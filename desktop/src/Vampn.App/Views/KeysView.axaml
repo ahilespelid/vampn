@@ -44,10 +44,14 @@
           </StackPanel>
           <WrapPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="430" HorizontalAlignment="Right">
             <Button Classes="primary mini" Content="Передать" Command="{Binding ShareCommand}" IsVisible="{Binding CanShare}" Margin="0,0,6,6" />
-            <Button Classes="ghost mini" Content="Забрать" Command="{Binding RecallCommand}" IsVisible="{Binding Shared}" Margin="0,0,6,6" />
+            <Button Classes="primary mini" Content="Вернуть" Command="{Binding RestoreCommand}" IsVisible="{Binding Paused}" Margin="0,0,6,6"
+                    ToolTip.Tip="Ключ снова заработает с новыми ключами шифрования" />
+            <Button Classes="ghost mini" Content="{Binding RecallText}" Command="{Binding RecallCommand}" IsVisible="{Binding Shared}" Margin="0,0,6,6" />
             <Button Classes="ghost mini" Content="Для AmneziaVPN" Command="{Binding ConfCommand}" IsVisible="{Binding CanShare}" Margin="0,0,6,6"
                     ToolTip.Tip="Файл .conf и ключ vpn:// в буфер обмена" />
             <Button Classes="ghost mini" Content="Подпись" Command="{Binding SetLabelCommand}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini" Content="Отозвать" Command="{Binding RevokeCommand}" IsVisible="{Binding CanRevoke}" Margin="0,0,6,6"
+                    ToolTip.Tip="Ключ перестанет работать везде, но останется вашим: вернуть можно" />
             <Button Classes="ghost mini danger" Content="Удалить" Command="{Binding DeleteCommand}" Margin="0,0,6,6" />
           </WrapPanel>
         </Grid>

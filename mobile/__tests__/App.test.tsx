@@ -1884,7 +1884,7 @@ test('ключи: даты над списком, новый ключ, при т
   await act(async () => renderer.unmount());
 });
 
-test('поделиться ключом: QR-код, по почте; забрать ключ у друга', async () => {
+test('поделиться ключом: QR-код, по почте; отозвать ключ у друга', async () => {
   let share: Record<string, unknown> | null = null;
   const future = new Date(Date.now() + 9 * 60000).toISOString();
   const log = mockServer('user', {
@@ -1937,15 +1937,132 @@ test('поделиться ключом: QR-код, по почте; забра�
   expect(textOf(renderer.toJSON())).toContain('У друга: friend@example.com');
   expect(hasTestId(renderer, 'key-link-griga')).toBe(false);                 // пока ключ у друга, самому его не взять
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  expect(byTestId(renderer, 'recall-griga', 'onPress').props.title).toBe('отозвать у друга');
   await act(async () => {
     byTestId(renderer, 'recall-griga', 'onPress').props.onPress();
   });
   await act(async () => {
-    pressAlert(alert, 'Забрать');
+    pressAlert(alert, 'Отозвать');
   });
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga/recall')).toBe(true);
   expect(textOf(renderer.toJSON())).toContain('снова ваш');
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('ключи: отозвать свой ключ и вернуть его; отданный другу - отозвать у друга или удалить', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  // pinned приходит только от нового сервера: по нему приложение и включает ключи v2
+  let second: Record<string, unknown> = myKey('griga2', {pinned: false});
+  const lent = myKey('griga3', {pinned: false, share: {id: 7, status: 'accepted', via: 'qr', to_email: 'friend@example.com', created_at: null, accepted_at: '2026-12-20T10:00:00Z', expires_at: null}});
+  const me = {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}]};
+  const log = mockServer('user', {
+    'GET /v1/keys/mine': () => ({body: mineOf([myKey('griga', {pinned: false}), second, lent])}),
+    'POST /v1/keys/griga2/revoke': () => {
+      second = myKey('griga2', {pinned: false, active: false, state: 'paused', revoked_reason: 'revoked_by_owner', revoked_at: new Date().toISOString()});
+      return {body: {ok: true, name: 'griga2', user: me}};
+    },
+    'POST /v1/keys/griga2/restore': () => {
+      second = myKey('griga2', {pinned: false});
+      return {body: {ok: true, name: 'griga2', note: 'ключ придёт на почту', user: me}};
+    },
+    'POST /v1/keys/griga3/delete': {body: {ok: true, name: 'griga3', user: me}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
+  });
+  await flush();
+  // свой работающий ключ: «отозвать ключ», отданный другу - только «отозвать у друга» и «удалить»
+  expect(hasTestId(renderer, 'revoke-griga2')).toBe(true);
+  expect(hasTestId(renderer, 'revoke-griga3')).toBe(false);
+  expect(hasTestId(renderer, 'recall-griga3')).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'revoke-griga2', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    pressAlert(alert, 'Отозвать');
+  });
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga2/revoke')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('отозван вами');
+  expect(textOf(renderer.toJSON())).toContain('Вы отозвали этот ключ');
+  expect(hasTestId(renderer, 'key-link-griga2')).toBe(false);   // не работает - ключа (токена) не показать
+  await act(async () => {
+    byTestId(renderer, 'restore-griga2', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga2/restore')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('снова работает');
+  expect(hasTestId(renderer, 'restore-griga2')).toBe(false);
+  // удалить ключ, который у друга: в предупреждении - что у друга он тоже перестанет работать
+  await act(async () => {
+    byTestId(renderer, 'delete-griga3', 'onPress').props.onPress();
+  });
+  expect(String(alert.mock.calls[alert.mock.calls.length - 1][1])).toContain('в том числе у друга');
+  await act(async () => {
+    pressAlert(alert, 'Удалить');
+  });
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga3/delete')).toBe(true);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('админ: отозвать, вернуть и удалить любой ключ; удалённые и заменённые свёрнуты', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const base = {role: 'user', revoked_at: null, revoked_reason: null, created_at: '2026-01-01T00:00:00Z', subscription_exempt: true,
+    subscription: {state: 'exempt', paid_until: null, exempt: true}};
+  const anna = {...base, id: 1, name: 'anna', email: 'anna@example.com', active: true};
+  const boris = {...base, id: 2, name: 'boris', email: 'boris@example.com', active: false, revoked_reason: 'revoked_in_app', revoked_at: '2026-12-20T10:00:00Z'};
+  const old = {...base, id: 3, name: 'vera', email: 'vera@example.com', active: false, revoked_reason: 'deleted', revoked_at: '2026-12-19T10:00:00Z'};
+  const log = mockServer('admin', {
+    'GET /v1/admin/orders': {body: {orders: []}},
+    'GET /v1/admin/payment-methods': {body: {methods: []}},
+    'GET /v1/admin/users': {body: {users: [anna, boris, old]}},
+    'GET /v1/admin/events': {body: {events: []}},
+    'PATCH /v1/admin/users/anna': {body: {ok: true, notes: ['ключ отозван: перестал работать на серверах; вернуть можно']}},
+    'PATCH /v1/admin/users/boris': {body: {ok: true, notes: ['ключ возвращён: придёт на почту в течение минуты']}},
+    'POST /v1/admin/users/anna/delete': {body: {ok: true, notes: ['ключ удалён; место у человека освободилось, запись осталась в истории']}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-users', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(hasTestId(renderer, 'user-boris')).toBe(true);
+  expect(hasTestId(renderer, 'user-vera')).toBe(false);   // удалённый - в свёрнутой истории
+  await act(async () => {
+    byTestId(renderer, 'users-history', 'onPress').props.onPress();
+  });
+  expect(hasTestId(renderer, 'user-vera')).toBe(true);
+  // работающий ключ: отозвать и удалить
+  await act(async () => {
+    byTestId(renderer, 'user-anna', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'user-revoke', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    pressAlert(alert, 'Отозвать');
+  });
+  await flush();
+  expect(log.some(c => c.method === 'PATCH' && c.path === '/v1/admin/users/anna' && c.body === JSON.stringify({active: false}))).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('Ключ отозван: ключ отозван');
+  await act(async () => {
+    byTestId(renderer, 'user-delete', 'onPress').props.onPress();
+  });
+  expect(String(alert.mock.calls[alert.mock.calls.length - 1][0])).toContain('Удалить ключ «anna» насовсем?');
+  await act(async () => {
+    pressAlert(alert, 'Удалить');
+  });
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/admin/users/anna/delete' && c.body === JSON.stringify({confirm: true}))).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('место у человека освободилось');
   alert.mockRestore();
   await act(async () => renderer.unmount());
 });
