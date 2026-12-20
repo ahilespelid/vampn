@@ -73,6 +73,39 @@ public class AdminApiTests
     }
 
     [Fact]
+    public async Task SubscriptionChangesSendOneFieldAndKeepNullForClear()
+    {
+        var (api, h) = Make();
+        Reply(h, "PATCH /v1/admin/users/ivan", """{"ok":true,"notes":["подписка до 12.04.2027"],"subscription":{"state":"active","paid_until":"2027-04-12T10:00:00Z","exempt":false}}""");
+        var r = await api.AdminSubscriptionAsync("ivan", new SubscriptionChange(ExtendMonths: 3));
+        Assert.Equal("подписка до 12.04.2027", r.Output);
+        Assert.Equal("active", r.Subscription!.State);
+        await api.AdminSubscriptionAsync("ivan", new SubscriptionChange(Until: new DateOnly(2027, 1, 31)));
+        await api.AdminSubscriptionAsync("ivan", new SubscriptionChange(Clear: true));
+        await api.AdminSubscriptionAsync("ivan", new SubscriptionChange(Cancel: true));
+        Assert.Equal("""{"extend_months":3}""", h.Requests[0].Body);
+        Assert.Equal("""{"paid_until":"2027-01-31"}""", h.Requests[1].Body);
+        Assert.Equal("""{"paid_until":null}""", h.Requests[2].Body);   // снять срок: null уходит как есть
+        Assert.Equal("""{"cancel_subscription":true}""", h.Requests[3].Body);
+        await Assert.ThrowsAsync<ArgumentException>(() => api.AdminSubscriptionAsync("ivan", new SubscriptionChange()));
+    }
+
+    [Fact]
+    public async Task UserKeyResendReissue()
+    {
+        var (api, h) = Make();
+        Reply(h, "GET /v1/admin/users/ivan/key", """{"name":"ivan","profile":"vampn2-ivan","link":"vpn://X","conf":"[Interface]","with_friend":"f@x.ru"}""");
+        Reply(h, "POST /v1/admin/users/ivan/resend", """{"ok":true}""");
+        Reply(h, "POST /v1/admin/users/ivan/reissue", """{"ok":true,"key_id":5,"notification_id":9}""");
+        var k = await api.AdminUserKeyAsync("ivan");
+        Assert.Equal(("vampn2-ivan", "vpn://X", "f@x.ru"), (k.Profile, k.Link, k.WithFriend));
+        Assert.True((await api.AdminResendKeyAsync("ivan")).Ok);
+        Assert.True((await api.AdminReissueKeyAsync("ivan")).Ok);
+        Assert.Equal(["GET /v1/admin/users/ivan/key", "POST /v1/admin/users/ivan/resend", "POST /v1/admin/users/ivan/reissue"],
+            h.Requests.Select(r => r.Method + " " + r.Path).ToArray());
+    }
+
+    [Fact]
     public async Task PatchSendsOnlyChangedFieldsInSnakeCase()
     {
         var (api, h) = Make();

@@ -5,6 +5,7 @@ import {
   formatDate,
   lockMessage,
   notificationStatus,
+  parseDay,
   validEmail,
   validName,
 } from '../src/format';
@@ -83,4 +84,14 @@ test('график: ряд сжимается до 48 столбцов по ма
   expect(bars[0]).toBe(1);
   expect(bars[47]).toBe(95);
   expect(downsample(points.slice(0, 5))).toEqual([0, 1, 2, 3, 4]);
+});
+
+test('parseDay: срок подписки, который вводит суперадмин', () => {
+  const now = new Date(2026, 11, 21, 12, 0, 0);
+  expect(parseDay('31.01.2027', now)).toBe('2027-01-31');
+  expect(parseDay(' 1.2.2027 ', now)).toBe('2027-02-01');
+  expect(parseDay('21.12.2026', now)).toBe('2026-12-21');   // до конца сегодняшнего дня
+  expect(parseDay('20.12.2026', now)).toBeNull();
+  expect(parseDay('30.02.2027', now)).toBeNull();
+  expect(parseDay('2027-01-31', now)).toBeNull();
 });

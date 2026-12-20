@@ -128,6 +128,18 @@ public sealed record AdminJob(
 /// <summary>Изменение человека: null - поле не трогать.</summary>
 public sealed record UserPatch(string? Email = null, string? Role = null, bool? Active = null, bool? SubscriptionExempt = null);
 
+/// <summary>Что сделать со сроком подписки: одно из - продлить, до даты, снять срок, снять подписку.</summary>
+public sealed record SubscriptionChange(int? ExtendMonths = null, DateOnly? Until = null, bool Clear = false, bool Cancel = false);
+
+/// <summary>Ответ на изменение человека: что сделано (notes) и подписка теперь.</summary>
+public sealed record SubscriptionChanged(bool Ok, List<string>? Notes, SubscriptionInfo? Subscription)
+{
+    public string Output => Notes is { Count: > 0 } ? string.Join("; ", Notes) : "готово";
+}
+
+/// <summary>Ключ человека: имя, профиль AmneziaVPN, vpn://, .conf; WithFriend - у кого ключ сейчас (передан другу).</summary>
+public sealed record AdminKey(string Name, string? Profile, string Link, string? Conf, string? WithFriend);
+
 /// <summary>Реквизиты для оплаты: kind - transfer (карта или СБП) или alipay.</summary>
 public sealed record PaymentMethodInput(
     string? Kind = null,
@@ -183,6 +195,45 @@ public sealed partial class VampnApi
 
     public Task<CommandResult> AdminPatchUserAsync(string name, UserPatch patch, CancellationToken ct = default) =>
         AdminAsync<CommandResult>(HttpMethod.Patch, "/users/" + Seg(name), patch, ct: ct);
+
+    /// <summary>
+    /// Срок подписки человека (на все его ключи): продлить на N месяцев, оплачено до даты, снять срок (ключи работают)
+    /// или снять подписку (ключи отключатся, человеку уйдёт письмо). Тело - словарь: «paid_until: null» уходит как есть.
+    /// </summary>
+    public Task<SubscriptionChanged> AdminSubscriptionAsync(string name, SubscriptionChange change, CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object?>();
+        switch (change)
+        {
+            case { ExtendMonths: int m }:
+                body["extend_months"] = m;
+                break;
+            case { Until: DateOnly d }:
+                body["paid_until"] = d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            case { Clear: true }:
+                body["paid_until"] = null;
+                break;
+            case { Cancel: true }:
+                body["cancel_subscription"] = true;
+                break;
+            default:
+                throw new ArgumentException("нечего менять", nameof(change));
+        }
+        return AdminAsync<SubscriptionChanged>(HttpMethod.Patch, "/users/" + Seg(name), body, TimeSpan.FromSeconds(240), ct);
+    }
+
+    /// <summary>Ключ человека для суперадмина: vpn:// и .conf (для QR и AmneziaVPN).</summary>
+    public Task<AdminKey> AdminUserKeyAsync(string name, CancellationToken ct = default) =>
+        AdminAsync<AdminKey>(HttpMethod.Get, "/users/" + Seg(name) + "/key", ct: ct);
+
+    /// <summary>Отправить ключ человеку на почту ещё раз (тот же ключ).</summary>
+    public Task<CommandResult> AdminResendKeyAsync(string name, CancellationToken ct = default) =>
+        AdminAsync<CommandResult>(HttpMethod.Post, "/users/" + Seg(name) + "/resend", null, TimeSpan.FromSeconds(200), ct);
+
+    /// <summary>Перевыпустить ключ: новый под тем же именем на почту и в приложение, старый перестаёт работать.</summary>
+    public Task<CommandResult> AdminReissueKeyAsync(string name, CancellationToken ct = default) =>
+        AdminAsync<CommandResult>(HttpMethod.Post, "/users/" + Seg(name) + "/reissue", null, TimeSpan.FromSeconds(200), ct);
 
     // ---------- почта ----------
 

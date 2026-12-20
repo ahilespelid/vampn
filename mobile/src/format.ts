@@ -150,6 +150,8 @@ export function eventLabel(event: string): string {
       return 'отметка «без подписки»';
     case 'replaced':
       return 'заменён новым ключом';
+    case 'subscription_changed':
+      return 'срок подписки';
     default:
       return event;
   }
@@ -249,6 +251,8 @@ export function removedReasonLabel(reason: string | null | undefined): string {
       return 'отозван в базе';
     case 'replaced':
       return 'заменён новым ключом';
+    case 'subscription_changed':
+      return 'срок подписки';
     default:
       return reason ?? '';
   }
@@ -271,4 +275,18 @@ export function formatElapsed(ms: number): string {
     return `${whole} с`;
   }
   return `${Math.floor(whole / 60)} мин ${whole % 60} с`;
+}
+
+/** «31.01.2027» -> «2027-01-31»; не дата, такого дня нет или он уже прошёл - null. */
+export function parseDay(text: string, now: Date = new Date()): string | null {
+  const m = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*$/.exec(text);
+  if (!m) {
+    return null;
+  }
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(y, mo - 1, d, 23, 59, 59);
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d || date.getTime() <= now.getTime()) {
+    return null;
+  }
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }

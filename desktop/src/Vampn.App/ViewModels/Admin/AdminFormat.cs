@@ -73,8 +73,20 @@ public static partial class AdminFormat
         "paid" => "оплачено",
         "exempt_changed" => "отметка «без подписки»",
         "replaced" => "заменён новым ключом",
+        "subscription_changed" => "срок подписки",
         _ => e,
     };
+
+    /// <summary>«31.01.2027» - дата окончания подписки (включительно); не дата или уже прошла - null.</summary>
+    public static DateOnly? ParseDay(string? text, DateTime? now = null)
+    {
+        if (!DateOnly.TryParseExact((text ?? "").Trim(), ["d.M.yyyy", "dd.MM.yyyy"], System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var d))
+        {
+            return null;
+        }
+        return d < DateOnly.FromDateTime(now ?? DateTime.Now) ? null : d;
+    }
 
     public static string Source(string? s) => s switch
     {

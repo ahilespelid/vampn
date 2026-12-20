@@ -204,6 +204,16 @@ export type ManagedUser = {
   subscription?: Subscription;
 };
 
+export type UserPatch = {
+  email?: string;
+  role?: Role;
+  active?: boolean;
+  subscription_exempt?: boolean;
+  extend_months?: number;
+  paid_until?: string | null;
+  cancel_subscription?: boolean;
+};
+
 export type UserEvent = {
   id: number;
   name: string;
@@ -967,8 +977,15 @@ export class ApiClient {
     return this.request<{ok: boolean; text: string}>('POST', '/v1/admin/mail/alert', {timeoutMs: 100000, command: 'vampn alert test'});
   }
 
-  patchUser(name: string, patch: {email?: string; role?: Role; active?: boolean; subscription_exempt?: boolean}) {
-    return this.request<{ok: boolean}>('PATCH', `/v1/admin/users/${encodeURIComponent(name)}`, {body: patch});
+  /**
+   * Изменить человека: почта, роль, доступ, «без подписки» и срок подписки - что-то одно из extend_months (продлить),
+   * paid_until (дата ГГГГ-ММ-ДД; null - снять срок, ключи работают), cancel_subscription (снять подписку: ключи отключатся, уйдёт письмо).
+   */
+  patchUser(name: string, patch: UserPatch) {
+    return this.request<{ok: boolean; notes?: string[]; subscription?: Subscription}>('PATCH', `/v1/admin/users/${encodeURIComponent(name)}`, {
+      body: patch,
+      timeoutMs: 240000,
+    });
   }
 
   // ---- суперадмин: ячейки (серверы) и аренда новых серверов у хостинга ----

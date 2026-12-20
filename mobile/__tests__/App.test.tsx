@@ -1732,6 +1732,68 @@ test('админ: оплаты - чек на проверке подтвержд
 });
 
 
+test('админ: срок подписки человека - продлить, до даты, снять срок, снять подписку', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const legacy = {id: 5, name: 'legacy', email: 'legacy@example.com', role: 'user', active: true, revoked_at: null, revoked_reason: null,
+    created_at: '2026-01-01T00:00:00Z', subscription_exempt: false, paid_until: '2027-01-01T00:00:00Z', subscription: {state: 'active', paid_until: '2027-01-01T00:00:00Z', exempt: false}};
+  const log = mockServer('admin', {
+    'GET /v1/admin/orders': {body: {orders: []}},
+    'GET /v1/admin/payment-methods': {body: {methods: []}},
+    'GET /v1/admin/users': {body: {users: [legacy]}},
+    'PATCH /v1/admin/users/legacy': {body: {ok: true, notes: ['подписка до 01.04.2027']}},
+    'GET /v1/admin/events': {body: {events: [{id: 1, name: 'legacy', event: 'subscription_changed', old_value: 'без срока', new_value: 'до 01.01.2027 03:00', source: 'app', created_at: '2026-12-21T10:00:00Z'}]}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-users', 'onPress').props.onPress();
+  });
+  await flush();
+  await act(async () => {
+    byTestId(renderer, 'user-legacy', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('срок подписки');
+  const patches = () => log.filter(c => c.method === 'PATCH' && c.path === '/v1/admin/users/legacy').map(c => c.body);
+  await act(async () => {
+    byTestId(renderer, 'user-extend-3', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(patches()).toContain(JSON.stringify({extend_months: 3}));
+  expect(textOf(renderer.toJSON())).toContain('Подписка продлена на 3 мес: подписка до 01.04.2027');
+  await act(async () => {
+    byTestId(renderer, 'user-until', 'onChangeText').props.onChangeText('31.13.2027');
+  });
+  await act(async () => {
+    byTestId(renderer, 'user-until-save', 'onPress').props.onPress();
+  });
+  expect(textOf(renderer.toJSON())).toContain('Дата в будущем');
+  await act(async () => {
+    byTestId(renderer, 'user-until', 'onChangeText').props.onChangeText('31.01.2099');
+  });
+  await act(async () => {
+    byTestId(renderer, 'user-until-save', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(patches()).toContain(JSON.stringify({paid_until: '2099-01-31'}));
+  await act(async () => {
+    byTestId(renderer, 'user-clear-until', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(patches()).toContain(JSON.stringify({paid_until: null}));
+  await act(async () => {
+    byTestId(renderer, 'user-cancel-sub', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    pressAlert(alert, 'Снять');
+  });
+  await flush();
+  expect(patches()).toContain(JSON.stringify({cancel_subscription: true}));
+  expect(textOf(renderer.toJSON())).toMatch(/срок подписки\s+·\s+приложение/);
+  alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
 // ---------- ключи: до трёх, перевыпуск с заменой, передача другу, ключ друга, Alipay ----------
 
 function mineOf(keys: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) {

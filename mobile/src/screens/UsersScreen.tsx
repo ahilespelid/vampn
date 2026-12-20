@@ -1,11 +1,11 @@
 import {useCallback, useEffect, useState} from 'react';
 import {Alert, Pressable, View} from 'react-native';
 
-import type {Cell, ManagedUser, Role, UserEvent} from '../api';
+import type {Cell, ManagedUser, Role, UserEvent, UserPatch} from '../api';
 import {useAuth} from '../auth';
 import {CELL_AUTO, CellList} from '../CellList';
 import {MoveUser} from '../CellTools';
-import {describeError, eventLabel, formatDate, roleLabel, sourceLabel, validEmail, validName} from '../format';
+import {describeError, eventLabel, formatDate, parseDay, roleLabel, sourceLabel, validEmail, validName} from '../format';
 import {KeyActions} from '../KeyActions';
 import {cellChoice} from '../servers';
 import {useTheme} from '../theme';
@@ -96,6 +96,69 @@ function AddUser({onDone}: {onDone: () => void}) {
   );
 }
 
+/**
+ * Срок подписки человека (на все его ключи): продлить на 1, 3 или 12 месяцев, оплачено до даты, снять срок
+ * (ключи работают, как у старых пользователей) или снять подписку (ключи отключатся, человеку уйдёт письмо).
+ */
+function SubscriptionPeriod({user, busy, onPatch}: {user: ManagedUser; busy: boolean; onPatch: (body: UserPatch, done: string) => void}) {
+  const [until, setUntil] = useState('');
+  const [bad, setBad] = useState('');
+
+  const setDate = () => {
+    const day = parseDay(until);
+    if (!day) {
+      setBad('Дата в будущем, как 31.01.2027');
+      return;
+    }
+    setBad('');
+    setUntil('');
+    onPatch({paid_until: day}, `Оплачено до ${until.trim()}`);
+  };
+
+  const cancel = () =>
+    Alert.alert(`Снять подписку ${user.email}?`, 'Срок и «без подписки» снимутся, ключи человека отключатся, ему уйдёт письмо. Оплатить снова он сможет в приложении.', [
+      {text: 'Отмена', style: 'cancel'},
+      {text: 'Снять', style: 'destructive', onPress: () => onPatch({cancel_subscription: true}, 'Подписка снята')},
+    ]);
+
+  return (
+    <View style={{gap: 8, marginTop: 6}}>
+      <Label>срок подписки</Label>
+      <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
+        {[1, 3, 12].map(m => (
+          <Btn
+            key={m}
+            small
+            kind="ghost"
+            title={`+${m} мес`}
+            onPress={() => onPatch({extend_months: m}, `Подписка продлена на ${m} мес`)}
+            disabled={busy}
+            testID={`user-extend-${m}`}
+          />
+        ))}
+      </View>
+      <View style={{flexDirection: 'row', gap: 8, alignItems: 'flex-end'}}>
+        <View style={{flex: 1}}>
+          <Field testID="user-until" label="Оплачено до" value={until} onChangeText={setUntil} placeholder="31.01.2027" keyboardType="numbers-and-punctuation" />
+        </View>
+        <Btn small title="сохранить" onPress={setDate} disabled={busy || !until.trim()} testID="user-until-save" />
+      </View>
+      {bad ? <Notice kind="error" text={bad} /> : null}
+      <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
+        <Btn
+          small
+          kind="ghost"
+          title="снять срок"
+          onPress={() => onPatch({paid_until: null}, 'Срок снят: ключи работают, продлевать пока не нужно')}
+          disabled={busy || !user.paid_until}
+          testID="user-clear-until"
+        />
+        <Btn small kind="signal" title="снять подписку" onPress={cancel} disabled={busy} testID="user-cancel-sub" />
+      </View>
+    </View>
+  );
+}
+
 function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void}) {
   const {api} = useAuth();
   const [email, setEmail] = useState(user.email);
@@ -112,13 +175,13 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
       .catch(() => undefined);
   }, [api, user.name]);
 
-  const patch = async (body: {email?: string; role?: Role; active?: boolean; subscription_exempt?: boolean}, done: string) => {
+  const patch = async (body: UserPatch, done: string) => {
     setBusy(true);
     setError('');
     setNote('');
     try {
-      await api.patchUser(user.name, body);
-      setNote(done);
+      const res = await api.patchUser(user.name, body);
+      setNote(res.notes && res.notes.length ? `${done}: ${res.notes.join('; ')}` : done);
       onChanged();
       const out = await api.adminEvents(user.name);
       setEvents(out.events);
@@ -182,6 +245,7 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
             />
           </View>
           {user.subscription ? <Body muted>{subscriptionLabel(user.subscription)}</Body> : null}
+          <SubscriptionPeriod user={user} busy={busy} onPatch={patch} />
         </View>
       ) : null}
       {user.active ? <KeyActions name={user.name} /> : null}

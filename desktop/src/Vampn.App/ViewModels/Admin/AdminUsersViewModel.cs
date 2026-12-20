@@ -59,6 +59,18 @@ public sealed partial class AdminUserRow : ObservableObject
     private Task History() => _owner.HistoryAsync(this);
 
     [RelayCommand]
+    private Task Key() => _owner.KeyAsync(this);
+
+    [RelayCommand]
+    private Task Resend() => _owner.ResendAsync(this);
+
+    [RelayCommand]
+    private Task Reissue() => _owner.ReissueAsync(this);
+
+    [RelayCommand]
+    private Task Subscription() => _owner.SubscriptionAsync(this);
+
+    [RelayCommand]
     private Task Revoke() => _owner.RevokeAsync(this);
 
     [RelayCommand]
@@ -273,6 +285,80 @@ public sealed partial class AdminUsersViewModel : ObservableObject
             return;
         }
         await Patch(row, $"почта {row.Name}: {email.Trim()}", new UserPatch(Email: email.Trim()));
+    }
+
+    /// <summary>Ключ человека: QR для AmneziaVPN на экране, vpn:// - в буфер обмена, .conf - файлом по желанию.</summary>
+    public async Task KeyAsync(AdminUserRow row)
+    {
+        var (ok, key) = await _a.RunAsync("ключ " + row.Name, ct => _a.Api.AdminUserKeyAsync(row.Name, ct),
+            k => (k.WithFriend is { Length: > 0 } f ? $"ключ сейчас у друга: {f}. " : "") + "ключ (токен) vpn:// скопирован в буфер обмена");
+        if (!ok || key is null)
+        {
+            return;
+        }
+        await Dialogs.CopyAsync(key.Link);
+        await Dialogs.ShowImageAsync($"{key.Profile ?? key.Name}: AmneziaVPN → «+» → «Сканировать QR»", Vampn.App.Platform.QrImage.Encode(key.Link));
+        if (key.Conf is { Length: > 0 } conf
+            && await Dialogs.ConfirmAsync("Сохранить .conf?", $"Файл ключа «{key.Profile ?? key.Name}» для AmneziaVPN или WireGuard. Это сам ключ - не отдавайте его чужим."))
+        {
+            var safe = string.Concat((key.Profile ?? key.Name).Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '-'));
+            await Dialogs.SaveTextFileAsync("Ключ для AmneziaVPN", safe + ".conf", "conf", conf.EndsWith('\n') ? conf : conf + "\n");
+        }
+    }
+
+    public async Task ResendAsync(AdminUserRow row)
+    {
+        if (await Dialogs.ConfirmAsync("Отправить ключ на почту?", $"Тот же ключ «{row.Name}» уйдёт письмом на {row.Email}. Ключ не меняется."))
+        {
+            await _a.RunCommandAsync($"ключ {row.Name} на {row.Email}", ct => _a.Api.AdminResendKeyAsync(row.Name, ct));
+        }
+    }
+
+    public async Task ReissueAsync(AdminUserRow row)
+    {
+        if (await Dialogs.ConfirmAsync("Перевыпустить ключ?",
+                $"Новый ключ «{row.Name}» уйдёт на почту и в приложение, старый сразу перестанет работать. Если ключ сейчас у друга - он вернётся владельцу."))
+        {
+            await _a.RunCommandAsync("перевыпуск " + row.Name, ct => _a.Api.AdminReissueKeyAsync(row.Name, ct));
+        }
+    }
+
+    /// <summary>Срок подписки человека: продлить, до даты, снять срок, снять подписку. «Без подписки» - отдельным пунктом.</summary>
+    public async Task SubscriptionAsync(AdminUserRow row)
+    {
+        var v = await Form.AskAsync("Подписка " + row.Email, $"Сейчас: {AdminFormat.Subscription(row.User.Subscription)}. Срок - про человека: на все его ключи.",
+            [
+                new ChoiceField("what", "Что сделать",
+                [
+                    new("1", "продлить на 1 месяц"), new("3", "продлить на 3 месяца"), new("6", "продлить на 6 месяцев"), new("12", "продлить на 12 месяцев"),
+                    new("until", "оплачено до даты"), new("clear", "снять срок: ключи работают, срок не считается"),
+                    new("cancel", "снять подписку: ключи отключатся, человеку уйдёт письмо"),
+                ], "1"),
+                new TextField("until", "Дата (для «оплачено до даты»)", Watermark: "31.01.2027"),
+                new NoteField("Продление считается от конца оплаченного срока, а если он кончился - от сегодня; отключённые за неоплату ключи включатся."),
+            ], "Сохранить", v => v["what"] == "until" && AdminFormat.ParseDay(v["until"]) is null ? "Дата в будущем, как 31.01.2027." : null);
+        if (v is null)
+        {
+            return;
+        }
+        var what = v["what"];
+        if (what == "cancel" && !await Dialogs.ConfirmAsync("Снять подписку?",
+                $"У {row.Email} снимутся срок и «без подписки», ключи отключатся, уйдёт письмо. Оплатить снова он сможет в приложении."))
+        {
+            return;
+        }
+        var change = what switch
+        {
+            "until" => new SubscriptionChange(Until: AdminFormat.ParseDay(v["until"])),
+            "clear" => new SubscriptionChange(Clear: true),
+            "cancel" => new SubscriptionChange(Cancel: true),
+            _ => new SubscriptionChange(ExtendMonths: int.Parse(what)),
+        };
+        var (ok, _) = await _a.RunAsync("подписка " + row.Email, ct => _a.Api.AdminSubscriptionAsync(row.Name, change, ct), r => r.Output);
+        if (ok)
+        {
+            await LoadAsync();
+        }
     }
 
     public async Task RevokeAsync(AdminUserRow row)
