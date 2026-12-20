@@ -17,20 +17,20 @@
         </StackPanel>
       </Border>
 
-      <!-- как в приложении: «таблетки» как в системе / светлая / тёмная -->
+      <!-- как в приложении: «таблетки» ночь (как сайт) / светлая; заставка при запуске -->
       <Border Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Classes="label" Text="ОФОРМЛЕНИЕ" />
           <Border Classes="seg" MaxWidth="520" HorizontalAlignment="Left">
             <UniformGrid Rows="1">
-              <RadioButton Classes="seg" GroupName="theme" Content="как в системе"
+              <RadioButton Classes="seg" GroupName="theme" Content="ночь, как сайт"
                            IsChecked="{Binding ThemeIndex, Converter={x:Static v:IntEqualsConverter.Instance}, ConverterParameter=0}" />
               <RadioButton Classes="seg" GroupName="theme" Content="светлая"
                            IsChecked="{Binding ThemeIndex, Converter={x:Static v:IntEqualsConverter.Instance}, ConverterParameter=1}" />
-              <RadioButton Classes="seg" GroupName="theme" Content="тёмная"
-                           IsChecked="{Binding ThemeIndex, Converter={x:Static v:IntEqualsConverter.Instance}, ConverterParameter=2}" />
             </UniformGrid>
           </Border>
+          <CheckBox IsChecked="{Binding Intro}" Content="Заставка при запуске: крылан, стих и надпись vampn, как на сайте" />
+          <Button Classes="ghost mini" Content="Показать заставку" Command="{Binding ReplayIntroCommand}" HorizontalAlignment="Left" />
         </StackPanel>
       </Border>
 

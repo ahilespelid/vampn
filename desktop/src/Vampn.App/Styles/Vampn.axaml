@@ -1,7 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="using:Vampn.App.Views">
-  <!-- Оформление как в мобильном vampn: src/ui.tsx (Card, Btn, Label, Pill, Segmented, Toggle, Notice), src/theme.ts, src/Shell.tsx. -->
+  <!-- Оформление как на сайте vampn и в мобильном: src/ui.tsx (Card, Btn, Label, Pill, Segmented, Toggle, Notice), src/theme.ts, src/Shell.tsx.
+       Заголовки - Cormorant Garamond золотом, метки - золотом капсом, кнопки - кровью, рамки - тонкое золото. -->
 
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="{StaticResource SansFont}" />
@@ -11,25 +12,34 @@
   </Style>
 
   <!-- ===== текст ===== -->
-  <!-- Heading: гротеск semibold с тугим трекингом -->
+  <!-- Heading: Cormorant Garamond жирный золотом, как заголовки сайта -->
   <Style Selector="TextBlock.h1">
-    <Setter Property="FontSize" Value="34" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LetterSpacing" Value="-1.2" />
-    <Setter Property="LineHeight" Value="41" />
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    <Setter Property="FontSize" Value="40" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="LetterSpacing" Value="0.2" />
+    <Setter Property="LineHeight" Value="45" />
+    <Setter Property="Foreground" Value="{DynamicResource VGold}" />
   </Style>
   <!-- заголовок окна-шторки -->
   <Style Selector="TextBlock.h2">
-    <Setter Property="FontSize" Value="22" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LetterSpacing" Value="-0.3" />
+    <Setter Property="FontFamily" Value="{StaticResource DisplaySemiFont}" />
+    <Setter Property="FontSize" Value="26" />
+    <Setter Property="LetterSpacing" Value="0.2" />
+    <Setter Property="Foreground" Value="{DynamicResource VGold}" />
   </Style>
-  <!-- Label: моноширинный капс с разрядкой (текст пишется прописными) -->
+  <!-- имя ключа в списке ключей на сервере -->
+  <Style Selector="TextBlock.keytitle">
+    <Setter Property="FontFamily" Value="{StaticResource DisplaySemiFont}" />
+    <Setter Property="FontSize" Value="21" />
+    <Setter Property="Foreground" Value="{DynamicResource VGold}" />
+  </Style>
+  <!-- Label: моноширинный капс с разрядкой, золотом (текст пишется прописными) -->
   <Style Selector="TextBlock.label">
     <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="LetterSpacing" Value="1.5" />
-    <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
+    <Setter Property="LetterSpacing" Value="1.8" />
+    <Setter Property="Foreground" Value="{DynamicResource VGoldLabel}" />
   </Style>
   <!-- крупное значение главной карточки (IP-адрес в приложении) -->
   <Style Selector="TextBlock.value">
@@ -43,11 +53,26 @@
     <Setter Property="LetterSpacing" Value="2" />
     <Setter Property="Foreground" Value="{DynamicResource VMuted}" />
   </Style>
-  <!-- знак VAMPN -->
+  <!-- знак vampn: антиква золотом с широкой разрядкой, как в шапке сайта -->
   <Style Selector="TextBlock.logo">
+    <Setter Property="FontFamily" Value="{StaticResource DisplaySemiFont}" />
+    <Setter Property="FontSize" Value="26" />
+    <Setter Property="LetterSpacing" Value="4.5" />
+    <Setter Property="Foreground" Value="{DynamicResource VGold}" />
+  </Style>
+  <!-- звёздочка «закрепить» у ключа -->
+  <Style Selector="Button.star">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="FontSize" Value="20" />
-    <Setter Property="FontWeight" Value="Bold" />
-    <Setter Property="LetterSpacing" Value="2" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource VGold}" />
+  </Style>
+  <Style Selector="Button.star:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource VGold}" />
   </Style>
   <Style Selector="TextBlock.strong">
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -112,12 +137,12 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="0,0,12,0" />
   </Style>
-  <!-- красная метка перед «ваш личный контроль» -->
+  <!-- золотая черта перед «ваш личный контроль» -->
   <Style Selector="Border.marker">
     <Setter Property="Width" Value="16" />
-    <Setter Property="Height" Value="4" />
-    <Setter Property="CornerRadius" Value="2" />
-    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+    <Setter Property="Height" Value="2" />
+    <Setter Property="CornerRadius" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource VGoldLine}" />
   </Style>
   <!-- IconBadge: квадрат 40 со значком, красноватый для главного действия -->
   <Style Selector="Border.iconbadge">
@@ -429,9 +454,10 @@
   <Style Selector="RadioButton.seg:pointerover">
     <Setter Property="Background" Value="{DynamicResource VBorder}" />
   </Style>
+  <!-- выбранная «таблетка» - кровью с белым текстом, как вкладки на сайте и в мобильном -->
   <Style Selector="RadioButton.seg:checked">
-    <Setter Property="Background" Value="{DynamicResource VText}" />
-    <Setter Property="Foreground" Value="{DynamicResource VBg}" />
+    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+    <Setter Property="Foreground" Value="White" />
   </Style>
   <!-- вкладки админки: те же «таблетки» на кнопках -->
   <Style Selector="Button.tab">
@@ -458,8 +484,8 @@
     <Setter Property="Background" Value="{DynamicResource VBorder}" />
   </Style>
   <Style Selector="Button.tab.active">
-    <Setter Property="Background" Value="{DynamicResource VText}" />
-    <Setter Property="Foreground" Value="{DynamicResource VBg}" />
+    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+    <Setter Property="Foreground" Value="White" />
   </Style>
   <!-- разделы маршрутов: вкладки в виде «таблеток» -->
   <Style Selector="TabControl.seg">
@@ -501,8 +527,8 @@
     <Setter Property="Background" Value="{DynamicResource VBorder}" />
   </Style>
   <Style Selector="TabControl.seg TabItem:selected">
-    <Setter Property="Background" Value="{DynamicResource VText}" />
-    <Setter Property="Foreground" Value="{DynamicResource VBg}" />
+    <Setter Property="Background" Value="{DynamicResource VSignal}" />
+    <Setter Property="Foreground" Value="White" />
   </Style>
 
   <!-- ===== Toggle: выключатель, выключен серым, включён красным (все галочки, кроме выбора из списка) ===== -->

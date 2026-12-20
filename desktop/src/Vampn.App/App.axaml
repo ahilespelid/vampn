@@ -2,10 +2,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Vampn.App.App"
              Name="vampn"
-             RequestedThemeVariant="Default">
+             RequestedThemeVariant="Dark">
   <Application.Resources>
     <ResourceDictionary>
-      <!-- Цвета и шрифты как в мобильном vampn (src/theme.ts): IBM Plex Sans/Mono, красный сигнал #d71921, на тёмной теме мягкий красный для текста. -->
+      <!-- Цвета и шрифты как на сайте vampn и в мобильном (src/theme.ts): ночь - тёмно-кровавый фон, слоновая кость, золото и кровь,
+           заголовки Cormorant Garamond, текст IBM Plex Sans/Mono. Светлая - только по выбору в настройках. -->
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="VBg" Color="#f4f4f2" />
@@ -14,10 +15,13 @@
           <SolidColorBrush x:Key="VText" Color="#111111" />
           <SolidColorBrush x:Key="VMuted" Color="#62625f" />
           <SolidColorBrush x:Key="VBorder" Color="#dcdcd7" />
-          <SolidColorBrush x:Key="VSignal" Color="#d71921" />
-          <SolidColorBrush x:Key="VSignalSoft" Color="#d71921" />
+          <SolidColorBrush x:Key="VSignal" Color="#b81a35" />
+          <SolidColorBrush x:Key="VSignalSoft" Color="#b81a35" />
           <SolidColorBrush x:Key="VOk" Color="#1f8f4e" />
-          <SolidColorBrush x:Key="VButton" Color="#111111" />
+          <SolidColorBrush x:Key="VGold" Color="#8a5a14" />
+          <SolidColorBrush x:Key="VGoldLine" Color="#478a5a14" />
+          <SolidColorBrush x:Key="VGoldLabel" Color="#8a5a14" />
+          <SolidColorBrush x:Key="VButton" Color="#b81a35" />
           <SolidColorBrush x:Key="VButtonText" Color="#ffffff" />
           <SolidColorBrush x:Key="VBackdrop" Color="#66000000" />
           <!-- «таблетки» состояния: фон 8% и обводка 40% цвета (как ${tone}14 и ${tone}66 в приложении) -->
@@ -30,37 +34,54 @@
           <!-- ореол и тень круглой кнопки VPN -->
           <SolidColorBrush x:Key="VOkHalo" Color="#221f8f4e" />
           <SolidColorBrush x:Key="VOkHaloLine" Color="#551f8f4e" />
+          <SolidColorBrush x:Key="VNightGlowBlood" Color="Transparent" />
+          <SolidColorBrush x:Key="VNightGlowViolet" Color="Transparent" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="VBg" Color="#0b0c0e" />
-          <SolidColorBrush x:Key="VSurface" Color="#151618" />
-          <SolidColorBrush x:Key="VSurfaceAlt" Color="#222326" />
-          <SolidColorBrush x:Key="VText" Color="#f4f4f2" />
-          <SolidColorBrush x:Key="VMuted" Color="#a7a8ae" />
-          <SolidColorBrush x:Key="VBorder" Color="#292a2e" />
-          <SolidColorBrush x:Key="VSignal" Color="#d71921" />
-          <SolidColorBrush x:Key="VSignalSoft" Color="#e8545a" />
-          <SolidColorBrush x:Key="VOk" Color="#3ecf7a" />
-          <SolidColorBrush x:Key="VButton" Color="#f4f4f2" />
-          <SolidColorBrush x:Key="VButtonText" Color="#000000" />
-          <SolidColorBrush x:Key="VBackdrop" Color="#a6000000" />
-          <SolidColorBrush x:Key="VOkPill" Color="#143ecf7a" />
-          <SolidColorBrush x:Key="VOkPillLine" Color="#663ecf7a" />
-          <SolidColorBrush x:Key="VSignalPill" Color="#14e8545a" />
-          <SolidColorBrush x:Key="VSignalPillLine" Color="#66e8545a" />
-          <SolidColorBrush x:Key="VMutedPill" Color="#14a7a8ae" />
-          <SolidColorBrush x:Key="VMutedPillLine" Color="#66a7a8ae" />
-          <SolidColorBrush x:Key="VOkHalo" Color="#223ecf7a" />
-          <SolidColorBrush x:Key="VOkHaloLine" Color="#553ecf7a" />
+          <!-- ночь vampn, как на сайте: фон #07020a, карточки - тёмное стекло с золотой каймой -->
+          <SolidColorBrush x:Key="VBg" Color="#07020a" />
+          <SolidColorBrush x:Key="VSurface" Color="#e016060b" />
+          <SolidColorBrush x:Key="VSurfaceAlt" Color="#bf340c16" />
+          <SolidColorBrush x:Key="VText" Color="#efe3cf" />
+          <SolidColorBrush x:Key="VMuted" Color="#9ef0dccd" />
+          <SolidColorBrush x:Key="VBorder" Color="#2ed4af37" />
+          <SolidColorBrush x:Key="VSignal" Color="#c41e3a" />
+          <SolidColorBrush x:Key="VSignalSoft" Color="#ff6b81" />
+          <SolidColorBrush x:Key="VOk" Color="#3fae7a" />
+          <SolidColorBrush x:Key="VGold" Color="#f3d98c" />
+          <SolidColorBrush x:Key="VGoldLine" Color="#73d4af37" />
+          <SolidColorBrush x:Key="VGoldLabel" Color="#c8d4af37" />
+          <SolidColorBrush x:Key="VButton" Color="#c41e3a" />
+          <SolidColorBrush x:Key="VButtonText" Color="#ffffff" />
+          <SolidColorBrush x:Key="VBackdrop" Color="#b8030103" />
+          <SolidColorBrush x:Key="VOkPill" Color="#143fae7a" />
+          <SolidColorBrush x:Key="VOkPillLine" Color="#663fae7a" />
+          <SolidColorBrush x:Key="VSignalPill" Color="#1fc41e3a" />
+          <SolidColorBrush x:Key="VSignalPillLine" Color="#80ff6b81" />
+          <SolidColorBrush x:Key="VMutedPill" Color="#14f0dccd" />
+          <SolidColorBrush x:Key="VMutedPillLine" Color="#4dd4af37" />
+          <SolidColorBrush x:Key="VOkHalo" Color="#223fae7a" />
+          <SolidColorBrush x:Key="VOkHaloLine" Color="#553fae7a" />
+          <!-- ночное небо окна: багровое зарево справа сверху, лиловое слева снизу (как фон сайта) -->
+          <RadialGradientBrush x:Key="VNightGlowBlood" Center="85%,-8%" GradientOrigin="85%,-8%" RadiusX="95%" RadiusY="60%">
+            <GradientStop Color="#42c41e3a" Offset="0" />
+            <GradientStop Color="#00c41e3a" Offset="1" />
+          </RadialGradientBrush>
+          <RadialGradientBrush x:Key="VNightGlowViolet" Center="-10%,108%" GradientOrigin="-10%,108%" RadiusX="80%" RadiusY="50%">
+            <GradientStop Color="#4278143c" Offset="0" />
+            <GradientStop Color="#0078143c" Offset="1" />
+          </RadialGradientBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
       <FontFamily x:Key="SansFont">avares://vampn/Assets/Fonts#IBM Plex Sans</FontFamily>
       <FontFamily x:Key="MonoFont">avares://vampn/Assets/Fonts#IBM Plex Mono</FontFamily>
-      <FontFamily x:Key="DisplayFont">avares://vampn/Assets/Fonts#Doto</FontFamily>
+      <!-- заголовки, как на сайте: Cormorant Garamond (жирный - семейство «Cormorant Garamond», полужирный - отдельное семейство файла) -->
+      <FontFamily x:Key="DisplayFont">avares://vampn/Assets/Fonts#Cormorant Garamond</FontFamily>
+      <FontFamily x:Key="DisplaySemiFont">avares://vampn/Assets/Fonts#Cormorant Garamond SemiBold</FontFamily>
       <!-- красный одинаковый в обеих темах: заливки кнопок, метка, ореол кнопки VPN -->
-      <SolidColorBrush x:Key="VSignalTint" Color="#1ad71921" />
-      <SolidColorBrush x:Key="VSignalHalo" Color="#22d71921" />
-      <SolidColorBrush x:Key="VSignalHaloLine" Color="#55d71921" />
+      <SolidColorBrush x:Key="VSignalTint" Color="#29c41e3a" />
+      <SolidColorBrush x:Key="VSignalHalo" Color="#22c41e3a" />
+      <SolidColorBrush x:Key="VSignalHaloLine" Color="#55c41e3a" />
 
       <!-- линейные значки приложения (сетка 24, линия 1.6): src/icons.tsx мобильного vampn -->
       <StreamGeometry x:Key="IconShield">M12,3 L4,6 L4,12 C4,17 12,21 12,21 C12,21 20,17 20,12 L20,6 Z M8,12 L11,15 L16,9</StreamGeometry>
@@ -82,8 +103,8 @@
     <FluentTheme>
       <FluentTheme.Palettes>
         <!-- акцент Fluent = цвет текста, как основная кнопка приложения: выделение, фокус, отмеченная галочка выбора -->
-        <ColorPaletteResources x:Key="Light" Accent="#111111" RegionColor="#f4f4f2" BaseHigh="#111111" />
-        <ColorPaletteResources x:Key="Dark" Accent="#f4f4f2" RegionColor="#0b0c0e" BaseHigh="#f4f4f2" />
+        <ColorPaletteResources x:Key="Light" Accent="#b81a35" RegionColor="#f4f4f2" BaseHigh="#111111" />
+        <ColorPaletteResources x:Key="Dark" Accent="#c41e3a" RegionColor="#07020a" BaseHigh="#efe3cf" />
       </FluentTheme.Palettes>
     </FluentTheme>
     <StyleInclude Source="avares://vampn/Styles/Vampn.axaml" />

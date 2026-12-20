@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vampn.App.Controller;
 using Vampn.App.Views;
+using Vampn.Core.Api;
 using Vampn.Core.Keys;
 
 namespace Vampn.App.ViewModels;
@@ -111,13 +112,39 @@ public sealed partial class KeysViewModel : ObservableObject
             {
                 RefreshAccount();
             }
+            if (e.PropertyName is nameof(AppController.Mine) or nameof(AppController.LoggedIn))
+            {
+                ReloadServer();
+            }
         };
         Reload();
+        ReloadServer();
     }
 
     public ObservableCollection<KeyRow> AccountKeys { get; } = new();
 
     public ObservableCollection<KeyRow> ImportedKeys { get; } = new();
+
+    /// <summary>Мои ключи на сервере vampn (выпустить до трёх, передать, забрать, удалить, подписать, закрепить).</summary>
+    public ObservableCollection<ServerKeyRow> ServerKeys { get; } = new();
+
+    /// <summary>Ключи, которые мне передали (их сколько угодно).</summary>
+    public ObservableCollection<IncomingRow> Incoming { get; } = new();
+
+    [ObservableProperty]
+    private string _serverTitle = "";
+
+    [ObservableProperty]
+    private bool _hasServerKeys;
+
+    [ObservableProperty]
+    private bool _hasIncoming;
+
+    [ObservableProperty]
+    private bool _canIssue;
+
+    [ObservableProperty]
+    private bool _mustReplace;
 
     [ObservableProperty]
     private bool _loggedIn;
@@ -157,6 +184,93 @@ public sealed partial class KeysViewModel : ObservableObject
 
     [RelayCommand]
     private async Task AddKey() => await Dialogs.AddKeyAsync(_c);
+
+    /// <summary>Выпустить ключ: пока своих меньше трёх (у суперадмина без ограничения).</summary>
+    [RelayCommand]
+    private async Task NewKey()
+    {
+        var r = await _c.ServerKeyActionAsync(api => api.NewKeyAsync());
+        if (r is not null)
+        {
+            _c.LastError = $"Готов новый ключ «{r["name"]?.GetValue<string>()}»: он придёт и на почту.";
+        }
+    }
+
+    /// <summary>Своих уже три: новый ключ встанет вместо выбранного (тот уйдёт в историю).</summary>
+    [RelayCommand]
+    private async Task ReplaceKey()
+    {
+        var pool = _c.Mine?.Keys.Where(k => k.InPool).ToList() ?? [];
+        if (pool.Count == 0)
+        {
+            return;
+        }
+        var answer = await Form.AskAsync("Какой ключ заменить?", "Он перестанет работать и останется в истории, вместо него будет выпущен новый.",
+            [new ChoiceField("name", "Ключ", pool.Select(k => new KeyValuePair<string, string>(k.Name, k.Title)).ToList(), pool[0].Name)]);
+        if (answer?.GetValueOrDefault("name") is { Length: > 0 } name)
+        {
+            await _c.ServerKeyActionAsync(api => api.NewKeyAsync(name));
+        }
+    }
+
+    /// <summary>Ключ друга: файл .vampn, ссылка или код (QR-код с картинки - через «Добавить ключ» ниже не нужен: код в файле).</summary>
+    [RelayCommand]
+    private async Task FriendKey()
+    {
+        var answer = await Form.AskAsync("Ключ друга", "Друг передал ключ файлом .vampn, ссылкой или кодом. Ключей от друзей можно держать сколько угодно.",
+            [
+                new ChoiceField("how", "Что есть", [new("file", "файл .vampn"), new("code", "ссылка или код")], "file"),
+                new TextField("code", "Ссылка или код (для «ссылка или код»)", Watermark: "https://…/share/… или vampn://share/…"),
+            ]);
+        if (answer is null)
+        {
+            return;
+        }
+        string? text = answer.GetValueOrDefault("code", "");
+        if (answer.GetValueOrDefault("how") == "file")
+        {
+            var path = await Dialogs.OpenFileAsync("Файл ключа vampn", ["*.vampn", "*.json", "*.txt"]);
+            text = path is null ? null : new FileInfo(path).Length > 64 * 1024 ? "" : await File.ReadAllTextAsync(path);
+        }
+        if (text is null)
+        {
+            return;
+        }
+        if (ShareCode.From(text) is not { } code)
+        {
+            _c.LastError = "Это не код и не файл ключа vampn.";
+            return;
+        }
+        var key = await _c.ServerKeyActionAsync(api => api.RedeemAsync(code));
+        if (key is not null)
+        {
+            _c.LastError = $"Ключ «{key.Label ?? key.Profile ?? key.Name}» теперь у вас: он уже среди ключей в маршрутах.";
+        }
+    }
+
+    private void ReloadServer()
+    {
+        var mine = _c.LoggedIn ? _c.Mine : null;
+        ServerKeys.Clear();
+        Incoming.Clear();
+        if (mine is not null)
+        {
+            foreach (var k in mine.Keys.Where(k => k.InPool).OrderByDescending(k => k.Pinned == true))
+            {
+                ServerKeys.Add(new ServerKeyRow(_c, k));
+            }
+            foreach (var s in (mine.Incoming ?? []).OrderByDescending(s => s.Pinned == true))
+            {
+                Incoming.Add(new IncomingRow(_c, s));
+            }
+        }
+        HasServerKeys = ServerKeys.Count > 0;
+        HasIncoming = Incoming.Count > 0;
+        var full = mine?.Limit is { } lim && mine.Count >= lim;
+        CanIssue = mine is not null && !full;
+        MustReplace = mine is not null && full;
+        ServerTitle = mine is null ? "" : $"МОИ КЛЮЧИ · {mine.Count}" + (mine.Limit is { } l ? $" ИЗ {l}" : "");
+    }
 
     private void Reload()
     {

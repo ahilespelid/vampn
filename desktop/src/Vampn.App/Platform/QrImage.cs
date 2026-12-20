@@ -3,9 +3,26 @@ using ZXing;
 
 namespace Vampn.App.Platform;
 
-/// <summary>QR-код ключа с картинки (скриншот письма vampn, фото экрана телефона).</summary>
+/// <summary>QR-код ключа: прочитать с картинки (скриншот письма vampn, фото экрана телефона) и нарисовать свой.</summary>
 internal static class QrImage
 {
+    /// <summary>PNG с QR-кодом text: тёмные модули на светлом, с полями (его сканирует телефон).</summary>
+    public static byte[] Encode(string text, int size = 560)
+    {
+        var writer = new BarcodeWriterPixelData
+        {
+            Format = BarcodeFormat.QR_CODE,
+            Options = new ZXing.QrCode.QrCodeEncodingOptions { Width = size, Height = size, Margin = 2, CharacterSet = "UTF-8" },
+        };
+        var data = writer.Write(text);
+        var info = new SKImageInfo(data.Width, data.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var bitmap = new SKBitmap(info);
+        System.Runtime.InteropServices.Marshal.Copy(data.Pixels, 0, bitmap.GetPixels(), data.Pixels.Length);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
+    }
+
     public static string? Decode(string path)
     {
         using var source = SKBitmap.Decode(path);

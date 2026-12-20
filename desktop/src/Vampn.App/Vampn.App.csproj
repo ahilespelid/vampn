@@ -17,11 +17,15 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <!-- заставка (крылан, стих, vampn) - тот же файл, что у сайта и мобильного: собирается server/backend/resources/night/build.sh -->
+    <EmbeddedResource Include="..\..\..\server\backend\public\vampn\intro.html" LogicalName="vampn.intro.html" Link="Assets\intro.html" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <!-- заставка в окне браузера системы: WebView2 (Windows), WebKit (macOS); MIT -->
+    <PackageReference Include="Avalonia.Controls.WebView" Version="11.4.1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />

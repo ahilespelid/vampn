@@ -311,4 +311,39 @@ public class UpdateTests
             Assert.True(p.ExitCode == 0, err);
         }
     }
+
+    [Fact]
+    public async Task GithubClosedFallsBackToVampnServer()
+    {
+        var data = Encoding.UTF8.GetBytes(new string('y', 3000));
+        var hash = Convert.ToHexStringLower(SHA256.HashData(data));
+        var h = new FakeHandler();
+        h.Responses[UpdatePlatform.ReleasesUrl] = (HttpStatusCode.ServiceUnavailable, "{}"u8.ToArray());
+        h.Responses["https://srv.test/v1/app/latest?platform=windows"] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes(
+            $$"""{"platform":"windows","version":"0.3.0","tag":"desktop-v0.3.0","file":"vampn-setup-0.3.0.exe","size":{{data.Length}},"sha256":"{{hash}}","url":"https://srv.test/v1/app/download/desktop-v0.3.0/vampn-setup-0.3.0.exe","notes":"что нового"}"""));
+        h.Responses["https://srv.test/v1/app/download/desktop-v0.3.0/vampn-setup-0.3.0.exe"] = (HttpStatusCode.OK, data);
+        using var client = new UpdateClient("t", h);
+        Assert.Null(await client.CheckAsync(new AppVersion(0, 3, 0), "win-x64", CancellationToken.None, "https://srv.test/"));
+        var c = await client.CheckAsync(V020, "win-x64", CancellationToken.None, "https://srv.test/");
+        Assert.NotNull(c);
+        Assert.Equal(new AppVersion(0, 3, 0), c!.Version);
+        Assert.Equal(hash, c.ServerSha256);
+        var dir = Path.Combine(Path.GetTempPath(), "vampn-upd-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var file = await client.DownloadAsync(c, dir, null, CancellationToken.None);
+            Assert.Equal(hash, file.Sha256);
+            Assert.DoesNotContain(h.Requests, u => u.EndsWith("SHA256SUMS"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+        // без сервера - как раньше: ошибка GitHub
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.CheckAsync(V020, "win-x64", CancellationToken.None));
+        // подменённый файл с сервера не ставится
+        h.Responses["https://srv.test/v1/app/download/desktop-v0.3.0/vampn-setup-0.3.0.exe"] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes(new string('z', 3000)));
+        var dir2 = Path.Combine(Path.GetTempPath(), "vampn-upd-" + Guid.NewGuid().ToString("N"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.DownloadAsync(c, dir2, null, CancellationToken.None));
+    }
 }

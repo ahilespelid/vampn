@@ -202,7 +202,8 @@ internal sealed class Updater : BackgroundService
             s.Error = null;
             s.Progress = null;
         });
-        var c = await _client.CheckAsync(_current, _platform!, ct);
+        // GitHub не открылся (бывает в Китае) - выпуск через сервер vampn: он сам берёт его с GitHub и сверяет SHA-256
+        var c = await _client.CheckAsync(_current, _platform!, ct, Vampn.Core.Api.VampnApi.DefaultUrl);
         Set(s =>
         {
             s.CheckedAt = Now();

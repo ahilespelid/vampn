@@ -47,6 +47,12 @@ public sealed class AppState
     public bool ConnectAtBoot { get; set; }
     public bool WasConnected { get; set; }
 
+    /// <summary>Заставка при запуске (крылан, стих, надпись vampn), как на сайте.</summary>
+    public bool Intro { get; set; } = true;
+
+    /// <summary>Стих заставки с сервера (на следующий запуск без сети).</summary>
+    public Epigraph? IntroVerse { get; set; }
+
     [JsonIgnore]
     public string? SessionToken
     {

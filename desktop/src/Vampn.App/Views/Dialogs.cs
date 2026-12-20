@@ -119,6 +119,32 @@ public static class Dialogs
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
+    /// <summary>Сохранить текстовый файл (ключ .vampn, .conf) там, где скажет человек; true - сохранён.</summary>
+    public static async Task<bool> SaveTextFileAsync(string title, string suggestedName, string extension, string content)
+    {
+        var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
+        if (top is null)
+        {
+            return false;
+        }
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = title,
+            SuggestedFileName = suggestedName,
+            DefaultExtension = extension,
+            FileTypeChoices = [new FilePickerFileType(title) { Patterns = ["*." + extension] }],
+        });
+        if (file is null)
+        {
+            return false;
+        }
+        await using var stream = await file.OpenWriteAsync();
+        stream.SetLength(0);
+        await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
+        await writer.WriteAsync(content);
+        return true;
+    }
+
     public static async Task<string?> PasteAsync()
     {
         var clipboard = Owner is null ? null : TopLevel.GetTopLevel(Owner)?.Clipboard;

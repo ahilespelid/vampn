@@ -75,6 +75,10 @@ public sealed partial class AppController : ObservableObject
     [ObservableProperty]
     private SessionUser? _user;
 
+    /// <summary>Мои ключи на сервере vampn (свои с историей и принятые): для действий в «Ключах».</summary>
+    [ObservableProperty]
+    private MyKeys? _mine;
+
     public bool LoggedIn => State.SessionToken is { Length: > 0 };
 
     /// <summary>Вошёл суперадмин: в меню появляется «Админ».</summary>
@@ -123,6 +127,31 @@ public sealed partial class AppController : ObservableObject
         await RefreshAccountAsync(quiet: false);
     }
 
+    /// <summary>Действие с ключом на сервере vampn (выпустить, удалить, закрепить, передать, принять...) и перечитать ключи.</summary>
+    public async Task<T?> ServerKeyActionAsync<T>(Func<VampnApi, Task<T>> action, bool refresh = true)
+    {
+        try
+        {
+            Busy = true;
+            LastError = null;
+            var result = await action(Api);
+            if (refresh)
+            {
+                await RefreshAccountAsync(quiet: false);
+            }
+            return result;
+        }
+        catch (Exception e) when (e is ApiException or HttpRequestException or TaskCanceledException)
+        {
+            LastError = e is ApiException ? e.Message : "Нет связи с сервером vampn: " + e.Message;
+            return default;
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
     public async Task LogoutAsync()
     {
         await Api.LogoutAsync();
@@ -130,12 +159,16 @@ public sealed partial class AppController : ObservableObject
         State.Keys.RemoveAll(k => k.Source == KeySource.Account);
         Save();
         User = null;
+        Mine = null;
         LoadKeys();
         OnPropertyChanged(nameof(LoggedIn));
         ScheduleApply();
     }
 
-    /// <summary>Ключи аккаунта с сервера vampn: свои рабочие (кроме отданных друзьям) и ключ друга, если он у меня.</summary>
+    /// <summary>
+    /// Ключи аккаунта с сервера vampn: свои рабочие (кроме отданных друзьям) и все принятые от других (их сколько угодно).
+    /// Называются своей подписью (если есть), закреплённые - первыми.
+    /// </summary>
     public async Task RefreshAccountAsync(bool quiet)
     {
         if (!LoggedIn)
@@ -147,31 +180,38 @@ public sealed partial class AppController : ObservableObject
             Busy = true;
             User = await Api.MeAsync();
             var mine = await Api.MyKeysAsync();
+            Mine = mine;
             var lent = new HashSet<string>(User.Lent ?? new List<string>());
             var fresh = new List<VpnKey>();
             var problems = new List<string>();
-            foreach (var k in mine.Keys.Where(k => k.InPool && k.Active && !lent.Contains(k.Name)))
+            foreach (var k in mine.Keys.Where(k => k.InPool && k.Active && !lent.Contains(k.Name)).OrderByDescending(k => k.Pinned == true))
             {
                 try
                 {
-                    fresh.Add(AccountKeys.FromToken(await Api.KeyLinkAsync(k.Name), k.Profile, k.Name));
-                }
-                catch (Exception e) when (e is ApiException or KeyParseException)
-                {
-                    problems.Add($"{k.Profile ?? k.Name}: {e.Message}");
-                }
-            }
-            if (User.SharedKey is { Status: "accepted" } shared)
-            {
-                try
-                {
-                    var key = AccountKeys.FromToken(await Api.ShareConfAsync(shared.Id), shared.Profile ?? shared.Name, "share-" + shared.Id);
-                    key.Name += " (ключ друга)";
+                    var key = AccountKeys.FromToken(await Api.KeyLinkAsync(k.Name), k.Profile, k.Name);
+                    if (k.Label is { Length: > 0 } label)
+                    {
+                        key.Name = label;
+                    }
                     fresh.Add(key);
                 }
                 catch (Exception e) when (e is ApiException or KeyParseException)
                 {
-                    problems.Add($"ключ друга: {e.Message}");
+                    problems.Add($"{k.Title}: {e.Message}");
+                }
+            }
+            var received = (mine.Incoming ?? User.Received.ToList()).Where(s => s.Status == "accepted" && s.Active).OrderByDescending(s => s.Pinned == true);
+            foreach (var shared in received)
+            {
+                try
+                {
+                    var key = AccountKeys.FromToken(await Api.ShareConfAsync(shared.Id), shared.Profile ?? shared.Name, "share-" + shared.Id);
+                    key.Name = (shared.Label is { Length: > 0 } label ? label : key.Name) + " (ключ друга)";
+                    fresh.Add(key);
+                }
+                catch (Exception e) when (e is ApiException or KeyParseException)
+                {
+                    problems.Add($"ключ друга {shared.Label ?? shared.Profile ?? shared.Name}: {e.Message}");
                 }
             }
             var old = State.Keys.Where(k => k.Source == KeySource.Account).ToDictionary(k => k.Id);

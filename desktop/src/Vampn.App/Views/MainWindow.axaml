@@ -10,15 +10,17 @@
         Icon="/Assets/vampn.ico"
         Width="1040" Height="720" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen">
+  <Panel>
+  <!-- ночное небо под окном, как фон сайта (в светлой теме прозрачно) -->
+  <Border Background="{DynamicResource VNightGlowBlood}" IsHitTestVisible="False" />
+  <Border Background="{DynamicResource VNightGlowViolet}" IsHitTestVisible="False" />
   <Grid ColumnDefinitions="236,*">
-    <!-- меню слева: знак VAMPN, разделы со значками (как вкладки мобильного приложения), внизу «your network.» -->
+    <!-- меню слева: знак vampn (крылан), разделы со значками (как вкладки мобильного приложения), внизу «your network.» -->
     <Border Grid.Column="0" Background="{DynamicResource VSurface}" BorderBrush="{DynamicResource VBorder}" BorderThickness="0,0,1,0">
       <DockPanel Margin="0,22,0,18">
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="22,0,0,28">
-          <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource VSignal}">
-            <v:LineIcon Width="24" Height="24" Data="{StaticResource IconShield}" Stroke="White" />
-          </Border>
-          <TextBlock Classes="logo" Text="VAMPN" VerticalAlignment="Center" />
+          <Image Source="/Assets/vampn-mark.png" Width="48" Height="27" VerticalAlignment="Center" />
+          <TextBlock Classes="logo" Text="vampn" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock DockPanel.Dock="Bottom" Classes="footer" Margin="24,0,0,0" Text="YOUR NETWORK." />
         <StackPanel Spacing="2">
@@ -57,4 +59,5 @@
       </ContentControl>
     </DockPanel>
   </Grid>
+  </Panel>
 </Window>

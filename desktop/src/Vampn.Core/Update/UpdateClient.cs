@@ -24,15 +24,73 @@ public sealed class UpdateClient : IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
     }
 
-    public async Task<UpdateCandidate?> CheckAsync(AppVersion current, string platform, CancellationToken ct)
+    /// <summary>
+    /// Новая версия на GitHub; GitHub не открылся (бывает в Китае) и задан server - через сервер vampn (/v1/app/latest),
+    /// который сам берёт выпуск с GitHub и проверяет SHA-256.
+    /// </summary>
+    public async Task<UpdateCandidate?> CheckAsync(AppVersion current, string platform, CancellationToken ct, string? server = null)
     {
         try
         {
             return await CheckCoreAsync(current, platform, ct);
         }
+        catch (Exception e) when (server is { Length: > 0 } && !ct.IsCancellationRequested
+                                  && e is HttpRequestException or OperationCanceledException or TimeoutException)
+        {
+            return await CheckServerAsync(server, current, platform, ct);
+        }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new TimeoutException("GitHub не ответил вовремя");
+        }
+    }
+
+    private async Task<UpdateCandidate?> CheckServerAsync(string server, AppVersion current, string platform, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(CheckTimeout);
+        var url = server.TrimEnd('/') + "/v1/app/latest?platform=" + UpdatePlatform.ServerPlatform(platform);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        HttpResponseMessage response;
+        try
+        {
+            response = await Send(request, cts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("ни GitHub, ни сервер vampn не ответили вовремя");
+        }
+        using (response)
+        {
+            var text = await response.Content.ReadAsStringAsync(cts.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException($"GitHub не открылся, сервер vampn ответил {(int)response.StatusCode}{Short(text)}");
+            }
+            using var doc = System.Text.Json.JsonDocument.Parse(text);
+            var r = doc.RootElement;
+            string? S(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+            if (S("version") is not { } ver || !AppVersion.TryParse(ver, out var v) || v.CompareTo(current) <= 0
+                || S("url") is not { } file || S("sha256") is not { Length: 64 } sha || S("file") is not { } name)
+            {
+                return null;
+            }
+            if (name != UpdatePlatform.AssetName(v, platform))
+            {
+                return null;
+            }
+            return new UpdateCandidate
+            {
+                Version = v,
+                Tag = S("tag") ?? UpdatePlatform.TagPrefix + ver,
+                Title = "vampn desktop " + ver,
+                Notes = S("notes") ?? "",
+                PageUrl = $"https://github.com/{UpdatePlatform.Repo}/releases/tag/{S("tag")}",
+                AssetName = name,
+                AssetUrl = file,
+                AssetSize = r.TryGetProperty("size", out var size) && size.TryGetInt64(out var n) ? n : 0,
+                ServerSha256 = sha.ToLowerInvariant(),
+            };
         }
     }
 
@@ -71,10 +129,14 @@ public sealed class UpdateClient : IDisposable
         {
             throw new InvalidDataException($"файл обновления слишком большой ({c.AssetSize} байт)");
         }
-        var sums = Sha256Sums.Parse(await GetSmallTextAsync(c.SumsUrl, ct));
-        if (!sums.TryGetValue(c.AssetName, out var want))
+        string? want = c.ServerSha256;
+        if (want is null)
         {
-            throw new InvalidDataException($"в {UpdatePlatform.SumsName} выпуска нет {c.AssetName}");
+            var sums = Sha256Sums.Parse(await GetSmallTextAsync(c.SumsUrl, ct));
+            if (!sums.TryGetValue(c.AssetName, out want))
+            {
+                throw new InvalidDataException($"в {UpdatePlatform.SumsName} выпуска нет {c.AssetName}");
+            }
         }
         if (c.AssetDigest is { } digest && digest != want)
         {

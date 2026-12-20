@@ -23,14 +23,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         ApiUrl = c.State.ApiUrl;
         DirectDns = c.State.DirectDns;
         ConnectOnStart = c.State.ConnectOnStart;
+        Intro = c.State.Intro;
         ConnectAtBoot = c.State.ConnectAtBoot;
         RunAtLogin = Autostart.IsEnabled();
-        ThemeIndex = c.State.Theme switch
-        {
-            "light" => 1,
-            "dark" => 2,
-            _ => 0,
-        };
+        // ночь (как сайт) или светлая; прежнее «как в системе» - тоже ночь
+        ThemeIndex = c.State.Theme == "light" ? 1 : 0;
         _loading = false;
         c.StatusChanged += ShowUpdate;
         ShowUpdate();
@@ -145,6 +142,22 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Заставка при запуске: крылан, стих, надпись vampn.</summary>
+    [ObservableProperty]
+    private bool _intro;
+
+    partial void OnIntroChanged(bool value)
+    {
+        if (!_loading)
+        {
+            _c.State.Intro = value;
+            _c.Save();
+        }
+    }
+
+    [RelayCommand]
+    private void ReplayIntro() => App.ReplayIntro();
+
     partial void OnConnectOnStartChanged(bool value)
     {
         if (!_loading)
@@ -186,12 +199,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             return;
         }
-        _c.State.Theme = value switch
-        {
-            1 => "light",
-            2 => "dark",
-            _ => "auto",
-        };
+        _c.State.Theme = value == 1 ? "light" : "dark";
         _c.Save();
         App.ApplyTheme(_c.State.Theme);
     }

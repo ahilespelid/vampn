@@ -29,6 +29,50 @@
         </Grid>
       </Border>
     </DataTemplate>
+    <!-- мой ключ на сервере vampn: звёздочка, подпись или «ячейка-пользователь», состояние, действия -->
+    <DataTemplate DataType="vm:ServerKeyRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Button Grid.Column="0" Classes="star" Content="{Binding PinGlyph}" Command="{Binding TogglePinCommand}" Margin="0,0,10,0"
+                  ToolTip.Tip="Закрепить: закреплённые ключи стоят первыми" />
+          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <WrapPanel>
+              <TextBlock Classes="keytitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Classes="muted mono small" Text="{Binding Sub}" VerticalAlignment="Center" />
+            </WrapPanel>
+            <TextBlock Classes="muted small" Text="{Binding StateText}" TextWrapping="Wrap" />
+          </StackPanel>
+          <WrapPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="430" HorizontalAlignment="Right">
+            <Button Classes="primary mini" Content="Передать" Command="{Binding ShareCommand}" IsVisible="{Binding CanShare}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini" Content="Забрать" Command="{Binding RecallCommand}" IsVisible="{Binding Shared}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini" Content="Для AmneziaVPN" Command="{Binding ConfCommand}" IsVisible="{Binding CanShare}" Margin="0,0,6,6"
+                    ToolTip.Tip="Файл .conf и ключ vpn:// в буфер обмена" />
+            <Button Classes="ghost mini" Content="Подпись" Command="{Binding SetLabelCommand}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini danger" Content="Удалить" Command="{Binding DeleteCommand}" Margin="0,0,6,6" />
+          </WrapPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <!-- ключ от друга: предложен (принять/отказаться) или у меня -->
+    <DataTemplate DataType="vm:IncomingRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Button Grid.Column="0" Classes="star" Content="{Binding PinGlyph}" Command="{Binding TogglePinCommand}" IsVisible="{Binding HasPrefs}" Margin="0,0,10,0" />
+          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Classes="keytitle" Text="{Binding Title}" />
+            <TextBlock Classes="muted small" Text="{Binding From}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted small" Text="{Binding StateText}" />
+          </StackPanel>
+          <WrapPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="430" HorizontalAlignment="Right">
+            <Button Classes="primary mini" Content="Принять" Command="{Binding AcceptCommand}" IsVisible="{Binding IsOffered}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini" Content="Отказаться" Command="{Binding DeclineCommand}" IsVisible="{Binding IsOffered}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini" Content="Для AmneziaVPN" Command="{Binding ConfCommand}" IsVisible="{Binding IsAccepted}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini" Content="Подпись" Command="{Binding SetLabelCommand}" IsVisible="{Binding HasPrefs}" Margin="0,0,6,6" />
+            <Button Classes="ghost mini" Content="Вернуть" Command="{Binding GiveBackCommand}" IsVisible="{Binding IsAccepted}" Margin="0,0,6,6" />
+          </WrapPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
   </UserControl.DataTemplates>
 
   <ScrollViewer>
@@ -47,6 +91,22 @@
           </Grid>
           <TextBlock Classes="muted" Text="{Binding AccountText}" TextWrapping="Wrap" />
           <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" />
+          <!-- ключи на сервере: выпустить до трёх, принять от друзей сколько угодно -->
+          <StackPanel Spacing="10" IsVisible="{Binding LoggedIn}">
+            <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+              <TextBlock Classes="label" Text="{Binding ServerTitle}" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Classes="primary" Content="Выпустить ключ" Command="{Binding NewKeyCommand}" IsVisible="{Binding CanIssue}" IsEnabled="{Binding !Busy}" />
+                <Button Classes="primary" Content="Заменить ключ" Command="{Binding ReplaceKeyCommand}" IsVisible="{Binding MustReplace}" IsEnabled="{Binding !Busy}" />
+                <Button Classes="ghost" Content="Ключ друга" Command="{Binding FriendKeyCommand}" IsEnabled="{Binding !Busy}"
+                        ToolTip.Tip="Файл .vampn, ссылка или код от друга" />
+              </StackPanel>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding ServerKeys}" IsVisible="{Binding HasServerKeys}" />
+            <TextBlock Classes="label" Text="КЛЮЧИ ДРУЗЕЙ" IsVisible="{Binding HasIncoming}" Margin="0,6,0,0" />
+            <ItemsControl ItemsSource="{Binding Incoming}" IsVisible="{Binding HasIncoming}" />
+            <TextBlock Classes="label" Text="В МАРШРУТАХ" IsVisible="{Binding HasAccountKeys}" Margin="0,6,0,0" />
+          </StackPanel>
           <ItemsControl ItemsSource="{Binding AccountKeys}" IsVisible="{Binding HasAccountKeys}" />
         </StackPanel>
       </Border>

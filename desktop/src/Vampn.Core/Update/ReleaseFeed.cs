@@ -26,6 +26,15 @@ public static class UpdatePlatform
     };
 
     public static string ReleasesUrl => $"https://api.github.com/repos/{Repo}/releases?per_page=30";
+
+    /// <summary>Платформа в API сервера vampn (/v1/app/latest): windows, macos-arm64, macos-x64.</summary>
+    public static string ServerPlatform(string platform) => platform switch
+    {
+        "win-x64" => "windows",
+        "osx-arm64" => "macos-arm64",
+        "osx-x64" => "macos-x64",
+        _ => platform,
+    };
 }
 
 /// <summary>Новая версия, которую можно поставить: файл для этой машины и контрольные суммы выпуска.</summary>
@@ -42,6 +51,11 @@ public sealed class UpdateCandidate
     /// <summary>SHA-256, который GitHub сам посчитал при загрузке файла (поле digest), если он есть.</summary>
     public string? AssetDigest { get; init; }
     public string SumsUrl { get; init; } = "";
+    /// <summary>
+    /// Выпуск пришёл через сервер vampn (GitHub не открылся): сервер уже сверил файл с SHA256SUMS выпуска,
+    /// его сумма - здесь, файл качается с сервера и сверяется с ней.
+    /// </summary>
+    public string? ServerSha256 { get; init; }
 }
 
 public static class ReleaseFeed

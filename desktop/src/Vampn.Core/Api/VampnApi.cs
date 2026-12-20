@@ -13,7 +13,12 @@ public sealed record SessionUser(
     [property: JsonPropertyName("role")] string Role,
     [property: JsonPropertyName("accounts")] List<AccountInfo> Accounts,
     [property: JsonPropertyName("shared_key")] IncomingKey? SharedKey,
-    [property: JsonPropertyName("lent")] List<string>? Lent);
+    [property: JsonPropertyName("lent")] List<string>? Lent,
+    // принятые от других ключи - сколько угодно (старый сервер не присылает: тогда только SharedKey)
+    [property: JsonPropertyName("shared_keys")] List<IncomingKey>? SharedKeys = null)
+{
+    public IReadOnlyList<IncomingKey> Received => SharedKeys ?? (SharedKey is { } k ? [k] : []);
+}
 
 public sealed record AccountInfo(
     [property: JsonPropertyName("name")] string Name,
@@ -31,7 +36,10 @@ public sealed record IncomingKey(
     [property: JsonPropertyName("name")] string? Name,
     [property: JsonPropertyName("profile")] string? Profile,
     [property: JsonPropertyName("owner_email")] string? OwnerEmail,
-    [property: JsonPropertyName("active")] bool Active);
+    [property: JsonPropertyName("active")] bool Active,
+    [property: JsonPropertyName("pinned")] bool? Pinned = null,
+    [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("via")] string? Via = null);
 
 public sealed record LoginResult(
     [property: JsonPropertyName("token")] string Token,
@@ -57,7 +65,44 @@ public sealed record MyKey(
     [property: JsonPropertyName("active")] bool Active,
     [property: JsonPropertyName("in_pool")] bool InPool,
     [property: JsonPropertyName("state")] string? State,
-    [property: JsonPropertyName("share")] JsonObject? Share);
+    [property: JsonPropertyName("share")] JsonObject? Share,
+    // закреплён и своя подпись (старый сервер не присылает - null)
+    [property: JsonPropertyName("pinned")] bool? Pinned = null,
+    [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("revoked_reason")] string? RevokedReason = null)
+{
+    /// <summary>Как называть ключ: своя подпись, иначе «ячейка-пользователь», иначе имя.</summary>
+    public string Title => Label ?? Profile ?? Name;
+}
+
+/// <summary>Передача ключа QR-кодом или файлом: qr - код vampn://share/…, file - содержимое файла .vampn.</summary>
+public sealed record ShareResult(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("via")] string Via,
+    [property: JsonPropertyName("expires_at")] string? ExpiresAt,
+    [property: JsonPropertyName("qr")] string? Qr,
+    [property: JsonPropertyName("file")] JsonObject? File,
+    [property: JsonPropertyName("filename")] string? Filename);
+
+/// <summary>Стих заставки (null - выключен или пуст).</summary>
+public sealed record Epigraph(
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("author")] string Author,
+    [property: JsonPropertyName("lines")] List<string> Lines);
+
+public sealed record EpigraphReply([property: JsonPropertyName("epigraph")] Epigraph? Epigraph);
+
+/// <summary>Последний выпуск приложения на сервере vampn (сервер берёт его с GitHub и проверяет SHA-256).</summary>
+public sealed record AppRelease(
+    [property: JsonPropertyName("platform")] string Platform,
+    [property: JsonPropertyName("version")] string? Version,
+    [property: JsonPropertyName("tag")] string? Tag,
+    [property: JsonPropertyName("file")] string? File,
+    [property: JsonPropertyName("size")] long? Size,
+    [property: JsonPropertyName("sha256")] string? Sha256,
+    [property: JsonPropertyName("url")] string? Url,
+    [property: JsonPropertyName("notes")] string? Notes);
 
 public sealed record MyKeys(
     [property: JsonPropertyName("limit")] int? Limit,
@@ -116,9 +161,65 @@ public sealed partial class VampnApi
     public Task<KeyToken> KeyLinkAsync(string name, CancellationToken ct = default) =>
         SendAsync<KeyToken>(HttpMethod.Post, $"/v1/keys/{Uri.EscapeDataString(name)}/link", null, auth: true, ct);
 
-    /// <summary>Настройки ключа друга, который у меня сейчас (только для подключения, без ссылки и QR).</summary>
+    /// <summary>Настройки принятого ключа: для подключения (conf, confs) и для AmneziaVPN (link).</summary>
     public Task<KeyToken> ShareConfAsync(int id, CancellationToken ct = default) =>
         SendAsync<KeyToken>(HttpMethod.Post, $"/v1/shares/{id}/conf", null, auth: true, ct);
+
+    private static string K(string name) => Uri.EscapeDataString(name);
+
+    /// <summary>Выпустить ключ (пока своих меньше трёх) или заменить ключ replace новым.</summary>
+    public Task<JsonObject> NewKeyAsync(string? replace = null, CancellationToken ct = default) =>
+        SendAsync<JsonObject>(HttpMethod.Post, "/v1/keys/new", replace is null ? new { } : new { replace }, auth: true, TimeSpan.FromMinutes(4), Json, ct);
+
+    /// <summary>Удалить свой ключ насовсем (место освобождается); последний свой ключ сервер не удалит.</summary>
+    public Task<JsonObject> DeleteKeyAsync(string name, CancellationToken ct = default) =>
+        SendAsync<JsonObject>(HttpMethod.Post, $"/v1/keys/{K(name)}/delete", null, auth: true, TimeSpan.FromMinutes(2), Json, ct);
+
+    /// <summary>Закрепить и/или подписать ключ (свой или принятый); null - не менять.</summary>
+    public Task<JsonObject> KeyPrefsAsync(string name, bool? pinned, string? label, CancellationToken ct = default)
+    {
+        var body = new JsonObject { ["name"] = name };
+        if (pinned is { } p)
+        {
+            body["pinned"] = p;
+        }
+        if (label is not null)
+        {
+            body["label"] = label;
+        }
+        return SendAsync<JsonObject>(HttpMethod.Post, "/v1/keys/prefs", body, auth: true, ct);
+    }
+
+    /// <summary>Передать ключ: по почте, QR-кодом (10 минут) или файлом .vampn (7 дней).</summary>
+    public Task<ShareResult> ShareAsync(string name, string? email, bool file, CancellationToken ct = default) =>
+        SendAsync<ShareResult>(HttpMethod.Post, $"/v1/keys/{K(name)}/share",
+            email is not null ? new { email } : file ? new { file = true } : (object)new { qr = true }, auth: true, ct);
+
+    /// <summary>Забрать ключ у друга (перевыпуск) или отменить передачу.</summary>
+    public Task<JsonObject> RecallAsync(string name, CancellationToken ct = default) =>
+        SendAsync<JsonObject>(HttpMethod.Post, $"/v1/keys/{K(name)}/recall", null, auth: true, TimeSpan.FromMinutes(2), Json, ct);
+
+    /// <summary>Принять ключ друга по коду, ссылке или тексту файла .vampn.</summary>
+    public Task<IncomingKey> RedeemAsync(string code, CancellationToken ct = default) =>
+        SendAsync<IncomingKey>(HttpMethod.Post, "/v1/shares/redeem", new { code }, auth: true, TimeSpan.FromMinutes(2), Json, ct);
+
+    public Task<IncomingKey> AcceptShareAsync(int id, CancellationToken ct = default) =>
+        SendAsync<IncomingKey>(HttpMethod.Post, $"/v1/shares/{id}/accept", null, auth: true, TimeSpan.FromMinutes(2), Json, ct);
+
+    public Task<JsonObject> DeclineShareAsync(int id, CancellationToken ct = default) =>
+        SendAsync<JsonObject>(HttpMethod.Post, $"/v1/shares/{id}/decline", null, auth: true, ct);
+
+    /// <summary>Вернуть принятый ключ владельцу.</summary>
+    public Task<JsonObject> ReturnShareAsync(int id, CancellationToken ct = default) =>
+        SendAsync<JsonObject>(HttpMethod.Post, $"/v1/shares/{id}/return", null, auth: true, TimeSpan.FromMinutes(2), Json, ct);
+
+    /// <summary>Стих для заставки (без входа).</summary>
+    public async Task<Epigraph?> EpigraphAsync(CancellationToken ct = default) =>
+        (await SendAsync<EpigraphReply>(HttpMethod.Get, "/v1/epigraph", null, auth: false, ct)).Epigraph;
+
+    /// <summary>Последний выпуск приложения для платформы (windows, macos-arm64, macos-x64, android), без входа.</summary>
+    public Task<AppRelease> AppLatestAsync(string platform, CancellationToken ct = default) =>
+        SendAsync<AppRelease>(HttpMethod.Get, $"/v1/app/latest?platform={Uri.EscapeDataString(platform)}", null, auth: false, ct);
 
     public async Task LogoutAsync(CancellationToken ct = default)
     {
