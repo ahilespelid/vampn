@@ -5,6 +5,7 @@ import Svg, {Path} from 'react-native-svg';
 import {useAuth} from './auth';
 import {advance, confList, failoverStep, newPlan, serverLabel, settle, type FailoverPlan} from './failover';
 import {describeError} from './format';
+import {cellTitle, loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
 import {tunnelWarning} from './tunnel';
 import {lastTunnelKey, pickTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {useTheme} from './theme';
@@ -26,6 +27,8 @@ export function useTunnelPower(
   const {api} = useAuth();
   const tunnel = useTunnel();
   const {available, status, busy, error, setError, connect, disconnect, upSince} = tunnel;
+  /** Предупреждение без ошибки: VPN включён, но не совсем так, как выбрано (выбранной ячейки у ключа сейчас нет). */
+  const [notice, setNotice] = useState('');
   const [last, setLast] = useState<string | null>(null);
   const [fetching, setFetching] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -35,6 +38,9 @@ export function useTunnelPower(
   const switching = useRef(false);
   const gaveUp = useRef(false);
   const [server, setServer] = useState('');
+  /** Каким ключом включали и какие ключи сейчас в туннеле: смена ячейки у такого ключа переподключает VPN. */
+  const startedWith = useRef('');
+  const liveKeys = useRef<string[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -91,26 +97,34 @@ export function useTunnelPower(
   const stalled = phase === 'starting' && !!tunnelWarning(status, upSince, now);
 
   // Подключиться ключом name: свой ключ - через «показать ключ», чужой (друга) - через передачу.
+  // У ключа выбрана ячейка (на вкладке «ключи») - только она, без перехода на запасные.
   const start = useCallback(
     async (name: string) => {
       const mine = ++attempt.current;
+      startedWith.current = name;
       setFetching(true);
       setError('');
+      setNotice('');
       try {
+        const cells = await loadKeyCells();
         const held = foreign.find(f => f.name === name);
         const token = held ? await api.shareConf(held.id) : await api.keyLink(name);
         if (mine !== attempt.current) {
           return;
         }
-        const confs = confList(token);
-        if (confs.length === 0) {
+        const all = confList(token);
+        if (all.length === 0) {
           setError(`Сервер не отдал файл настроек ключа «${name}». Откройте ключ на вкладке «ключи».`);
           return;
         }
+        const picked = pickConfs(all, cells[name]);
+        const confs = picked.confs;
         setFetching(false);
         plan.current = newPlan(name, confs, Date.now());
         gaveUp.current = false;
-        setServer(serverLabel(plan.current));
+        liveKeys.current = [name];
+        setServer(picked.pinned ? `ячейка ${cellTitle(picked.pinned)}` : serverLabel(plan.current));
+        setNotice(picked.notice);
         await connect(name, confs[0].conf);
         if (mine === attempt.current && plan.current) {
           plan.current = {...plan.current, startedAt: Date.now()};   // ждать рукопожатия - с момента, когда туннель поднят
@@ -197,15 +211,26 @@ export function useTunnelPower(
     [disconnect, phase, start],
   );
 
+  // У ключа включённого VPN сменили ячейку (на вкладке «ключи»): переподключаемся по новому выбору.
+  const restart = useRef<(name: string) => void>(() => undefined);
+  restart.current = (name: string) => {
+    if ((phase === 'on' || phase === 'starting') && liveKeys.current.includes(name) && startedWith.current) {
+      connectWith(startedWith.current);
+    }
+  };
+  useEffect(() => onKeyCellChange(name => restart.current(name)), []);
+
+  const suffix = phase !== 'on' ? '' : server.startsWith('запасной') ? ' · запасной' : server.startsWith('ячейка ') ? ` · ${server}` : '';
   return {
     visible: available && !!keyName,
     phase,
-    label: powerLabel(phase, stalled) + (phase === 'on' && server.startsWith('запасной') ? ' · запасной' : ''),
-    /** Через какой сервер идёт туннель, если у ключа их несколько: «основной сервер» / «запасной сервер IP». */
+    label: powerLabel(phase, stalled) + suffix,
+    /** Через какой сервер идёт туннель: «основной сервер» / «запасной сервер IP» или выбранная у ключа «ячейка 3 · vampn_3». */
     server,
     keyName,
     stalled,
     error: error || (status.state === 'error' ? status.error : ''),
+    notice,
     press,
     connectWith,
   };

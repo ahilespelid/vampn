@@ -13,6 +13,25 @@ export function validAccountName(name: string): boolean {
   return /^[a-z0-9][a-z0-9_-]{0,23}$/.test(name) && name !== 'main' && name !== 'spare';
 }
 
+/** Подпись ячейки (vampn cellname): латиница, цифры, _ . -, до 32 знаков, не с дефиса. */
+export function validCellName(name: string): boolean {
+  return /^[A-Za-z0-9._-]{1,32}$/.test(name) && !name.startsWith('-');
+}
+
+/** Ячейку можно переименовать и убрать насовсем: со второй (имя ячейки 1 пока зашито в скрипт, убрать её нельзя). */
+export function cellCanRename(cell: Pick<Cell, 'cell'>): boolean {
+  return cell.cell >= 2;
+}
+
+/** Что будет, если убрать ячейку: для окна подтверждения. */
+export function removeWarning(cell: Pick<Cell, 'ip' | 'users'>): string {
+  const people =
+    cell.users > 0
+      ? `Её люди (${cell.users}) сами переедут в самую свободную живую ячейку: ключ этой ячейки у них уже есть, он станет основным и уйдёт на почту, приложение получит новый список само.`
+      : 'Людей в ней нет.';
+  return `${people} Сервер ${cell.ip ?? ''} у хостинга удалится, архив данных останется на homeserv. Если переехать некуда, ячейка не уберётся.`;
+}
+
 /** Токен API Timeweb - длинная строка из букв, цифр и . _ -; пробелы по краям (при вставке) не считаются. */
 export function validTimewebToken(token: string): boolean {
   return /^[A-Za-z0-9._-]{20,4096}$/.test(token.trim());

@@ -40,7 +40,12 @@ public sealed partial class CellRow : ObservableObject
 
     public bool CanResume => Cell.Cell >= 2;
 
+    /// <summary>Переименовать и убрать насовсем - со второй ячейки (имя ячейки 1 пока зашито в скрипт, убрать её нельзя).</summary>
+    public bool CanRename => Cell.Cell >= 2;
+
     [RelayCommand] private Task Status() => _owner.StatusAsync(this);
+    [RelayCommand] private Task Test() => _owner.TestAsync(this);
+    [RelayCommand] private Task Rename() => _owner.RenameAsync(this);
     [RelayCommand] private Task Rotate() => _owner.RotateAsync(this);
     [RelayCommand] private Task Reboot() => _owner.RebootAsync(this, hard: false);
     [RelayCommand] private Task RebootHard() => _owner.RebootAsync(this, hard: true);
@@ -132,6 +137,35 @@ public sealed partial class AdminCellsViewModel : ObservableObject
         }
     }
 
+    public async Task TestAsync(CellRow row)
+    {
+        var (ok, t) = await _a.RunAsync($"ячейка {row.Cell.Cell}: проверка", ct => Api.AdminCellTestAsync(row.Cell.Cell, ct),
+            t => t.Ok ? "работает" : "беда: " + string.Join("; ", t.Checks.Where(c => c.Ok == false).Select(c => $"{c.Label}: {c.Text}")));
+        if (ok && t is not null)
+        {
+            await Dialogs.ShowTextAsync($"Проверка · ячейка {row.Cell.Cell} ({row.Cell.Name})", t.Text());
+        }
+    }
+
+    public async Task RenameAsync(CellRow row)
+    {
+        var name = await Dialogs.AskTextAsync($"Переименовать ячейку {row.Cell.Cell}",
+            "Подпись ячейки в списках, админках и в выборе ячейки у ключа. Латиница, цифры, _ . -, до 32 знаков. Сервер у хостинга не переименовывается.",
+            row.Cell.Name, multiline: false);
+        name = name?.Trim();
+        if (name is not { Length: > 0 } || name == row.Cell.Name)
+        {
+            return;
+        }
+        if (!AdminFormat.ValidCellName(name))
+        {
+            await Dialogs.ShowTextAsync("Имя не подходит", $"«{name}»: латиница, цифры, _ . -, до 32 знаков, не с дефиса.");
+            return;
+        }
+        await _a.RunCommandAsync($"ячейка {row.Cell.Cell}: имя {name}", ct => Api.AdminCellRenameAsync(row.Cell.Cell, name, ct));
+        await LoadAsync();
+    }
+
     public async Task RotateAsync(CellRow row)
     {
         var v = await Form.AskAsync($"Сменить IP ячейки {row.Cell.Cell}?",
@@ -219,15 +253,17 @@ public sealed partial class AdminCellsViewModel : ObservableObject
 
     public async Task DeleteAsync(CellRow row)
     {
-        var v = await Form.AskAsync($"Удалить ячейку {row.Cell.Cell}?",
-            "Ячейка уйдёт из системы, её сервер у хостинга будет удалён. Людей ячейки сначала перенесите в другую.",
+        var v = await Form.AskAsync($"Убрать ячейку {row.Cell.Cell} насовсем?",
+            "Её люди сами переедут в самую свободную живую ячейку: ключ этой ячейки у них уже есть, он станет основным и уйдёт на почту, "
+            + "приложение получит новый список само. Боты Telegram, если ходят через неё, - туда же. Архив данных останется на homeserv, "
+            + "сервер у хостинга удалится. Если переехать некуда, ячейка не уберётся.",
             [
-                new NoteField(row.Cell.Users > 0 ? $"В ячейке сейчас людей: {row.Cell.Users}." : "Ячейка пустая.", Warning: row.Cell.Users > 0),
+                new NoteField(row.Cell.Users > 0 ? $"В ячейке сейчас людей: {row.Cell.Users} - они переедут." : "Ячейка пустая.", Warning: row.Cell.Users > 0),
                 new TextField("confirm", $"Для подтверждения введите номер ячейки ({row.Cell.Cell})"),
-            ], "Удалить", v => v["confirm"].Trim() == row.Cell.Cell.ToString() ? null : "Номер не совпадает.");
+            ], "Убрать", v => v["confirm"].Trim() == row.Cell.Cell.ToString() ? null : "Номер не совпадает.");
         if (v is not null)
         {
-            await _a.RunCommandAsync($"ячейка {row.Cell.Cell}: удаление", ct => Api.AdminCellDeleteAsync(row.Cell.Cell, ct));
+            await _a.RunCommandAsync($"ячейка {row.Cell.Cell}: убрать насовсем", ct => Api.AdminCellDeleteAsync(row.Cell.Cell, ct));
             await LoadAsync();
         }
     }

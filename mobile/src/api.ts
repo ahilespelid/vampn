@@ -182,7 +182,8 @@ export type AppNotification = {
 };
 
 /** Тот же ключ на одном сервере (ячейке): у каждого человека ключ есть в каждой ячейке, основная - его. */
-export type KeyConf = {cell: number; ip: string | null; primary: boolean; conf: string};
+/** name - подпись ячейки (vampn cellname); у старого сервера её нет. */
+export type KeyConf = {cell: number; ip: string | null; primary: boolean; name?: string | null; conf: string};
 
 /**
  * Ключ пользователя: link - строка vpn:// (в приложении называется «ключ (токен)»), conf - для QR,
@@ -235,6 +236,23 @@ export type Cell = {
   state: string;
   /** Через эту ячейку боты (Telegram) homeserv выходят в Telegram. */
   bots: boolean;
+};
+
+/** Одна проверка ячейки: ok - да/нет, null - для сведения (на итог не влияет). */
+export type CellCheck = {id: 'cell' | 'address' | 'tunnel' | 'vpn' | 'users' | 'script'; label: string; ok: boolean | null; text: string};
+
+/** Итог vampn celltest: адрес сервера, туннель homeserv, сам VPN через временный ключ, люди на связи, скрипт. */
+export type CellTest = {
+  cell: number;
+  name: string | null;
+  ip: string | null;
+  ok: boolean;
+  ts: number | null;
+  checks: CellCheck[];
+  exit_ip: string | null;
+  handshake_s: number | null;
+  page_ms: number | null;
+  users: {total: number; online: number; day: number};
 };
 
 /** Кабинет хостинга (Timeweb или OneDash). Ключ в приложение не возвращается никогда. */
@@ -479,6 +497,8 @@ const TRACE_MAX_RESPONSE = 4000;
 const DEFAULT_TIMEOUT_MS = 20000;
 const CONTROL_TIMEOUT_MS = 440000; // сервер ждёт команду до 420 с
 const CELL_TIMEOUT_MS = 330000; // действия над ячейками: сервер ждёт их до 300 с
+const CELL_DELETE_TIMEOUT_MS = 630000; // убрать ячейку: сервер ждёт до 600 с (люди переезжают, ключи уходят на почту)
+const CELL_TEST_TIMEOUT_MS = 180000; // проверка ячейки: сервер ждёт до 150 с
 
 export class ApiClient {
   private baseUrl: string;
@@ -1073,11 +1093,29 @@ export class ApiClient {
     });
   }
 
+  /** Убрать ячейку насовсем: её люди сами переезжают в самую свободную живую (ключи на почту), сервер у хостинга удаляется. */
   adminDeleteCell(n: number) {
     return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/cells/${n}/delete`, {
       body: {confirm: true},
-      timeoutMs: 90000,
+      timeoutMs: CELL_DELETE_TIMEOUT_MS,
       command: `vampn celldel ${n}`,
+    });
+  }
+
+  /** Новая подпись ячейки n (от 2): видна в списках и в выборе ячейки у ключа. */
+  adminRenameCell(n: number, name: string) {
+    return this.request<{ok: boolean; text: string; name: string}>('POST', `/v1/admin/cells/${n}/name`, {
+      body: {name},
+      timeoutMs: 90000,
+      command: `vampn cellname ${n} ${name}`,
+    });
+  }
+
+  /** Проверить ячейку целиком: адрес сервера, туннель homeserv, сам VPN (временный ключ), люди на связи. Обычно 10-30 с. */
+  adminTestCell(n: number) {
+    return this.request<CellTest>('POST', `/v1/admin/cells/${n}/test`, {
+      timeoutMs: CELL_TEST_TIMEOUT_MS,
+      command: `vampn celltest ${n}`,
     });
   }
 

@@ -196,6 +196,34 @@ public class AdminApiTests
     }
 
     [Fact]
+    public async Task CellRenameTestAndDelete()
+    {
+        var (api, h) = Make();
+        Reply(h, "POST /v1/admin/cells/3/name", """{"ok":true,"text":"ячейка 3: имя vampn_3 -> ams-main","name":"ams-main"}""");
+        Reply(h, "POST /v1/admin/cells/3/test", """
+            {"cell":3,"name":"ams-main","ip":"203.0.113.9","ok":false,"ts":1765000000,
+             "checks":[{"id":"address","label":"адрес","ok":true,"text":"сервер отвечает"},
+                       {"id":"vpn","label":"VPN","ok":false,"text":"рукопожатия нет"},
+                       {"id":"users","label":"люди","ok":null,"text":"ключей 3"}],
+             "exit_ip":null,"handshake_s":null,"page_ms":412,"users":{"total":3,"online":1,"day":2}}
+            """);
+        Reply(h, "POST /v1/admin/cells/3/delete", """{"ok":true,"text":"ячейка 3 -> 2: основная ячейка у 1 (anna) теперь 2\nячейка 3 убрана из системы"}""");
+        var r = await api.AdminCellRenameAsync(3, "ams-main");
+        Assert.Contains("ams-main", r.Output);
+        Assert.Equal("ams-main", (string?)JsonNode.Parse(h.Requests[0].Body!)!["name"]);
+        var t = await api.AdminCellTestAsync(3);
+        Assert.False(t.Ok);
+        Assert.Equal(3, t.Checks.Count);
+        Assert.Null(t.Checks[2].Ok);
+        Assert.Equal(412, t.PageMs);
+        Assert.Equal(1, t.Users!.Online);
+        Assert.Equal("У ячейки беда\n\nадрес: ок - сервер отвечает\nVPN: НЕТ - рукопожатия нет\nлюди: ключей 3", t.Text());
+        var d = await api.AdminCellDeleteAsync(3);
+        Assert.Contains("убрана из системы", d.Output);
+        Assert.True((bool?)JsonNode.Parse(h.Requests[2].Body!)!["confirm"]);
+    }
+
+    [Fact]
     public async Task ServerMessageBecomesError()
     {
         var (api, h) = Make();

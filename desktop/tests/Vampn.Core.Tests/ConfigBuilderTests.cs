@@ -100,6 +100,41 @@ public class ConfigBuilderTests
         Assert.Contains(dnsRules, x => (string?)x["server"] == "dns-k1" && x["domain_suffix"]!.AsArray().Any(v => (string?)v == "www.youtube.com"));
     }
 
+    private static VpnKey AccountWithCells() => new()
+    {
+        Id = "acc:anna",
+        Name = "vampn4-anna",
+        Source = KeySource.Account,
+        Servers =
+        [
+            new KeyServer { Label = "ячейка 4 · основная", Primary = true, Protocol = "AmneziaWG", Cell = 4,
+                Outbound = WgConf.Parse(Samples.VampnConf()).ToServer("x", true).Outbound },
+            new KeyServer { Label = "ячейка 5 · ams-main", Primary = false, Protocol = "AmneziaWG", Cell = 5, CellName = "ams-main",
+                Outbound = WgConf.Parse(Samples.VampnConf("203.0.113.50", 40000, 5, false)).ToServer("y", false).Outbound },
+        ],
+    };
+
+    [Fact]
+    public void KeyCell_Chosen_OnlyThatCell_Missing_AutoWithWarning()
+    {
+        var auto = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna" });
+        Assert.Equal(new[] { "k0-0", "k0-1" }, Assert.Single(auto.Groups).Members);
+
+        var pinned = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna", KeyCells = new() { ["acc:anna"] = 5 } });
+        var g = Assert.Single(pinned.Groups);
+        Assert.Equal(new[] { "k0-0" }, g.Members);   // только выбранная ячейка, без запасных
+        Assert.Equal("ячейка 5 · ams-main", g.Labels[0]);
+        Assert.Equal("203.0.113.50", (string?)pinned.Config["endpoints"]!.AsArray().Single()!["peers"]![0]!["address"]);
+        Assert.Empty(pinned.Warnings);
+
+        var gone = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna", KeyCells = new() { ["acc:anna"] = 9 } });
+        Assert.Equal(2, Assert.Single(gone.Groups).Members.Count);
+        Assert.Contains(gone.Warnings, w => w.Contains("выбрана ячейка 9"));
+
+        var killOff = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna", KillSwitch = false, KeyCells = new() { ["acc:anna"] = 5 } });
+        Assert.Equal(new[] { "k0-0", "direct" }, Assert.Single(killOff.Groups).Members);   // «напрямую» - по выключенному kill switch, не другая ячейка
+    }
+
     [Fact]
     public void KillSwitchOff_AddsDirectAsLastServer()
     {

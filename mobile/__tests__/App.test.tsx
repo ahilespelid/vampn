@@ -178,6 +178,15 @@ function byTestId(renderer: ReactTestRenderer.ReactTestRenderer, id: string, pro
   return nodes[0];
 }
 
+/** Значение свойства у элемента (первого, у кого оно задано): подпись, недоступность кнопки и т.п. */
+function propOf(renderer: ReactTestRenderer.ReactTestRenderer, id: string, prop: string): unknown {
+  const nodes = renderer.root.findAll(node => node.props.testID === id && prop in node.props);
+  if (nodes.length === 0) {
+    throw new Error(`нет элемента ${id}`);
+  }
+  return nodes[0].props[prop];
+}
+
 type Json = ReactTestRenderer.ReactTestRendererJSON | ReactTestRenderer.ReactTestRendererJSON[] | null;
 
 /** Весь видимый текст дерева (обход только по children: в props бывают циклические ссылки). */
@@ -808,26 +817,29 @@ test('сбой аренды показан как ошибка с причино
   await act(async () => renderer.unmount());
 });
 
-test('удаление ячейки: только вторая и дальше, с подтверждением; ячейка 1 не удаляется', async () => {
+test('убрать ячейку: только вторая и дальше, с подтверждением; люди переезжают сами; ячейка 1 не убирается', async () => {
   mockServer('admin');
-  const {sent} = withServers();
+  const {sent} = withServers({'POST /v1/admin/cells/2/delete': {ok: true, text: 'ячейка 2 -> 1: основная ячейка у 3 теперь 1\nячейка 2 убрана из системы'}});
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
 
-  expect(hasTestId(renderer, 'del-1')).toBe(false); // ячейку 1 удалить нельзя
+  expect(hasTestId(renderer, 'del-1')).toBe(false); // ячейку 1 убрать нельзя
   expect(hasTestId(renderer, 'cell-1')).toBe(true);
+  expect(propOf(renderer, 'del-2', 'title')).toBe('убрать');
   await act(async () => {
     byTestId(renderer, 'del-2', 'onPress').props.onPress();
   });
-  expect(alert.mock.calls[0][0]).toContain('vampn_2');
-  expect(alert.mock.calls[0][1]).toContain('нельзя отменить');
+  expect(alert.mock.calls[0][0]).toBe('Убрать ячейку «vampn_2» насовсем?');
+  expect(alert.mock.calls[0][1]).toContain('Сервер 198.51.100.9 у хостинга удалится');
+  expect(alert.mock.calls[0][1]).toContain('Если переехать некуда, ячейка не уберётся');
   expect(sent).toEqual([]);
   await act(async () => {
-    alert.mock.calls[0][2]?.find(button => button.text === 'Удалить')?.onPress?.();
+    alert.mock.calls[0][2]?.find(button => button.text === 'Убрать')?.onPress?.();
   });
   await flush();
   expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/2/delete', body: JSON.stringify({confirm: true})}]);
+  expect(textOf(renderer.toJSON())).toContain('ячейка 2 убрана из системы');
   alert.mockRestore();
   await act(async () => renderer.unmount());
 });
@@ -1006,7 +1018,7 @@ function withTools(overrides: Record<string, {status?: number; body: unknown}> =
   const wrapped = fetchMock.getMockImplementation()!;
   const sent: {method: string; path: string; body?: string}[] = [];
   const reply = (body: unknown, status = 200) => ({ok: status < 300, status, text: async () => JSON.stringify(body), headers: {get: () => null}});
-  const mine = /^\/v1\/admin\/(cells\/(\d+\/(status|rotate|reboot|users|mirror|sync|resendall|mailkey|resume|swap\/abort)|users|move|rescue|adopt)|deploy|snapshot)$/;
+  const mine = /^\/v1\/admin\/(cells\/(\d+\/(status|rotate|reboot|users|mirror|sync|resendall|mailkey|resume|swap\/abort|name|test)|users|move|rescue|adopt)|deploy|snapshot)$/;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const path = String(url).replace('https://vamp.new.litewms.ru', '');
     const method = init?.method ?? 'GET';
@@ -1026,6 +1038,9 @@ function withTools(overrides: Record<string, {status?: number; body: unknown}> =
     }
     if (path === '/v1/admin/snapshot') {
       return reply({text: 'настройки: AmneziaWG порт 51820'});
+    }
+    if (path.endsWith('/test')) {
+      return reply(CELL_TEST);
     }
     return reply({ok: true, dry: true, text: 'готово'});
   });
@@ -1111,6 +1126,56 @@ test('управление ячейкой: действия уходят с но
     {method: 'POST', path: '/v1/admin/cells/2/swap/abort'},
   ]);
   alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+const CELL_TEST = {
+  cell: 2,
+  name: 'vampn_2',
+  ip: '203.0.113.9',
+  ok: false,
+  ts: 1765000000,
+  checks: [
+    {id: 'address', label: 'адрес', ok: true, text: 'сервер 203.0.113.9 отвечает с homeserv напрямую'},
+    {id: 'tunnel', label: 'туннель', ok: true, text: 'рукопожатие 30 с назад, сервер отвечает через туннель'},
+    {id: 'vpn', label: 'VPN', ok: false, text: 'рукопожатия через временный ключ нет за 15 с'},
+    {id: 'users', label: 'люди', ok: null, text: 'ключей в ячейке 3, на связи за 3 мин 1, за сутки 2'},
+  ],
+  exit_ip: null,
+  handshake_s: null,
+  page_ms: null,
+  users: {total: 3, online: 1, day: 2},
+};
+
+test('ячейка: проверка целиком - итог и по строке на проверку; переименовать - имя уходит на сервер, у ячейки 1 имени не меняют', async () => {
+  mockServer('admin');
+  withServers();
+  const sent = withTools();
+  const renderer = await mount();
+  await signIn(renderer);
+
+  await press(renderer, 'manage-2');
+  await press(renderer, 'cell-test');
+  await flush();
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/2/test'}]);
+  const tree = textOf(renderer.toJSON());
+  expect(tree).toContain('У ячейки беда');
+  expect(tree).toContain('рукопожатия через временный ключ нет за 15 с');
+  expect(tree).toContain('ключей в ячейке 3');
+  expect(hasTestId(renderer, 'cell-check-vpn')).toBe(true);
+
+  expect(propOf(renderer, 'cell-rename', 'disabled')).toBe(true);   // имя не меняли
+  await typeInto(renderer, 'cell-name', 'плохое имя');
+  expect(textOf(renderer.toJSON())).toContain('Латиница, цифры');
+  expect(propOf(renderer, 'cell-rename', 'disabled')).toBe(true);
+  await typeInto(renderer, 'cell-name', 'ams-main');
+  await press(renderer, 'cell-rename');
+  await flush();
+  expect(sent[1]).toEqual({method: 'POST', path: '/v1/admin/cells/2/name', body: JSON.stringify({name: 'ams-main'})});
+
+  await press(renderer, 'manage-1');
+  expect(hasTestId(renderer, 'cell-name')).toBe(false);
+  expect(hasTestId(renderer, 'cell-test')).toBe(true);
   await act(async () => renderer.unmount());
 });
 

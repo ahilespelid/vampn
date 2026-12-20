@@ -33,6 +33,12 @@ public sealed class KeyServer
     /// <summary>DNS-сервер из .conf (DNS = ...): через этот ключ имена разрешаются им.</summary>
     public string? Dns { get; init; }
 
+    /// <summary>Номер ячейки vampn (у ключа аккаунта); у чужих ключей и подписок - нет.</summary>
+    public int? Cell { get; init; }
+
+    /// <summary>Подпись ячейки (vampn cellname), если сервер её прислал.</summary>
+    public string? CellName { get; init; }
+
     /// <summary>В sing-box AmneziaWG и WireGuard - это endpoints, остальные протоколы - outbounds.</summary>
     public bool IsEndpoint => (string?)Outbound["type"] is "awg" or "wireguard";
 
@@ -44,6 +50,8 @@ public sealed class KeyServer
         Protocol = Protocol,
         Outbound = (JsonObject)Outbound.DeepClone(),
         Dns = Dns,
+        Cell = Cell,
+        CellName = CellName,
     };
 }
 

@@ -260,6 +260,8 @@ describe('действия суперадмина над ячейками', () =
     ['deploy', (a: ApiClient) => a.adminDeploy(), 'POST', '/v1/admin/deploy', undefined, 'vampn deploy'],
     ['snapshot', (a: ApiClient) => a.adminSnapshot(), 'GET', '/v1/admin/snapshot', undefined, 'vampn snapshot'],
     ['celldel', (a: ApiClient) => a.adminDeleteCell(3), 'POST', '/v1/admin/cells/3/delete', {confirm: true}, 'vampn celldel 3'],
+    ['cellname', (a: ApiClient) => a.adminRenameCell(3, 'vampn-ams'), 'POST', '/v1/admin/cells/3/name', {name: 'vampn-ams'}, 'vampn cellname 3 vampn-ams'],
+    ['celltest', (a: ApiClient) => a.adminTestCell(2), 'POST', '/v1/admin/cells/2/test', undefined, 'vampn celltest 2'],
   ] as const)('%s: путь, тело и команда в журнале', async (_name, call, method, url, body, command) => {
     const r = await run(call);
     expect(r.call.init.method).toBe(method);

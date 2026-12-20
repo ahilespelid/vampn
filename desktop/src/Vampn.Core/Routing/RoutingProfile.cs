@@ -52,6 +52,12 @@ public sealed class RoutingProfile
     /// <summary>Локальная сеть (роутер, принтер, 192.168.x.x и т. п.) всегда напрямую.</summary>
     public bool LanDirect { get; set; } = true;
 
+    /// <summary>
+    /// Ячейка у ключа vampn на этом компьютере: id ключа -> номер ячейки. Нет записи - «авто» (основная первой, при сбое -
+    /// запасные). С выбранной ячейкой ключ идёт только через неё; сервер и другие устройства не меняются.
+    /// </summary>
+    public Dictionary<string, int> KeyCells { get; set; } = new();
+
     public IEnumerable<RouteRule> Of(RuleKind kind) => Rules.Where(r => r.Kind == kind);
 
     /// <summary>Одним нажатием: всем записям раздела поставить или снять галочку «через VPN».</summary>

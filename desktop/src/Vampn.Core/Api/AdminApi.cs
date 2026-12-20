@@ -51,6 +51,30 @@ public sealed record EmergencyStatus(
     EmergencyJob? Job,
     EmergencyTest? LastTest);
 
+/// <summary>Одна проверка ячейки: Ok true/false, null - для сведения (на итог не влияет).</summary>
+public sealed record CellCheck(string Id, string Label, bool? Ok, string Text);
+
+public sealed record CellTestUsers(int Total, int Online, int Day);
+
+/// <summary>Итог vampn celltest: адрес сервера, туннель homeserv, сам VPN через временный ключ, люди на связи, скрипт.</summary>
+public sealed record CellTest(
+    int Cell,
+    string? Name,
+    string? Ip,
+    bool Ok,
+    long? Ts,
+    List<CellCheck> Checks,
+    string? ExitIp,
+    int? HandshakeS,
+    int? PageMs,
+    CellTestUsers? Users)
+{
+    /// <summary>Итог для окна: строка итога и по строке на проверку.</summary>
+    public string Text() =>
+        (Ok ? "Ячейка работает" : "У ячейки беда") + "\n\n"
+        + string.Join("\n", Checks.Select(c => $"{c.Label}: " + (c.Ok switch { true => "ок - ", false => "НЕТ - ", _ => "" }) + c.Text));
+}
+
 /// <summary>Ответ на действие: ok и текст вывода vampn (у разных действий - text, summary или to).</summary>
 public sealed record CommandResult(bool Ok, string? Text, string? Summary, string? To, bool? Dry)
 {
@@ -316,9 +340,20 @@ public sealed partial class VampnApi
     public Task<CommandResult> AdminCellResumeAsync(int n, CancellationToken ct = default) =>
         AdminAsync<CommandResult>(HttpMethod.Post, $"/cells/{n}/resume", null, TimeSpan.FromSeconds(90), ct);
 
-    /// <summary>Удалить ячейку и её сервер у хостинга.</summary>
+    /// <summary>
+    /// Убрать ячейку насовсем: её люди сами переезжают в самую свободную живую ячейку (ключ - на почту), архив данных остаётся
+    /// на homeserv, сервер у хостинга удаляется. Переехать некуда - сервер откажет. Сервер ждёт до 600 с.
+    /// </summary>
     public Task<CommandResult> AdminCellDeleteAsync(int n, CancellationToken ct = default) =>
-        AdminAsync<CommandResult>(HttpMethod.Post, $"/cells/{n}/delete", new { confirm = true }, TimeSpan.FromSeconds(90), ct);
+        AdminAsync<CommandResult>(HttpMethod.Post, $"/cells/{n}/delete", new { confirm = true }, TimeSpan.FromSeconds(630), ct);
+
+    /// <summary>Новая подпись ячейки n (от 2): видна в списках и в выборе ячейки у ключа.</summary>
+    public Task<CommandResult> AdminCellRenameAsync(int n, string name, CancellationToken ct = default) =>
+        AdminAsync<CommandResult>(HttpMethod.Post, $"/cells/{n}/name", new { name }, TimeSpan.FromSeconds(90), ct);
+
+    /// <summary>Проверить ячейку целиком (адрес, туннель homeserv, сам VPN через временный ключ, люди на связи). Сервер ждёт до 150 с.</summary>
+    public Task<CellTest> AdminCellTestAsync(int n, CancellationToken ct = default) =>
+        AdminAsync<CellTest>(HttpMethod.Post, $"/cells/{n}/test", null, TimeSpan.FromSeconds(180), ct);
 
     /// <summary>Арендовать новый сервер (платно) и развернуть на нём ячейку. Идёт в фоне, ход - AdminSpawnStatusAsync.</summary>
     public Task<CommandResult> AdminSpawnAsync(string? account, CancellationToken ct = default) =>

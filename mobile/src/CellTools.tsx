@@ -2,13 +2,14 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {Alert, Pressable, View} from 'react-native';
 
 import {adminError} from './adminError';
-import type {Cell, CellUser} from './api';
+import type {Cell, CellTest, CellUser} from './api';
 import {useAuth} from './auth';
 import {CellList} from './CellList';
 import {
   adoptWarning,
   cellActive,
   cellCanMailKey,
+  cellCanRename,
   cellCanResume,
   cellChoice,
   firstChoosable,
@@ -17,6 +18,7 @@ import {
   moveCandidates,
   moveWarning,
   parseHours,
+  validCellName,
   validPublicIp,
 } from './servers';
 import {useTheme} from './theme';
@@ -82,17 +84,45 @@ function confirm(title: string, message: string, label: string, onPress: () => v
   ]);
 }
 
+/** Итог проверки ячейки: итог одной строкой и по строке на проверку (ок / НЕТ / для сведения). */
+export function CellTestView({test}: {test: CellTest}) {
+  const t = useTheme();
+  return (
+    <View testID="cell-test-result" style={{gap: 8}}>
+      <Notice kind={test.ok ? 'info' : 'error'} text={test.ok ? 'Ячейка работает' : 'У ячейки беда'} />
+      {test.checks.map(c => (
+        <View key={c.id} testID={`cell-check-${c.id}`} style={{flexDirection: 'row', gap: 10, alignItems: 'flex-start'}}>
+          <Body weight="700" style={{width: 64, fontSize: 13, lineHeight: 19}}>
+            {c.label}
+          </Body>
+          <Body weight="700" style={{width: 34, fontSize: 13, lineHeight: 19, color: c.ok === true ? t.ok : c.ok === false ? t.signal : t.muted}}>
+            {c.ok === true ? 'ок' : c.ok === false ? 'НЕТ' : '·'}
+          </Body>
+          <Body muted style={{flex: 1, fontSize: 13, lineHeight: 19}}>
+            {c.text}
+          </Body>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /** Всё, что vampn умеет делать с одной ячейкой, под рукой у суперадмина. */
 export function CellSheet({cell, onClose, onChanged}: {cell: Cell | null; onClose: () => void; onChanged: () => void}) {
   const {api} = useAuth();
   const {busy, error, note, run, reset} = useRunner();
   const [status, setStatus] = useState('');
+  const [test, setTest] = useState<CellTest | null>(null);
+  const [name, setName] = useState('');
   const n = cell?.cell ?? 0;
+  const current = cell?.name ?? '';
 
   useEffect(() => {
     reset();
     setStatus('');
-  }, [n, reset]);
+    setTest(null);
+    setName(current);
+  }, [n, current, reset]);
 
   if (!cell) {
     return <Sheet visible={false} onClose={onClose} title="" children={null} />;
@@ -112,6 +142,16 @@ export function CellSheet({cell, onClose, onChanged}: {cell: Cell | null; onClos
       return {};
     });
 
+  const runTest = () =>
+    run('test', async () => {
+      setTest(null);
+      setTest(await api.adminTestCell(n));
+      return {};
+    });
+
+  const wanted = name.trim();
+  const rename = () => go('rename', () => api.adminRenameCell(n, wanted));
+
   return (
     <Sheet visible onClose={onClose} title={`Ячейка «${cell.name}»`}>
       <View style={{gap: 14}}>
@@ -128,8 +168,32 @@ export function CellSheet({cell, onClose, onChanged}: {cell: Cell | null; onClos
         <Output text={note} testID="cell-output" />
 
         <Label>состояние</Label>
-        <Btn small kind="ghost" title="показать состояние" testID="cell-status" onPress={showStatus} busy={busy === 'status'} disabled={!!busy} />
+        <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
+          <Btn small kind="ghost" title="показать состояние" testID="cell-status" onPress={showStatus} busy={busy === 'status'} disabled={!!busy} />
+          <Btn small title="проверить ячейку" testID="cell-test" onPress={runTest} busy={busy === 'test'} disabled={!!busy} />
+        </View>
+        {busy === 'test' ? (
+          <Body muted>Проверяю адрес сервера, туннель и сам VPN через временный ключ - обычно 10-30 секунд.</Body>
+        ) : null}
+        {test ? <CellTestView test={test} /> : null}
         <Output text={status} testID="cell-status-text" />
+
+        {cellCanRename(cell) ? (
+          <>
+            <Label>имя</Label>
+            <Field testID="cell-name" label="имя ячейки" value={name} onChangeText={setName} placeholder="vampn-ams" autoCapitalize="none" />
+            {wanted && !validCellName(wanted) ? <Notice kind="error" text="Латиница, цифры, _ . -, до 32 знаков, не с дефиса." /> : null}
+            <Btn
+              small
+              kind="ghost"
+              title="переименовать"
+              testID="cell-rename"
+              onPress={rename}
+              busy={busy === 'rename'}
+              disabled={!!busy || !validCellName(wanted) || wanted === current}
+            />
+          </>
+        ) : null}
 
         <Label>сервер</Label>
         {n === 1 ? <Body muted>Для основной ячейки смену IP с выбором кабинета удобнее делать на главном экране.</Body> : null}

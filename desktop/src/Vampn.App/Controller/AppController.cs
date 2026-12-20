@@ -351,6 +351,21 @@ public sealed partial class AppController : ObservableObject
 
     // ---------- маршруты ----------
 
+    /// <summary>Ячейка у ключа на этом компьютере: номер или null - «авто». Включённый VPN применяет выбор сам.</summary>
+    public void SetKeyCell(string keyId, int? cell)
+    {
+        State.Routing.KeyCells ??= new();
+        if (cell is null)
+        {
+            State.Routing.KeyCells.Remove(keyId);
+        }
+        else
+        {
+            State.Routing.KeyCells[keyId] = cell.Value;
+        }
+        RoutesChanged();
+    }
+
     /// <summary>Маршруты изменились: сохранить и, если VPN включён, применить.</summary>
     public void RoutesChanged()
     {

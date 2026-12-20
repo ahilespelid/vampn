@@ -164,6 +164,9 @@ public static partial class AdminFormat
 
     public static bool ValidEmail(string email) => EmailRe().IsMatch(email);
 
+    /// <summary>Подпись ячейки (vampn cellname): латиница, цифры, _ . -, до 32 знаков, не с дефиса.</summary>
+    public static bool ValidCellName(string name) => CellNameRe().IsMatch(name);
+
     /// <summary>
     /// Имя для ещё одного ключа человека: как у первого ключа с номером без дефиса (admin -> admin2, admin3, ...),
     /// номер - первый свободный среди всех имён на сервере.
@@ -198,6 +201,9 @@ public static partial class AdminFormat
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
     private static partial Regex EmailRe();
+
+    [GeneratedRegex(@"^[A-Za-z0-9_.][A-Za-z0-9_.\-]{0,31}$")]
+    private static partial Regex CellNameRe();
 
     [GeneratedRegex(@"\d+$")]
     private static partial Regex TailDigits();

@@ -8,7 +8,13 @@ using Vampn.Core.Keys;
 
 namespace Vampn.App.ViewModels;
 
-/// <summary>Ключ в списке: имя, протокол, серверы, галочка «использовать».</summary>
+/// <summary>Ячейка в выборе у ключа: null - «авто» (основная первой, при сбое - запасные).</summary>
+public sealed record CellOption(int? Cell, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>Ключ в списке: имя, протокол, серверы, галочка «использовать», ячейка.</summary>
 public sealed partial class KeyRow : ObservableObject
 {
     private readonly AppController _c;
@@ -28,7 +34,37 @@ public sealed partial class KeyRow : ObservableObject
         Servers = key.Servers.Count == 1
             ? key.Servers[0].Label + (key.Servers[0].Host is { } h && !key.Servers[0].Label.Contains(h) ? $" ({h})" : "")
             : $"серверов: {key.Servers.Count} - " + string.Join(", ", key.Servers.Take(4).Select(s => s.Label)) + (key.Servers.Count > 4 ? ", …" : "");
+        // ячейка у ключа vampn: «авто» или одна из его ячеек (выбранной сейчас нет в списке - она тоже видна, с пометкой)
+        var cells = key.Servers.Where(s => s.Cell is > 0).Select(s => s).ToList();
+        CellOptions.Add(new CellOption(null, "ячейка: авто"));
+        foreach (var srv in cells)
+        {
+            CellOptions.Add(new CellOption(srv.Cell, AccountKeys.CellLabel(srv.Cell!.Value, srv.CellName) + (srv.Primary ? " · основная" : "")));
+        }
+        CanPickCell = key.Source == KeySource.Account && cells.Count > 1;
+        var chosen = c.State.Routing.KeyCells is { } kc && kc.TryGetValue(key.Id, out var n) ? n : (int?)null;
+        if (chosen is not null && CellOptions.All(o => o.Cell != chosen))
+        {
+            CellOptions.Add(new CellOption(chosen, $"ячейка {chosen} · сейчас нет (идёт авто)"));
+        }
+        _selectedCell = CellOptions.First(o => o.Cell == chosen);
         _loading = false;
+    }
+
+    public ObservableCollection<CellOption> CellOptions { get; } = new();
+
+    /// <summary>У ключа vampn больше одной ячейки - можно выбрать одну.</summary>
+    public bool CanPickCell { get; }
+
+    [ObservableProperty]
+    private CellOption _selectedCell;
+
+    partial void OnSelectedCellChanged(CellOption value)
+    {
+        if (!_loading && value is not null)
+        {
+            _c.SetKeyCell(Id, value.Cell);
+        }
     }
 
     public string Id { get; }

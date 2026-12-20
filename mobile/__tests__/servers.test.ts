@@ -4,6 +4,7 @@ import {
   botsWarning,
   cellActive,
   cellCanMailKey,
+  cellCanRename,
   cellCanResume,
   cellChoice,
   cellFree,
@@ -16,13 +17,34 @@ import {
   parseHours,
   PROVIDERS,
   providerName,
+  removeWarning,
   spawnBusy,
   spawnTitle,
   swapWarning,
   validAccountName,
+  validCellName,
   validPublicIp,
   validTimewebToken,
 } from '../src/servers';
+
+test('имя ячейки: латиница, цифры, _ . -, до 32 знаков, не с дефиса; переименовать и убрать - со второй ячейки', () => {
+  for (const ok of ['vampn-ams', 'vampn_2', 'a.b', 'A'.repeat(32)]) {
+    expect(validCellName(ok)).toBe(true);
+  }
+  for (const bad of ['', '-x', 'a b', 'Амстердам', 'a/b', 'a'.repeat(33)]) {
+    expect(validCellName(bad)).toBe(false);
+  }
+  expect(cellCanRename({cell: 1})).toBe(false);
+  expect(cellCanRename({cell: 2})).toBe(true);
+});
+
+test('убрать ячейку: люди переезжают сами, сервер удаляется, переехать некуда - не убирается', () => {
+  const full = removeWarning({ip: '203.0.113.9', users: 12});
+  expect(full).toContain('Её люди (12) сами переедут в самую свободную живую ячейку');
+  expect(full).toContain('Сервер 203.0.113.9 у хостинга удалится');
+  expect(full).toContain('Если переехать некуда, ячейка не уберётся');
+  expect(removeWarning({ip: null, users: 0})).toContain('Людей в ней нет.');
+});
 
 test('имя кабинета: как проверяет сервер', () => {
   for (const ok of ['second', 'acc-2_x', '1', 'a'.repeat(24)]) {

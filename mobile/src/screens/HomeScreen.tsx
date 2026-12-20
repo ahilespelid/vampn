@@ -381,6 +381,7 @@ export function HomeScreen() {
       </Card>
 
       {power.visible && power.error ? <Notice kind="error" text={power.error} /> : null}
+      {power.visible && !power.error && power.notice ? <Notice kind="info" text={power.notice} /> : null}
       {power.visible && power.stalled ? (
         <Notice
           kind="error"

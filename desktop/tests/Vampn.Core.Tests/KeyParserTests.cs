@@ -181,6 +181,25 @@ public class KeyParserTests
     }
 
     [Fact]
+    public void AccountToken_CellNumbersAndNames()
+    {
+        var token = new KeyToken("anna", null, null,
+        [
+            new KeyConf(4, "77.233.213.217", true, Samples.VampnConf(), "vampn_4"),
+            new KeyConf(5, "203.0.113.50", false, Samples.VampnConf("203.0.113.50", 40000, 5, false), "ams-main"),
+            new KeyConf(6, "203.0.113.60", false, Samples.VampnConf("203.0.113.60", 40000, 6, false)),
+        ]);
+        var key = AccountKeys.FromToken(token, null);
+        Assert.Equal("ячейка 4 · vampn_4 · основная", key.Servers[0].Label);
+        Assert.Equal("ячейка 5 · ams-main", key.Servers[1].Label);
+        Assert.Equal("ячейка 6", key.Servers[2].Label);   // старый сервер без имени
+        Assert.Equal(new int?[] { 4, 5, 6 }, key.Servers.Select(s => s.Cell).ToArray());
+        Assert.Equal("ams-main", key.Servers[1].CellName);
+        Assert.Null(key.Servers[2].CellName);
+        Assert.Equal(5, key.Servers[1].Clone().Cell);
+    }
+
+    [Fact]
     public void AccountToken_FallsBackToLink()
     {
         var token = new KeyToken("anna", Samples.VpnLink(Samples.VampnConf()), null, null);

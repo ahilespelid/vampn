@@ -20,6 +20,8 @@
             <TextBlock Classes="muted mono small" Text="{Binding Servers}" TextWrapping="Wrap" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0">
+            <ComboBox MinWidth="200" ItemsSource="{Binding CellOptions}" SelectedItem="{Binding SelectedCell}" IsVisible="{Binding CanPickCell}"
+                      ToolTip.Tip="Через какую ячейку идёт ключ на этом компьютере: авто - основная первой, при сбое запасные; выбранная - только она" />
             <Button Classes="ghost mini" Content="Сделать основным" Command="{Binding MakeMainCommand}" IsVisible="{Binding !IsMain}"
                     ToolTip.Tip="Им идут записи без своего ключа и весь остальной трафик" />
             <Button Classes="ghost mini" Content="Обновить" Command="{Binding RefreshSubscriptionCommand}" IsVisible="{Binding IsSubscription}" />

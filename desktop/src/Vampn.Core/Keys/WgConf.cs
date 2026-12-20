@@ -27,7 +27,7 @@ public sealed class WgConf
     public int Port { get; private set; }
     public int? Keepalive { get; private set; }
 
-    /// <summary>Строка vampn «# vampn-cell N IP primary|backup» - номер ячейки, если есть.</summary>
+    /// <summary>Строка vampn «# vampn-cell N IP primary|backup [ИМЯ]» - номер ячейки, если есть.</summary>
     public int? Cell { get; private set; }
 
     public bool? CellPrimary { get; private set; }
@@ -279,6 +279,7 @@ public sealed class WgConf
         Protocol = ProtocolName,
         Outbound = ToOutbound(),
         Dns = FirstDns(),
+        Cell = Cell is > 0 ? Cell : null,
     };
 
     private static string WithPrefix(string address)

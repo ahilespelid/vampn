@@ -5,6 +5,7 @@ import {ApiError, type IncomingKey, type KeyRecord, type MyKey, type MyKeys} fro
 import {useAuth} from '../auth';
 import {describeError, formatDate, formatTime, groupByDay, keyReasonLabel, notificationStatus} from '../format';
 import {KeyActions} from '../KeyActions';
+import {KeyCellButton} from '../KeyCellSheet';
 import {canPickFiles, pickKeyFile} from '../files';
 import {isPaused, keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, retiredLabel, shareCodeFrom, usableByOwner} from '../keysModel';
 import {QrScanner} from '../QrScanner';
@@ -130,6 +131,7 @@ function KeyCard({
       {usableByOwner(item) && !item.share ? (
         <View style={{gap: 10}}>
           <KeyActions name={item.name} title={keyTitle(item)} onChanged={onChanged} />
+          <KeyCellButton name={item.name} title={keyTitle(item)} />
           {onShare ? (
             <Btn
               small
@@ -218,6 +220,7 @@ function IncomingCard({item, busy, onAccept, onDecline, onReturn, onPin, onLabel
         <>
           <Body muted>Включается большой кнопкой на главном экране. Статистика ключа - на вкладке «статистика».</Body>
           {item.name && item.active ? <KeyActions name={item.name} title={keyTitle(item)} shareId={item.id} only="link" /> : null}
+          {item.name && item.active ? <KeyCellButton name={item.name} title={keyTitle(item)} shareId={item.id} /> : null}
           <View style={{flexDirection: 'row', gap: 8}}>
             {onLabel ? (
               <View style={{flex: 1}}>

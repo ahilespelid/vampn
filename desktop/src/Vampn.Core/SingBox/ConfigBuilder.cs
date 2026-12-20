@@ -131,6 +131,19 @@ public static class ConfigBuilder
             var members = new List<string>();
             var labels = new List<string>();
             var ordered = key.Servers.Select((s, i) => (s, i)).OrderBy(x => x.s.Primary ? 0 : 1).ThenBy(x => x.i).Select(x => x.s).ToList();
+            // выбрана ячейка у ключа: только она, без перехода на запасные; её сейчас нет - все ячейки, как «авто»
+            if (profile.KeyCells is { } keyCells && keyCells.TryGetValue(key.Id, out var pinnedCell))
+            {
+                var pinned = ordered.Where(x => x.Cell == pinnedCell).ToList();
+                if (pinned.Count > 0)
+                {
+                    ordered = pinned;
+                }
+                else
+                {
+                    warnings.Add($"У ключа «{key.Name}» выбрана ячейка {pinnedCell}, но её сейчас нет (сервер не отвечает или её убрали) - ключ идёт автоматически.");
+                }
+            }
             for (var i = 0; i < ordered.Count; i++)
             {
                 var server = ordered[i];

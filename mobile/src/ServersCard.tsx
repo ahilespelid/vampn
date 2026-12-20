@@ -5,7 +5,21 @@ import {adminError} from './adminError';
 import type {Cell, HostingAccount, SpawnStatus} from './api';
 import {useAuth} from './auth';
 import {CellSheet, ToolsSheet} from './CellTools';
-import {botsCanMove, botsWarning, cellFree, cellTone, PROVIDERS, providerName, spawnBusy, swapWarning, spawnTitle, SPAWN_POLL_MS, validAccountName} from './servers';
+import {
+  botsCanMove,
+  botsWarning,
+  cellCanRename,
+  cellFree,
+  cellTone,
+  PROVIDERS,
+  providerName,
+  removeWarning,
+  spawnBusy,
+  swapWarning,
+  spawnTitle,
+  SPAWN_POLL_MS,
+  validAccountName,
+} from './servers';
 import {fontStyle, useTheme} from './theme';
 import {Body, Btn, Card, Field, IconBadge, Label, Notice, Pill, Segmented, Sheet} from './ui';
 import {useReconnect} from './useReconnect';
@@ -253,29 +267,27 @@ export function ServersCard() {
     ]);
 
   const removeCell = (cell: Cell) =>
-    Alert.alert(
-      `Удалить ячейку «${cell.name}»?`,
-      `Сервер ${cell.ip ?? ''} у хостинга будет удалён вместе с ячейкой, это нельзя отменить. Пока в ячейке есть пользователи (сейчас ${cell.users}), сервер откажет.`,
-      [
-        {text: 'Отмена', style: 'cancel'},
-        {
-          text: 'Удалить',
-          style: 'destructive',
-          onPress: async () => {
-            setBusy('cell-' + cell.cell);
-            setError('');
-            try {
-              await api.adminDeleteCell(cell.cell);
-              await load();
-            } catch (err) {
-              setError(adminError(err));
-            } finally {
-              setBusy('');
-            }
-          },
+    Alert.alert(`Убрать ячейку «${cell.name}» насовсем?`, removeWarning(cell), [
+      {text: 'Отмена', style: 'cancel'},
+      {
+        text: 'Убрать',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy('cell-' + cell.cell);
+          setError('');
+          setNote('');
+          try {
+            const out = await api.adminDeleteCell(cell.cell);
+            setNote((out.text ?? '').trim());
+            await load();
+          } catch (err) {
+            setError(adminError(err));
+          } finally {
+            setBusy('');
+          }
         },
-      ],
-    );
+      },
+    ]);
 
   const title = spawnTitle(spawn);
   const failed = spawn?.state === 'failed';
@@ -321,8 +333,8 @@ export function ServersCard() {
             ) : null}
             <Btn small kind="ghost" title="управление" testID={`manage-${c.cell}`} onPress={() => setManage(c)} disabled={!!busy} />
             <Btn small kind="ghost" title="заменить сервер" testID={`swap-${c.cell}`} onPress={() => swapCell(c)} busy={busy === 'swap-' + c.cell} disabled={!!busy || running} />
-            {c.cell >= 2 ? (
-              <Btn small kind="ghost" title="удалить" testID={`del-${c.cell}`} onPress={() => removeCell(c)} busy={busy === 'cell-' + c.cell} disabled={!!busy || running} />
+            {cellCanRename(c) ? (
+              <Btn small kind="ghost" title="убрать" testID={`del-${c.cell}`} onPress={() => removeCell(c)} busy={busy === 'cell-' + c.cell} disabled={!!busy || running} />
             ) : null}
           </View>
         </View>

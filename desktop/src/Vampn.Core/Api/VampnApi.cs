@@ -46,11 +46,13 @@ public sealed record LoginResult(
     [property: JsonPropertyName("expires_at")] string? ExpiresAt,
     [property: JsonPropertyName("user")] SessionUser User);
 
+/// <summary>Ключ в одной ячейке; name - подпись ячейки (vampn cellname), у старого сервера её нет.</summary>
 public sealed record KeyConf(
     [property: JsonPropertyName("cell")] int Cell,
     [property: JsonPropertyName("ip")] string? Ip,
     [property: JsonPropertyName("primary")] bool Primary,
-    [property: JsonPropertyName("conf")] string Conf);
+    [property: JsonPropertyName("conf")] string Conf,
+    [property: JsonPropertyName("name")] string? Name = null);
 
 /// <summary>Ключ из API: link - vpn://, confs - тот же ключ во всех живых ячейках (основная первой).</summary>
 public sealed record KeyToken(
@@ -342,6 +344,9 @@ public sealed partial class VampnApi
 /// <summary>Ключ аккаунта vampn -> ключ приложения: каждая живая ячейка - сервер, основная первой.</summary>
 public static class AccountKeys
 {
+    /// <summary>Подпись ячейки для человека: «ячейка 3 · vampn_3»; без имени (старый сервер) - «ячейка 3».</summary>
+    public static string CellLabel(int cell, string? name) => name is { Length: > 0 } ? $"ячейка {cell} · {name}" : $"ячейка {cell}";
+
     public static VpnKey FromToken(KeyToken token, string? profile, string? idName = null)
     {
         var servers = new List<KeyServer>();
@@ -351,13 +356,17 @@ public static class AccountKeys
             try
             {
                 var wg = WgConf.Parse(c.Conf);
-                var label = c.Cell > 0 ? $"ячейка {c.Cell}" : (c.Ip ?? wg.Host);
+                var label = c.Cell > 0 ? CellLabel(c.Cell, c.Name) : (c.Ip ?? wg.Host);
                 if (c.Primary)
                 {
                     label += " · основная";
                 }
                 var s = wg.ToServer(label, c.Primary);
-                servers.Add(new KeyServer { Label = s.Label, Host = c.Ip ?? s.Host, Primary = c.Primary, Protocol = s.Protocol, Outbound = s.Outbound, Dns = s.Dns });
+                servers.Add(new KeyServer
+                {
+                    Label = s.Label, Host = c.Ip ?? s.Host, Primary = c.Primary, Protocol = s.Protocol, Outbound = s.Outbound, Dns = s.Dns,
+                    Cell = c.Cell > 0 ? c.Cell : null, CellName = c.Name is { Length: > 0 } nm ? nm : null,
+                });
             }
             catch (KeyParseException e)
             {

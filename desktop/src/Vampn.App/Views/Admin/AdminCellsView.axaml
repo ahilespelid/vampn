@@ -20,10 +20,14 @@
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Button Classes="ghost mini" Content="Состояние" Command="{Binding StatusCommand}" />
+            <Button Classes="ghost mini" Content="Проверить" Command="{Binding TestCommand}"
+                    ToolTip.Tip="Адрес сервера, туннель homeserv, сам VPN через временный ключ, люди на связи (10-30 секунд)" />
             <Button Classes="ghost mini" Content="Сменить IP…" Command="{Binding RotateCommand}" />
             <Button Classes="ghost mini" Content="⋯" ToolTip.Tip="Остальные действия с ячейкой">
               <Button.Flyout>
                 <MenuFlyout>
+                  <MenuItem Header="переименовать…" Command="{Binding RenameCommand}" IsVisible="{Binding CanRename}" />
+                  <Separator IsVisible="{Binding CanRename}" />
                   <MenuItem Header="перезагрузить" Command="{Binding RebootCommand}" />
                   <MenuItem Header="перезагрузить жёстко (через хостинг)" Command="{Binding RebootHardCommand}" />
                   <Separator />
@@ -40,7 +44,7 @@
                   <MenuItem Header="прервать замену" Command="{Binding SwapAbortCommand}" />
                   <MenuItem Header="продолжить развёртывание" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
                   <Separator />
-                  <MenuItem Header="удалить ячейку и сервер…" Command="{Binding DeleteCommand}" />
+                  <MenuItem Header="убрать насовсем (люди переедут сами)…" Command="{Binding DeleteCommand}" IsVisible="{Binding CanRename}" />
                 </MenuFlyout>
               </Button.Flyout>
             </Button>
