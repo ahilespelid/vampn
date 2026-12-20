@@ -69,9 +69,9 @@ test('статус уведомления: от создания до прочт
   expect(notificationStatus({...base, delivered_at: 'x', read_at: 'x'})).toEqual({label: 'прочитано', tone: 'ok'});
 });
 
-test('тема: авто следует системе', () => {
-  expect(resolveTheme('auto', true).bg).toBe('#0b0c0e');
-  expect(resolveTheme('auto', false).bg).toBe('#f4f4f2');
+test('тема: по умолчанию ночь, как сайт; светлая - только по выбору', () => {
+  expect(resolveTheme('auto', true).bg).toBe('#07020a');
+  expect(resolveTheme('auto', false).bg).toBe('#07020a');
   expect(resolveTheme('light', true).dark).toBe(false);
   expect(resolveTheme('dark', false).dark).toBe(true);
 });

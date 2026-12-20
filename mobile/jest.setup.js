@@ -53,3 +53,14 @@ jest.mock('react-native-camera-kit', () => {
   const Camera = props => React.createElement(View, {testID: 'camera-kit', ...props});
   return {Camera, CameraType: {Back: 'back', Front: 'front'}};
 });
+
+// Заставка (WebView): в тестах вместо браузера заглушка; тест сам шлёт сообщение через props.onMessage.
+jest.mock('react-native-webview', () => {
+  const React = require('react');
+  const {View} = require('react-native');
+  const WebView = React.forwardRef((props, ref) => {
+    React.useImperativeHandle(ref, () => ({injectJavaScript: jest.fn()}));
+    return React.createElement(View, {testID: props.testID || 'webview', ...props});
+  });
+  return {WebView};
+});

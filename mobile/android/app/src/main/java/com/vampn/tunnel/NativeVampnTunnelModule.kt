@@ -12,8 +12,6 @@ import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.vampn.ssh.NativeVampnTunnelSpec
-import org.amnezia.awg.backend.BackendException
-import org.amnezia.awg.backend.GoBackend
 import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
 import org.json.JSONObject
@@ -24,32 +22,18 @@ import java.util.concurrent.Executors
 
 /**
  * Встроенный туннель AmneziaWG на официальной библиотеке amneziawg-android (модуль ../awg-tunnel, VpnService + amneziawg-go v3).
- * Один туннель за раз: новый заменяет прежний. Состояние отдаётся JS по запросу status().
+ * Состояние туннеля - в TunnelCore (общем для процесса: им же пользуется возобновление VPN после обновления приложения).
  * Само приложение vampn в туннель не заворачивается: управление сервером работает и тогда, когда VPN не пропускает трафик.
  */
 class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext) :
     NativeVampnTunnelSpec(reactContext), ActivityEventListener {
 
   private val executor = Executors.newSingleThreadExecutor()
-  private var backend: GoBackend? = null
-  private var current: AwgTunnel? = null
-
-  /** down | connecting | up | error */
-  @Volatile private var phase = "down"
-  @Volatile private var lastError = ""
   @Volatile private var pendingPermission: Promise? = null
 
   init {
     reactContext.addActivityEventListener(this)
   }
-
-  private class AwgTunnel(private val tunnelName: String, private val onChange: (Tunnel.State) -> Unit) : Tunnel {
-    override fun getName(): String = tunnelName
-    override fun onStateChange(newState: Tunnel.State) = onChange(newState)
-  }
-
-  private fun backend(): GoBackend =
-      backend ?: GoBackend(reactContext.applicationContext).also { backend = it }
 
   /**
    * Исключить само приложение из туннеля (строка ExcludedApplications в [Interface]), если в .conf
@@ -63,12 +47,6 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
     val end = header.range.last + 1
     return config.substring(0, end) + "\nExcludedApplications = ${reactContext.packageName}" + config.substring(end)
   }
-
-  private fun safeName(name: String): String =
-      name.replace(Regex("[^a-zA-Z0-9_=+.-]"), "_").take(Tunnel.NAME_MAX_LENGTH).ifEmpty { "vampn" }
-
-  private fun describe(error: Exception): String =
-      if (error is BackendException) "${error.reason}" else error.message ?: error.javaClass.simpleName
 
   override fun prepare(promise: Promise) {
     val intent = VpnService.prepare(reactContext)
@@ -102,31 +80,18 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         if (VpnService.prepare(reactContext) != null) {
           throw IllegalStateException("VPN_NOT_AUTHORIZED: система не разрешила приложению создавать VPN")
         }
-        val parsed = Config.parse(ByteArrayInputStream(withAppExcluded(config).toByteArray(Charsets.UTF_8)))
+        val text = withAppExcluded(config)
+        val parsed = Config.parse(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)))
         Log.i(TAG, "connect: ${describeConfig(parsed)}")
-        val be = backend()
+        val be = TunnelCore.backend(reactContext)
         Log.i(TAG, "backend: amneziawg-go ${runCatching { be.version }.getOrDefault("?")}")
-        stopCurrent(be)
-        phase = "connecting"
-        lastError = ""
-        val tunnel =
-            AwgTunnel(safeName(name)) { state ->
-              if (state == Tunnel.State.UP) {
-                phase = "up"
-              } else if (phase == "up") {
-                phase = "down"
-              }
-            }
-        be.setState(tunnel, Tunnel.State.UP, parsed)
-        current = tunnel
-        phase = "up"
-        Log.i(TAG, "tunnel ${tunnel.name} is up (system VPN established)")
+        TunnelCore.connect(reactContext, name, text, parsed)
         promise.resolve(null)
       } catch (error: Exception) {
-        phase = "error"
-        lastError = describe(error)
-        Log.e(TAG, "connect failed: $lastError", error)
-        promise.reject("TUNNEL_ERROR", lastError, error)
+        TunnelCore.phase = "error"
+        TunnelCore.lastError = TunnelCore.describe(error)
+        Log.e(TAG, "connect failed: ${TunnelCore.lastError}", error)
+        promise.reject("TUNNEL_ERROR", TunnelCore.lastError, error)
       }
     }
   }
@@ -134,39 +99,28 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
   override fun disconnect(promise: Promise) {
     executor.execute {
       try {
-        backend?.let { stopCurrent(it) }
-        phase = "down"
-        lastError = ""
+        TunnelCore.disconnect()
+        TunnelCore.clearResume(reactContext)
         promise.resolve(null)
       } catch (error: Exception) {
-        promise.reject("TUNNEL_ERROR", describe(error), error)
+        promise.reject("TUNNEL_ERROR", TunnelCore.describe(error), error)
       }
     }
-  }
-
-  private fun stopCurrent(be: GoBackend) {
-    val tunnel = current ?: return
-    try {
-      be.setState(tunnel, Tunnel.State.DOWN, null)
-    } catch (_: Exception) {
-      // туннель мог уже остановиться сам: отключение всё равно считается выполненным
-    }
-    current = null
   }
 
   override fun status(promise: Promise) {
     executor.execute {
       try {
         val result = JSONObject()
-        val tunnel = current
-        val be = backend
-        var state = phase
+        val tunnel = TunnelCore.current
+        val be = TunnelCore.backend
+        var state = TunnelCore.phase
         var handshake = 0L
         var rx = 0L
         var tx = 0L
         if (tunnel != null && be != null) {
           val running = be.getState(tunnel) == Tunnel.State.UP
-          state = if (running) "up" else if (phase == "connecting") "connecting" else "down"
+          state = if (running) "up" else if (TunnelCore.phase == "connecting") "connecting" else "down"
           if (running) {
             try {
               val stats = be.getStatistics(tunnel)
@@ -185,11 +139,11 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         result.put("handshake", handshake)
         result.put("rx", rx)
         result.put("tx", tx)
-        result.put("error", lastError)
+        result.put("error", TunnelCore.lastError)
         result.put("name", tunnel?.name ?: "")
         promise.resolve(result.toString())
       } catch (error: Exception) {
-        promise.reject("TUNNEL_ERROR", describe(error), error)
+        promise.reject("TUNNEL_ERROR", TunnelCore.describe(error), error)
       }
     }
   }
@@ -229,7 +183,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
   override fun trackStart(promise: Promise) {
     executor.execute {
       try {
-        if (backend == null || current == null || phase != "up") {
+        if (TunnelCore.backend == null || TunnelCore.current == null || TunnelCore.phase != "up") {
           promise.resolve(false)
           return@execute
         }
@@ -246,7 +200,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
   override fun trackStop(promise: Promise) {
     executor.execute {
       try {
-        if (backend != null) {
+        if (TunnelCore.backend != null) {
           org.amnezia.awg.GoBackend.awgTrackStop()
         }
       } catch (_: Throwable) {
@@ -317,7 +271,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
   override fun trackSnapshot(promise: Promise) {
     executor.execute {
       try {
-        val raw = if (backend != null && current != null) org.amnezia.awg.GoBackend.awgTrackSnapshot() else null
+        val raw = if (TunnelCore.backend != null && TunnelCore.current != null) org.amnezia.awg.GoBackend.awgTrackSnapshot() else null
         val json = JSONObject(raw ?: "{\"on\":false,\"flows\":[]}")
         json.put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         val flows = json.optJSONArray("flows")

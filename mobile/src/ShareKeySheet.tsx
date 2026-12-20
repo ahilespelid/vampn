@@ -1,8 +1,10 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Share, View} from 'react-native';
 
+import type {VampnFile} from './api';
 import {useAuth} from './auth';
-import {describeError, validEmail} from './format';
+import {shareMessage, shareVampnFile, shareWebLink} from './files';
+import {describeError, formatDate, validEmail} from './format';
 import {QrCode} from './QrCode';
 import {tryQrMatrix} from './qr';
 import {Body, Btn, Field, Notice, Segmented, Sheet} from './ui';
@@ -18,7 +20,8 @@ export function leftLabel(expiresAt: string | null, now: number): string {
 }
 
 /**
- * Передать ключ другу: QR-кодом (друг сканирует его в своём приложении vampn) или по почте (друг уже есть в приложении).
+ * Передать ключ другу: QR-кодом (друг сканирует его в своём приложении vampn), файлом .vampn или ссылкой (переслать
+ * в мессенджере; живёт 7 дней) или по почте (друг уже есть в приложении).
  * Ключ уходит к другу целиком: пока он у друга, сам владелец его не включает.
  */
 export function ShareKeySheet({
@@ -36,7 +39,8 @@ export function ShareKeySheet({
   onChanged: () => void;
 }) {
   const {api} = useAuth();
-  const [mode, setMode] = useState<'qr' | 'email'>('qr');
+  const [mode, setMode] = useState<'qr' | 'file' | 'email'>('qr');
+  const [file, setFile] = useState<{file: VampnFile; filename: string} | null>(null);
   const [qr, setQr] = useState<{text: string; expiresAt: string | null} | null>(null);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,9 +64,40 @@ export function ShareKeySheet({
     }
   }, [api, name, onChanged]);
 
+  // файл .vampn: тот же одноразовый код, что у QR, но на 7 дней - можно переслать в мессенджере или по почте
+  const sendFile = useCallback(
+    async (how: 'file' | 'link') => {
+      setBusy(true);
+      setMessage(null);
+      try {
+        let made = file;
+        if (!made || (made.file.expires_at && new Date(made.file.expires_at).getTime() <= Date.now())) {
+          const out = await api.shareKey(name, {file: true});
+          if (!out.file) {
+            throw new Error('Сервер пока не умеет передавать ключ файлом: обновите сервер vampn.');
+          }
+          made = {file: out.file, filename: out.filename || `${title || name}.vampn`};
+          setFile(made);
+          onChanged();
+        }
+        if (how === 'file') {
+          await shareVampnFile(made.file, made.filename);
+        } else {
+          await Share.share({message: shareMessage(made.file)});
+        }
+      } catch (e) {
+        setMessage({kind: 'error', text: describeError(e)});
+      } finally {
+        setBusy(false);
+      }
+    },
+    [api, file, name, onChanged, title],
+  );
+
   useEffect(() => {
     if (!visible) {
       setQr(null);
+      setFile(null);
       setMessage(null);
       setEmail('');
       setMode('qr');
@@ -128,6 +163,7 @@ export function ShareKeySheet({
         onChange={setMode}
         options={[
           {value: 'qr', label: 'QR-код'},
+          {value: 'file', label: 'файлом'},
           {value: 'email', label: 'по почте'},
         ]}
       />
@@ -153,6 +189,20 @@ export function ShareKeySheet({
           ) : null}
           {expired ? <Notice kind="info" text="Код устарел: покажите новый." /> : null}
           {!qr || expired ? <Btn title="показать новый QR-код" onPress={makeQr} busy={busy} disabled={busy} testID="share-qr-new" /> : null}
+        </View>
+      ) : mode === 'file' ? (
+        <View style={{gap: 12}}>
+          <Body muted>
+            Файл .vampn или ссылка - как QR-код, только их можно переслать: в мессенджере, по почте, на флешке. Кто первым откроет файл в vampn
+            или ссылку, тот и получит ключ. Действует 7 дней{file?.file.expires_at ? ` (до ${formatDate(file.file.expires_at)})` : ''}, срабатывает один раз.
+          </Body>
+          <Btn title="отправить файл .vampn" icon="key" onPress={() => sendFile('file')} busy={busy} disabled={busy} testID="share-file-send" />
+          <Btn kind="ghost" small title="отправить ссылкой" onPress={() => sendFile('link')} disabled={busy} testID="share-link-send" />
+          {file ? (
+            <Body muted mono selectable style={{fontSize: 12, lineHeight: 17}}>
+              {shareWebLink(file.file)}
+            </Body>
+          ) : null}
         </View>
       ) : (
         <View style={{gap: 12}}>

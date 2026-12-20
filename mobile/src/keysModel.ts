@@ -1,12 +1,36 @@
-import type {MyKey, MyKeys, SessionUser} from './api';
+import type {IncomingKey, MyKey, MyKeys, SessionUser} from './api';
 import type {Tone} from './format';
 
-/** Как называть ключ в приложении: «ячейка-пользователь» (vampn1-anna), как профиль в AmneziaVPN; пока ячейки нет - имя. */
-export function keyTitle(key: {name: string | null; profile?: string | null} | null | undefined): string {
-  return key?.profile || key?.name || '—';
+/**
+ * Как называть ключ в приложении: своя подпись, если есть; иначе «ячейка-пользователь» (vampn1-anna), как профиль
+ * в AmneziaVPN; пока ячейки нет - имя.
+ */
+export function keyTitle(key: {name: string | null; profile?: string | null; label?: string | null} | null | undefined): string {
+  return key?.label || key?.profile || key?.name || '—';
 }
 
-/** Сколько ключей держит человек: всего три (для себя и чтобы делиться), у суперадмина без ограничения. */
+/** Имя ключа под подписью: профиль или имя (когда подпись - заголовок). */
+export function keySubtitle(key: {name: string | null; profile?: string | null; label?: string | null}): string {
+  return key.label ? key.profile || key.name || '' : '';
+}
+
+/** Принятые от других ключи: их сколько угодно (старый сервер присылает только один - shared_key). */
+export function receivedKeys(user: SessionUser | null): IncomingKey[] {
+  if (!user) {
+    return [];
+  }
+  if (Array.isArray(user.shared_keys)) {
+    return user.shared_keys;
+  }
+  return user.shared_key ? [user.shared_key] : [];
+}
+
+/** Закреплённые - наверху, дальше как пришли с сервера. */
+export function pinnedFirst<T extends {pinned?: boolean}>(items: T[]): T[] {
+  return items.map((item, i) => ({item, i})).sort((a, b) => Number(!!b.item.pinned) - Number(!!a.item.pinned) || a.i - b.i).map(x => x.item);
+}
+
+/** Сколько ключей человек выпускает сам: три (для себя и чтобы делиться); принимать от других - сколько угодно. У суперадмина без ограничения. */
 export const KEY_LIMIT = 3;
 
 /** Есть ли у человека свой работающий ключ (не ждёт оплаты и не отключён за неоплату). */
@@ -28,19 +52,21 @@ export function hasOwnKey(user: SessionUser | null): boolean {
  * статистика этого ключа и возврат ключа владельцу.
  */
 export function isGuest(user: SessionUser | null): boolean {
-  return !!user && !hasOwnKey(user) && user.shared_key?.status === 'accepted';
+  return !!user && !hasOwnKey(user) && receivedKeys(user).some(k => k.status === 'accepted');
 }
 
-/** Ключи для большой кнопки VPN: свои, кроме отданных друзьям, и чужой ключ, если он у меня. */
-export function powerKeys(user: SessionUser | null): {names: string[]; foreign: {id: number; name: string} | null} {
+/** Ключи для большой кнопки VPN: свои, кроме отданных друзьям, и все принятые от других. */
+export function powerKeys(user: SessionUser | null): {names: string[]; foreign: {id: number; name: string}[]} {
   if (!user) {
-    return {names: [], foreign: null};
+    return {names: [], foreign: []};
   }
   const lent = new Set(user.lent ?? []);
   const own = isGuest(user) ? [] : user.accounts.map(a => a.name).filter(name => !lent.has(name));
-  const held = user.shared_key;
-  const foreign = held && held.status === 'accepted' && held.name ? {id: held.id, name: held.name} : null;
-  return {names: foreign ? [...own, foreign.name] : own, foreign};
+  const foreign = receivedKeys(user)
+    .filter(k => k.status === 'accepted' && k.name)
+    .map(k => ({id: k.id, name: k.name as string}))
+    .filter(f => !own.includes(f.name));
+  return {names: [...own, ...foreign.map(f => f.name)], foreign};
 }
 
 export type KeyBadge = {text: string; tone: Tone};
@@ -48,14 +74,20 @@ export type KeyBadge = {text: string; tone: Tone};
 /** Плашка состояния ключа в списке «мои ключи». */
 export function keyBadge(key: MyKey, now: number = Date.now()): KeyBadge {
   if (!key.in_pool) {
-    return {text: key.revoked_reason === 'replaced' ? 'заменён' : 'отозван', tone: 'muted'};
+    return {text: key.revoked_reason === 'replaced' ? 'заменён' : key.revoked_reason === 'deleted' ? 'удалён' : 'отозван', tone: 'muted'};
   }
   if (key.share?.status === 'accepted') {
     return {text: 'у друга', tone: 'muted'};
   }
   if (key.share?.status === 'offered') {
-    const qrAlive = key.share.via === 'qr' && key.share.expires_at && new Date(key.share.expires_at).getTime() > now;
-    return {text: key.share.via === 'qr' ? (qrAlive ? 'показан QR' : 'QR устарел') : 'предложен другу', tone: 'muted'};
+    const alive = !!key.share.expires_at && new Date(key.share.expires_at).getTime() > now;
+    if (key.share.via === 'qr') {
+      return {text: alive ? 'показан QR' : 'QR устарел', tone: 'muted'};
+    }
+    if (key.share.via === 'file') {
+      return {text: alive ? 'отправлен файлом' : 'файл устарел', tone: 'muted'};
+    }
+    return {text: 'предложен другу', tone: 'muted'};
   }
   switch (key.state) {
     case 'pending':
@@ -79,6 +111,8 @@ export function retiredLabel(key: MyKey): string {
   switch (key.revoked_reason) {
     case 'replaced':
       return 'заменён новым';
+    case 'deleted':
+      return 'удалён';
     case 'revoked_in_app':
       return 'отозван администратором';
     case 'removed_from_file':
@@ -88,9 +122,24 @@ export function retiredLabel(key: MyKey): string {
   }
 }
 
-/** Код из QR-кода передачи ключа (vampn://share/КОД) или сам код; null - это не код vampn. */
+/**
+ * Код передачи ключа из того, что дали: QR-код или ссылка (vampn://share/КОД, https://…/share/КОД, https://…/#share/КОД),
+ * текст файла .vampn или сам код; null - это не код vampn.
+ */
 export function shareCodeFrom(text: string): string | null {
   let value = text.trim();
+  if (value.startsWith('{')) {
+    try {
+      const file = JSON.parse(value) as {format?: string; code?: unknown};
+      value = file.format === 'vampn-key' && typeof file.code === 'string' ? file.code.trim() : '';
+    } catch {
+      return null;
+    }
+  }
+  const link = value.match(/^https?:\/\/[^/\s]+\/(?:#)?share\/([A-Za-z0-9_-]{16,64})\/?$/);
+  if (link) {
+    value = link[1];
+  }
   if (value.startsWith('vampn://share/')) {
     value = value.slice('vampn://share/'.length);
   }

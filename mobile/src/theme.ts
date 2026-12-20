@@ -18,6 +18,10 @@ export type AppTheme = {
   signalSoft: string;
   signalText: string;
   ok: string;
+  /** Золото vampn (как на сайте): заголовки, метки, выбранное, рамки важного. */
+  gold: string;
+  /** Золото для рамок и тонких линий. */
+  goldLine: string;
   button: string;
   buttonText: string;
   backdrop: string;
@@ -30,7 +34,7 @@ export type AppTheme = {
 export type FontKind = 'sans' | 'mono' | 'display';
 export type FontWeight = '400' | '600' | '700';
 
-// Шрифты проекта support (IBM Plex Sans/Mono, Doto, DotGothic16) лежат файлами в нативных ресурсах:
+// Шрифты лежат файлами в нативных ресурсах: IBM Plex Sans/Mono (текст), Cormorant Garamond (заголовки, как на сайте vampn):
 // Android android/app/src/main/assets/fonts, iOS ios/vampn/Fonts (+ UIAppFonts в Info.plist).
 // Имя файла и PostScript-имя шрифта совпадают, поэтому одно и то же имя работает на обеих платформах.
 // В Expo Go этих ресурсов нет, там остаются системные шрифты с тем же характером (моноширинный для подписей).
@@ -40,14 +44,14 @@ const FONTS_BUNDLED = getNativeVampnSsh() !== null;
 const bundledFamilies: Record<FontKind, Record<FontWeight, string>> = {
   sans: {'400': 'IBMPlexSans-Regular', '600': 'IBMPlexSans-SemiBold', '700': 'IBMPlexSans-Bold'},
   mono: {'400': 'IBMPlexMono-Regular', '600': 'IBMPlexMono-SemiBold', '700': 'IBMPlexMono-Bold'},
-  display: {'400': 'Doto-Bold', '600': 'Doto-Bold', '700': 'Doto-Bold'},
+  display: {'400': 'CormorantGaramond-Medium', '600': 'CormorantGaramond-SemiBold', '700': 'CormorantGaramond-Bold'},
 };
 
 const fonts = FONTS_BUNDLED
   ? {sans: bundledFamilies.sans['400'], mono: bundledFamilies.mono['400'], display: bundledFamilies.display['400']}
   : Platform.select({
-      ios: {sans: 'System', mono: 'Menlo', display: 'Menlo'},
-      default: {sans: 'sans-serif', mono: 'monospace', display: 'monospace'},
+      ios: {sans: 'System', mono: 'Menlo', display: 'Georgia'},
+      default: {sans: 'sans-serif', mono: 'monospace', display: 'serif'},
     })!;
 
 /**
@@ -72,11 +76,13 @@ export const lightTheme: AppTheme = {
   text: '#111111',
   muted: '#62625f',
   border: '#dcdcd7',
-  signal: '#d71921',
-  signalSoft: '#d71921',
+  signal: '#b81a35',
+  signalSoft: '#b81a35',
   signalText: '#ffffff',
   ok: '#1f8f4e',
-  button: '#111111',
+  gold: '#8a5a14',
+  goldLine: 'rgba(138, 90, 20, 0.28)',
+  button: '#b81a35',
   buttonText: '#ffffff',
   backdrop: 'rgba(0, 0, 0, 0.4)',
   radius,
@@ -84,34 +90,35 @@ export const lightTheme: AppTheme = {
   fontsBundled: FONTS_BUNDLED,
 };
 
+/** Ночь vampn - как на сайте: тёмно-кровавый фон, слоновая кость, золото и кровь. */
 export const darkTheme: AppTheme = {
   dark: true,
-  bg: '#0b0c0e',
-  surface: '#151618',
-  surfaceAlt: '#222326',
-  text: '#f4f4f2',
-  muted: '#a7a8ae',
-  border: '#292a2e',
-  signal: '#d71921',
-  signalSoft: '#e8545a',
+  bg: '#07020a',
+  surface: 'rgba(22, 6, 11, 0.88)',
+  surfaceAlt: 'rgba(52, 12, 22, 0.75)',
+  text: '#efe3cf',
+  muted: 'rgba(240, 220, 205, 0.62)',
+  border: 'rgba(212, 175, 55, 0.18)',
+  signal: '#c41e3a',
+  signalSoft: '#ff6b81',
   signalText: '#ffffff',
-  ok: '#3ecf7a',
-  button: '#f4f4f2',
-  buttonText: '#000000',
-  backdrop: 'rgba(0, 0, 0, 0.65)',
+  ok: '#3fae7a',
+  gold: '#f3d98c',
+  goldLine: 'rgba(212, 175, 55, 0.45)',
+  button: '#c41e3a',
+  buttonText: '#ffffff',
+  backdrop: 'rgba(3, 1, 3, 0.72)',
   radius,
   font: fonts,
   fontsBundled: FONTS_BUNDLED,
 };
 
-export function resolveTheme(mode: ThemeMode, systemDark: boolean): AppTheme {
-  if (mode === 'light') {
-    return lightTheme;
-  }
-  if (mode === 'dark') {
-    return darkTheme;
-  }
-  return systemDark ? darkTheme : lightTheme;
+/**
+ * Оформление: по умолчанию ночь, как на сайте vampn (и «как в системе» с тёмной системой); светлую можно выбрать явно.
+ * С 20.12.2026 «как в системе» при светлой системе тоже ночь: у vampn один стиль, светлая - только по выбору.
+ */
+export function resolveTheme(mode: ThemeMode, _systemDark: boolean): AppTheme {
+  return mode === 'light' ? lightTheme : darkTheme;
 }
 
 export const ThemeContext = createContext<AppTheme>(lightTheme);

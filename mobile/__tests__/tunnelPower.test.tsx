@@ -49,7 +49,7 @@ let power: Power;
 type Foreign = {id: number; name: string} | null;
 
 function Probe({names, known = true, foreign = null, lent = []}: {names: string[]; known?: boolean; foreign?: Foreign; lent?: string[]}) {
-  power = useTunnelPower(names, known, foreign, lent);
+  power = useTunnelPower(names, known, foreign ? [foreign] : [], lent);
   return power.visible ? <PowerButton phase={power.phase} onPress={power.press} /> : null;
 }
 

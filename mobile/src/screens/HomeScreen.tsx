@@ -2,11 +2,10 @@ import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Alert, Text, View} from 'react-native';
 import Svg, {Circle, Path} from 'react-native-svg';
 
-import type {ControlResult, Epigraph, Vote} from '../api';
+import type {ControlResult, IncomingKey, Vote} from '../api';
 import {useAuth} from '../auth';
-import {EpigraphCard} from '../EpigraphCard';
 import {describeError} from '../format';
-import {isGuest, keyTitle, powerKeys} from '../keysModel';
+import {isGuest, keyTitle, pinnedFirst, powerKeys, receivedKeys} from '../keysModel';
 import {cabinetState, parseCabinets, parseEmergency, parseStatus, type Cabinet, type ServiceState} from '../serviceStatus';
 import {fontStyle, useTheme} from '../theme';
 import {ServersCard} from '../ServersCard';
@@ -56,15 +55,16 @@ function StatusPill({state, loaded}: {state: ServiceState; loaded: boolean}) {
   );
 }
 
-/** Чужой ключ (переданный другом): кто дал, работает ли, и вернуть его владельцу. */
-function ForeignKeyCard({guest, onConnect, connected}: {guest: boolean; onConnect: (name: string) => void; connected: boolean}) {
-  const {api, user, refreshUser} = useAuth();
+/** Чужой ключ (переданный другом): кто дал, работает ли, и вернуть его владельцу. Таких ключей сколько угодно. */
+function ForeignKeyCard({held, guest, onConnect, connected}: {
+  held: IncomingKey;
+  guest: boolean;
+  onConnect: (name: string) => void;
+  connected: boolean;
+}) {
+  const {api, refreshUser} = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const held = user?.shared_key;
-  if (!held || held.status !== 'accepted') {
-    return null;
-  }
   const giveBack = () =>
     Alert.alert('Вернуть ключ владельцу?', `Ключ «${held.name}» перестанет работать у вас.`, [
       {text: 'Отмена', style: 'cancel'},
@@ -103,10 +103,10 @@ function ForeignKeyCard({guest, onConnect, connected}: {guest: boolean; onConnec
           : 'Ключ друга работает рядом с вашими: большая кнопка включает тот ключ, которым вы подключались последним.'}
       </Body>
       {error ? <Notice kind="error" text={error} /> : null}
-      {!guest && held.active && !connected && held.name ? (
-        <Btn small title="подключиться ключом друга" onPress={() => onConnect(held.name as string)} disabled={busy} testID="foreign-connect" />
+      {held.active && !connected && held.name ? (
+        <Btn small title="подключиться этим ключом" onPress={() => onConnect(held.name as string)} disabled={busy} testID={`foreign-connect-${held.id}`} />
       ) : null}
-      <Btn kind="ghost" small title="вернуть ключ владельцу" onPress={giveBack} busy={busy} disabled={busy} testID="foreign-return" />
+      <Btn kind="ghost" small title="вернуть ключ владельцу" onPress={giveBack} busy={busy} disabled={busy} testID={`foreign-return-${held.id}`} />
     </Card>
   );
 }
@@ -205,7 +205,6 @@ export function HomeScreen() {
   // На каком кабинете хостинга действовать: на активном (как раньше), на основном или на запасном. Выбор только у суперадмина.
   const [target, setTarget] = useState<'auto' | '1' | '2'>('auto');
   const [votes, setVotes] = useState<Vote[]>([]);
-  const [epigraph, setEpigraph] = useState<Epigraph | null>(null);
   const [voteNote, setVoteNote] = useState('');
   const [testOpen, setTestOpen] = useState(false);
 
@@ -218,7 +217,6 @@ export function HomeScreen() {
       const [s, e] = await Promise.all([api.status(), isAdmin ? api.emergency('status') : Promise.resolve(null)]);
       setStatus(s.text.trim());
       setEmergency(e ? e.text.trim() : '');
-      api.epigraph().then(setEpigraph).catch(() => undefined);
       if (!guest) {
         // просьбы пользователей: у суперадмина - все живые, у остальных - на ячейках их ключей
         (isAdmin ? api.adminVotes('live').then(r => r.votes) : api.votes()).then(setVotes).catch(() => undefined);
@@ -342,8 +340,6 @@ export function HomeScreen() {
     <Page title="Всё под контролем." subtitle="Управляйте сервером. Без лишних движений." refreshing={loading} onRefresh={load}>
       {error ? <ErrorNote text={error} /> : null}
 
-      {epigraph ? <EpigraphCard epigraph={epigraph} /> : null}
-
       <Card hero style={{overflow: 'hidden'}}>
         <Radar color={t.border} />
         {power.visible ? (
@@ -400,13 +396,17 @@ export function HomeScreen() {
       {voteNote ? <Notice kind="info" text={voteNote} /> : null}
       {isAdmin ? <AdminVotesCard votes={votes} onDecide={decide} busy={busy} /> : guest ? null : <VotesCard votes={votes} />}
 
-      <ForeignKeyCard
-        guest={guest}
-        onConnect={name => {
-          power.connectWith(name);
-        }}
-        connected={power.phase === 'on' && power.keyName === user?.shared_key?.name}
-      />
+      {pinnedFirst(receivedKeys(user).filter(k => k.status === 'accepted')).map(held => (
+        <ForeignKeyCard
+          key={held.id}
+          held={held}
+          guest={guest}
+          onConnect={name => {
+            power.connectWith(name);
+          }}
+          connected={power.phase === 'on' && power.keyName === held.name}
+        />
+      ))}
 
       {guest ? (
         <Btn kind="signal" title="оформить свою подписку" onPress={() => openPaywall()} testID="guest-subscribe" />

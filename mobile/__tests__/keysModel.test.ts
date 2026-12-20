@@ -1,6 +1,6 @@
 import type {MyKey, SessionUser} from '../src/api';
 import {dayLabel, formatTime, groupByDay} from '../src/format';
-import {hasOwnKey, isGuest, keyBadge, legacyMine, powerKeys, retiredLabel, shareCodeFrom, usableByOwner} from '../src/keysModel';
+import {hasOwnKey, isGuest, keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, powerKeys, receivedKeys, retiredLabel, shareCodeFrom, usableByOwner} from '../src/keysModel';
 import {mustPayFirst} from '../src/purchase';
 import {leftLabel} from '../src/ShareKeySheet';
 import {tabsFor} from '../src/tabs';
@@ -37,13 +37,34 @@ test('гость: без своего ключа, но с принятым кл�
   expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'stats', 'settings']);
 });
 
-test('кнопка VPN: свои ключи без отданных друзьям плюс ключ друга; у гостя - только ключ друга', () => {
+test('кнопка VPN: свои ключи без отданных друзьям плюс ключи друзей; у гостя - только ключи друзей', () => {
   const two = user({accounts: [{name: 'a', role: 'user'}, {name: 'b', role: 'user'}], lent: ['a']});
-  expect(powerKeys(two)).toEqual({names: ['b'], foreign: null});
-  expect(powerKeys({...two, shared_key: held})).toEqual({names: ['b', 'calm-otter'], foreign: {id: 7, name: 'calm-otter'}});
+  expect(powerKeys(two)).toEqual({names: ['b'], foreign: []});
+  // старый сервер: один ключ друга (shared_key)
+  expect(powerKeys({...two, shared_key: held})).toEqual({names: ['b', 'calm-otter'], foreign: [{id: 7, name: 'calm-otter'}]});
   const guest = user({accounts: [{name: 'p', role: 'user', subscription: sub('pending')}], shared_key: held});
-  expect(powerKeys(guest)).toEqual({names: ['calm-otter'], foreign: {id: 7, name: 'calm-otter'}});
-  expect(powerKeys(null)).toEqual({names: [], foreign: null});
+  expect(powerKeys(guest)).toEqual({names: ['calm-otter'], foreign: [{id: 7, name: 'calm-otter'}]});
+  expect(powerKeys(null)).toEqual({names: [], foreign: []});
+  // новый сервер: принятых ключей сколько угодно (shared_keys), предложенные - не в кнопке
+  const second = {...held, id: 8, name: 'brave-fox'};
+  const offered = {...held, id: 9, name: 'shy-cat', status: 'offered' as const};
+  expect(powerKeys({...two, shared_key: held, shared_keys: [held, second, offered]})).toEqual({
+    names: ['b', 'calm-otter', 'brave-fox'],
+    foreign: [
+      {id: 7, name: 'calm-otter'},
+      {id: 8, name: 'brave-fox'},
+    ],
+  });
+  expect(receivedKeys({...two, shared_keys: []})).toEqual([]);
+  expect(isGuest(user({accounts: [{name: 'p', role: 'user', subscription: sub('pending')}], shared_keys: [second]}))).toBe(true);
+});
+
+test('подпись и закрепление: заголовок, подзаголовок, закреплённые первыми', () => {
+  expect(keyTitle({name: 'anna2', profile: 'vampn2-anna2', label: 'Ноутбук'})).toBe('Ноутбук');
+  expect(keySubtitle({name: 'anna2', profile: 'vampn2-anna2', label: 'Ноутбук'})).toBe('vampn2-anna2');
+  expect(keyTitle({name: 'anna2', profile: 'vampn2-anna2'})).toBe('vampn2-anna2');
+  expect(keySubtitle({name: 'anna2', profile: null})).toBe('');
+  expect(pinnedFirst([{n: 1}, {n: 2, pinned: true}, {n: 3}, {n: 4, pinned: true}]).map(x => x.n)).toEqual([2, 4, 1, 3]);
 });
 
 test('плашки ключей и что можно делать самому', () => {
@@ -59,6 +80,21 @@ test('плашки ключей и что можно делать самому',
   expect(usableByOwner(key({share: {id: 1, status: 'accepted', via: 'qr', to_email: null, created_at: null, accepted_at: null, expires_at: null}}))).toBe(false);
   expect(usableByOwner(key({in_pool: false}))).toBe(false);
   expect(retiredLabel(key({revoked_reason: 'replaced'}))).toBe('заменён новым');
+  expect(retiredLabel(key({revoked_reason: 'deleted'}))).toBe('удалён');
+  expect(keyBadge(key({in_pool: false, active: false, revoked_reason: 'deleted'})).text).toBe('удалён');
+  const file = {id: 1, status: 'offered' as const, via: 'file' as const, to_email: null, created_at: null, accepted_at: null};
+  expect(keyBadge(key({share: {...file, expires_at: '2026-12-15T12:00:00Z'}}), now).text).toBe('отправлен файлом');
+  expect(keyBadge(key({share: {...file, expires_at: '2026-12-01T12:00:00Z'}}), now).text).toBe('файл устарел');
+});
+
+test('код передачи из ссылки и из файла .vampn', () => {
+  expect(shareCodeFrom('https://vamp.new.litewms.ru/share/AbC_def-1234567890xyz')).toBe('AbC_def-1234567890xyz');
+  expect(shareCodeFrom('https://vamp.new.litewms.ru/#share/AbC_def-1234567890xyz')).toBe('AbC_def-1234567890xyz');
+  const file = JSON.stringify({format: 'vampn-key', version: 1, name: 'anna', code: 'vampn://share/AbC_def-1234567890xyz'});
+  expect(shareCodeFrom(file)).toBe('AbC_def-1234567890xyz');
+  expect(shareCodeFrom('{"format":"other","code":"vampn://share/AbC_def-1234567890xyz"}')).toBeNull();
+  expect(shareCodeFrom('{не json')).toBeNull();
+  expect(shareCodeFrom('https://evil.example/other/AbC_def-1234567890xyz')).toBeNull();
 });
 
 test('код передачи из QR или из сообщения', () => {
@@ -108,7 +144,6 @@ test('сколько живёт QR-код', () => {
 });
 
 test('имя ключа в приложении: «ячейка-пользователь», пока ячейки нет - имя', () => {
-  const {keyTitle} = require('../src/keysModel');
   expect(keyTitle({name: 'ahilespelid', profile: 'vampn1-ahilespelid'})).toBe('vampn1-ahilespelid');
   expect(keyTitle({name: 'amber-fox', profile: null})).toBe('amber-fox');
   expect(keyTitle({name: 'amber-fox'})).toBe('amber-fox');

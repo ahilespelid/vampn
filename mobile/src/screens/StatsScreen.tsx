@@ -6,7 +6,7 @@ import {useAuth} from '../auth';
 import {describeError, formatAgo, formatBytes, formatDate} from '../format';
 import {KeyStatsDetail, TrafficRows} from '../KeyStatsDetail';
 import {hasData, isRemoved, PERIODS, periodTraffic, sortKeys, trackedSince, type Period} from '../keyStats';
-import {isGuest, keyTitle} from '../keysModel';
+import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
 import {useTheme} from '../theme';
 import {useReconnect} from '../useReconnect';
 import {Body, Card, Empty, ErrorNote, KV, Label, Notice, Page, Segmented, Sheet} from '../ui';
@@ -89,8 +89,8 @@ export function StatsScreen() {
   const [chartError, setChartError] = useState('');
   const [keyError, setKeyError] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
-  // ключ друга: его статистика видна тому, у кого он сейчас
-  const held = user?.shared_key?.status === 'accepted' ? user.shared_key : null;
+  // ключ друга: его статистика видна тому, у кого он сейчас (из принятых - закреплённый или первый)
+  const held = pinnedFirst(receivedKeys(user).filter(k => k.status === 'accepted'))[0] ?? null;
   const guest = isGuest(user);
   const [foreign, setForeign] = useState<KeyStats | null>(null);
 

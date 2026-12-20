@@ -232,7 +232,7 @@ test('без сессии показывается вход по почте', as
   mockServer('user');
   const renderer = await mount();
   const tree = textOf(renderer.toJSON());
-  expect(tree).toContain('VAMPN');
+  expect(tree).toContain('vampn');
   expect(tree).toContain('Вход только для тех, кто есть в списке');
   expect(tree).toContain('vamp.new.litewms.ru');
   expect(hasTestId(renderer, 'tab-service')).toBe(false);
@@ -1953,7 +1953,7 @@ test('ключ друга без подписки: принять на экра�
   await flush();
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await act(async () => {
-    byTestId(renderer, 'foreign-return', 'onPress').props.onPress();
+    byTestId(renderer, 'foreign-return-9', 'onPress').props.onPress();
   });
   await act(async () => {
     pressAlert(alert, 'Вернуть');
@@ -2091,5 +2091,66 @@ test('обычный пользователь: «сменить IP» - прос�
   expect(tree).toContain('Просьба «сменить IP» передана администратору: просят 3 из 9 активных (33,3%).');
   expect(sent.some(r => r.path === '/v1/control/rotate')).toBe(true);
   expect(hasTestId(renderer, 'ask-emergency')).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+test('ключи v2: закрепить, подписать, удалить свой ключ; добавить ключ друга кодом или ссылкой', async () => {
+  const keyRow = (name: string, over: Record<string, unknown> = {}) => ({
+    name,
+    profile: `vampn1-${name}`,
+    active: true,
+    in_pool: true,
+    state: 'exempt',
+    created_at: '2026-12-10T10:00:00Z',
+    revoked_at: null,
+    revoked_reason: null,
+    share: null,
+    pinned: false,
+    label: null,
+    ...over,
+  });
+  const log = mockServer('user', {
+    'GET /v1/keys/mine': {body: {limit: 3, count: 2, keys: [keyRow('griga'), keyRow('griga2', {pinned: true, label: 'Ноутбук'})], incoming: []}},
+    'POST /v1/keys/prefs': (body: unknown) => ({body: {pinned: false, label: null, ...(body as object)}}),
+    'POST /v1/keys/griga/delete': {body: {ok: true, name: 'griga', user: {email: 'me@example.com', role: 'user', accounts: [{name: 'griga2', role: 'user'}]}}},
+    'POST /v1/shares/redeem': {
+      body: {id: 5, status: 'accepted', name: 'boris', profile: 'vampn2-boris', owner_email: 'b@example.com', active: true, created_at: null, accepted_at: null},
+    },
+  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
+    buttons?.find(b => b.style === 'destructive')?.onPress?.();
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => {
+    byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
+  });
+  await flush();
+  const tree = textOf(renderer.toJSON());
+  expect(tree).toContain('Ноутбук');   // подпись вместо имени
+  expect(tree).toContain('vampn1-griga');
+
+  await act(async () => byTestId(renderer, 'pin-griga', 'onPress').props.onPress());
+  await flush();
+  expect(JSON.parse(log.find(c => c.path === '/v1/keys/prefs')?.body ?? '{}')).toEqual({name: 'griga', pinned: true});
+
+  await act(async () => byTestId(renderer, 'label-griga', 'onPress').props.onPress());
+  await act(async () => byTestId(renderer, 'label-text', 'onChangeText').props.onChangeText('Телефон мамы'));
+  await act(async () => byTestId(renderer, 'label-save', 'onPress').props.onPress());
+  await flush();
+  expect(JSON.parse(log.filter(c => c.path === '/v1/keys/prefs')[1]?.body ?? '{}')).toEqual({name: 'griga', label: 'Телефон мамы'});
+
+  await act(async () => byTestId(renderer, 'delete-griga', 'onPress').props.onPress());
+  await flush();
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga/delete')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('удалён');
+
+  await act(async () => byTestId(renderer, 'key-scan', 'onPress').props.onPress());
+  await act(async () => byTestId(renderer, 'add-code', 'onChangeText').props.onChangeText('https://vamp.new.litewms.ru/share/AbC_def-1234567890xyz'));
+  await act(async () => byTestId(renderer, 'add-code-send', 'onPress').props.onPress());
+  await flush();
+  expect(JSON.parse(log.find(c => c.path === '/v1/shares/redeem')?.body ?? '{}')).toEqual({code: 'AbC_def-1234567890xyz'});
+  expect(textOf(renderer.toJSON())).toContain('vampn2-boris');
+  alert.mockRestore();
   await act(async () => renderer.unmount());
 });

@@ -30,6 +30,7 @@
 		80C26AF6FDEC349155459CF4 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2997E4EB5FC4C91237161A8 /* Logger.swift */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
 		A11CE0032CA4567400665403 /* NativeVampnSsh.mm in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0022CA4567400665402 /* NativeVampnSsh.mm */; };
+		B22DF0032CA4567400665503 /* NativeVampnFiles.mm in Sources */ = {isa = PBXBuildFile; fileRef = B22DF0022CA4567400665502 /* NativeVampnFiles.mm */; };
 		A382CCB8E95A344366A8D681 /* DNSResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 171275B43F650543B1AA6628 /* DNSResolver.swift */; };
 		B366DEA8061EEC9AFD72FB11 /* String+ArrayConversion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3949E25775E99A943EC4BA6 /* String+ArrayConversion.swift */; };
 		BBBB8C4EF8C11857650CD37D /* Array+ConcurrentMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D18D9937E6EC87917FF58533 /* Array+ConcurrentMap.swift */; };
@@ -48,6 +49,10 @@
 		FA2060000000000000000000 /* IBMPlexMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */; };
 		FA2070000000000000000000 /* Doto-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1070000000000000000000 /* Doto-Bold.ttf */; };
 		FA2080000000000000000000 /* DotGothic16-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1080000000000000000000 /* DotGothic16-Regular.ttf */; };
+		FA2090000000000000000000 /* CormorantGaramond-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1090000000000000000000 /* CormorantGaramond-Medium.ttf */; };
+		FA20A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA10A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf */; };
+		FA20B0000000000000000000 /* CormorantGaramond-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA10B0000000000000000000 /* CormorantGaramond-SemiBold.ttf */; };
+		FA20C0000000000000000000 /* CormorantGaramond-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA10C0000000000000000000 /* CormorantGaramond-Bold.ttf */; };
 		FA4CEBE4A8781E148F658846 /* TunnelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849B330755E01D6AF10017CD /* TunnelConfiguration.swift */; };
 		FE749A29E6D159F9698E1CB2 /* x25519.c in Sources */ = {isa = PBXBuildFile; fileRef = CA0EE34EC47923DE4F5AB8CC /* x25519.c */; };
 /* End PBXBuildFile section */
@@ -109,6 +114,8 @@
 		A0B234D9F9BEF609B6D8578B /* FileManager+Extension.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "FileManager+Extension.swift"; sourceTree = "<group>"; };
 		A11CE0012CA4567400665401 /* NativeVampnSsh.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NativeVampnSsh.h; path = vampn/NativeVampnSsh.h; sourceTree = "<group>"; };
 		A11CE0022CA4567400665402 /* NativeVampnSsh.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = NativeVampnSsh.mm; path = vampn/NativeVampnSsh.mm; sourceTree = "<group>"; };
+		B22DF0012CA4567400665501 /* NativeVampnFiles.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NativeVampnFiles.h; path = vampn/NativeVampnFiles.h; sourceTree = "<group>"; };
+		B22DF0022CA4567400665502 /* NativeVampnFiles.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = NativeVampnFiles.mm; path = vampn/NativeVampnFiles.mm; sourceTree = "<group>"; };
 		B60852AFB2D7B20C7B81AEED /* WireGuardKitC.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = WireGuardKitC.h; sourceTree = "<group>"; };
 		BA6005F4460B416F3A77BBC0 /* VampnTunnel-Bridging-Header.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "VampnTunnel-Bridging-Header.h"; sourceTree = "<group>"; };
 		BBA40602D697A12EC3D94A88 /* NativeVampnTunnel.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = NativeVampnTunnel.h; path = vampn/NativeVampnTunnel.h; sourceTree = "<group>"; };
@@ -138,6 +145,10 @@
 		FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexMono-Bold.ttf"; path = "vampn/Fonts/IBMPlexMono-Bold.ttf"; sourceTree = "<group>"; };
 		FA1070000000000000000000 /* Doto-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Doto-Bold.ttf"; path = "vampn/Fonts/Doto-Bold.ttf"; sourceTree = "<group>"; };
 		FA1080000000000000000000 /* DotGothic16-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "DotGothic16-Regular.ttf"; path = "vampn/Fonts/DotGothic16-Regular.ttf"; sourceTree = "<group>"; };
+		FA1090000000000000000000 /* CormorantGaramond-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-Medium.ttf"; path = "vampn/Fonts/CormorantGaramond-Medium.ttf"; sourceTree = "<group>"; };
+		FA10A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-MediumItalic.ttf"; path = "vampn/Fonts/CormorantGaramond-MediumItalic.ttf"; sourceTree = "<group>"; };
+		FA10B0000000000000000000 /* CormorantGaramond-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-SemiBold.ttf"; path = "vampn/Fonts/CormorantGaramond-SemiBold.ttf"; sourceTree = "<group>"; };
+		FA10C0000000000000000000 /* CormorantGaramond-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-Bold.ttf"; path = "vampn/Fonts/CormorantGaramond-Bold.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -167,6 +178,8 @@
 			children = (
 				A11CE0012CA4567400665401 /* NativeVampnSsh.h */,
 				A11CE0022CA4567400665402 /* NativeVampnSsh.mm */,
+				B22DF0012CA4567400665501 /* NativeVampnFiles.h */,
+				B22DF0022CA4567400665502 /* NativeVampnFiles.mm */,
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
 				761780EE2CA45674006654EF /* SceneDelegate.swift */,
@@ -347,6 +360,10 @@
 				FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */,
 				FA1070000000000000000000 /* Doto-Bold.ttf */,
 				FA1080000000000000000000 /* DotGothic16-Regular.ttf */,
+				FA1090000000000000000000 /* CormorantGaramond-Medium.ttf */,
+				FA10A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf */,
+				FA10B0000000000000000000 /* CormorantGaramond-SemiBold.ttf */,
+				FA10C0000000000000000000 /* CormorantGaramond-Bold.ttf */,
 			);
 			name = Fonts;
 			sourceTree = "<group>";
@@ -451,6 +468,10 @@
 				FA2060000000000000000000 /* IBMPlexMono-Bold.ttf in Resources */,
 				FA2070000000000000000000 /* Doto-Bold.ttf in Resources */,
 				FA2080000000000000000000 /* DotGothic16-Regular.ttf in Resources */,
+				FA2090000000000000000000 /* CormorantGaramond-Medium.ttf in Resources */,
+				FA20A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf in Resources */,
+				FA20B0000000000000000000 /* CormorantGaramond-SemiBold.ttf in Resources */,
+				FA20C0000000000000000000 /* CormorantGaramond-Bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -563,6 +584,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A11CE0032CA4567400665403 /* NativeVampnSsh.mm in Sources */,
+				B22DF0032CA4567400665503 /* NativeVampnFiles.mm in Sources */,
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
 				761780EF2CA45674006654EF /* SceneDelegate.swift in Sources */,
 				78A743B6C40B8B0CA9FB8A20 /* NativeVampnTunnel.mm in Sources */,

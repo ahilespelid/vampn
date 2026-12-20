@@ -48,6 +48,10 @@
 		<string>IBMPlexMono-Bold.ttf</string>
 		<string>Doto-Bold.ttf</string>
 		<string>DotGothic16-Regular.ttf</string>
+		<string>CormorantGaramond-Medium.ttf</string>
+		<string>CormorantGaramond-MediumItalic.ttf</string>
+		<string>CormorantGaramond-SemiBold.ttf</string>
+		<string>CormorantGaramond-Bold.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

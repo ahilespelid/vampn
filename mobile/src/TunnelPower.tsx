@@ -14,13 +14,13 @@ import {useTunnel} from './useTunnel';
  * Большая кнопка VPN на главном экране: включает встроенный туннель ключом пользователя и выключает его.
  * names - ключи, которыми можно подключаться (свои, кроме отданных друзьям, и чужой, если он у меня);
  * без ключей кнопки нет, а поднятый туннель разрывается.
- * foreign - чужой ключ (переданный другом): его настройки берутся через передачу, а не как свой ключ.
+ * foreign - чужие ключи (переданные друзьями, их сколько угодно): их настройки берутся через передачу, а не как свой ключ.
  * lent - свои ключи, которые сейчас у друзей: если туннель поднят на таком ключе, он разрывается.
  */
 export function useTunnelPower(
   names: string[],
   namesKnown: boolean,
-  foreign: {id: number; name: string} | null = null,
+  foreign: {id: number; name: string}[] = [],
   lent: string[] = [],
 ) {
   const {api} = useAuth();
@@ -68,21 +68,23 @@ export function useTunnelPower(
   }, [noKeys, tunnelLive, busy, disconnect]);
 
   // Ключ ушёл к другу или чужой ключ забрали: туннель на нём не остаётся (одновременно ключ работает только у одного).
-  const lastForeign = useRef<string | null>(null);
-  const foreignName = foreign?.name ?? null;
+  const seenForeign = useRef<Set<string>>(new Set());
+  const foreignKey = foreign.map(f => f.name).join(',');
   const lentKey = lent.join(',');
   useEffect(() => {
-    if (foreignName) {
-      lastForeign.current = foreignName;
+    for (const n of foreignKey.split(',')) {
+      if (n) {
+        seenForeign.current.add(n);
+      }
     }
     const current = status.name;
     if (!namesKnown || !tunnelLive || busy !== '' || !current || names.includes(current)) {
       return;
     }
-    if (lentKey.split(',').includes(current) || current === lastForeign.current) {
+    if (lentKey.split(',').includes(current) || seenForeign.current.has(current)) {
       disconnect();
     }
-  }, [foreignName, lentKey, names, namesKnown, tunnelLive, busy, status.name, disconnect]);
+  }, [foreignKey, lentKey, names, namesKnown, tunnelLive, busy, status.name, disconnect]);
 
   const keyName = pickTunnelKey(names, last);
   // VPN в системе включён, а рукопожатия с сервером так и нет
@@ -95,7 +97,8 @@ export function useTunnelPower(
       setFetching(true);
       setError('');
       try {
-        const token = foreign && name === foreign.name ? await api.shareConf(foreign.id) : await api.keyLink(name);
+        const held = foreign.find(f => f.name === name);
+        const token = held ? await api.shareConf(held.id) : await api.keyLink(name);
         if (mine !== attempt.current) {
           return;
         }

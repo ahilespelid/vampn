@@ -3,6 +3,7 @@ import {Alert, Linking, Share, View} from 'react-native';
 
 import {ApiError} from './api';
 import {useAuth} from './auth';
+import {shareConfFile} from './files';
 import {describeError} from './format';
 import {QrCode} from './QrCode';
 import {tryQrMatrix} from './qr';
@@ -16,10 +17,14 @@ type Props = {
   notificationId?: number;
   onChanged?: () => void;
   only?: 'link';
+  /** Как ключ называется в приложении (подпись или vampn1-anna); по умолчанию - имя. */
+  title?: string;
+  /** Принятый от друга ключ: настройки берутся через передачу (номер передачи), на почту и перевыпуск - только у владельца. */
+  shareId?: number;
 };
 
 /** Показать ключ (токен vpn://) и QR-код, выслать ключ на почту или перевыпустить его (заменить новым). */
-export function KeyActions({name, notificationId, onChanged, only}: Props) {
+export function KeyActions({name, notificationId, onChanged, only, title, shareId}: Props) {
   const t = useTheme();
   const {api, applyUser} = useAuth();
   const [busy, setBusy] = useState<'' | 'link' | 'resend' | 'reissue'>('');
@@ -42,7 +47,7 @@ export function KeyActions({name, notificationId, onChanged, only}: Props) {
 
   const getLink = () =>
     run('link', async () => {
-      const result = await api.keyLink(name, notificationId);
+      const result = shareId !== undefined ? await api.shareConf(shareId) : await api.keyLink(name, notificationId);
       setLink(result.link ?? '');
       setConf(result.conf ?? '');
       onChanged?.();
@@ -101,12 +106,12 @@ export function KeyActions({name, notificationId, onChanged, only}: Props) {
       </View>
       {message ? <Notice kind={message.kind} text={message.text} /> : null}
       <Sheet
-        visible={!!link}
+        visible={!!link || !!conf}
         onClose={() => {
           setLink('');
           setConf('');
         }}
-        title={`Ключ ${name}`}>
+        title={`Ключ ${title || name}`}>
         <Notice kind="info" text="Это ваш ключ (токен) для VPN. Он даёт доступ к серверу, никому его не показывайте." />
         <Label>ключ (токен)</Label>
         <Card>
@@ -114,8 +119,16 @@ export function KeyActions({name, notificationId, onChanged, only}: Props) {
             {link}
           </Body>
         </Card>
-        <Btn title="поделиться ключом" onPress={() => Share.share({message: link}).catch(() => undefined)} />
-        <Btn kind="ghost" title="открыть в VPN-клиенте" onPress={openInClient} />
+        {link ? <Btn title="поделиться ключом" onPress={() => Share.share({message: link}).catch(() => undefined)} /> : null}
+        {conf ? (
+          <Btn
+            kind="ghost"
+            title="сохранить .conf файлом"
+            onPress={() => shareConfFile(title || name, conf).catch(e => setMessage({kind: 'error', text: describeError(e)}))}
+            testID={`key-conf-file-${name}`}
+          />
+        ) : null}
+        {link ? <Btn kind="ghost" title="открыть в VPN-клиенте" onPress={openInClient} /> : null}
         {/* вторая версия: тот же ключ можно подключить прямо в этом приложении */}
         <TunnelBlock name={name} conf={conf} />
         {conf ? (

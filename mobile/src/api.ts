@@ -81,24 +81,34 @@ export type IncomingKey = {
   active: boolean;
   created_at: string | null;
   accepted_at: string | null;
+  /** Как передан: по почте, QR-кодом или файлом .vampn (старый сервер не присылает). */
+  via?: 'email' | 'qr' | 'file';
+  /** Закреплён у меня (наверху списка) и моя подпись к нему - видны только мне. */
+  pinned?: boolean;
+  label?: string | null;
 };
 export type SessionUser = {
   email: string;
   role: Role;
   accounts: Account[];
-  /** Чужой ключ, которым человек пользуется сейчас (переданный другом). */
+  /** Чужой ключ, которым человек пользуется сейчас (переданный другом); первый из shared_keys - для старых версий. */
   shared_key?: IncomingKey | null;
+  /** Все принятые от других ключи: их сколько угодно (старый сервер не присылает - тогда только shared_key). */
+  shared_keys?: IncomingKey[];
   /** Сколько ключей предложили и ещё не приняты. */
   offers?: number;
   /** Мои ключи, которые сейчас у друзей: их не включаю сам. */
   lent?: string[];
 };
 
-/** Передача моего ключа другу. via: email - по почте, qr - QR-кодом (expires_at - до какого момента код действует). */
+/**
+ * Передача моего ключа другу. via: email - по почте, qr - QR-кодом (10 минут), file - файлом .vampn (7 дней);
+ * expires_at - до какого момента действует код QR или файла.
+ */
 export type KeyShare = {
   id: number;
   status: 'offered' | 'accepted';
-  via: 'email' | 'qr';
+  via: 'email' | 'qr' | 'file';
   to_email: string | null;
   created_at: string | null;
   accepted_at: string | null;
@@ -115,6 +125,35 @@ export type MyKey = {
   revoked_at: string | null;
   revoked_reason: string | null;
   share: KeyShare | null;
+  /** Закреплён наверху списка и моя подпись (старый сервер не присылает). */
+  pinned?: boolean;
+  label?: string | null;
+};
+/**
+ * Файл ключа .vampn: кто откроет его в vampn (или на сайте), тот получит ключ - один раз, пока не истёк срок.
+ * Внутри нет настроек туннеля: только одноразовый код передачи и адрес сервера.
+ */
+export type VampnFile = {
+  format: 'vampn-key';
+  version: number;
+  name: string;
+  profile: string | null;
+  from: string;
+  server: string;
+  code: string;
+  expires_at: string | null;
+};
+/** Последний выпуск приложения (автообновление); version null - выпусков ещё нет. */
+export type AppRelease = {
+  platform: string;
+  version: string | null;
+  tag?: string;
+  file?: string;
+  size?: number;
+  sha256?: string;
+  url?: string;
+  notes?: string;
+  published_at?: string | null;
 };
 /** limit: сколько ключей можно держать (null - без ограничения, у суперадмина). */
 export type MyKeys = {limit: number | null; count: number; keys: MyKey[]; incoming: IncomingKey[]};
@@ -803,9 +842,34 @@ export class ApiClient {
     });
   }
 
-  /** Передать ключ: по почте (друг уже есть в приложении) или QR-кодом (в ответе qr - строка для QR). */
-  shareKey(name: string, to: {email: string} | {qr: true}) {
-    return this.request<KeyShare & {qr?: string}>('POST', `/v1/keys/${encodeURIComponent(name)}/share`, {body: to});
+  /**
+   * Передать ключ: по почте (друг уже есть в приложении), QR-кодом (в ответе qr - строка для QR) или файлом .vampn
+   * (в ответе file - содержимое файла, filename - имя, qr - тот же код строкой).
+   */
+  shareKey(name: string, to: {email: string} | {qr: true} | {file: true}) {
+    return this.request<KeyShare & {qr?: string; file?: VampnFile; filename?: string}>(
+      'POST',
+      `/v1/keys/${encodeURIComponent(name)}/share`,
+      {body: to},
+    );
+  }
+
+  /** Удалить свой ключ насовсем: место освобождается, ключ остаётся в истории. Последний свой ключ сервер не удалит. */
+  deleteKey(name: string) {
+    return this.request<{ok: boolean; name: string; user: SessionUser}>('POST', `/v1/keys/${encodeURIComponent(name)}/delete`, {
+      timeoutMs: 90000,
+      command: `vampn del ${name}`,
+    });
+  }
+
+  /** Закрепить ключ и/или подписать его (свой или принятый); не переданное поле не меняется. */
+  keyPrefs(name: string, prefs: {pinned?: boolean; label?: string}) {
+    return this.request<{name: string; pinned: boolean; label: string | null}>('POST', '/v1/keys/prefs', {body: {name, ...prefs}});
+  }
+
+  /** Последний выпуск приложения для платформы (без входа). */
+  appLatest(platform: 'android' | 'windows' | 'macos-arm64' | 'macos-x64') {
+    return this.request<AppRelease>('GET', `/v1/app/latest?platform=${platform}`, {timeoutMs: 30000});
   }
 
   /** Забрать ключ у друга: ключ перевыпускается, копия у друга перестаёт работать. */
@@ -816,7 +880,7 @@ export class ApiClient {
     });
   }
 
-  /** Что прочитал сканер QR: ключ друга сразу у меня. */
+  /** Что прочитал сканер QR, вставленный код или текст файла .vampn: ключ друга сразу у меня. */
   redeemShare(code: string) {
     return this.request<IncomingKey>('POST', '/v1/shares/redeem', {body: {code}, timeoutMs: 90000});
   }
@@ -834,7 +898,7 @@ export class ApiClient {
     return this.request<{ok: boolean}>('POST', `/v1/shares/${id}/return`, {timeoutMs: 90000});
   }
 
-  /** Настройки туннеля для чужого ключа: только встроенному туннелю (без ссылки и QR). */
+  /** Настройки принятого ключа: для встроенного туннеля (conf, confs) и для AmneziaVPN (link). */
   shareConf(id: number) {
     return this.request<KeyToken>('POST', `/v1/shares/${id}/conf`, {timeoutMs: 60000});
   }

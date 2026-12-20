@@ -21,30 +21,33 @@ import {NETWORK_MESSAGE, TIMEOUT_MESSAGE} from './api';
 import {useAuth} from './auth';
 import {Icon, type IconName} from './icons';
 import {useNav} from './nav';
+import {BatMark, NightBackdrop} from './night';
 import {fontStyle, useTheme, type FontWeight} from './theme';
 import type {Tone} from './format';
 
+/** Метка над блоком: моноширинная капсом, золотом, как подписи разделов на сайте. */
 export function Label({children, style}: {children: ReactNode; style?: StyleProp<ViewStyle>}) {
   const t = useTheme();
   return (
-    <Text style={[{color: t.muted, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 1.5, textTransform: 'uppercase'}, style as object]}>
+    <Text style={[{color: t.dark ? 'rgba(212, 175, 55, 0.78)' : t.gold, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 1.8, textTransform: 'uppercase'}, style as object]}>
       {children}
     </Text>
   );
 }
 
-/** Крупный заголовок страницы (34) или шторки (меньше): гротеск semibold с тугим трекингом, как в макете. */
+/** Крупный заголовок страницы или шторки: Cormorant Garamond золотом, как заголовки сайта vampn. */
 export function Heading({children, size = 34}: {children: ReactNode; size?: number}) {
   const t = useTheme();
+  const px = Math.round(size * 1.12);   // антиква мельче гротеска того же кегля
   return (
     <Text
       accessibilityRole="header"
       style={{
-        color: t.text,
-        ...fontStyle(t, 'sans', '600'),
-        fontSize: size,
-        lineHeight: Math.round(size * 1.2),
-        letterSpacing: size >= 30 ? -1.2 : -0.3,
+        color: t.gold,
+        ...fontStyle(t, 'display', size >= 30 ? '700' : '600'),
+        fontSize: px,
+        lineHeight: Math.round(px * 1.12),
+        letterSpacing: 0.2,
       }}>
       {children}
     </Text>
@@ -111,22 +114,20 @@ export function IconBadge({name, tone = 'alt'}: {name: IconName; tone?: 'alt' | 
         borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: signal ? 'rgba(215, 25, 33, 0.1)' : t.surfaceAlt,
+        backgroundColor: signal ? 'rgba(196, 30, 58, 0.16)' : t.surfaceAlt,
       }}>
       <Icon name={name} size={20} color={signal ? t.signalSoft : t.text} />
     </View>
   );
 }
 
-/** Знак VAMPN: красный квадрат со щитом и название. */
+/** Знак vampn: крылан и название антиквой золотом, как в шапке сайта. */
 export function Logo() {
   const t = useTheme();
   return (
-    <View accessibilityRole="header" accessibilityLabel="VAMPN" style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
-      <View style={{width: 36, height: 36, borderRadius: 12, backgroundColor: t.signal, alignItems: 'center', justifyContent: 'center'}}>
-        <Icon name="shield" size={24} color="#ffffff" />
-      </View>
-      <Text style={{color: t.text, ...fontStyle(t, 'sans', '700'), fontSize: 20, letterSpacing: 2}}>VAMPN</Text>
+    <View accessibilityRole="header" accessibilityLabel="vampn" style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
+      <BatMark width={46} />
+      <Text style={{color: t.gold, ...fontStyle(t, 'display', '600'), fontSize: 26, letterSpacing: 4.5}}>vampn</Text>
     </View>
   );
 }
@@ -265,7 +266,7 @@ export function ErrorNote({text}: {text: string}) {
   return <Notice kind="error" text={text} />;
 }
 
-/** Переключатель-«таблетка»: выбранный вариант закрашен цветом текста. */
+/** Переключатель-«таблетка»: выбранный вариант - кровью с белым текстом, как вкладки на сайте. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -286,8 +287,8 @@ export function Segmented<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{selected: on}}
             onPress={() => onChange(o.value)}
-            style={{flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderRadius: 999, backgroundColor: on ? t.text : 'transparent'}}>
-            <Text numberOfLines={1} style={{color: on ? t.bg : t.text, fontFamily: t.font.mono, fontSize: 12}}>
+            style={{flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderRadius: 999, backgroundColor: on ? t.signal : 'transparent'}}>
+            <Text numberOfLines={1} style={{color: on ? t.signalText : t.text, fontFamily: t.font.mono, fontSize: 12}}>
               {o.label}
             </Text>
           </Pressable>
@@ -417,6 +418,7 @@ export function Page({
   const insets = useSafeAreaInsets();
   return (
     <View style={{flex: 1, backgroundColor: t.bg, paddingTop: insets.top}}>
+      <NightBackdrop />
       <ScrollView
         contentContainerStyle={styles.pageBody}
         keyboardShouldPersistTaps="handled"
@@ -424,7 +426,7 @@ export function Page({
         <TopBar right={right} />
         <View style={{marginBottom: 24}}>
           <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8}}>
-            <View style={{width: 16, height: 4, borderRadius: 2, backgroundColor: t.signal}} />
+            <View style={{width: 16, height: 2, borderRadius: 1, backgroundColor: t.goldLine}} />
             <Label>ваш личный контроль</Label>
           </View>
           <Heading>{title}</Heading>
@@ -435,7 +437,7 @@ export function Page({
           ) : null}
         </View>
         <View style={{gap: 20}}>{children}</View>
-        <Text style={{color: t.muted, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 2, textAlign: 'center', textTransform: 'uppercase', marginTop: 32}}>
+        <Text style={{color: t.dark ? 'rgba(240, 210, 170, 0.55)' : t.muted, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 4, textAlign: 'center', textTransform: 'uppercase', marginTop: 32}}>
           your network.
         </Text>
       </ScrollView>
@@ -462,9 +464,11 @@ export function Sheet({
         <Pressable style={{flex: 1, backgroundColor: t.backdrop}} onPress={onClose} />
         <View
           style={{
-            backgroundColor: t.bg,
+            backgroundColor: t.dark ? '#0d0307' : t.bg,
             borderTopLeftRadius: t.radius.l,
             borderTopRightRadius: t.radius.l,
+            borderTopWidth: 1,
+            borderColor: t.goldLine,
             maxHeight: '88%',
             paddingBottom: insets.bottom + 12,
           }}>

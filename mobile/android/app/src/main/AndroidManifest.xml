@@ -6,6 +6,13 @@
     <!-- «тестировать VPN»: название приложения по UID соединения в туннеле (список приложений с трафиком) -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- автообновление: приложение ставит новую версию само (Android 12+ - без вопросов, это обновление самого себя) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- после обновления включённый до него VPN поднимается снова (ResumeService), об этом - уведомление -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
       android:name=".MainApplication"
@@ -27,6 +34,58 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <!-- ссылка на ключ от друга открывает vampn (сайт отдаёт /.well-known/assetlinks.json), без vampn - кабинет на сайте -->
+        <intent-filter android:autoVerify="true">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="vamp.new.litewms.ru" android:pathPrefix="/share/" />
+        </intent-filter>
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="vampn" android:host="share" />
+        </intent-filter>
+        <!-- файл ключа .vampn: «открыть с помощью» из мессенджера или файлового менеджера -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:scheme="content" />
+            <data android:scheme="file" />
+            <data android:mimeType="application/octet-stream" />
+            <data android:mimeType="application/json" />
+            <data android:mimeType="application/x-vampn" />
+        </intent-filter>
+        <!-- «Поделиться» в vampn: ссылка или код ключа текстом, файл .vampn -->
+        <intent-filter>
+            <action android:name="android.intent.action.SEND" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="text/plain" />
+            <data android:mimeType="application/json" />
+            <data android:mimeType="application/octet-stream" />
+        </intent-filter>
       </activity>
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.files"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/vampn_files" />
+      </provider>
+      <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
+      <receiver android:name=".update.UpdatedReceiver" android:exported="false">
+        <intent-filter>
+            <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        </intent-filter>
+      </receiver>
+      <service
+        android:name=".update.ResumeService"
+        android:exported="false"
+        android:foregroundServiceType="specialUse">
+        <property
+          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="Restores the VPN connection the user had on right after the app updated itself" />
+      </service>
     </application>
 </manifest>

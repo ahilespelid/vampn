@@ -5,6 +5,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useAuth} from './auth';
 import {Icon} from './icons';
 import {isGuest} from './keysModel';
+import {useIncomingKeys} from './useIncomingKeys';
 import {NavContext} from './nav';
 import {OfflineBar} from './OfflineBar';
 import {HomeScreen} from './screens/HomeScreen';
@@ -18,6 +19,7 @@ import {fontStyle, useTheme} from './theme';
 import {useNotifications} from './useNotifications';
 
 export function Shell() {
+  useIncomingKeys();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const {api, user, link, checkLink} = useAuth();
@@ -73,7 +75,7 @@ export function Shell() {
               gap: 10,
               alignItems: 'center',
             }}>
-            <View style={{width: 10, height: 10, borderRadius: 5, backgroundColor: t.signal}} />
+            <View style={{width: 10, height: 10, borderRadius: 5, backgroundColor: t.gold}} />
             <View style={{flex: 1}}>
               <Text style={{color: t.buttonText, ...fontStyle(t, 'sans', '600'), fontSize: 15}}>{notes.banner.title}</Text>
               <Text style={{color: t.buttonText, opacity: 0.7, fontFamily: t.font.mono, fontSize: 12}}>нажмите, чтобы открыть</Text>
@@ -85,7 +87,7 @@ export function Shell() {
           accessibilityRole="tablist"
           style={{
             flexDirection: 'row',
-            backgroundColor: t.surface,
+            backgroundColor: t.dark ? '#0d0307' : t.surface,
             borderTopColor: t.border,
             borderTopWidth: 1,
             paddingHorizontal: 8,
@@ -116,7 +118,7 @@ export function Shell() {
                     borderRadius: 12,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: on ? 'rgba(215, 25, 33, 0.1)' : 'transparent',
+                    backgroundColor: on ? 'rgba(196, 30, 58, 0.16)' : 'transparent',
                   }}>
                   <Icon name={item.icon} size={20} color={color} knob={t.surface} />
                   {badge > 0 ? (

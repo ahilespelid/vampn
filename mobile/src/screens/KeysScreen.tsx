@@ -1,17 +1,18 @@
 import {useCallback, useEffect, useState} from 'react';
-import {Alert, Pressable, View} from 'react-native';
+import {Alert, Pressable, Text, View} from 'react-native';
 
 import {ApiError, type IncomingKey, type KeyRecord, type MyKey, type MyKeys} from '../api';
 import {useAuth} from '../auth';
 import {describeError, formatDate, formatTime, groupByDay, keyReasonLabel, notificationStatus} from '../format';
 import {KeyActions} from '../KeyActions';
-import {keyBadge, keyTitle, legacyMine, retiredLabel, usableByOwner} from '../keysModel';
+import {canPickFiles, pickKeyFile} from '../files';
+import {keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, retiredLabel, shareCodeFrom, usableByOwner} from '../keysModel';
 import {QrScanner} from '../QrScanner';
 import {ShareKeySheet} from '../ShareKeySheet';
 import {useTheme} from '../theme';
 import type {NotificationsState} from '../useNotifications';
 import {useReconnect} from '../useReconnect';
-import {Body, Btn, Card, DayDivider, Empty, ErrorNote, Label, Notice, Page, Pill, Segmented, Sheet} from '../ui';
+import {Body, Btn, Card, DayDivider, Empty, ErrorNote, Field, Label, Notice, Page, Pill, Segmented, Sheet} from '../ui';
 
 type Message = {kind: 'error' | 'info'; text: string} | null;
 
@@ -23,7 +24,29 @@ function shareLine(key: MyKey): string {
   if (sh.status === 'accepted') {
     return `У друга: ${sh.to_email ?? '—'}${sh.accepted_at ? ` с ${formatDate(sh.accepted_at)}` : ''}. Пока ключ у друга, вы им не пользуетесь.`;
   }
-  return sh.via === 'qr' ? 'Показан QR-код: ждём, пока друг его отсканирует.' : `Предложен другу: ${sh.to_email ?? '—'}, ждём ответа.`;
+  if (sh.via === 'qr') {
+    return 'Показан QR-код: ждём, пока друг его отсканирует.';
+  }
+  if (sh.via === 'file') {
+    return `Отправлен файлом или ссылкой: ждём, пока друг откроет${sh.expires_at ? ` (до ${formatDate(sh.expires_at)})` : ''}.`;
+  }
+  return `Предложен другу: ${sh.to_email ?? '—'}, ждём ответа.`;
+}
+
+/** Звёздочка «закрепить»: закреплённые ключи стоят первыми (и в «ключах», и на главном экране). */
+function PinStar({pinned, onPress, testID}: {pinned: boolean; onPress: () => void; testID?: string}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={pinned ? 'открепить ключ' : 'закрепить ключ'}
+      onPress={onPress}
+      hitSlop={10}
+      style={{paddingHorizontal: 4}}>
+      <Text style={{fontSize: 20, color: pinned ? t.gold : t.goldLine}}>{pinned ? '★' : '☆'}</Text>
+    </Pressable>
+  );
 }
 
 function KeyCard({
@@ -33,6 +56,9 @@ function KeyCard({
   onRecall,
   onPay,
   onChanged,
+  onPin,
+  onLabel,
+  onDelete,
 }: {
   item: MyKey;
   busy: string;
@@ -41,21 +67,31 @@ function KeyCard({
   onRecall: (key: MyKey) => void;
   onPay: (name: string) => void;
   onChanged: () => void;
+  /** Закрепить, подписать, удалить - нет у старого сервера. */
+  onPin?: (key: MyKey) => void;
+  onLabel?: (key: MyKey) => void;
+  onDelete?: (key: MyKey) => void;
 }) {
+  const t = useTheme();
   const badge = keyBadge(item);
   const payable = item.in_pool && (item.state === 'pending' || item.state === 'suspended');
+  const sub = keySubtitle(item);
   return (
-    <Card style={{gap: 12, opacity: item.in_pool ? 1 : 0.55}}>
+    <Card style={{gap: 12, opacity: item.in_pool ? 1 : 0.55, borderColor: item.pinned ? t.goldLine : t.border}}>
       <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8}} testID={`mykey-${item.name}`}>
         <View style={{flexShrink: 1}}>
           <Body mono weight="700">
             {keyTitle(item)}
           </Body>
           <Body muted mono style={{fontSize: 12, lineHeight: 17}}>
+            {sub ? `${sub} · ` : ''}
             {formatTime(item.created_at)}
           </Body>
         </View>
-        <Pill text={badge.text} tone={badge.tone} />
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+          {item.in_pool && onPin ? <PinStar pinned={!!item.pinned} onPress={() => onPin(item)} testID={`pin-${item.name}`} /> : null}
+          <Pill text={badge.text} tone={badge.tone} />
+        </View>
       </View>
       {!item.in_pool ? (
         <Body muted>
@@ -82,7 +118,7 @@ function KeyCard({
       ) : null}
       {usableByOwner(item) && !item.share ? (
         <View style={{gap: 10}}>
-          <KeyActions name={item.name} onChanged={onChanged} />
+          <KeyActions name={item.name} title={keyTitle(item)} onChanged={onChanged} />
           {onShare ? (
             <Btn
               small
@@ -96,24 +132,52 @@ function KeyCard({
           ) : null}
         </View>
       ) : null}
+      {item.in_pool && (onLabel || onDelete) ? (
+        <View style={{flexDirection: 'row', gap: 8}}>
+          {onLabel ? (
+            <View style={{flex: 1}}>
+              <Btn small kind="ghost" title={item.label ? 'подпись' : 'подписать'} onPress={() => onLabel(item)} disabled={!!busy} testID={`label-${item.name}`} />
+            </View>
+          ) : null}
+          {onDelete ? (
+            <View style={{flex: 1}}>
+              <Btn small kind="ghost" title="удалить" onPress={() => onDelete(item)} busy={busy === `delete-${item.name}`} disabled={!!busy} testID={`delete-${item.name}`} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </Card>
   );
 }
 
-function IncomingCard({item, busy, onAccept, onDecline, onReturn}: {
+function IncomingCard({item, busy, onAccept, onDecline, onReturn, onPin, onLabel}: {
   item: IncomingKey;
   busy: string;
   onAccept: (item: IncomingKey) => void;
   onDecline: (item: IncomingKey) => void;
   onReturn: (item: IncomingKey) => void;
+  onPin?: (item: IncomingKey) => void;
+  onLabel?: (item: IncomingKey) => void;
 }) {
+  const t = useTheme();
+  const sub = item.name ? keySubtitle({name: item.name, profile: item.profile, label: item.label}) : '';
   return (
-    <Card style={{gap: 12}}>
+    <Card style={{gap: 12, borderColor: item.pinned ? t.goldLine : t.border}}>
       <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8}} testID={`incoming-${item.id}`}>
-        <Body mono weight="700" style={{flexShrink: 1}}>
-          {keyTitle(item)}
-        </Body>
-        <Pill text={item.status === 'accepted' ? (item.active ? 'у вас' : 'отключён у владельца') : 'предложен вам'} tone={item.status === 'accepted' && item.active ? 'ok' : 'muted'} />
+        <View style={{flexShrink: 1}}>
+          <Body mono weight="700">
+            {keyTitle(item)}
+          </Body>
+          {sub ? (
+            <Body muted mono style={{fontSize: 12, lineHeight: 17}}>
+              {sub}
+            </Body>
+          ) : null}
+        </View>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+          {item.status === 'accepted' && onPin ? <PinStar pinned={!!item.pinned} onPress={() => onPin(item)} testID={`pin-in-${item.id}`} /> : null}
+          <Pill text={item.status === 'accepted' ? (item.active ? 'у вас' : 'отключён у владельца') : 'предложен вам'} tone={item.status === 'accepted' && item.active ? 'ok' : 'muted'} />
+        </View>
       </View>
       <Body muted>
         От {item.owner_email}
@@ -131,7 +195,17 @@ function IncomingCard({item, busy, onAccept, onDecline, onReturn}: {
       ) : (
         <>
           <Body muted>Включается большой кнопкой на главном экране. Статистика ключа - на вкладке «статистика».</Body>
-          <Btn small kind="ghost" title="вернуть ключ владельцу" onPress={() => onReturn(item)} busy={busy === `return-${item.id}`} disabled={!!busy} testID={`return-${item.id}`} />
+          {item.name && item.active ? <KeyActions name={item.name} title={keyTitle(item)} shareId={item.id} only="link" /> : null}
+          <View style={{flexDirection: 'row', gap: 8}}>
+            {onLabel ? (
+              <View style={{flex: 1}}>
+                <Btn small kind="ghost" title={item.label ? 'подпись' : 'подписать'} onPress={() => onLabel(item)} disabled={!!busy} testID={`label-in-${item.id}`} />
+              </View>
+            ) : null}
+            <View style={{flex: 1}}>
+              <Btn small kind="ghost" title="вернуть владельцу" onPress={() => onReturn(item)} busy={busy === `return-${item.id}`} disabled={!!busy} testID={`return-${item.id}`} />
+            </View>
+          </View>
         </>
       )}
     </Card>
@@ -154,6 +228,11 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   const [sharing, setSharing] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [scanning, setScanning] = useState(false);
+  /** Добавить ключ друга: QR, файл .vampn, код или ссылка. */
+  const [adding, setAdding] = useState(false);
+  const [code, setCode] = useState('');
+  /** Подпись ключа: какой ключ и текст. */
+  const [labeling, setLabeling] = useState<{name: string; text: string} | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -242,6 +321,73 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     ]);
   };
 
+  // закрепить и подписать: свои и принятые ключи (сервер хранит это у вас, другим не видно)
+  const pin = (key: {name: string | null; pinned?: boolean}) =>
+    key.name
+      ? run(`pin-${key.name}`, async () => {
+          await api.keyPrefs(key.name as string, {pinned: !key.pinned});
+          changed();
+        })
+      : undefined;
+
+  const saveLabel = (text: string) =>
+    labeling
+      ? run(`label-${labeling.name}`, async () => {
+          await api.keyPrefs(labeling.name, {label: text.trim()});
+          setLabeling(null);
+          changed();
+        })
+      : undefined;
+
+  const remove = (key: MyKey) => {
+    const lent = key.share?.status === 'accepted';
+    Alert.alert(
+      'Удалить ключ?',
+      `«${keyTitle(key)}» перестанет работать везде${lent ? ', в том числе у друга' : ''}, место освободится для нового ключа. Вернуть его нельзя.`,
+      [
+        {text: 'Отмена', style: 'cancel'},
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: () =>
+            run(`delete-${key.name}`, async () => {
+              const out = await api.deleteKey(key.name);
+              applyUser(out.user);
+              setMessage({kind: 'info', text: `Ключ «${keyTitle(key)}» удалён. Можно выпустить новый.`});
+              changed();
+            }),
+        },
+      ],
+    );
+  };
+
+  // ключ друга по коду, ссылке или файлу .vampn
+  const redeem = (text: string) => {
+    const found = shareCodeFrom(text);
+    if (!found) {
+      setMessage({kind: 'error', text: 'Это не код и не файл ключа vampn.'});
+      return;
+    }
+    run('redeem', async () => {
+      const key = await api.redeemShare(found);
+      setAdding(false);
+      setCode('');
+      setMessage({kind: 'info', text: `Ключ «${keyTitle(key)}» теперь у вас: включайте его большой кнопкой на главном экране.`});
+      changed();
+    });
+  };
+
+  const fromFile = async () => {
+    try {
+      const text = await pickKeyFile();
+      if (text) {
+        redeem(text);
+      }
+    } catch (e) {
+      setMessage({kind: 'error', text: describeError(e)});
+    }
+  };
+
   const accept = (item: IncomingKey) =>
     run(`accept-${item.id}`, async () => {
       await api.acceptShare(item.id);
@@ -269,10 +415,22 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       },
     ]);
 
-  const days = groupByDay(mine?.keys ?? [], k => k.created_at);
+  const prefsOn = !legacy && !!mine && mine.keys.some(k => k.pinned !== undefined);
+  const pinned = (mine?.keys ?? []).filter(k => k.in_pool && k.pinned);
+  const days = groupByDay((mine?.keys ?? []).filter(k => !(k.in_pool && k.pinned)), k => k.created_at);
   const noteDays = groupByDay(notes.items, n => n.created_at);
   const issueDays = groupByDay(keys, k => k.issued_at);
-  const incoming = mine?.incoming ?? [];
+  const incoming = pinnedFirst(mine?.incoming ?? []);
+  const cardProps = {
+    busy,
+    onShare: legacy ? undefined : setSharing,
+    onRecall: recall,
+    onPay: (name: string) => openPaywall(name),
+    onChanged: changed,
+    onPin: prefsOn ? pin : undefined,
+    onLabel: prefsOn ? (key: MyKey) => setLabeling({name: key.name, text: key.label ?? ''}) : undefined,
+    onDelete: prefsOn ? remove : undefined,
+  };
 
   return (
     <Page title="Ключи доступа." subtitle="Доступ к свободному интернету." refreshing={loading} onRefresh={load}>
@@ -295,7 +453,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
               />
             </View>
             <View style={{flex: 1}}>
-              <Btn small kind="ghost" title="ключ друга" onPress={() => setScanning(true)} disabled={!!busy} testID="key-scan" />
+              <Btn small kind="ghost" title="ключ друга" onPress={() => setAdding(true)} disabled={!!busy} testID="key-scan" />
             </View>
           </View>
         )}
@@ -305,19 +463,14 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
             <Empty text="Действующих ключей нет" />
           </Card>
         ) : null}
+        {pinned.map(item => (
+          <KeyCard key={item.name} item={item} {...cardProps} />
+        ))}
         {days.map(group => (
           <View key={group.key} style={{gap: 12}}>
             <DayDivider label={group.label} testID={`keys-day-${group.key}`} />
             {group.items.map(item => (
-              <KeyCard
-                key={item.name}
-                item={item}
-                busy={busy}
-                onShare={legacy ? undefined : setSharing}
-                onRecall={recall}
-                onPay={name => openPaywall(name)}
-                onChanged={changed}
-              />
+              <KeyCard key={item.name} item={item} {...cardProps} />
             ))}
           </View>
         ))}
@@ -325,9 +478,18 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
 
       {incoming.length ? (
         <View style={{gap: 12}}>
-          <Label>ключи друзей</Label>
+          <Label>ключи друзей · {incoming.length}</Label>
           {incoming.map(item => (
-            <IncomingCard key={item.id} item={item} busy={busy} onAccept={accept} onDecline={decline} onReturn={giveBack} />
+            <IncomingCard
+              key={item.id}
+              item={item}
+              busy={busy}
+              onAccept={accept}
+              onDecline={decline}
+              onReturn={giveBack}
+              onPin={item.pinned !== undefined ? pin : undefined}
+              onLabel={item.pinned !== undefined && item.name ? i => setLabeling({name: i.name as string, text: i.label ?? ''}) : undefined}
+            />
           ))}
         </View>
       ) : null}
@@ -426,6 +588,37 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         onClose={() => setSharing(null)}
         onChanged={changed}
       />
+      <Sheet visible={adding} onClose={() => setAdding(false)} title="Ключ друга">
+        <Body muted>Друг передал ключ QR-кодом, файлом .vampn, ссылкой или кодом. Ключей от друзей можно держать сколько угодно.</Body>
+        <Btn
+          title="сканировать QR-код"
+          icon="key"
+          onPress={() => {
+            setAdding(false);
+            setScanning(true);
+          }}
+          testID="add-scan"
+        />
+        {canPickFiles() ? <Btn kind="ghost" title="выбрать файл .vampn" onPress={fromFile} disabled={busy === 'redeem'} testID="add-file" /> : null}
+        <Field testID="add-code" label="код или ссылка" value={code} onChangeText={setCode} placeholder="vampn://share/… или https://…/share/…" />
+        <Btn kind="ghost" title="принять ключ" onPress={() => redeem(code)} busy={busy === 'redeem'} disabled={!code.trim() || !!busy} testID="add-code-send" />
+        {message && adding ? <Notice kind={message.kind} text={message.text} /> : null}
+      </Sheet>
+
+      <Sheet visible={!!labeling} onClose={() => setLabeling(null)} title="Подпись ключа">
+        <Body muted>Своими словами, до 40 знаков: «телефон», «ноутбук мамы». Видна только вам.</Body>
+        <Field
+          testID="label-text"
+          label="подпись"
+          value={labeling?.text ?? ''}
+          onChangeText={text => setLabeling(l => (l ? {...l, text: text.slice(0, 40)} : l))}
+          maxLength={40}
+          autoCapitalize="sentences"
+        />
+        <Btn title="сохранить" onPress={() => saveLabel(labeling?.text ?? '')} busy={!!labeling && busy === `label-${labeling.name}`} disabled={!!busy} testID="label-save" />
+        <Btn kind="ghost" small title="убрать подпись" onPress={() => saveLabel('')} disabled={!!busy} testID="label-clear" />
+      </Sheet>
+
       <QrScanner
         visible={scanning}
         onClose={() => setScanning(false)}

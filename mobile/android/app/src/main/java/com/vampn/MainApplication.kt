@@ -6,8 +6,10 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.vampn.files.NativeVampnFilesPackage
 import com.vampn.ssh.NativeVampnSshPackage
 import com.vampn.tunnel.NativeVampnTunnelPackage
+import com.vampn.update.NativeVampnUpdatePackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -18,6 +20,8 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           add(NativeVampnSshPackage())
           add(NativeVampnTunnelPackage())
+          add(NativeVampnFilesPackage())
+          add(NativeVampnUpdatePackage())
         },
     )
   }
