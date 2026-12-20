@@ -9,6 +9,16 @@ final class Cells
     public const NAME = '/^[A-Za-z0-9._-]{1,32}$/';
     public const TOKEN_RE = '/^[A-Za-z0-9._:=+\/-]{16,4096}$/';   // ключ API Timeweb или OneDash
     public const RESERVED = ['main', 'spare'];
+    /** подпись ячейки (vampn cellname): латиница, цифры, _ . -, до 32 знаков, не с дефиса */
+    public const CELL_NAME_RE = '/^[A-Za-z0-9._-]{1,32}$/';
+    public const CELL_NAME_HINT = 'имя ячейки: латиница, цифры, _ . -, до 32 знаков, не с дефиса';
+    /** проверки vampn celltest по порядку и их подписи */
+    public const TEST_LABELS = ['cell' => 'ячейка', 'address' => 'адрес', 'tunnel' => 'туннель', 'vpn' => 'VPN', 'users' => 'люди', 'script' => 'скрипт'];
+
+    public static function validCellName(string $name): bool
+    {
+        return (bool) preg_match(self::CELL_NAME_RE, $name) && ! str_starts_with($name, '-');
+    }
 
     private static function lines(string $out): array
     {
@@ -31,6 +41,47 @@ final class Cells
             ];
         }
         return $rows;
+    }
+
+    /**
+     * Итог `vampn celltest N --json`: {cell, name, ip, ok, ts, checks: [{id, ok: true|false|null, text}], exit_ip, handshake_s, page_ms, users}.
+     * Лишнее отбрасывается, проверки - только известные; ok у проверки null - для сведения (на итог не влияет).
+     */
+    public static function parseTest(string $out): array
+    {
+        $j = json_decode(trim($out), true);
+        if (! is_array($j) || ! isset($j['cell'], $j['ok'], $j['checks']) || ! is_array($j['checks'])) {
+            throw ApiError::commandFailed('vampn celltest ответил не так, как ждали: '.mb_substr(trim($out), 0, 300));
+        }
+        $checks = [];
+        foreach ($j['checks'] as $c) {
+            if (! is_array($c) || ! isset(self::TEST_LABELS[$c['id'] ?? ''])) {
+                continue;
+            }
+            $ok = $c['ok'] ?? null;
+            $checks[] = ['id' => $c['id'], 'label' => self::TEST_LABELS[$c['id']], 'ok' => is_bool($ok) ? $ok : null,
+                'text' => mb_substr((string) ($c['text'] ?? ''), 0, 500)];
+        }
+        $int = fn ($v) => is_int($v) ? $v : null;
+        $users = is_array($j['users'] ?? null) ? $j['users'] : [];
+        $ip = $j['ip'] ?? null;
+        $exit = $j['exit_ip'] ?? null;
+        return [
+            'cell' => (int) $j['cell'], 'name' => is_string($j['name'] ?? null) ? $j['name'] : null,
+            'ip' => is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? $ip : null,
+            'ok' => $j['ok'] === true, 'ts' => $int($j['ts'] ?? null), 'checks' => $checks,
+            'exit_ip' => is_string($exit) && filter_var($exit, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? $exit : null,
+            'handshake_s' => $int($j['handshake_s'] ?? null), 'page_ms' => $int($j['page_ms'] ?? null),
+            'users' => ['total' => $int($users['total'] ?? null) ?? 0, 'online' => $int($users['online'] ?? null) ?? 0, 'day' => $int($users['day'] ?? null) ?? 0],
+        ];
+    }
+
+    /** Итог проверки одной строкой для уведомления в веб-админке. */
+    public static function testSummary(array $t): string
+    {
+        $head = "ячейка {$t['cell']}".($t['name'] ? " ({$t['name']})" : '').($t['ok'] ? ': работает' : ': беда');
+        $lines = array_map(fn ($c) => $c['label'].': '.($c['ok'] === true ? 'ок - ' : ($c['ok'] === false ? 'НЕТ - ' : '')).$c['text'], $t['checks']);
+        return $head."\n".implode("\n", $lines);
     }
 
     public static function parseAccounts(string $out): array

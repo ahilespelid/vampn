@@ -17,7 +17,8 @@
 #   vampn mailkey N        прописать на homeserv ключ почты сервера ячейки N (лечит «relay failed ... Permission denied» у resend)
 #   vampn keyconf ИМЯ      показать .conf ключа (из него приложение строит QR); пользователь из любой ячейки
 #   vampn keyconfs ИМЯ     .conf ключа во ВСЕХ ячейках (у каждого ключ в каждой): живые - основная первой, потом запасные; лежащая основная - в конце.
-#                         Перед каждым строка «# vampn-cell N IP primary|backup» - по ним встроенный туннель приложения переключается сам
+#                         Перед каждым строка «# vampn-cell N IP primary|backup ИМЯ» - по ним встроенный туннель приложения переключается сам,
+#                         а человек может выбрать в приложении одну ячейку
 #   vampn link ИМЯ         показать строку vpn:// пользователя (из любой ячейки)
 #   vampn users            применить /etc/vampn/users.conf сейчас во всех ячейках (сам применяется в течение минуты)
 #   vampn users sync [--dry-run|--apply|--baseline|--selftest]  (homeserv) двусторонняя синхронизация users.conf <-> база приложения (таблица users);
@@ -46,7 +47,13 @@
 #   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 2 попыток; отказ хостинга
 #    - не оплачено, антиабуз, лимит - останавливает аренду сразу, с причиной админу)
 #   vampn spawnresume N   продолжить развёртывание на уже созданном сервере ячейки N (если spawn упал, а сервер остался)
-#   vampn celldel N --yes удалить ячейку и её сервер
+#   vampn celldel N --yes [--force]  убрать ячейку насовсем: её люди сами переезжают в самую свободную живую ячейку (ключ - на почту),
+#                         боты Telegram - туда же, архив данных ячейки остаётся на homeserv, сервер у хостинга удаляется. Переехать некуда -
+#                         ячейка не убирается (--force - убрать всё равно: люди останутся без сервера, сторож перенесёт их сам, как только будет куда)
+#   vampn cellname N ИМЯ  переименовать ячейку (подпись в списках, админках и приложениях): латиница, цифры, _ . -, до 32 знаков
+#   vampn celltest N [--json]  проверить ячейку: доходит ли адрес сервера, туннель homeserv, кто из людей на связи, и сам VPN - на ~20 с
+#                         временный туннель с homeserv (сетевое пространство vampncheck) и временный ключ в ячейке, без записей в списки;
+#                         открывается ли страница и через какой адрес выход. --json - для админок
 #   vampn cellswap N --yes [--force]  заменить сервер ячейки N (в том числе 1) на новый: ячейка и её пользователи те же (им уйдут новые ключи), старый сервер удаляется
 #                         после того, как новый заработал; не вышло - прежний остаётся в работе. В фоне, ход: vampn spawnstatus
 #   vampn bots [N]         выход ботов (tg) в Telegram: без номера - через какую ячейку идут, с номером - перевести на ячейку N (не вышло - всё возвращается)
@@ -1029,6 +1036,35 @@ srv_user_cmd() {  # reissue|resend|link ИМЯ
   esac
 }
 
+# Временный ключ для проверки ячейки с homeserv (vampn celltest): пир только в работающем awg0 - ни файла пользователя, ни строки в awg0.conf,
+# в списках и статистике его нет. Адрес - последний свободный в подсети (людям адреса выдаются с начала). Через 3 минуты пир уходит сам,
+# даже если homeserv не успел его убрать; любая синхронизация списка (awg syncconf) убирает его тоже.
+srv_testkey() {  # add КЛЮЧ PSK | del КЛЮЧ
+  local op=${1:-} pk=${2:-} psk=${3:-} used ip="" o n base third span=${SUBNET_SPAN:-1} f
+  local re='^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
+  [[ $pk =~ $re ]] || die "плохой ключ"
+  case $op in
+    add)
+      [[ $psk =~ $re ]] || die "плохой ключ"
+      used=$( { awg show awg0 allowed-ips 2>/dev/null | tr ' \t' '\n\n'; grep -h '^IP=' "$CL"/*.env 2>/dev/null | cut -d= -f2; } | sed 's#/32$##')
+      base=${SUBNET%.*}; third=${SUBNET##*.}
+      for (( o = span - 1; o >= 0; o-- )); do
+        for (( n = 254; n >= 2; n-- )); do
+          grep -qxF "$base.$((third + o)).$n" <<<"$used" || { ip=$base.$((third + o)).$n; break 2; }
+        done
+      done
+      [[ -n $ip ]] || die "в подсети нет свободного адреса"
+      f=$(mktemp); echo "$psk" > "$f"
+      if ! awg set awg0 peer "$pk" preshared-key "$f" allowed-ips "$ip/32"; then rm -f "$f"; die "awg не принял временный ключ"; fi
+      rm -f "$f"
+      setsid bash -c 'sleep 180; awg set awg0 peer "$1" remove' _ "$pk" >/dev/null 2>&1 </dev/null &
+      srv_log "временный ключ проверки с homeserv: $ip (уйдёт сам через 3 мин)"
+      echo "$ip" ;;
+    del) awg set awg0 peer "$pk" remove 2>/dev/null || true; echo "временный ключ убран" ;;
+    *) die "vampn testkey add КЛЮЧ PSK | del КЛЮЧ" ;;
+  esac
+}
+
 server_main() {
   local cmd=${1:-check}
   case $cmd in
@@ -1049,6 +1085,7 @@ server_main() {
     snapshot)   data_init; srv_snapshot ;;
     homeinit)  data_init; srv_home_init ;;     # только локально (не в списке remote): ставит install.sh
     homeconf)  data_init; srv_home_conf ;;
+    testkey)   data_init; srv_testkey "${2:-}" "${3:-}" "${4:-}" ;;   # временный ключ для vampn celltest с homeserv
     remote)  # принудительная команда ключа homeserv: разрешён только этот список действий
       local a; read -r -a a <<<"${SSH_ORIGINAL_COMMAND:-userspush}"
       case ${a[0]:-} in    # старые имена с дефисом принимаются только от ещё не обновлённого homeserv
@@ -1060,10 +1097,11 @@ server_main() {
         reissue|resend|link|expectip)    exec "$SELF" "${a[0]}" "${a[1]:-}" ;;
         unpin)    exec "$SELF" unpin ;;
         tgexit)   exec "$SELF" tgexit "${a[1]:-}" "${a[2]:-}" ;;
+        testkey)  exec "$SELF" testkey "${a[1]:-}" "${a[2]:-}" "${a[3]:-}" ;;
         snapshot) exec "$SELF" snapshot ;;
         *) die "команда не разрешена: ${a[0]:-}" ;;
       esac ;;
-    *) if [[ " cells bots botsprep account spawn spawnrun spawnresume spawnstatus adopt rescue move celldel cellswap cellswaprun cellswapabort deploy rotate reboot use sync mirror users metrics emergency resendall mailstatus mailkey keyconf keyconfs mailtest jobs " == *" $cmd "* ]]; then
+    *) if [[ " cells bots botsprep account spawn spawnrun spawnresume spawnstatus adopt rescue move celldel cellname celltest cellswap cellswaprun cellswapabort deploy rotate reboot use sync mirror users metrics emergency resendall mailstatus mailkey keyconf keyconfs mailtest jobs " == *" $cmd "* ]]; then
          echo "vampn: «$cmd» работает на homeserv (там ячейки, Timeweb и почта); на сервере ячейки есть: check status add del list conf qr link resend reissue peers" >&2; exit 1
        fi
        echo "vampn: неизвестная команда «$cmd»" >&2; usage 1 ;;
@@ -2238,8 +2276,8 @@ retire_server() { # FAILS ПРИЧИНА
   else
     notify "🗑 ячейка $CELL: сервер $ip (id $sid) удалён ($why), ячейка убрана из системы. Отчёт ушёл на почту, архив: $arch" mail
     sed -i "/ vampn-mailrelay-$CELL\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
-    # cell_del: таймер и туннель ячейки, её файлы и каталог состояния (сервер в Timeweb уже удалён выше)
-    ( cell_del "$CELL" --yes --force ) >/dev/null 2>&1 || true
+    # cell_del: таймер и туннель ячейки, её файлы и каталог состояния (сервер в Timeweb уже удалён выше, архив уже снят)
+    ( CELLDEL_NO_ARCHIVE=1; cell_del "$CELL" --yes --force ) >/dev/null 2>&1 || true
     exit 0
   fi
 }
@@ -2969,11 +3007,13 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   twa "$tok" GET /account/finances | jq -e '.finances' >/dev/null 2>&1 || sp_fail "Timeweb не принял токен кабинета $acct"
 
   sp_step "номер ячейки и тариф"
-  local names; names=$(twa "$tok" GET /servers | jq -r '.servers[]?.name' 2>/dev/null)
+  local names title=""; names=$(twa "$tok" GET /servers | jq -r '.servers[]?.name' 2>/dev/null)
   if [[ -n ${SPAWN_SLOT:-} ]]; then
     # замена сервера в своей ячейке (vampn cellswap): номер и сеть прежние, имя сервера - первое свободное vampn_N, vampn_N_2, ...
     n=$SPAWN_SLOT; name=vampn_$n; i=2
     while grep -qx "$name" <<<"$names"; do name=vampn_${n}_$i; i=$(( i + 1 )); done
+    # подпись ячейки (vampn cellname) остаётся прежней: меняется только сервер
+    title=$(sed -n 's/^CELL_NAME=//p' "$CELLS_DIR/$n.env" 2>/dev/null | head -1); [[ $title =~ ^[a-zA-Z0-9_.-]{1,32}$ ]] || title=""
   else
     n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
     while grep -qx "vampn_$n" <<<"$names"; do n=$(( n + 1 )); done
@@ -3001,7 +3041,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   sid=$(jq -r '.server.id // empty' <<<"$resp"); [[ -n $sid ]] || sp_fail "Timeweb не создал сервер: $(jq -r '.message // .error_code // "?"' <<<"$resp")"
   SPAWN_CELL=$n
   ( umask 077; { printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=%s\nCELL_SERVER_ID=%s\nCELL_IP=\nCELL_STATE=создаётся\nCELL_CREATED=%s\nCELL_RENTED=1\n' \
-      "$name" "$net" "$acct" "$sid" "$(date -Iseconds)"; } > "$CELLS_DIR/$n.env"
+      "${title:-$name}" "$net" "$acct" "$sid" "$(date -Iseconds)"; } > "$CELLS_DIR/$n.env"
     printf 'TIMEWEB_TOKEN=%s\nTIMEWEB_SERVER_ID=%s\n' "$tok" "$sid" > "$CELLS_DIR/$n.timeweb.env" )
   sp_log "сервер создан: id=$sid"
 
@@ -3543,14 +3583,28 @@ swap_run() { # N КАБИНЕТ - сама замена
   echo "done: ячейка $n: сервер заменён" > "$SPAWN_DIR/job.state"
 }
 
-cell_del() { # N --yes [--force]
-  local n=${1:-} yes=0 force=0 a tok sid acct us
+cell_del() { # N --yes [--force] - убрать ячейку насовсем: люди переезжают сами, боты тоже, архив данных, сервер у хостинга удаляется
+  local n=${1:-} yes=0 force=0 a tok sid acct us out to sd arch=""
   shift || true
   for a in "$@"; do case $a in --yes) yes=1 ;; --force) force=1 ;; *) die "лишний параметр $a" ;; esac; done
   [[ $n =~ ^[0-9]+$ ]] && (( n >= 2 )) || die "vampn celldel N --yes [--force]  (N от 2: ячейку 1 удалить нельзя)"
   [[ -f $CELLS_DIR/$n.env ]] || die "нет ячейки $n"
-  (( yes )) || die "это удалит сервер в Timeweb и ячейку $n. Повторите с --yes"
-  us=$(cell_users "$n"); (( us == 0 || force )) || die "в ячейке $n $us пользователей: сначала перенесите их (или --force)"
+  (( yes )) || die "это перенесёт людей ячейки $n в самую свободную живую ячейку (ключи уйдут им на почту), удалит её сервер у хостинга и саму ячейку. Повторите с --yes"
+  us=$(cell_users "$n")
+  if (( us > 0 )); then   # каждый человек есть во всех ячейках: в новой ячейке его ключ уже есть, он становится основным и уходит на почту
+    if out=$(evacuate_cell "$n"); then echo "$out"
+    elif (( force )); then echo "$out"; echo "--force: убираю ячейку без переезда - её люди ($us) остались без сервера, сторож перенесёт их сам, как только будет живая ячейка с местом"
+    else die "$out. Ячейку $n не убираю (убрать без переезда: --force)"; fi
+  fi
+  if [[ $(bots_cell) == "$n" ]]; then     # людей не было, а боты (Telegram) ходят через эту ячейку - переводим их отдельно
+    to=$(best_live_cell "$n" 0)
+    if [[ -n $to ]] && env -u VAMPN_CELL "$SELF" bots "$to" >/dev/null 2>&1 </dev/null; then echo "боты (Telegram) переведены на ячейку $to"
+    else echo "боты (Telegram) на другую ячейку не перешли - tg ходит в Telegram напрямую (перевести: vampn bots N)"; fi
+  fi
+  sd=$(cell_state "$n")
+  if [[ -z ${CELLDEL_NO_ARCHIVE:-} && -d $sd ]]; then   # копия данных сервера с ключами и журнал сторожа - до того, как ячейка уберётся
+    arch=$( STATE=$sd; CELL=$n; cell_archive 2>/dev/null ) || arch=""
+  fi
   sid=$(cell_field "$n" CELL_SERVER_ID); acct=$(cell_field "$n" CELL_ACCOUNT); tok=$(acct_token "$acct" 2>/dev/null)
   systemctl disable --now "vampncell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
   if [[ $(cell_field "$n" CELL_PROVIDER) == onedash ]]; then
@@ -3564,10 +3618,160 @@ cell_del() { # N --yes [--force]
     local r; r=$(twa "$tok" DELETE "/servers/$sid")
     echo "Timeweb: $(jq -r '.message // .error_code // "запрос принят"' <<<"$r" 2>/dev/null)"
   fi
+  sed -i "/ vampn-mailrelay-$n\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true   # ключ почты её сервера больше не нужен
   rm -f "$CELLS_DIR/$n.env" "$CELLS_DIR/$n.timeweb.env" "$CELLS_DIR/$n.known_hosts" "$CELLS_DIR/$n.known_hosts_public" "$AWG_DIR/vampn$n.conf"
-  rm -rf "/var/lib/vampn/cells/$n"
+  rm -rf "${VAMPN_CELLS_STATE:-/var/lib/vampn/cells}/${n:?}"
+  [[ -n $arch ]] && echo "архив данных ячейки: $arch"
   if [[ -n $sid ]]; then echo "ячейка $n убрана из системы. Сервер $sid в Timeweb: если токен без права удаления без подтверждения, удалите его в панели вручную"
   else echo "ячейка $n убрана из системы"; fi
+}
+
+cell_name_main() { # N ИМЯ - новая подпись ячейки (в списках, админках и приложениях). Сервер у хостинга и его hostname не меняются
+  (( CELL == 1 )) || die "cellname запускается без VAMPN_CELL"
+  local n=${1:-} name=${2:-} c old other
+  (( $# == 2 )) || die "vampn cellname N ИМЯ  (N - номер ячейки, vampn cells; имя - латиница, цифры, _ . -, до 32 знаков)"
+  [[ $n =~ ^[0-9]+$ ]] || die "vampn cellname N ИМЯ  (N - номер ячейки, vampn cells)"
+  [[ $name =~ ^[a-zA-Z0-9_.-]{1,32}$ && $name != -* ]] || die "плохое имя «$name»: латиница, цифры, _ . -, до 32 знаков, не с дефиса"
+  [[ " $(cell_ids | tr '\n' ' ') " == *" $n "* ]] || die "нет ячейки $n (vampn cells)"
+  (( n >= 2 )) || die "имя ячейки 1 пока не меняется (оно зашито в скрипт)"
+  [[ $(cell_field "$n" CELL_STATE) != создаётся ]] || die "ячейка $n ещё создаётся - переименуйте её, когда станет активной"
+  for c in $(cell_ids); do
+    [[ $c == "$n" ]] && continue
+    cell_slot_empty "$c" && continue
+    other=$(cell_field "$c" CELL_NAME)
+    [[ ${name,,} == "${other,,}" ]] && die "имя «$name» уже у ячейки $c"
+  done
+  old=$(cell_field "$n" CELL_NAME)
+  [[ $old == "$name" ]] && { echo "у ячейки $n уже имя $name"; return 0; }
+  if grep -q '^CELL_NAME=' "$CELLS_DIR/$n.env"; then sed -i "s/^CELL_NAME=.*/CELL_NAME=$name/" "$CELLS_DIR/$n.env"
+  else echo "CELL_NAME=$name" >> "$CELLS_DIR/$n.env"; fi
+  log "ячейка $n переименована: ${old:-vampn_$n} -> $name"
+  echo "ячейка $n: имя ${old:-vampn_$n} -> $name"
+}
+
+# ---------- проверка ячейки (vampn celltest N [--json]) ----------
+# Адрес сервера с homeserv, туннель homeserv - сервер, сам VPN (временный ключ в ячейке и временный туннель с homeserv в отдельном сетевом
+# пространстве: рабочие туннели и маршруты homeserv не затрагиваются), кто из людей на связи и свежий ли скрипт на сервере.
+CT_NS=vampncheck   # сетевое пространство и интерфейс временного туннеля проверки; живут секунд 20 и убираются
+ct_put() { CT_IDS+=("$1"); CT_OK+=("$2"); CT_TXT+=("$3"); }   # ID 1|0|- ТЕКСТ (- - для сведения, на итог не влияет)
+ct_label() { case $1 in cell) echo ячейка ;; address) echo адрес ;; tunnel) echo туннель ;; vpn) echo VPN ;; users) echo люди ;; script) echo скрипт ;; *) echo "$1" ;; esac; }
+ct_age() { # секунды -> «57 с» / «3 мин» / «2 ч»; 999999 - «не было»
+  local s=${1:-999999}
+  if (( s >= 999999 )); then echo "не было"; elif (( s < 120 )); then echo "$s с назад"; elif (( s < 7200 )); then echo "$(( s / 60 )) мин назад"; else echo "$(( s / 3600 )) ч назад"; fi
+}
+ct_vpn_clean() { # N КЛЮЧ КАТАЛОГ - убрать временный туннель, временный ключ в ячейке и файлы
+  ip netns del "$CT_NS" >/dev/null 2>&1 || true
+  ip link del "$CT_NS" >/dev/null 2>&1 || true   # если не успел уйти в своё пространство
+  VAMPN_CELL=$1 "$SELF" testkey del "$2" >/dev/null 2>&1 </dev/null || true
+  rm -rf "${3:?}"
+}
+ct_vpn() { # N КОНФИГ_ТУННЕЛЯ_HOMESERV IP_СЕРВЕРА - итог в CT_VPN_TXT, CT_EXIT (адрес выхода), CT_HS (с до рукопожатия), CT_MS (мс до ответа страницы)
+  local n=$1 conf=$2 ip=$3 sk pk psk tip tmp mtu h=0 t0 i trace out code
+  CT_VPN_TXT="" CT_EXIT="" CT_HS="" CT_MS=""
+  exec 6>"$STATE/celltest.lock"
+  flock -w 90 6 || { CT_VPN_TXT="идёт другая проверка - повторите через минуту"; return 1; }
+  ip netns del "$CT_NS" >/dev/null 2>&1 || true; ip link del "$CT_NS" >/dev/null 2>&1 || true   # остатки прошлой проверки
+  sk=$(awg genkey) && pk=$(awg pubkey <<<"$sk") && psk=$(awg genpsk) || { CT_VPN_TXT="awg не выдал ключи"; return 1; }
+  if ! tip=$(VAMPN_CELL=$n "$SELF" testkey add "$pk" "$psk" 2>&1 </dev/null) || [[ ! $tip =~ ^10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
+    CT_VPN_TXT="сервер ячейки не принял временный ключ: $(tail -c 200 <<<"$tip" | tr '\n' ' ')"
+    [[ $tip == *"не разрешена"* || $tip == *"неизвестная команда"* ]] && CT_VPN_TXT+=" (на сервере ещё старый vampn: сторож ячейки отправит новый сам, повторите через пару минут)"
+    return 1
+  fi
+  tmp=$(mktemp -d); chmod 700 "$tmp"
+  # тот же сервер, порт и маскировка, что у туннеля homeserv с этим сервером, но свой ключ, и весь трафик - в туннель
+  awk -v sk="$sk" -v psk="$psk" '
+    /^[[:space:]]*\[/ { sect = $0; gsub(/[[:space:]]/, "", sect); print; next }
+    sect == "[Interface]" && /^[[:space:]]*(Address|DNS|MTU|Table|ListenPort|SaveConfig|PreUp|PostUp|PreDown|PostDown)[[:space:]]*=/ { next }
+    sect == "[Interface]" && /^[[:space:]]*PrivateKey[[:space:]]*=/ { print "PrivateKey = " sk; next }
+    sect == "[Peer]" && /^[[:space:]]*(PresharedKey|AllowedIPs|PersistentKeepalive)[[:space:]]*=/ { next }
+    { print }
+    END { print "PresharedKey = " psk; print "AllowedIPs = 0.0.0.0/0"; print "PersistentKeepalive = 1" }' "$conf" > "$tmp/c.conf"
+  mtu=$(awk -F'[[:space:]]*=[[:space:]]*' '/^[[:space:]]*MTU[[:space:]]*=/ {print $2; exit}' "$conf"); [[ $mtu =~ ^[0-9]{3,4}$ ]] || mtu=1280
+  if ! { ip netns add "$CT_NS" && ip link add "$CT_NS" type amneziawg && awg setconf "$CT_NS" "$tmp/c.conf" && ip link set "$CT_NS" netns "$CT_NS" \
+         && ip -n "$CT_NS" link set lo up && ip -n "$CT_NS" addr add "$tip/32" dev "$CT_NS" && ip -n "$CT_NS" link set "$CT_NS" mtu "$mtu" up \
+         && ip -n "$CT_NS" route add default dev "$CT_NS"; } >"$tmp/err" 2>&1; then
+    CT_VPN_TXT="временный туннель на homeserv не поднялся: $(tail -c 200 "$tmp/err" | tr '\n' ' ')"
+    ct_vpn_clean "$n" "$pk" "$tmp"; return 1
+  fi
+  t0=$(now)
+  for (( i = 0; i < 15; i++ )); do   # keepalive раз в секунду сам начинает рукопожатие
+    h=$(ip netns exec "$CT_NS" awg show "$CT_NS" latest-handshakes 2>/dev/null | awk '{print $2; exit}')
+    [[ $h =~ ^[0-9]+$ ]] || h=0
+    (( h > 0 )) && break
+    sleep 1
+  done
+  if (( h == 0 )); then
+    CT_VPN_TXT="рукопожатия через временный ключ нет за 15 с: UDP до сервера не проходит или AmneziaWG на сервере не отвечает"
+    ct_vpn_clean "$n" "$pk" "$tmp"; return 1
+  fi
+  CT_HS=$(( h > t0 ? h - t0 : 0 ))
+  trace=$(ip netns exec "$CT_NS" curl -4 -sS -m 12 http://1.1.1.1/cdn-cgi/trace 2>&1)
+  CT_EXIT=$(sed -n 's/^ip=\([0-9.]*\)$/\1/p' <<<"$trace" | head -1)
+  out=$(ip netns exec "$CT_NS" curl -4 -sS -m 15 -o /dev/null -w '%{http_code} %{time_total}' --doh-url https://1.1.1.1/dns-query https://www.gstatic.com/generate_204 2>&1)
+  code=${out%% *}
+  ct_vpn_clean "$n" "$pk" "$tmp"
+  if [[ -z $CT_EXIT ]]; then CT_VPN_TXT="рукопожатие есть, но через туннель в интернет не выйти: $(tail -c 160 <<<"$trace" | tr '\n' ' ')"; return 1; fi
+  if [[ $code != 204 ]]; then CT_VPN_TXT="выход в интернет через $CT_EXIT есть, но страница не открылась: $(tail -c 160 <<<"$out" | tr '\n' ' ')"; return 1; fi
+  CT_MS=$(awk -v t="${out##* }" 'BEGIN { printf "%d", t * 1000 }')
+  CT_VPN_TXT="рукопожатие за $CT_HS с, выход в интернет через $CT_EXIT$([[ $CT_EXIT != "$ip" ]] && echo " (не адрес сервера $ip)"), страница открылась за $CT_MS мс"
+  return 0
+}
+
+cell_test_main() { # N [--json]
+  (( CELL == 1 )) || die "celltest запускается без VAMPN_CELL"
+  local n=${1:-} json=0 name ip net ifc conf st age scan rc peers total=0 online=0 day=0 verdict=1 probs="" i cj
+  local -a CT_IDS=() CT_OK=() CT_TXT=()
+  local CT_VPN_TXT="" CT_EXIT="" CT_HS="" CT_MS=""
+  (( $# <= 2 )) || die "vampn celltest N [--json]"
+  case ${2:-} in "") ;; --json) json=1 ;; *) die "vampn celltest N [--json]" ;; esac
+  [[ $n =~ ^[0-9]+$ ]] || die "vampn celltest N [--json]  (N - номер ячейки, vampn cells)"
+  [[ " $(cell_ids | tr '\n' ' ') " == *" $n "* ]] || die "нет ячейки $n (vampn cells)"
+  name=$(cell_field "$n" CELL_NAME); [[ -n $name ]] || name=vampn_$n
+  ifc=vampn; (( n > 1 )) && ifc=vampn$n
+  conf=$AWG_DIR/$ifc.conf; net=$(cell_field "$n" CELL_NET)
+  ip=$(awk -F'[ =:]+' '/^Endpoint/ {print $2; exit}' "$conf" 2>/dev/null); [[ -n $ip ]] || ip=$(cell_field "$n" CELL_IP)
+  if (( n == 1 )); then st=активна; else st=$(cell_field "$n" CELL_STATE); fi
+  if cell_slot_empty "$n"; then ct_put cell 0 "сервера у ячейки нет (удалён) - проверять нечего"; verdict=0
+  elif [[ $st != активна ]]; then ct_put cell 0 "ячейка в состоянии «${st:-?}» - проверять пока нечего"; verdict=0
+  elif [[ ! -f $conf ]]; then ct_put cell 0 "нет конфига туннеля homeserv с сервером ($conf)"; verdict=0
+  fi
+  if (( verdict )); then
+    tcp_probe "$ip" 22; rc=$?   # адрес: с публичного адреса homeserv порт ssh сервера открыт
+    if (( rc == 0 )); then ct_put address 1 "сервер $ip отвечает с homeserv напрямую"
+    elif (( rc == 1 )); then ct_put address 1 "сервер $ip отвечает с homeserv (порт ssh для homeserv закрыт, но адрес доходит)"
+    elif ip_routed "$ip"; then ct_put address 0 "адрес $ip доходит с homeserv, но сервер молчит (выключен или завис?)"
+    else ct_put address 0 "адрес $ip не доходит с homeserv: трасса обрывается сразу за провайдером homeserv (адрес режется по пути)"; fi
+    age=$(cell_hs_age "$n")   # туннель homeserv - сервер: по нему homeserv управляет ячейкой
+    scan=$(ssh-keyscan -T 8 -t ed25519 "$net.1" 2>/dev/null | grep -v '^#')
+    if [[ -n $scan ]]; then ct_put tunnel 1 "рукопожатие $(ct_age "$age"), сервер отвечает через туннель"
+    else ct_put tunnel 0 "через туннель сервер не отвечает (рукопожатие: $(ct_age "$age"))"; verdict=0; fi
+    if ct_vpn "$n" "$conf" "$ip"; then ct_put vpn 1 "$CT_VPN_TXT"; else ct_put vpn 0 "$CT_VPN_TXT"; verdict=0; fi
+    if peers=$(VAMPN_CELL=$n timeout 60 "$SELF" peers 2>/dev/null </dev/null); then
+      read -r total online day < <(awk -F'\t' -v t="$(now)" 'NF >= 7 && $3 != "homeserv" { k++; if ($5 > 0 && t - $5 < 180) o++; if ($5 > 0 && t - $5 < 86400) d++ }
+        END { print k + 0, o + 0, d + 0 }' <<<"$peers")
+      ct_put users - "ключей в ячейке $total, на связи за 3 мин $online, за сутки $day"
+    else ct_put users - "список ключей с сервера не получен"; fi
+    if [[ $(cat "$(cell_state "$n")/deployed_srv_1" 2>/dev/null) == "$(sha256sum "$SELF" | cut -c1-16)" ]]; then ct_put script - "на сервере актуальный"
+    else ct_put script - "на сервере ещё старый - сторож ячейки отправит новый сам"; fi
+  fi
+  for i in "${!CT_IDS[@]}"; do [[ ${CT_OK[$i]} == 0 ]] && probs+="${probs:+; }$(ct_label "${CT_IDS[$i]}"): ${CT_TXT[$i]}"; done
+  if (( json )); then
+    cj=$(for i in "${!CT_IDS[@]}"; do
+           jq -cn --arg id "${CT_IDS[$i]}" --arg ok "${CT_OK[$i]}" --arg t "${CT_TXT[$i]}" '{id: $id, ok: (if $ok == "1" then true elif $ok == "0" then false else null end), text: $t}'
+         done | jq -cs .)
+    jq -cn --arg cell "$n" --arg name "$name" --arg ip "$ip" --argjson ok "$( (( verdict )) && echo true || echo false )" --arg ts "$(now)" \
+      --arg exit "$CT_EXIT" --arg hs "$CT_HS" --arg ms "$CT_MS" --arg total "$total" --arg online "$online" --arg day "$day" --argjson checks "$cj" \
+      '{cell: ($cell | tonumber), name: $name, ip: (if $ip == "" then null else $ip end), ok: $ok, ts: ($ts | tonumber), checks: $checks,
+        exit_ip: (if $exit == "" then null else $exit end), handshake_s: (if $hs == "" then null else ($hs | tonumber) end),
+        page_ms: (if $ms == "" then null else ($ms | tonumber) end), users: {total: ($total | tonumber), online: ($online | tonumber), day: ($day | tonumber)}}'
+    return 0
+  fi
+  echo "ячейка $n ($name), сервер ${ip:--}"
+  for i in "${!CT_IDS[@]}"; do
+    case ${CT_OK[$i]} in 1) echo "  $(ct_label "${CT_IDS[$i]}"): ок - ${CT_TXT[$i]}" ;; 0) echo "  $(ct_label "${CT_IDS[$i]}"): НЕТ - ${CT_TXT[$i]}" ;; *) echo "  $(ct_label "${CT_IDS[$i]}"): ${CT_TXT[$i]}" ;; esac
+  done
+  if (( verdict )); then echo "итог: ячейка $n работает"; return 0; fi
+  echo "итог: у ячейки $n беда - $probs"; return 1
 }
 
 # >>> install.sh (встроено командой embed.sh, не править здесь)
@@ -4162,8 +4366,8 @@ user_route() { # reissue|resend|link|keyconf ИМЯ - выполнить в яч
 
 keyconfs_main() { # ИМЯ - .conf ключа во всех готовых ячейках (из копий данных на homeserv, без похода на серверы) для встроенного туннеля:
   # порядок - живые ячейки (основная первой), потом основная, если она лежит; лежащие запасные не отдаются. Перед каждым .conf строка
-  # «# vampn-cell N IP primary|backup».
-  local n=${1:-} p c out any=0 cand="" live=""
+  # «# vampn-cell N IP primary|backup ИМЯ» (имя ячейки - для выбора ячейки в приложении).
+  local n=${1:-} p c out any=0 cand="" live="" cname
   valid_name "$n"
   p=$(cell_of_user "$n")
   for c in $(cells_active); do cell_live "$c" && live+=" $c"; done
@@ -4173,7 +4377,8 @@ keyconfs_main() { # ИМЯ - .conf ключа во всех готовых яч�
   for c in $cand; do
     out=$(VAMPN_CELL=$c "$SELF" keyconf "$n" 2>/dev/null </dev/null) || continue
     [[ $out == *"[Interface]"* ]] || continue
-    printf '# vampn-cell %s %s %s\n%s\n' "$c" "$(cell_ip "$c" | grep . || echo -)" "$([[ $c == "$p" ]] && echo primary || echo backup)" "$out"
+    cname=$(cell_field "$c" CELL_NAME); [[ $cname =~ ^[a-zA-Z0-9_.-]{1,32}$ ]] || cname=vampn_$c
+    printf '# vampn-cell %s %s %s %s\n%s\n' "$c" "$(cell_ip "$c" | grep . || echo -)" "$([[ $c == "$p" ]] && echo primary || echo backup)" "$cname" "$out"
     any=1
   done
   (( any )) || die "нет ключа $n ни в одной живой ячейке (vampn cells, vampn mirror)"
@@ -5498,10 +5703,21 @@ def build_argv(sub: str, arg: str = "") -> list:
             raise Refused("плохое имя кабинета")
         return ["account", sub.split("-", 1)[1], arg]
     if sub == "celldel":
-        # без --force: ячейку с пользователями vampn не удалит
+        # люди ячейки переезжают сами в самую свободную живую; без --force: если переехать некуда, vampn ячейку не уберёт
         if not arg.isdigit() or not (CELL_MIN <= int(arg) <= CELL_MAX) or str(int(arg)) != arg:
             raise Refused("плохой номер ячейки")
         return [sub, arg, "--yes"]
+    if sub == "cellname":
+        # «N ИМЯ»: новая подпись ячейки (в списках, админках и приложениях); имя - латиница, цифры, _ . -
+        parts = arg.split()
+        if len(parts) != 2:
+            raise Refused("нужны номер ячейки и имя")
+        if not valid_name(parts[1]) or parts[1].startswith("-"):
+            raise Refused("плохое имя ячейки")
+        return [sub, _cell_number(parts[0], CELL_MIN), parts[1]]
+    if sub == "celltest":
+        # проверить ячейку: сервер, туннель homeserv, сам VPN через временный ключ; итог - JSON
+        return [sub, _cell_number(arg, SWAP_MIN), "--json"]
     if sub == "bots":
         # выход ботов (tg) в Telegram: без номера - где сейчас, с номером - перевести на ячейку (в том числе на 1)
         if arg == "":
@@ -5790,9 +6006,12 @@ def status():
 
 def selftest():
     ok = [("status", "", None), ("link", "ivan", None), ("rotate", "--force", 2), ("reboot", "hard", 3), ("emergency", "on", None),
-          ("account-add", "third", None), ("emergency-add", "8.8.8.8 2222", None), ("notify", "🗳 тест", None)]
+          ("account-add", "third", None), ("emergency-add", "8.8.8.8 2222", None), ("notify", "🗳 тест", None),
+          ("cellname", "3 vampn-ams", None), ("celltest", "1", None)]
     bad = [("link", "$(id)", None), ("rotate", "3", None), ("bash", "-c id", None), ("link", "ivan", 2), ("status", "", 31),
-           ("celldel", "1", None), ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None)]
+           ("celldel", "1", None), ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None),
+           ("cellname", "1 x", None), ("cellname", "2 a b", None), ("cellname", "2 -x", None), ("cellname", "2 Ам", None),
+           ("celltest", "0", None), ("celltest", "2 --x", None), ("celltest", "2", 2)]
     for sub, arg, cell in ok:
         cmd, env = job_argv(sub, arg, cell)
         assert cmd[0] in (VAMPN,) or cmd[1:3] == ["notify", "alerts"], cmd
@@ -5804,6 +6023,8 @@ def selftest():
             continue
         raise AssertionError("пропущено: %s %r %s" % (sub, arg, cell))
     assert job_argv("account-add", "third", None)[0] == [VAMPN, "account", "add", "third"]
+    assert job_argv("cellname", "3 vampn-ams", None)[0] == [VAMPN, "cellname", "3", "vampn-ams"]
+    assert job_argv("celltest", "2", None)[0] == [VAMPN, "celltest", "2", "--json"]
     assert job_argv("notify", "a\x07b", None)[0][3] == "a b"
     print("selftest: ok")
     return 0
@@ -6106,6 +6327,8 @@ home_main() {
     spawnresume) spawn_resume_main "${2:-}"; return ;;
     spawnstatus) spawn_status "${2:-}"; return ;;
     celldel)   shift; cell_del "$@"; return ;;
+    cellname)  shift; cell_name_main "$@"; return ;;
+    celltest)  shift; cell_test_main "$@"; return ;;
     cellswap)  shift; swap_main "$@"; return ;;
     cellswaprun) swap_run "${2:?номер}" "${3:?кабинет}"; return ;;
     cellswapabort) swap_abort "${2:-}"; return ;;
@@ -6120,6 +6343,8 @@ home_main() {
     rotate) shift; rotate "$@" ;;
     reboot) do_reboot "${2:-}" ;;
     botsprep) remote "tgexit ${2:-} ${3:-}" ;;      # служебная: ключ выхода tg на сервер этой ячейки (её вызывает bots)
+    testkey)  [[ ${2:-} =~ ^(add|del)$ && ${3:-} =~ ^[A-Za-z0-9+/]{43}=$ && ${4:-x} =~ ^([A-Za-z0-9+/]{43}=|x)$ ]] || die "vampn testkey add КЛЮЧ PSK | del КЛЮЧ"
+              remote "testkey $2 $3 ${4:-}" ;;      # служебная: временный ключ проверки на сервере этой ячейки (её вызывает celltest)
     use)    die "запасного сервера больше нет: у каждой ячейки свой сервер (vampn cells)" ;;
     sync)   cur=$(main_ipv4); [[ -n $cur ]] && tun_set_endpoint "$cur"; echo "сервер: $(tun_endpoint)" ;;
     mirror) pull_mirror && echo "ok: $(ls "$MIRROR"/clients/*.env | wc -l) пользователей" ;;

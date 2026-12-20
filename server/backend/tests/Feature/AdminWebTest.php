@@ -128,6 +128,12 @@ class AdminWebTest extends TestCase
         $lw->callTableAction('reboot', '1', ['hard' => false]);
         $lw->callTableAction('resendall', '2');
         $lw->callTableAction('delete', '2');
+        $lw->callTableAction('rename', '2', ['name' => 'ams-main'])->assertHasNoTableActionErrors();
+        $this->assertContains(['cellname', '2 ams-main'], $this->vampn->calls);
+        Livewire::test(CellsPage::class)->callTableAction('rename', '2', ['name' => 'a b'])->assertHasTableActionErrors(['name']);
+        Livewire::test(CellsPage::class)->mountTableAction('test', '2')
+            ->assertMountedActionModalSee(['Ячейка работает', 'выход в интернет через 203.0.113.9', 'ключей в ячейке 3']);
+        $this->assertContains(['celltest', '2'], $this->vampn->calls);
         $this->assertContains(['rotate', '--force', 2], $this->vampn->cellCalls);
         $this->assertContains(['reboot', '', 1], $this->vampn->cellCalls);
         $this->assertContains(['resendall', '', 2], $this->vampn->cellCalls);

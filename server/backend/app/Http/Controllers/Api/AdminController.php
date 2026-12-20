@@ -108,8 +108,22 @@ class AdminController extends Base
 
     public function cellDel(Request $r, int $n)
     {
-        $this->confirmed($r, 'ячейка и её сервер в Timeweb будут удалены');
+        $this->confirmed($r, 'люди ячейки переедут в самую свободную живую ячейку, сама ячейка и её сервер у хостинга будут удалены');
         return self::okText($this->ops->cellDel($n, $this->by($r)));
+    }
+
+    public function cellRename(Request $r, int $n)
+    {
+        $b = $this->body($r, ['name' => 'required|string|max:32']);
+        $res = $this->ops->cellRename($n, $b['name'], $this->by($r));
+        return ['ok' => true, 'text' => $res['text'], 'name' => $res['name']];
+    }
+
+    public function cellTest(Request $r, int $n)
+    {
+        $res = $this->ops->cellTest($n, $this->by($r));
+        unset($res['job']);
+        return $res;
     }
 
     public function cellSwap(Request $r, int $n)

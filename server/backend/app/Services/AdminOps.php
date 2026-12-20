@@ -28,6 +28,8 @@ class AdminOps
     public const MAIL_TEST_PAUSE = 60;
     public const ALERT_TEST_TEXT = "Проверка тревоги из приложения vampn: если вы читаете это письмо, письма-тревоги доходят.\n";
     public const EM_ADD_LIMIT = 5;
+    /** vampn celltest: адрес, туннель и временный VPN - обычно 10-30 с, в худшем случае (адрес молчит, трасса) около 2 мин */
+    public const CELL_TEST_TIMEOUT = 150;
     public const EM_ADD_WINDOW = 600;
     public const EXTEND_MAX = 36;
 
@@ -660,10 +662,37 @@ class AdminOps
         return $this->cmd($by, 'spawnresume', (string) self::cellNo($n, VampnArgs::CELL_MIN));
     }
 
+    /** Убрать ячейку насовсем: vampn сам переносит её людей в самую свободную живую ячейку, архивирует данные и удаляет сервер у хостинга. */
     public function cellDel(int $n, string $by): array
     {
         Log::warning("CELL DELETE cell={$n} by {$by}");
-        return $this->cmd($by, 'celldel', (string) $n);
+        try {
+            return $this->cmd($by, 'celldel', (string) $n, timeout: 600);
+        } finally {
+            Cache::forget('vampn:cells');
+        }
+    }
+
+    /** Новая подпись ячейки (vampn cellname N ИМЯ): видна в списках, админках и в выборе ячейки у ключа в приложениях. */
+    public function cellRename(int $n, string $name, string $by): array
+    {
+        $name = trim($name);
+        if (! Cells::validCellName($name)) {
+            throw ApiError::badRequest(Cells::CELL_NAME_HINT);
+        }
+        $r = $this->cmd($by, 'cellname', self::cellNo($n, VampnArgs::CELL_MIN).' '.$name, timeout: 60);
+        Cache::forget('vampn:cells');
+        return $r + ['name' => $name];
+    }
+
+    /**
+     * Проверить ячейку целиком (vampn celltest N --json): доходит ли адрес сервера, туннель homeserv, сам VPN через временный ключ
+     * и временный туннель с homeserv, кто из людей на связи, свежий ли скрипт. Ждёт до конца (итог нужен сразу).
+     */
+    public function cellTest(int $n, string $by): array
+    {
+        $r = $this->vampn($by, soft: false)->runJob('celltest', (string) self::cellNo($n), timeout: self::CELL_TEST_TIMEOUT);
+        return Cells::parseTest($r->out) + ['job' => $r->jobId];
     }
 
     public function bots(string $by): array

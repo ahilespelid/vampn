@@ -99,6 +99,8 @@ Route::prefix('v1')->group(function () {
         Route::post('cells/rescue', [A::class, 'rescue']);
         Route::post('cells/adopt', [A::class, 'adopt']);
         Route::post('cells/{n}/delete', [A::class, 'cellDel'])->whereNumber('n');
+        Route::post('cells/{n}/name', [A::class, 'cellRename'])->whereNumber('n');
+        Route::post('cells/{n}/test', [A::class, 'cellTest'])->whereNumber('n');
         Route::post('cells/{n}/swap', [A::class, 'cellSwap'])->whereNumber('n');
         Route::post('cells/{n}/swap/abort', [A::class, 'cellSwapAbort'])->whereNumber('n');
         Route::post('cells/{n}/resume', [A::class, 'cellResume'])->whereNumber('n');

@@ -1075,13 +1075,147 @@ rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf; sed -i "/vampn-mailrelay-3/d" "$H
 # -- удаление
 printf 'a a@x.ru 2\n' > "$S/users.conf"; cp "$S/keep/2.env" "$CELLS_DIR/2.env"
 ok "celldel: без --yes отказ" '! (cell_del 2) >/dev/null 2>&1 && [[ -f $CELLS_DIR/2.env ]]'
-ok "celldel: в ячейке есть пользователи - отказ без --force" '! (cell_del 2 --yes) >/dev/null 2>&1 && [[ -f $CELLS_DIR/2.env ]]'
+ok "celldel: люди есть, а перенести их не вышло - ячейка не убирается, в ответе причина и как убрать без переезда" 'o=$( (cell_del 2 --yes) 2>&1 ); [[ $? != 0 && -f $CELLS_DIR/2.env && $o == *"перенос не удался"* && $o == *"Ячейку 2 не убираю"* && $o == *"--force"* ]]'
 ok "celldel: ячейку 1 удалить нельзя" '! (cell_del 1 --yes) >/dev/null 2>&1'
 printf 'a a@x.ru\n' > "$S/users.conf"; : > "$TWLOG"
 ok "celldel: пустую ячейку убирает и просит Timeweb удалить сервер" 'cell_del 2 --yes >/dev/null 2>&1 && [[ ! -f $CELLS_DIR/2.env && ! -f $AWG_DIR/vampn2.conf ]] && grep -q "^DELETE /servers/777" "$TWLOG"'
 cp "$S/keep/2.env" "$CELLS_DIR/2.env"; echo CELL_LINKED=1 >> "$CELLS_DIR/2.env"; : > "$TWLOG"
 ok "celldel: сервер подключён вручную (найден по адресу, CELL_LINKED=1) - у хостинга не удаляется, как и раньше" 'o=$(cell_del 2 --yes 2>&1); [[ ! -f $CELLS_DIR/2.env && $o == *"подключён к ячейке вручную - его не удаляю"* && $o == *"ячейка 2 убрана из системы" ]] && ! grep -q "^DELETE" "$TWLOG"'
 ok "cell_users: считает по третьему столбцу, без номера - ячейка 1" 'printf "a a@x.ru\nb b@x.ru 2\nc c@x.ru 2\n" > $S/users.conf; [[ $(cell_users 1) == 1 && $(cell_users 2) == 2 && $(cell_users 3) == 0 ]]'
+
+# -- убрать насовсем: люди переезжают сами, боты тоже, архив данных, ключ почты сервера уходит с homeserv
+printf 'a a@x.ru 2\nb b@x.ru 2\n' > "$S/users.conf"; cp "$S/keep/2.env" "$CELLS_DIR/2.env"; : > "$TWLOG"; : > "$CALLS"
+printf 'restrict,from="10.77.4.1",command="/usr/local/sbin/vampn mail" ssh-ed25519 AAAAR vampn-mailrelay-2\nssh-ed25519 AAAAOTHER other\n' > "$S/ak"
+rm -rf "$S/cst" "$S/arch"; mkdir -p "$S/cst/2"; echo журнал > "$S/cst/2/vampn.log"
+o=$( VAMPN_CELLS_STATE=$S/cst; ARCHIVE_DIR=$S/arch
+     evacuate_cell() { echo "evac $*" >> "$CALLS"; echo "ячейка $1 -> 3: основная ячейка у 2 (a b) теперь 3, её ключ ушёл на почту"; }
+     cell_del 2 --yes 2>&1 ); rc=$?
+ok "celldel: люди ячейки переезжают сами (в самую свободную живую), потом ячейка убирается и сервер удаляется" '[[ $rc == 0 && $o == *"ячейка 2 -> 3: основная ячейка у 2"* && $o == *"ячейка 2 убрана из системы"* && ! -f $CELLS_DIR/2.env ]] && grep -qx "evac 2" $CALLS && grep -q "^DELETE /servers/777" "$TWLOG"'
+ok "celldel: архив данных ячейки снят до удаления, каталог состояния убран" '[[ $o == *"архив данных ячейки: $S/arch/cell2-"* && ! -d $S/cst/2 ]] && tar -tzf $S/arch/cell2-*.tar.gz | grep -q vampn.log'
+ok "celldel: ключ почты сервера ячейки убран с homeserv, чужие ключи на месте" '! grep -q "vampn-mailrelay-2" "$S/ak" && grep -q AAAAOTHER "$S/ak"'
+printf 'a a@x.ru 2\n' > "$S/users.conf"; cp "$S/keep/2.env" "$CELLS_DIR/2.env"; : > "$TWLOG"
+o=$( evacuate_cell() { echo "ячейка $1: перенести 1 польз. некуда - нет живой ячейки с местом (vampn emergency add АДРЕС)"; return 1; }; cell_del 2 --yes 2>&1 ); rc=$?
+ok "celldel: переехать некуда - ячейка не убирается, сервер не трогается" '[[ $rc != 0 && -f $CELLS_DIR/2.env && $o == *"некуда"* && $o == *"--force"* ]] && ! grep -q "^DELETE" "$TWLOG"'
+o=$( evacuate_cell() { echo "ячейка $1: перенести 1 польз. некуда"; return 1; }; cell_del 2 --yes --force 2>&1 ); rc=$?
+ok "celldel --force: переехать некуда - убирается всё равно, люди остались без сервера (их заберёт сторож)" '[[ $rc == 0 && ! -f $CELLS_DIR/2.env && $o == *"остались без сервера"* ]] && grep -q "^DELETE /servers/777" "$TWLOG"'
+printf 'a a@x.ru\n' > "$S/users.conf"; cp "$S/keep/2.env" "$CELLS_DIR/2.env"; : > "$CALLS"; printf '# x\nTG_EXIT_HOST=10.77.4.1\n' > "$S/tg.env"
+o=$( TG_ENV=$S/tg.env; SELF=$T/fakeself2; best_live_cell() { echo 3; }; cell_del 2 --yes 2>&1 )
+ok "celldel: людей нет, а боты ходили через ячейку - переведены на самую свободную живую" '[[ $o == *"боты (Telegram) переведены на ячейку 3"* ]] && grep -qx "self bots 3" $CALLS && [[ ! -f $CELLS_DIR/2.env ]]'
+rm -rf "$S/cst"; mkdir -p "$S/cst/2"; echo журнал > "$S/cst/2/vampn.log"; cp "$S/keep/2.env" "$CELLS_DIR/2.env"; rm -rf "$S/arch"
+o=$( VAMPN_CELLS_STATE=$S/cst; ARCHIVE_DIR=$S/arch; CELLDEL_NO_ARCHIVE=1; cell_del 2 --yes 2>&1 )
+ok "celldel из сторожа (архив уже снят) - второй архив не делается" '[[ ! -d $S/arch && $o != *"архив данных"* && ! -f $CELLS_DIR/2.env ]]'
+ok "сторож убирает ячейку без второго архива (CELLDEL_NO_ARCHIVE)" 'grep -q "( CELLDEL_NO_ARCHIVE=1; cell_del \"\$CELL\" --yes --force )" "$FILE"'
+
+# -- имя ячейки (vampn cellname)
+cp "$S/keep/2.env" "$CELLS_DIR/2.env"; printf 'CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_STATE=активна\n' > "$CELLS_DIR/3.env"
+ok "cellname: новое имя записано в настройки ячейки, в списке ячеек - новое" 'o=$(cell_name_main 2 ams-main 2>/dev/null); [[ $o == "ячейка 2: имя vampn_2 -> ams-main" ]] && ( . "$CELLS_DIR/2.env"; [[ $CELL_NAME == ams-main && $CELL_NET == 10.77.4 ]] ) && [[ $(cell_field 2 CELL_NAME) == ams-main ]]'
+ok "cellname: то же имя ещё раз - ничего не меняет" '[[ $(cell_name_main 2 ams-main 2>/dev/null) == "у ячейки 2 уже имя ams-main" ]]'
+ok "cellname: имя другой ячейки (без учёта регистра) - отказ" '! (cell_name_main 2 VAMPN_3) >/dev/null 2>&1 && [[ $(cell_field 2 CELL_NAME) == ams-main ]]'
+ok "cellname: плохое имя, дефис в начале, кириллица, пробел, нет ячейки, ячейка 1, лишний параметр - отказ" '! (cell_name_main 2 "a b") >/dev/null 2>&1 && ! (cell_name_main 2 -x) >/dev/null 2>&1 && ! (cell_name_main 2 Амстердам) >/dev/null 2>&1 && ! (cell_name_main 9 x) >/dev/null 2>&1 && ! (cell_name_main 1 x) >/dev/null 2>&1 && ! (cell_name_main 2 x y) >/dev/null 2>&1 && ! (cell_name_main 2 "x/y") >/dev/null 2>&1'
+sed -i '/^CELL_NAME=/d' "$CELLS_DIR/3.env"
+ok "cellname: в настройках не было имени - строка дописывается" 'cell_name_main 3 prg >/dev/null 2>&1 && grep -qx "CELL_NAME=prg" "$CELLS_DIR/3.env"'
+sed -i 's/^CELL_STATE=.*/CELL_STATE=создаётся/' "$CELLS_DIR/3.env"
+ok "cellname: ячейка ещё создаётся - отказ" '! (cell_name_main 3 prg2) >/dev/null 2>&1 && grep -qx "CELL_NAME=prg" "$CELLS_DIR/3.env"'
+rm -f "$CELLS_DIR/3.env"
+
+# -- временный ключ проверки на сервере ячейки (vampn testkey)
+eval "$(sed -n '/^srv_testkey() {/,/^}/p' "$FILE")"
+TK=$T/tk; rm -rf "$TK"; mkdir -p "$TK/cl"
+printf 'NAME=homeserv\nIP=10.77.4.3\n' > "$TK/cl/homeserv.env"; printf 'NAME=a\nIP=10.77.4.2\n' > "$TK/cl/a.env"; printf 'NAME=b\nIP=10.77.7.254\n' > "$TK/cl/b.env"
+TKPK=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TKPSK=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA=
+tk_run() { ( CL=$TK/cl; SUBNET=10.77.4; SUBNET_SPAN=4
+  awg() { case "$1 $2" in "show awg0") printf 'PEER1=\t10.77.4.2/32\nPEER2=\t10.77.7.253/32\n' ;;
+                          "set awg0") echo "awg $*" >> "$TK/log"; [[ ${5:-} == preshared-key ]] && cp "$6" "$TK/psk" ;; esac; return 0; }
+  setsid() { echo "setsid $*" >> "$TK/log"; }
+  srv_log() { echo "log $*" >> "$TK/log"; }
+  srv_testkey "$@" ); }
+: > "$TK/log"; o=$(tk_run add "$TKPK" "$TKPSK" 2>&1); rc=$?
+ok "testkey add: последний свободный адрес подсети (254 у человека, 253 занят пиром) - 10.77.7.252, пир только в работающем awg0" '[[ $rc == 0 && $o == 10.77.7.252 ]] && grep -q "^awg set awg0 peer $TKPK preshared-key .* allowed-ips 10.77.7.252/32$" "$TK/log" && [[ $(cat "$TK/psk") == "$TKPSK" ]]'
+ok "testkey add: пир уйдёт сам через 3 мин, даже если homeserv не уберёт" 'for i in 1 2 3 4 5 6 7 8 9 10; do grep -q "^setsid bash -c sleep 180; awg set awg0 peer \"\$1\" remove _ $TKPK" "$TK/log" && break; command sleep 0.2; done; grep -q "^setsid bash -c sleep 180" "$TK/log"'
+: > "$TK/log"; o=$(tk_run del "$TKPK" 2>&1)
+ok "testkey del: пир убирается" 'grep -qx "awg set awg0 peer $TKPK remove" "$TK/log"'
+ok "testkey: мусор вместо ключа, нет PSK, лишняя операция - отказ, awg не трогается" ': > "$TK/log"; ! (tk_run add "x; id" "$TKPSK") >/dev/null 2>&1 && ! (tk_run add "$TKPK") >/dev/null 2>&1 && ! (tk_run show "$TKPK") >/dev/null 2>&1 && ! (tk_run add "${TKPK%A=}B=" "$TKPSK") >/dev/null 2>&1 && [[ ! -s $TK/log ]]'
+ok "testkey: разрешён ключу homeserv на сервере (remote) и есть на homeserv как служебная команда ячейки" 'grep -q "testkey)  exec \"\$SELF\" testkey" "$FILE" && grep -q "remote \"testkey \$2 \$3" "$FILE"'
+
+# -- проверка ячейки (vampn celltest) на заглушках: сервер, туннель, временный ключ и туннель, люди, скрипт
+CTD=$T/ct; rm -rf "$CTD"; mkdir -p "$CTD/cst/2"; CT_LOG=$CTD/log
+printf 'CELL_NAME=ams-main\nCELL_NET=10.77.4\nCELL_LIMIT=1000\nCELL_IP=203.0.113.9\nCELL_STATE=активна\n' > "$CELLS_DIR/2.env"
+printf '[Interface]\nPrivateKey = HOMESERVKEY\nAddress = 10.77.4.3/32\nMTU = 1380\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 0\nH1 = 1\nI1 = <b 0x01>\n\n[Peer]\nPublicKey = SRVPUB=\nPresharedKey = OLDPSK\nAllowedIPs = 10.77.4.1/32\nEndpoint = 203.0.113.9:41234\nPersistentKeepalive = 25\n' > "$AWG_DIR/vampn2.conf"
+cat > "$CTD/self" <<'CTEOF'
+#!/bin/bash
+echo "ct ${VAMPN_CELL:-1} $*" >> "$CT_LOG"
+case "$1 ${2:-}" in
+  "testkey add") case ${STUB_TK:-ok} in ok) echo 10.77.7.254 ;; old) echo "vampn: команда не разрешена: testkey" >&2; exit 1 ;; *) echo мусор ;; esac ;;
+  "testkey del") echo "временный ключ убран" ;;
+  "peers ") [[ ${STUB_PEERS:-ok} == ok ]] || exit 1
+           printf 'основной\t203.0.113.9\tann\t5.6.7.8\t%s\t10\t20\n' "$(( STUB_NOW - 60 ))"
+           printf 'основной\t203.0.113.9\tbob\t-\t%s\t10\t20\n' "$(( STUB_NOW - 3600 ))"
+           printf 'основной\t203.0.113.9\tcid\t-\t0\t0\t0\n'
+           printf 'основной\t203.0.113.9\thomeserv\t-\t%s\t1\t1\n' "$(( STUB_NOW - 5 ))" ;;
+  *) exit 1 ;;
+esac
+CTEOF
+chmod +x "$CTD/self"; sha256sum "$CTD/self" | cut -c1-16 > "$CTD/cst/2/deployed_srv_1"
+ct_run() { : > "$CT_LOG"; rm -f "$CTD/conf"
+  CT_OUT=$( SELF=$CTD/self; VAMPN_CELLS_STATE=$CTD/cst; export CT_LOG STUB_NOW=$(now) STUB_TK STUB_PEERS
+    awg() { case $1 in
+              genkey) echo "SKSKSKSKSKSKSKSKSKSKSKSKSKSKSKSKSKSKSKSKSKA=" ;; pubkey) echo "PKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKA=" ;;
+              genpsk) echo "PSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSA=" ;; setconf) echo "awg setconf $2" >> "$CT_LOG"; cp "$3" "$CTD/conf" ;;
+              show) if [[ $2 == vampncheck ]]; then if [[ ${STUB_HS:-1} == 1 ]]; then echo "PK $(( $(now) + 1 ))"; else echo "PK 0"; fi
+                    else echo "PK $(( $(now) - 30 ))"; fi ;;
+            esac; return 0; }
+    ip() { if [[ $1 == netns && $2 == exec ]]; then shift 3; "$@"; return; fi
+      echo "ip $*" >> "$CT_LOG"
+      if [[ -n ${STUB_IPFAIL:-} && "$*" == *"$STUB_IPFAIL"* ]]; then echo "RTNETLINK answers: Operation not supported" >&2; return 2; fi
+      return 0; }
+    curl() { case "$*" in
+      *cdn-cgi/trace*) if [[ -n ${STUB_EXIT-203.0.113.9} ]]; then printf 'fl=1\nip=%s\nts=1\n' "${STUB_EXIT-203.0.113.9}"; else echo "curl: (28) Connection timed out" >&2; return 28; fi ;;
+      *generate_204*) echo "${STUB_CODE:-204} 0.412" ;;
+      esac; }
+    tcp_probe() { return "${STUB_ADDR:-0}"; }
+    ip_routed() { [[ ${STUB_ROUTED:-1} == 1 ]]; }
+    ssh-keyscan() { [[ ${STUB_SCAN:-1} == 1 ]] && echo "10.77.4.1 ssh-ed25519 AAAAHOST"; return 0; }
+    cell_test_main "$@" 2>&1 ); CT_RC=$?; }
+ct_run 2
+ok "celltest: всё работает - итог «работает», код 0, по строке на адрес, туннель, VPN, людей и скрипт" '[[ $CT_RC == 0 && $CT_OUT == *"итог: ячейка 2 работает"* && $CT_OUT == "ячейка 2 (ams-main), сервер 203.0.113.9"* && $CT_OUT == *"адрес: ок"* && $CT_OUT == *"туннель: ок - рукопожатие 30 с назад"* ]]'
+ok "celltest: VPN - рукопожатие, выход через адрес сервера, страница открылась (мс)" '[[ $CT_OUT == *"VPN: ок - рукопожатие за 1 с, выход в интернет через 203.0.113.9, страница открылась за 412 мс"* ]]'
+ok "celltest: люди - ключей 3 (homeserv не считается), на связи за 3 мин 1, за сутки 2; скрипт на сервере актуальный" '[[ $CT_OUT == *"люди: ключей в ячейке 3, на связи за 3 мин 1, за сутки 2"* && $CT_OUT == *"скрипт: на сервере актуальный"* ]]'
+ok "celltest: временный туннель - из туннеля homeserv (сервер, порт, маскировка), но свой ключ и PSK, весь трафик в туннель, без адреса и DNS" 'c=$(cat "$CTD/conf"); [[ $c == *"PrivateKey = SKSK"* && $c != *HOMESERVKEY* && $c != *Address* && $c != *MTU* && $c == *"Jc = 4"* && $c == *"I1 = <b 0x01>"* && $c == *"PublicKey = SRVPUB="* && $c == *"Endpoint = 203.0.113.9:41234"* && $c == *"PresharedKey = PSPS"* && $c != *OLDPSK* && $c == *"AllowedIPs = 0.0.0.0/0"* && $c != *"10.77.4.1/32"* && $c == *"PersistentKeepalive = 1"* && $c != *"= 25"* ]]'
+ok "celltest: временный ключ заведён в ячейке 2 и убран, туннель в своём пространстве vampncheck поднят (адрес ключа, MTU туннеля homeserv) и убран" 'grep -qx "ct 2 testkey add PKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKA= PSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSPSA=" $CT_LOG && grep -qx "ct 2 testkey del PKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKPKA=" $CT_LOG && grep -qx "ip link add vampncheck type amneziawg" $CT_LOG && grep -qx "ip link set vampncheck netns vampncheck" $CT_LOG && grep -qx "ip -n vampncheck addr add 10.77.7.254/32 dev vampncheck" $CT_LOG && grep -qx "ip -n vampncheck link set vampncheck mtu 1380 up" $CT_LOG && grep -qx "ip -n vampncheck route add default dev vampncheck" $CT_LOG && [[ $(grep -c "^ip netns del vampncheck" $CT_LOG) == 2 ]]'
+ct_run 2 --json
+ok "celltest --json: ok, проверки по порядку, люди и скрипт - для сведения (ok null), адрес выхода, время, имя ячейки" '[[ $CT_RC == 0 ]] && jq -e ".ok == true and ([.checks[].id] == [\"address\",\"tunnel\",\"vpn\",\"users\",\"script\"]) and .checks[3].ok == null and .exit_ip == \"203.0.113.9\" and .page_ms == 412 and .handshake_s == 1 and .users == {total: 3, online: 1, day: 2} and .name == \"ams-main\" and .cell == 2 and .ip == \"203.0.113.9\"" <<<"$CT_OUT" >/dev/null'
+STUB_HS=0 ct_run 2
+ok "celltest: рукопожатия через временный ключ нет - VPN НЕТ, итог «беда», код 1; временный ключ и туннель всё равно убраны" '[[ $CT_RC == 1 && $CT_OUT == *"VPN: НЕТ - рукопожатия через временный ключ нет за 15 с"* && $CT_OUT == *"итог: у ячейки 2 беда - VPN: рукопожатия"* ]] && grep -q "^ct 2 testkey del" $CT_LOG && [[ $(grep -c "^ip netns del vampncheck" $CT_LOG) == 2 ]]'
+STUB_HS=0 ct_run 2 --json
+ok "celltest --json: беда - ok false, у VPN ok false, код 0 (итог в JSON)" '[[ $CT_RC == 0 ]] && jq -e ".ok == false and .checks[2].id == \"vpn\" and .checks[2].ok == false and .exit_ip == null" <<<"$CT_OUT" >/dev/null'
+STUB_TK=old ct_run 2
+ok "celltest: на сервере ещё старый vampn (testkey не разрешён) - так и сказано, туннель на homeserv не поднимался" '[[ $CT_RC == 1 && $CT_OUT == *"сервер ячейки не принял временный ключ"* && $CT_OUT == *"ещё старый vampn"* ]] && ! grep -q "^ip netns add" $CT_LOG'
+STUB_TK=junk ct_run 2
+ok "celltest: сервер ответил не адресом - временный ключ не принят" '[[ $CT_RC == 1 && $CT_OUT == *"не принял временный ключ: мусор"* ]] && ! grep -q "^ip netns add" $CT_LOG'
+STUB_EXIT= ct_run 2
+ok "celltest: рукопожатие есть, а в интернет через туннель не выйти - VPN НЕТ" '[[ $CT_RC == 1 && $CT_OUT == *"рукопожатие есть, но через туннель в интернет не выйти"* ]]'
+STUB_CODE=000 ct_run 2
+ok "celltest: выход есть, страница не открылась - VPN НЕТ" '[[ $CT_RC == 1 && $CT_OUT == *"выход в интернет через 203.0.113.9 есть, но страница не открылась: 000"* ]]'
+STUB_EXIT=198.51.100.7 ct_run 2
+ok "celltest: выход не через адрес сервера - работает, но отмечено" '[[ $CT_RC == 0 && $CT_OUT == *"выход в интернет через 198.51.100.7 (не адрес сервера 203.0.113.9)"* ]]'
+STUB_ADDR=2 STUB_ROUTED=0 ct_run 2
+ok "celltest: адрес молчит и режется по пути - так и сказано (VPN при этом проверяется)" '[[ $CT_OUT == *"адрес: НЕТ - адрес 203.0.113.9 не доходит с homeserv: трасса обрывается сразу за провайдером homeserv"* && $CT_OUT == *"VPN: ок"* ]]'
+STUB_ADDR=2 STUB_ROUTED=1 ct_run 2
+ok "celltest: адрес доходит, сервер молчит" '[[ $CT_OUT == *"адрес 203.0.113.9 доходит с homeserv, но сервер молчит"* ]]'
+STUB_SCAN=0 ct_run 2
+ok "celltest: через туннель homeserv сервер не отвечает - туннель НЕТ, итог «беда»" '[[ $CT_RC == 1 && $CT_OUT == *"туннель: НЕТ - через туннель сервер не отвечает (рукопожатие: 30 с назад)"* ]]'
+STUB_PEERS=no ct_run 2
+ok "celltest: список людей не получен - для сведения, на итог не влияет" '[[ $CT_RC == 0 && $CT_OUT == *"люди: список ключей с сервера не получен"* ]]'
+STUB_IPFAIL="type amneziawg" ct_run 2
+ok "celltest: временный туннель на homeserv не поднялся - причина, временный ключ в ячейке убран" '[[ $CT_RC == 1 && $CT_OUT == *"временный туннель на homeserv не поднялся: RTNETLINK answers: Operation not supported"* ]] && grep -q "^ct 2 testkey del" $CT_LOG'
+rm -f "$CTD/cst/2/deployed_srv_1"; ct_run 2
+ok "celltest: на сервере старый скрипт - для сведения" '[[ $CT_RC == 0 && $CT_OUT == *"скрипт: на сервере ещё старый - сторож ячейки отправит новый сам"* ]]'
+sed -i 's/^CELL_STATE=.*/CELL_STATE=создаётся/' "$CELLS_DIR/2.env"; ct_run 2
+ok "celltest: ячейка ещё создаётся - проверять нечего, на сервер и в сеть не ходит" '[[ $CT_RC == 1 && $CT_OUT == *"ячейка: НЕТ - ячейка в состоянии «создаётся» - проверять пока нечего"* ]] && ! grep -q testkey $CT_LOG && ! grep -q "^ip " $CT_LOG'
+ct_run 2 --json
+ok "celltest --json: ячейка не готова - ok false, одна проверка cell" '[[ $CT_RC == 0 ]] && jq -e ".ok == false and ([.checks[].id] == [\"cell\"])" <<<"$CT_OUT" >/dev/null'
+ok "celltest: плохой номер, нет ячейки, лишний параметр - отказ" '! (cell_test_main x) >/dev/null 2>&1 && ! (cell_test_main 9) >/dev/null 2>&1 && ! (cell_test_main 2 --nope) >/dev/null 2>&1 && ! (cell_test_main 2 --json x) >/dev/null 2>&1'
+rm -f "$CELLS_DIR/2.env" "$AWG_DIR/vampn2.conf"
 
 # -- rescue: «отвалившиеся» из всех ячеек переезжают в выбранную
 RS=$T/rs; rm -rf "$RS"; mkdir -p "$RS/cells"
@@ -1216,13 +1350,14 @@ printf '# все\na a@x.ru\nf f@x.ru 2\nz z@x.ru 2\n' > "$S/users.conf"
 cl_orig=$(declare -f cell_live); ci_orig=$(declare -f cell_ip)
 cell_live() { [[ " $KCLIVE " == *" $1 "* ]]; }; cell_ip() { echo "203.0.113.$1"; }
 KCLIVE="1 2 3"; k_out=$(SELF=$MC/kcself keyconfs_main f 2>&1); k_rc=$?
-ok "keyconfs: основная (2) первой, потом живые запасные (1, 3); у каждой строка ячейки, IP и роли" '[[ $k_rc == 0 ]] && [[ $(grep "^# vampn-cell" <<<"$k_out" | tr "\n" "|") == "# vampn-cell 2 203.0.113.2 primary|# vampn-cell 1 203.0.113.1 backup|# vampn-cell 3 203.0.113.3 backup|" ]] && [[ $(grep -c "^\[Interface\]" <<<"$k_out") == 3 ]]'
+ok "keyconfs: основная (2) первой, потом живые запасные (1, 3); у каждой строка ячейки, IP и роли" '[[ $k_rc == 0 ]] && [[ $(grep "^# vampn-cell" <<<"$k_out" | cut -d" " -f1-5 | tr "\n" "|") == "# vampn-cell 2 203.0.113.2 primary|# vampn-cell 1 203.0.113.1 backup|# vampn-cell 3 203.0.113.3 backup|" ]] && [[ $(grep -c "^\[Interface\]" <<<"$k_out") == 3 ]]'
+ok "keyconfs: в строке ячейки последним - её имя (для выбора ячейки в приложении)" '( while read -r _ _ c _ _ nm; do e=$(cell_field "$c" CELL_NAME); [[ $nm == "${e:-vampn_$c}" && -n $nm ]] || exit 1; done < <(grep "^# vampn-cell" <<<"$k_out") ) && [[ $(grep "^# vampn-cell 1 " <<<"$k_out" | cut -d" " -f6) == vampn ]]'
 KCLIVE="1 3"; k_out=$(SELF=$MC/kcself keyconfs_main f 2>&1)
 ok "keyconfs: основная лежит - живые запасные первыми, основная в конце; неактивная 4 не отдаётся" '[[ $(grep "^# vampn-cell" <<<"$k_out" | cut -d" " -f3,5 | tr "\n" "|") == "1 backup|3 backup|2 primary|" ]]'
 KCLIVE="1 2 3"; k_out=$(KCMISS=3 SELF=$MC/kcself keyconfs_main f 2>&1)
 ok "keyconfs: в ячейке нет копии ключа - она пропускается, остальные отдаются" '[[ $(grep -c "^# vampn-cell" <<<"$k_out") == 2 && $k_out != *"vampn-cell 3"* ]]'
 KCLIVE=""; k_out=$(SELF=$MC/kcself keyconfs_main a 2>&1); k_rc=$?
-ok "keyconfs: живых нет - отдаётся основная (1), пусть приложение пробует" '[[ $k_rc == 0 && $(grep "^# vampn-cell" <<<"$k_out") == "# vampn-cell 1 203.0.113.1 primary" ]]'
+ok "keyconfs: живых нет - отдаётся основная (1), пусть приложение пробует" '[[ $k_rc == 0 && $(grep "^# vampn-cell" <<<"$k_out") == "# vampn-cell 1 203.0.113.1 primary vampn" ]]'
 k_out=$(KCMISS=1 SELF=$MC/kcself keyconfs_main a 2>&1); k_rc=$?
 ok "keyconfs: ключа нигде нет - отказ; плохое имя - отказ" '[[ $k_rc != 0 && $k_out == *"нет ключа a"* ]] && ! (SELF=$MC/kcself keyconfs_main "a b") >/dev/null 2>&1'
 eval "$cl_orig"; eval "$ci_orig"
@@ -1543,6 +1678,10 @@ ok "cellswap 2: прежний сервер 555 удалён в Timeweb, нов�
 ok "cellswap 2: ключ почты - одна строка и новая (старая убрана), чужие ключи на месте" '[[ $(grep -c "vampn-mailrelay-2$" $HOME_AK) == 1 ]] && grep -q "AAAARELAY vampn-mailrelay-2$" $HOME_AK && ! grep -q AAAAOLDRELAY $HOME_AK && grep -q AAAAOTHER $HOME_AK'
 ok "cellswap 2: пользователям отправлены новые ключи (users, mirror), сторож ячейки включён, тайник убран, уведомление ушло" 'grep -q "^self users" $CALLS && grep -q "enable --now vampncell@2.timer" $CALLS && [[ ! -e $SWAP_DIR/2 ]] && grep -q "^tg notify alerts.*ячейка 2: сервер заменён" $BT/calls'
 ok "cellswap 2: прежний сервер остановлен до замены (туннель и сторож), счёт пользователей прежний" 'grep -q "disable --now vampncell@2.timer" $CALLS && grep -q "stop awg-quick@vampn2" $CALLS && [[ $(cell_users 2) == 1 ]]'
+ok "cellswap 2: подпись ячейки прежняя (vampn_2), хотя новый сервер у хостинга называется vampn_2_2" '( . "$CELLS_DIR/2.env"; [[ $CELL_NAME == vampn_2 ]] )'
+swap_prep2; sed -i 's/^CELL_NAME=.*/CELL_NAME=ams-main/' "$CELLS_DIR/2.env"
+( SELF=$T/fakeself2 swap_run 2 main ) >/dev/null 2>&1
+ok "cellswap 2: переименованная ячейка (vampn cellname) после замены сервера своё имя не теряет" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && ( . "$CELLS_DIR/2.env"; [[ $CELL_NAME == ams-main && $CELL_SERVER_ID == 777 ]] ) && b=$(grep "^POST /servers " "$TWLOG" | sed "s/^POST \/servers //") && [[ $(jq -r .name <<<"$b") == vampn_2_2 ]]'
 
 # -- неудача: новый сервер не заработал - прежняя ячейка и её сервер возвращены, лишний сервер удалён
 swap_prep2; INSTALL_FAIL=1; SPAWN_TRIES=2

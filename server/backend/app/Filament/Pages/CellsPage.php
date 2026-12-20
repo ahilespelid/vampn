@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Filament\Support\Admin;
 use App\Services\AdminOps;
 use App\Support\ApiError;
+use App\Support\Cells;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -26,9 +27,10 @@ use Filament\Tables\Table;
 use Illuminate\Support\HtmlString;
 
 /**
- * Ячейки - серверы VPN: у каждой свои люди и ключи. Всё, что умеют приложения суперадмина: состояние, смена IP,
- * перезагрузка, применить список, копия данных, рассылка, ключ почты, замена и удаление сервера, боты; аренда, подключение
- * сервера после vampn init, перенос людей, спасение отвалившихся, снимок настроек, раздача скрипта.
+ * Ячейки - серверы VPN: у каждой свои люди и ключи. Всё, что умеют приложения суперадмина: состояние, проверка целиком,
+ * переименовать, смена IP, перезагрузка, применить список, копия данных, рассылка, ключ почты, замена сервера, убрать ячейку
+ * насовсем (люди переезжают сами), боты; аренда, подключение сервера после vampn init, перенос людей, спасение отвалившихся,
+ * снимок настроек, раздача скрипта.
  */
 class CellsPage extends Page implements HasTable
 {
@@ -88,7 +90,7 @@ class CellsPage extends Page implements HasTable
             ->paginated(false)
             ->columns([
                 TextColumn::make('cell')->label('№')->weight('bold'),
-                TextColumn::make('name')->label('сервер'),
+                TextColumn::make('name')->label('имя'),
                 TextColumn::make('ip')->label('IP')->placeholder('нет адреса')->copyable(),
                 TextColumn::make('users')->label('людей')->formatStateUsing(fn ($state, array $record) => "{$record['users']} из {$record['limit']}"),
                 TextColumn::make('handshake')->label('последнее рукопожатие')->placeholder('-')
@@ -138,6 +140,21 @@ class CellsPage extends Page implements HasTable
         return [
             [
                 self::viewCmd('status', 'состояние', Heroicon::OutlinedSignal, 'Состояние', fn (AdminOps $o, string $by, int $n) => $o->cellStatus($n, $by)),
+                Action::make('test')->label('проверить')->icon(Heroicon::OutlinedShieldCheck)
+                    ->modalHeading(fn (array $record) => 'Проверка · ячейка '.$record['cell'].' ('.$record['name'].')')->modalWidth('3xl')
+                    ->modalDescription('Адрес сервера с homeserv, туннель homeserv, сам VPN (временный ключ в ячейке и временный туннель с homeserv, потом всё убирается), кто из людей на связи. Обычно 10-30 секунд.')
+                    ->modalContent(fn (array $record) => self::testView((int) $record['cell']))
+                    ->modalSubmitAction(false)->modalCancelActionLabel('закрыть'),
+                Action::make('rename')->label('переименовать')->icon(Heroicon::OutlinedPencilSquare)
+                    ->modalHeading(fn (array $record) => 'Переименовать · ячейка '.$record['cell'])
+                    ->modalDescription('Подпись ячейки в списках, админках и в выборе ячейки у ключа в приложениях. Сервер у хостинга не переименовывается.')
+                    ->fillForm(fn (array $record) => ['name' => $record['name']])
+                    ->schema([TextInput::make('name')->label('имя')->required()->maxLength(32)->regex(Cells::CELL_NAME_RE)
+                        ->helperText('латиница, цифры, _ . -, до 32 знаков; не занятое другой ячейкой')])
+                    ->modalSubmitActionLabel('переименовать')
+                    ->action(fn (array $record, array $data) => Admin::run('Ячейка '.$record['cell'].' переименована',
+                        fn (AdminOps $ops, string $by) => $ops->cellRename((int) $record['cell'], (string) $data['name'], $by)))
+                    ->visible(fn (array $record) => (int) $record['cell'] >= 2),
                 self::doCmd('users', 'применить список людей', Heroicon::OutlinedUserGroup, 'Список людей применён',
                     'users.conf применится на сервере ячейки сейчас (сам он применяется в течение минуты).', fn (AdminOps $o, string $by, int $n) => $o->cellCommand('users', $n, $by)),
                 self::doCmd('mirror', 'копия данных с сервера', Heroicon::OutlinedCloudArrowDown, 'Копия данных снята',
@@ -178,8 +195,10 @@ class CellsPage extends Page implements HasTable
                     fn (AdminOps $o, string $by, int $n) => $o->cellSwap($n, $by), 'danger'),
                 self::doCmd('swapAbort', 'прервать замену', Heroicon::OutlinedStop, 'Замена прервана',
                     'Остановить идущую замену сервера ячейки; прежний сервер остаётся в работе.', fn (AdminOps $o, string $by, int $n) => $o->cellSwapAbort($n, $by)),
-                self::doCmd('delete', 'удалить ячейку', Heroicon::OutlinedTrash, 'Ячейка удалена',
-                    'Ячейка и её сервер у хостинга будут удалены. Людей сначала перенесите в живую ячейку (сторож переносит и сам).',
+                self::doCmd('delete', 'убрать насовсем', Heroicon::OutlinedTrash, 'Ячейка убрана',
+                    'Люди ячейки сами переедут в самую свободную живую ячейку: ключ этой ячейки у них уже есть, он станет основным и уйдёт на почту, приложение получит новый список само. '
+                    .'Боты Telegram, если ходят через неё, - туда же. Архив данных ячейки останется на homeserv, сервер у хостинга удалится (подключённый вручную - нет). '
+                    .'Если переехать некуда, ячейка не уберётся.',
                     fn (AdminOps $o, string $by, int $n) => $o->cellDel($n, $by), 'danger')
                     ->visible(fn (array $record) => (int) $record['cell'] >= 2),
             ],
@@ -269,6 +288,31 @@ class CellsPage extends Page implements HasTable
                 ])->dropdown(false),
             ])->label('инструменты')->icon(Heroicon::OutlinedWrenchScrewdriver)->button()->color('gray')->dropdownWidth('sm'),
         ];
+    }
+
+    /** Итог проверки ячейки (vampn celltest): итог, по строке на проверку, адрес выхода и время. */
+    private static function testView(int $n): HtmlString
+    {
+        try {
+            $t = app(AdminOps::class)->cellTest($n, Admin::by());
+        } catch (ApiError $e) {
+            $job = $e->extra['job'] ?? null;
+            $link = $job ? ' <a class="vp-link" href="'.e(Admin::jobUrl($job)).'" target="_blank">задание #'.$job.'</a>' : '';
+            return new HtmlString('<p style="color:#ff8a9b">vampn: '.e($e->getMessage()).'</p>'.$link);
+        }
+        $rows = '';
+        foreach ($t['checks'] as $c) {
+            [$mark, $color] = $c['ok'] === true ? ['ок', '#8fe3b0'] : ($c['ok'] === false ? ['НЕТ', '#ff8a9b'] : ['·', 'rgba(240,220,205,.6)']);
+            $rows .= '<tr><td style="padding:.4rem 1rem .4rem 0;white-space:nowrap;vertical-align:top">'.e($c['label']).'</td>'
+                .'<td style="padding:.4rem 1rem .4rem 0;white-space:nowrap;vertical-align:top;font-weight:700;color:'.$color.'">'.$mark.'</td>'
+                .'<td style="padding:.4rem 0;vertical-align:top">'.e($c['text']).'</td></tr>';
+        }
+        $when = $t['ts'] ? \Illuminate\Support\Carbon::createFromTimestamp($t['ts'], 'Europe/Moscow')->format('d.m H:i:s').' МСК' : '';
+        $job = $t['job'] ?? null;
+        return new HtmlString('<div class="vp-card"><p class="vp-title" style="font-size:1.25rem;color:'.($t['ok'] ? '#8fe3b0' : '#ff8a9b').'">'
+            .($t['ok'] ? 'Ячейка работает' : 'У ячейки беда').'</p>'
+            .'<table style="width:100%;margin-top:.6rem;border-collapse:collapse">'.$rows.'</table>'
+            .'<p class="vp-muted" style="margin-top:.8rem;font-size:.8rem">'.e(trim($when.($job ? ' · задание #'.$job : ''))).'</p></div>');
     }
 
     /** Кабинеты хостинга для выбора при аренде. */

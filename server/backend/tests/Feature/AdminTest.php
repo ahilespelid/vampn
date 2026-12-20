@@ -92,6 +92,33 @@ class AdminTest extends TestCase
         $this->assertContains(['adopt', '8.8.4.4 --no-rescue'], $this->vampn->calls);
     }
 
+    public function test_cell_rename_and_test(): void
+    {
+        $this->as($this->ha)->postJson('/v1/admin/cells/2/name', ['name' => 'ams-main'])->assertOk()->assertJson(['ok' => true, 'name' => 'ams-main']);
+        $this->assertContains(['cellname', '2 ams-main'], $this->vampn->calls);
+        foreach (['-x', 'a b', 'Амстердам', 'a/b'] as $bad) {
+            $this->as($this->ha)->postJson('/v1/admin/cells/2/name', ['name' => $bad])->assertStatus(400);
+        }
+        $this->as($this->ha)->postJson('/v1/admin/cells/2/name', ['name' => ''])->assertStatus(422);
+        $this->as($this->ha)->postJson('/v1/admin/cells/1/name', ['name' => 'home'])->assertStatus(400);   // имя ячейки 1 пока зашито в скрипт
+        $this->as($this->ha)->postJson('/v1/admin/cells/31/name', ['name' => 'x'])->assertStatus(400);
+        $this->as($this->hu)->postJson('/v1/admin/cells/2/name', ['name' => 'x'])->assertStatus(403);
+        $t = $this->as($this->ha)->postJson('/v1/admin/cells/2/test')->assertOk()->json();
+        $this->assertContains(['celltest', '2'], $this->vampn->calls);
+        $this->assertTrue($t['ok']);
+        $this->assertSame(['address', 'tunnel', 'vpn', 'users', 'script'], array_column($t['checks'], 'id'));
+        $this->assertSame('VPN', $t['checks'][2]['label']);
+        $this->assertNull($t['checks'][3]['ok']);
+        $this->assertSame(['total' => 3, 'online' => 1, 'day' => 2], $t['users']);
+        $this->assertSame('203.0.113.9', $t['exit_ip']);
+        $this->assertArrayNotHasKey('job', $t);
+        $this->as($this->ha)->postJson('/v1/admin/cells/1/test')->assertOk();   // проверить можно и ячейку 1
+        $this->as($this->ha)->postJson('/v1/admin/cells/0/test')->assertStatus(400);
+        $this->as($this->hu)->postJson('/v1/admin/cells/2/test')->assertStatus(403);
+        $this->vampn->outputs['celltest'] = 'ячейка 2: что-то не то';
+        $this->as($this->ha)->postJson('/v1/admin/cells/2/test')->assertStatus(502);
+    }
+
     public function test_mail_checks_once_a_minute_and_only_to_admin(): void
     {
         $this->as($this->ha)->postJson('/v1/admin/mail/test')->assertOk()->assertJson(['to' => 'boss@example.com']);

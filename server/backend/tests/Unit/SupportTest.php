@@ -117,10 +117,43 @@ class SupportTest extends TestCase
         $out = "# vampn-cell 3 203.0.113.3 primary\n[Interface]\nPrivateKey = A\n\n# vampn-cell 4 - backup\n[Interface]\nPrivateKey = B\n"
             ."# vampn-cell 5 1.2.3.4 backup\nмусор без интерфейса\n";
         $this->assertSame([
-            ['cell' => 3, 'ip' => '203.0.113.3', 'primary' => true, 'conf' => "[Interface]\nPrivateKey = A"],
-            ['cell' => 4, 'ip' => null, 'primary' => false, 'conf' => "[Interface]\nPrivateKey = B"],
+            ['cell' => 3, 'ip' => '203.0.113.3', 'primary' => true, 'name' => null, 'conf' => "[Interface]\nPrivateKey = A"],
+            ['cell' => 4, 'ip' => null, 'primary' => false, 'name' => null, 'conf' => "[Interface]\nPrivateKey = B"],
         ], \App\Support\KeyConfs::parse($out));
         $this->assertSame([], \App\Support\KeyConfs::parse(''));
         $this->assertSame([], \App\Support\KeyConfs::parse("[Interface]\nPrivateKey = A\n"));
+        // vampn с vampn cellname: последним - имя ячейки; кривая отметка - её .conf пропускается и к соседнему не прилипает
+        $named = "# vampn-cell 2 203.0.113.2 primary ams-main\n[Interface]\nPrivateKey = A\n# vampn-cell 3 - backup vampn_3\n[Interface]\nPrivateKey = B\n";
+        $this->assertSame([
+            ['cell' => 2, 'ip' => '203.0.113.2', 'primary' => true, 'name' => 'ams-main', 'conf' => "[Interface]\nPrivateKey = A"],
+            ['cell' => 3, 'ip' => null, 'primary' => false, 'name' => 'vampn_3', 'conf' => "[Interface]\nPrivateKey = B"],
+        ], \App\Support\KeyConfs::parse($named));
+        $this->assertSame([['cell' => 2, 'ip' => '203.0.113.2', 'primary' => true, 'name' => null, 'conf' => "[Interface]\nPrivateKey = A"]],
+            \App\Support\KeyConfs::parse("# vampn-cell 2 203.0.113.2 primary\n[Interface]\nPrivateKey = A\n# vampn-cell 3 - backup имя с пробелом\n[Interface]\nPrivateKey = B\n"));
+    }
+
+    public function test_cell_test_parse(): void
+    {
+        $json = '{"cell":2,"name":"ams-main","ip":"203.0.113.9","ok":false,"ts":1700000000,"checks":[{"id":"address","ok":true,"text":"сервер отвечает"},'
+            .'{"id":"vpn","ok":false,"text":"рукопожатия нет"},{"id":"users","ok":null,"text":"ключей 3"},{"id":"evil","ok":true,"text":"x"}],'
+            .'"exit_ip":null,"handshake_s":null,"page_ms":null,"users":{"total":3,"online":1,"day":2}}';
+        $t = \App\Support\Cells::parseTest($json);
+        $this->assertSame(2, $t['cell']);
+        $this->assertFalse($t['ok']);
+        $this->assertSame(['address', 'vpn', 'users'], array_column($t['checks'], 'id'));
+        $this->assertSame(['адрес', 'VPN', 'люди'], array_column($t['checks'], 'label'));
+        $this->assertNull($t['checks'][2]['ok']);
+        $this->assertSame(['total' => 3, 'online' => 1, 'day' => 2], $t['users']);
+        $this->assertStringContainsString("ячейка 2 (ams-main): беда\nадрес: ок - сервер отвечает\nVPN: НЕТ - рукопожатия нет\nлюди: ключей 3", \App\Support\Cells::testSummary($t));
+        try {
+            \App\Support\Cells::parseTest('ячейка 2: не json');
+            $this->fail('не JSON принят');
+        } catch (\App\Support\ApiError $e) {
+            $this->assertStringContainsString('celltest', $e->getMessage());
+        }
+        $this->assertTrue(\App\Support\Cells::validCellName('vampn-ams.2_x'));
+        foreach (['', '-x', 'a b', 'Амстердам', str_repeat('a', 33), 'a/b'] as $bad) {
+            $this->assertFalse(\App\Support\Cells::validCellName($bad), $bad);
+        }
     }
 }

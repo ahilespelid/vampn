@@ -136,6 +136,19 @@ final class VampnArgs
                     throw ApiError::badRequest('плохой номер ячейки');
                 }
                 return [$sub, $arg, '--yes'];
+            case 'cellname':
+                // «N ИМЯ»: новая подпись ячейки (в списках, админках и приложениях)
+                $parts = self::split($arg);
+                if (count($parts) !== 2) {
+                    throw ApiError::badRequest('нужны номер ячейки и имя');
+                }
+                if (! Cells::validCellName($parts[1])) {
+                    throw ApiError::badRequest(Cells::CELL_NAME_HINT);
+                }
+                return [$sub, self::cellNumber($parts[0], self::CELL_MIN), $parts[1]];
+            case 'celltest':
+                // проверка ячейки целиком (сервер, туннель homeserv, сам VPN через временный ключ); итог - JSON
+                return [$sub, self::cellNumber($arg, self::SWAP_MIN), '--json'];
             case 'bots':
                 return $arg === '' ? [$sub] : [$sub, self::cellNumber($arg, self::SWAP_MIN)];
             case 'cellswap':

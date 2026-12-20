@@ -29,7 +29,8 @@ class CodeLogin extends \Filament\Auth\Pages\Login
         return $schema->components([
             TextInput::make('email')->label('Почта')->email()->required()->autocomplete('email')->autofocus()
                 ->disabled(fn () => $this->codeSent)->dehydrated(),
-            TextInput::make('code')->label('Код из письма')->numeric()->length(4)->autocomplete('one-time-code')
+            // не numeric(): он делает из кода число, и код с нулём впереди («0496») терял ноль и не подходил
+            TextInput::make('code')->label('Код из письма')->inputMode('numeric')->regex('/^\d{4}$/')->length(4)->autocomplete('one-time-code')
                 ->visible(fn () => $this->codeSent)->required(fn () => $this->codeSent),
         ]);
     }

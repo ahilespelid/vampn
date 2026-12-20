@@ -153,10 +153,21 @@ def build_argv(sub: str, arg: str = "") -> list:
             raise Refused("плохое имя кабинета")
         return ["account", sub.split("-", 1)[1], arg]
     if sub == "celldel":
-        # без --force: ячейку с пользователями vampn не удалит
+        # люди ячейки переезжают сами в самую свободную живую; без --force: если переехать некуда, vampn ячейку не уберёт
         if not arg.isdigit() or not (CELL_MIN <= int(arg) <= CELL_MAX) or str(int(arg)) != arg:
             raise Refused("плохой номер ячейки")
         return [sub, arg, "--yes"]
+    if sub == "cellname":
+        # «N ИМЯ»: новая подпись ячейки (в списках, админках и приложениях); имя - латиница, цифры, _ . -
+        parts = arg.split()
+        if len(parts) != 2:
+            raise Refused("нужны номер ячейки и имя")
+        if not valid_name(parts[1]) or parts[1].startswith("-"):
+            raise Refused("плохое имя ячейки")
+        return [sub, _cell_number(parts[0], CELL_MIN), parts[1]]
+    if sub == "celltest":
+        # проверить ячейку: сервер, туннель homeserv, сам VPN через временный ключ; итог - JSON
+        return [sub, _cell_number(arg, SWAP_MIN), "--json"]
     if sub == "bots":
         # выход ботов (tg) в Telegram: без номера - где сейчас, с номером - перевести на ячейку (в том числе на 1)
         if arg == "":
@@ -445,9 +456,12 @@ def status():
 
 def selftest():
     ok = [("status", "", None), ("link", "ivan", None), ("rotate", "--force", 2), ("reboot", "hard", 3), ("emergency", "on", None),
-          ("account-add", "third", None), ("emergency-add", "8.8.8.8 2222", None), ("notify", "🗳 тест", None)]
+          ("account-add", "third", None), ("emergency-add", "8.8.8.8 2222", None), ("notify", "🗳 тест", None),
+          ("cellname", "3 vampn-ams", None), ("celltest", "1", None)]
     bad = [("link", "$(id)", None), ("rotate", "3", None), ("bash", "-c id", None), ("link", "ivan", 2), ("status", "", 31),
-           ("celldel", "1", None), ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None)]
+           ("celldel", "1", None), ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None),
+           ("cellname", "1 x", None), ("cellname", "2 a b", None), ("cellname", "2 -x", None), ("cellname", "2 Ам", None),
+           ("celltest", "0", None), ("celltest", "2 --x", None), ("celltest", "2", 2)]
     for sub, arg, cell in ok:
         cmd, env = job_argv(sub, arg, cell)
         assert cmd[0] in (VAMPN,) or cmd[1:3] == ["notify", "alerts"], cmd
@@ -459,6 +473,8 @@ def selftest():
             continue
         raise AssertionError("пропущено: %s %r %s" % (sub, arg, cell))
     assert job_argv("account-add", "third", None)[0] == [VAMPN, "account", "add", "third"]
+    assert job_argv("cellname", "3 vampn-ams", None)[0] == [VAMPN, "cellname", "3", "vampn-ams"]
+    assert job_argv("celltest", "2", None)[0] == [VAMPN, "celltest", "2", "--json"]
     assert job_argv("notify", "a\x07b", None)[0][3] == "a b"
     print("selftest: ok")
     return 0

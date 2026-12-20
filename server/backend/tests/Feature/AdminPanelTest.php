@@ -27,6 +27,17 @@ class AdminPanelTest extends TestCase
         $this->assertSame(0, DB::table('sessions')->count());   // сессия приложения не создаётся
     }
 
+    public function test_code_with_leading_zero_works(): void
+    {
+        // код из письма - строка из 4 цифр: «0496» не должен превращаться в число 496 (раньше так терялся каждый десятый вход)
+        $this->user('boss', 'boss@example.com', ['role' => 'admin']);
+        $lw = Livewire::test(CodeLogin::class)->set('data.email', 'boss@example.com')->call('authenticate')->assertSet('codeSent', true);
+        DB::table('login_codes')->where('email', 'boss@example.com')
+            ->update(['code_hash' => \App\Support\Security::hashCode((string) config('vampn.secret'), 'boss@example.com', '0496')]);
+        $lw->set('data.code', '0496')->call('authenticate');
+        $this->assertAuthenticatedAs(User::query()->where('name', 'boss')->first());
+    }
+
     public function test_pages_render_for_admin_and_not_for_user(): void
     {
         $boss = $this->user('boss', 'boss@example.com', ['role' => 'admin']);
