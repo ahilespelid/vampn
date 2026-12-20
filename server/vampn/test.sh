@@ -1315,6 +1315,27 @@ rm -f "${CELLS_DIR:?}/5.env"; pick=$(OD_NOAVAIL=nyc od_pick odkey-x od)
 ok "od_pick: в Нью-Йорке нет свободных - Амстердам" '[[ $pick == ams* ]]'
 sed -i 's/^ONEDASH_LOCATIONS=.*/ONEDASH_LOCATIONS=ams/' "$ACCT_DIR/od.env"; pick=$(od_pick odkey-x od); sed -i 's/^ONEDASH_LOCATIONS=.*/ONEDASH_LOCATIONS=/' "$ACCT_DIR/od.env"
 ok "od_pick: ONEDASH_LOCATIONS ограничивает выбор" '[[ $pick == ams* ]]'
+pick=$(od_pick odkey-x od 140); od_rc=$?
+ok "od_pick: денег (140) не хватает ни на что - отказ с ценой самого дешёвого" '[[ $od_rc != 0 && $pick == "на балансе 140 ₽, а самый дешёвый сервер (nyc) на 30 дн. стоит 149 ₽: пополните баланс" ]]'
+printf 'CELL_NAME=vampn_5\nCELL_NET=10.77.16\nCELL_PROVIDER=onedash\nCELL_ACCOUNT=od\nCELL_LOCATION=nyc\nCELL_STATE=активна\n' > "$CELLS_DIR/5.env"
+pick=$(od_pick odkey-x od 200); rm -f "${CELLS_DIR:?}/5.env"
+ok "od_pick: на свободную локацию (ams, 300) денег нет - берётся то, что по карману (nyc, хоть там уже наша ячейка)" '[[ $pick == "nyc amd debian_13 5 149 30" ]]'
+odp() { ( oda() { case "$2 $3" in
+    "GET /locations") echo '{"type":true,"data":{"locations":[{"location":"ams","processors":["amd","intel"]},{"location":"hel","processors":["intel"]},{"location":"prg","processors":["intel"]},{"location":"msk","processors":["intel"]}]}}' ;;
+    "GET /systems") echo '{"type":true,"data":[{"code":"debian_13"}]}' ;;
+    "GET /tariffs?location=ams&processor=amd") echo '{"type":true,"data":{"items":[{"id":5,"prices":[{"period":30,"price":398}]}]}}' ;;
+    "GET /tariffs?location=ams&processor=intel") echo '{"type":true,"data":{"items":[{"id":5,"prices":[{"period":30,"price":189}]}]}}' ;;
+    "GET /tariffs?location=hel&processor=intel") echo '{"type":true,"data":{"items":[{"id":5,"prices":[{"period":30,"price":149}]}]}}' ;;
+    "GET /tariffs?location=prg&processor=intel") echo '{"type":true,"data":{"items":[{"id":5,"prices":[{"period":30,"price":127}]}]}}' ;;
+    "GET /tariffs?location=msk&processor=intel") echo '{"type":true,"data":{"items":[{"id":5,"prices":[{"period":30,"price":99}]}]}}' ;;
+    "GET /vps/availability"*) echo '{"type":true,"data":{"can_create":true}}' ;;
+  esac; }; od_pick odkey-x od "$@" ); }
+ok "od_pick: наших ячеек нигде нет - самый дешёвый вариант (Прага intel 127), Москва пропущена, хоть и дешевле" '[[ $(odp) == "prg intel debian_13 5 127 30" ]]'
+printf 'CELL_NAME=vampn_5\nCELL_NET=10.77.16\nCELL_PROVIDER=onedash\nCELL_ACCOUNT=od\nCELL_LOCATION=prg\nCELL_STATE=активна\n' > "$CELLS_DIR/5.env"
+ok "od_pick: в Праге уже наша ячейка - самый дешёвый из остальных городов (Хельсинки 149)" '[[ $(odp) == "hel intel debian_13 5 149 30" ]]'
+ok "od_pick: в одном городе два процессора - берётся дешёвый (Амстердам intel 189, а не amd 398)" '[[ $(od_conf() { [[ $2 == ONEDASH_LOCATIONS ]] && echo ams; }; odp) == "ams intel debian_13 5 189 30" ]]'
+ok "od_pick: на баланс 130 из свободных городов не хватает ни на что - Прага (по карману), хоть там и есть ячейка" '[[ $(odp 130) == "prg intel debian_13 5 127 30" ]]'
+rm -f "${CELLS_DIR:?}/5.env"
 em_orig=$(declare -f em_login); em_login() { echo "em_login $1 $(cat "$2") $3 $4" >> "$CALLS"; echo "vampn-ok debian 13|Debian GNU/Linux 13 (trixie)"; }
 EM_RUN=$S/emrun; : > "$OD_LOG"; for c in 2 3; do rm -f "${CELLS_DIR:?}/$c".* "${AWG_DIR:?}/vampn$c.conf"; sed -i "/vampn-mailrelay-$c/d" "$HOME_AK"; done; spawn_try od
 ok "spawn OneDash: заказ на 30 дн. (тариф 5, Нью-Йорк, amd, Debian 13, confirm), ячейка готова" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done ]] && grep -q "^POST /vps/create .*\"period\":30,\"tariff_id\":5,\"location\":\"nyc\",\"processor\":\"amd\",\"system\":\"debian_13\",\"count\":1.*\"confirm\":true" "$OD_LOG"'

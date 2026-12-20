@@ -1853,9 +1853,9 @@ rent_offer() { # КАБИНЕТ -> «цена_за_30_дней баланс хо
       [[ $(od_conf "$a" ONEDASH_AUTO) == 0 ]] && { echo "автоаренда выключена (ONEDASH_AUTO=0)"; return 1; }
       (( $(od_cells "$a" | wc -l) < OD_MAX )) || { echo "уже $OD_MAX серверов vampn"; return 1; }
       tok=$(od_token "$a") && [[ -n $tok ]] || { echo "нет ключа API"; return 1; }
-      r=$(od_pick "$tok" "$a") || { echo "$r"; return 1; }
-      read -r loc _ _ _ p per <<<"$r"
       bal=$(od_balance "$tok") || { echo "OneDash не отдал баланс"; return 1; }; bal=${bal%% *}
+      r=$(od_pick "$tok" "$a" "$bal") || { echo "$r"; return 1; }
+      read -r loc _ _ _ p per <<<"$r"
       awk -v b="$bal" -v p="$p" 'BEGIN { exit !(b + 0 >= p + 0) }' || { echo "на балансе $bal ₽, а сервер на $per дн. стоит $p ₽"; return 1; }
       m=$(awk -v p="$p" -v d="$per" 'BEGIN { printf "%d", p * 30 / d + 0.5 }')
       echo "$m $bal OneDash $loc" ;;
@@ -2584,24 +2584,37 @@ od_price() { # ТОКЕН ЛОКАЦИЯ ПРОЦЕССОР [ТАРИФ] - «т�
   jq -r --argjson d "$OD_DAYS" --arg t "${4:-}" '[.data.items[]? | select($t == "" or (.id | tostring) == $t) | . as $i | .prices[]? | select(.period >= $d)
       | {id: $i.id, price: (.price | tonumber), period}] | sort_by(.period, .price) | .[0] // empty | "\(.id) \(.price) \(.period)"' <<<"$r"
 }
-od_pick() { # ТОКЕН КАБИНЕТ - «локация процессор система тариф цена период»: локация, где наших ячеек меньше всего (чередование), система Debian 13/12, Ubuntu 24/22
-  local tok=$1 acct=$2 r locs sys l p want c best="" bn=999 n out
+od_pick() { # ТОКЕН КАБИНЕТ [ДЕНЬГИ] - «локация процессор система тариф цена период». Из доступных сейчас вариантов (локация x процессор)
+  # и только тех, на которые хватает ДЕНЕГ (баланс), берётся локация, где наших ячеек меньше (чередование), а в ней и среди равных -
+  # самый дешёвый за 30 дней; система Debian 13/12, Ubuntu 24/22. Российские локации - нет (если не заданы в ONEDASH_LOCATIONS)
+  local tok=$1 acct=$2 money=${3:-} r locs sys l ps p want c best="" bn=-1 bm=0 n out price per m low=""
   r=$(oda "$tok" GET /locations) && od_ok "$r" || { echo "OneDash не отдал список локаций: $(od_err "$r")"; return 1; }
   want=$(od_conf "$acct" ONEDASH_LOCATIONS)
-  locs=$(jq -r '.data.locations[]? | "\(.location) \(.processors[0] // "intel")"' <<<"$r")
+  locs=$(jq -r '.data.locations[]? | "\(.location) \((.processors // []) | if length == 0 then ["intel"] else . end | join(","))"' <<<"$r")
   r=$(oda "$tok" GET /systems) && od_ok "$r" || { echo "OneDash не отдал список систем: $(od_err "$r")"; return 1; }
   sys=$(jq -r '[.data[]?.code] as $c | ["debian_?13", "debian_?12", "ubuntu_?24", "ubuntu_?22"] | map(. as $p | $c[] | select(test("^" + $p))) | .[0] // empty' <<<"$r")
   [[ -n $sys ]] || { echo "в OneDash нет Debian 12/13 и Ubuntu 22/24"; return 1; }
-  while read -r l p; do
+  while read -r l ps; do
     [[ -n $l ]] || continue
     if [[ -n $want ]]; then [[ " $want " == *" $l "* ]] || continue; else [[ $OD_RU_LOCATIONS == *" ${l,,} "* ]] && continue; fi
     n=0; for c in $(od_cells); do [[ $(cell_field "$c" CELL_LOCATION) == "$l" ]] && n=$(( n + 1 )); done
-    out=$(od_price "$tok" "$l" "$p") && [[ -n $out ]] || continue
-    r=$(oda "$tok" GET "/vps/availability?tariff_id=${out%% *}&location=$l&processor=$p&system=$sys")
-    jq -e '.data.can_create == true' >/dev/null 2>&1 <<<"$r" || continue
-    if (( n < bn )); then best="$l $p $sys $out"; bn=$n; fi
+    for p in ${ps//,/ }; do
+      out=$(od_price "$tok" "$l" "$p") && [[ -n $out ]] || continue
+      read -r _ price per <<<"$out"
+      m=$(awk -v p="$price" -v d="$per" 'BEGIN { printf "%d", p * 30 / d + 0.5 }')
+      if [[ -n $money ]] && ! awk -v b="$money" -v p="$price" 'BEGIN { exit !(b + 0 >= p + 0) }'; then
+        [[ -z $low ]] || (( m < ${low%% *} )) && low="$m $l $price $per"; continue
+      fi
+      r=$(oda "$tok" GET "/vps/availability?tariff_id=${out%% *}&location=$l&processor=$p&system=$sys")
+      jq -e '.data.can_create == true' >/dev/null 2>&1 <<<"$r" || continue
+      if (( bn < 0 || n < bn || (n == bn && m < bm) )); then best="$l $p $sys $out"; bn=$n; bm=$m; fi
+    done
   done <<<"$locs"
-  [[ -n $best ]] || { echo "в OneDash сейчас нет свободного сервера ни в одной подходящей локации (есть: $(awk '{printf "%s ", $1}' <<<"$locs"))"; return 1; }
+  if [[ -z $best ]]; then
+    if [[ -n $low ]]; then read -r _ l price per <<<"$low"; echo "на балансе $money ₽, а самый дешёвый сервер ($l) на $per дн. стоит $price ₽: пополните баланс"
+    else echo "в OneDash сейчас нет свободного сервера ни в одной подходящей локации (есть: $(awk '{printf "%s ", $1}' <<<"$locs"))"; fi
+    return 1
+  fi
   echo "$best"
 }
 od_vps() { # ТОКЕН - список серверов кабинета: строки «id заказ активен пароль_готов адрес порт локация истекает»
@@ -2635,9 +2648,9 @@ od_rent() { # КАБИНЕТ - из spawn_run: арендовать сервер
   resp=$(oda "$tok" GET /auth/check)
   jq -e '.data.authorized == true' >/dev/null 2>&1 <<<"$resp" || sp_fail "OneDash не принял ключ API кабинета $acct: $(od_err "$resp")"
   sp_step "локация, тариф и система"
-  pick=$(od_pick "$tok" "$acct") || sp_fail "$pick"
-  read -r loc proc sys tar price per <<<"$pick"
   bal=$(od_balance "$tok") || sp_fail "OneDash не отдал баланс"
+  pick=$(od_pick "$tok" "$acct" "${bal%% *}") || sp_fail "$pick"
+  read -r loc proc sys tar price per <<<"$pick"
   awk -v b="${bal%% *}" -v p="$price" 'BEGIN { exit !(b + 0 >= p + 0) }' \
     || sp_fail "на балансе OneDash ${bal%% *} ₽, а сервер в $loc на $per дн. стоит $price ₽: пополните баланс (недостаточно денег)"
   n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
