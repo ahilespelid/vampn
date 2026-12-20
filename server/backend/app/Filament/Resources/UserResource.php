@@ -60,11 +60,12 @@ class UserResource extends Resource
     protected static ?int $navigationSort = 1;
 
     public const STATE = ['admin' => 'суперадмин', 'exempt' => 'без подписки', 'active' => 'оплачено', 'unpaid' => 'без срока',
-        'pending' => 'ждёт оплаты', 'suspended' => 'отключён'];
+        'pending' => 'ждёт оплаты', 'suspended' => 'отключён', 'paused' => 'отозван владельцем'];
 
-    public const REASON = ['revoked_in_app' => 'отключён суперадмином', 'subscription_expired' => 'подписка кончилась или снята',
-        'payment_rejected' => 'чек не подтверждён', 'awaiting_payment' => 'ждёт оплаты', 'deleted' => 'удалён владельцем',
-        'replaced' => 'заменён новым', 'removed_from_file' => 'убран из users.conf', 'revoked_in_db' => 'отключён в базе'];
+    public const REASON = ['revoked_in_app' => 'отозван суперадмином', 'revoked_by_owner' => 'отозван владельцем',
+        'subscription_expired' => 'подписка кончилась или снята', 'payment_rejected' => 'чек не подтверждён',
+        'awaiting_payment' => 'ждёт оплаты', 'deleted' => 'удалён', 'replaced' => 'заменён новым',
+        'removed_from_file' => 'убран из users.conf', 'revoked_in_db' => 'отключён в базе'];
 
     public static function canCreate(): bool
     {
@@ -79,7 +80,7 @@ class UserResource extends Resource
 
     public static function stateColor(string $s): string
     {
-        return match ($s) { 'active', 'admin', 'exempt' => 'success', 'unpaid' => 'gray', 'pending' => 'warning', default => 'danger' };
+        return match ($s) { 'active', 'admin', 'exempt' => 'success', 'unpaid', 'paused' => 'gray', 'pending' => 'warning', default => 'danger' };
     }
 
     /** «оплачено до 12.01.2027», «без подписки», «без срока»… - как видит суперадмин. */
@@ -88,7 +89,7 @@ class UserResource extends Resource
         $s = self::state($u);
         return match ($s) {
             'active' => 'оплачено до '.$u->paid_until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y'),
-            'suspended' => 'отключён'.($u->revoked_reason ? ' ('.(self::REASON[$u->revoked_reason] ?? $u->revoked_reason).')' : ''),
+            'suspended' => self::REASON[$u->revoked_reason ?? ''] ?? 'отключён',
             'unpaid' => $u->paid_until ? 'срок кончился '.$u->paid_until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y') : 'без срока',
             default => self::STATE[$s] ?? $s,
         };
@@ -111,13 +112,21 @@ class UserResource extends Resource
                 TextColumn::make('paid_until')->label('оплачено до')->dateTime('d.m.Y')->placeholder('-')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('seen_at')->label('подключался')->since()->placeholder('ни разу')->sortable(),
                 TextColumn::make('traffic')->label('трафик')->formatStateUsing(fn ($state) => $state ? number_format($state / 1073741824, 2, ',', ' ').' ГБ' : '-')->sortable()->toggleable(),
-                TextColumn::make('revoked_reason')->label('почему отключён')->formatStateUsing(fn ($state) => self::REASON[$state] ?? $state)
+                TextColumn::make('revoked_reason')->label('почему не работает')->formatStateUsing(fn ($state) => self::REASON[$state] ?? $state)
                     ->placeholder('-')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('cell')->label('ячейка')->options(fn () => User::query()->whereNotNull('cell')->distinct()->orderBy('cell')->pluck('cell', 'cell')->all())
                     ->query(fn ($query, array $data) => $data['value'] ? $query->where('users.cell', $data['value']) : $query),
                 TernaryFilter::make('active')->label('работает')->queries(true: fn ($query) => $query->where('users.active', 1), false: fn ($query) => $query->where('users.active', 0)),
+                // удалённые и заменённые (история) по умолчанию не видны: «удалить» - ключ уходит из списка, запись остаётся
+                TernaryFilter::make('gone')->label('удалённые и заменённые')->default(false)
+                    ->placeholder('все')->trueLabel('только они')->falseLabel('без них')
+                    ->queries(
+                        true: fn ($query) => $query->where('users.active', 0)->whereIn('users.revoked_reason', KeyPool::GONE_REASONS),
+                        false: fn ($query) => $query->where(fn ($q) => $q->where('users.active', 1)->orWhereNull('users.revoked_reason')
+                            ->orWhereNotIn('users.revoked_reason', KeyPool::GONE_REASONS)),
+                    ),
                 SelectFilter::make('state')->label('подписка')->options(self::STATE)
                     ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                         'admin' => $query->where('users.role', 'admin'),
@@ -154,7 +163,7 @@ class UserResource extends Resource
             [self::keyAction(), self::resendAction(), self::reissueAction()],
             [self::subscriptionAction(), self::addKeyAction(), self::moveAction(), self::emailAction()],
             [self::makeAdminAction(), self::makeUserAction()],
-            [self::revokeAction(), self::restoreAction()],
+            [self::revokeAction(), self::restoreAction(), self::deleteAction()],
         ];
     }
 
@@ -334,22 +343,32 @@ class UserResource extends Resource
 
     public static function revokeAction(): Action
     {
-        return Action::make('revoke')->label('отключить ключ')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+        return Action::make('revoke')->label('отозвать ключ')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
             ->visible(fn (User $u) => (bool) $u->active)
-            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Отключить ключ '.$u->name.'?')
-            ->modalDescription('Ключ перестанет работать (сервер уберёт его в течение минуты), входы в приложение с ним закроются. Запись и история останутся, включить можно снова.')
-            ->modalSubmitActionLabel('отключить')
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Отозвать ключ '.$u->name.'?')
+            ->modalDescription('Ключ сразу перестанет работать (и у друга, если отдан ему), входы в приложение с ним закроются. Запись и история останутся, вернуть можно. Последнего суперадмина отозвать нельзя.')
+            ->modalSubmitActionLabel('отозвать')
             ->action(fn (User $u) => self::patch($u, 'Ключ '.$u->name, ['active' => false]));
     }
 
     public static function restoreAction(): Action
     {
-        return Action::make('restore')->label('включить ключ')->icon(Heroicon::OutlinedPower)->color('success')
-            ->visible(fn (User $u) => ! $u->active)
-            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Включить ключ '.$u->name.'?')
-            ->modalDescription(fn (User $u) => "Ключ снова заработает и придёт на {$u->email} в течение минуты.")
-            ->modalSubmitActionLabel('включить')
+        return Action::make('restore')->label('вернуть ключ')->icon(Heroicon::OutlinedPower)->color('success')
+            ->visible(fn (User $u) => ! $u->active && ! KeyPool::gone($u->toArray()))
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Вернуть ключ '.$u->name.'?')
+            ->modalDescription(fn (User $u) => "Ключ снова заработает с новыми ключами шифрования и придёт на {$u->email}.")
+            ->modalSubmitActionLabel('вернуть')
             ->action(fn (User $u) => self::patch($u, 'Ключ '.$u->name, ['active' => true]));
+    }
+
+    public static function deleteAction(): Action
+    {
+        return Action::make('deleteKey')->label('удалить ключ')->icon(Heroicon::OutlinedTrash)->color('danger')
+            ->visible(fn (User $u) => ! KeyPool::gone($u->toArray()))
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Удалить ключ '.$u->name.' насовсем?')
+            ->modalDescription('Ключ перестанет работать везде, в том числе у друга, если отдан ему, и уйдёт из ключей человека: место освободится. Запись и история останутся в базе, но вернуть ключ нельзя - только выдать новый. Последнего суперадмина удалить нельзя.')
+            ->modalSubmitActionLabel('удалить')
+            ->action(fn (User $u) => Admin::run('Ключ '.$u->name, fn (AdminOps $ops, string $by) => $ops->deleteKey($u->name, $by)));
     }
 
     // =====================================================================================================================
@@ -405,16 +424,24 @@ class UserResource extends Resource
                     $names = $records->filter(fn (User $u) => $u->active)->pluck('name')->sort()->values()->all();
                     Admin::run('Перенос в ячейку '.$data['cell'].' ('.count($names).')', fn (AdminOps $ops, string $by) => $ops->move($names, (int) $data['cell'], $by));
                 })->deselectRecordsAfterCompletion(),
-            BulkAction::make('bulkRevoke')->label('отключить ключи')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
-                ->requiresConfirmation()->modalDescription('Выбранные ключи перестанут работать; запись и история останутся. Последнего суперадмина отключить нельзя.')
-                ->modalSubmitActionLabel('отключить')
-                ->action(fn (Collection $records) => Admin::each('Ключи отключены', $records->filter(fn (User $u) => $u->active), fn (User $u) => $u->name,
+            BulkAction::make('bulkRevoke')->label('отозвать ключи')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+                ->requiresConfirmation()->modalDescription('Выбранные ключи сразу перестанут работать; запись и история останутся, вернуть можно. Последнего суперадмина отозвать нельзя.')
+                ->modalSubmitActionLabel('отозвать')
+                ->action(fn (Collection $records) => Admin::each('Ключи отозваны', $records->filter(fn (User $u) => $u->active), fn (User $u) => $u->name,
                     fn (AdminOps $ops, string $by, User $u) => $ops->patchUser($u->name, ['active' => false], $by)))
                 ->deselectRecordsAfterCompletion(),
-            BulkAction::make('bulkRestore')->label('включить ключи')->icon(Heroicon::OutlinedPower)->color('success')
-                ->requiresConfirmation()->modalDescription('Выбранные отключённые ключи снова заработают и придут на почту.')
-                ->action(fn (Collection $records) => Admin::each('Ключи включены', $records->filter(fn (User $u) => ! $u->active), fn (User $u) => $u->name,
-                    fn (AdminOps $ops, string $by, User $u) => $ops->patchUser($u->name, ['active' => true], $by)))
+            BulkAction::make('bulkRestore')->label('вернуть ключи')->icon(Heroicon::OutlinedPower)->color('success')
+                ->requiresConfirmation()->modalDescription('Выбранные отозванные ключи снова заработают и придут на почту. Удалённые не возвращаются.')
+                ->modalSubmitActionLabel('вернуть')
+                ->action(fn (Collection $records) => Admin::each('Ключи возвращены', $records->filter(fn (User $u) => ! $u->active && ! KeyPool::gone($u->toArray())),
+                    fn (User $u) => $u->name, fn (AdminOps $ops, string $by, User $u) => $ops->patchUser($u->name, ['active' => true], $by)))
+                ->deselectRecordsAfterCompletion(),
+            BulkAction::make('bulkDelete')->label('удалить ключи')->icon(Heroicon::OutlinedTrash)->color('danger')
+                ->requiresConfirmation()->modalHeading('Удалить выбранные ключи насовсем?')
+                ->modalDescription('Ключи перестанут работать везде, в том числе у друзей, и уйдут из ключей людей; записи и история останутся. Вернуть нельзя. Последнего суперадмина удалить нельзя.')
+                ->modalSubmitActionLabel('удалить')
+                ->action(fn (Collection $records) => Admin::each('Ключи удалены', $records->filter(fn (User $u) => ! KeyPool::gone($u->toArray())),
+                    fn (User $u) => $u->name, fn (AdminOps $ops, string $by, User $u) => $ops->deleteKey($u->name, $by)))
                 ->deselectRecordsAfterCompletion(),
         ];
     }
@@ -510,7 +537,7 @@ class UserResource extends Resource
         ]);
     }
 
-    public const EVENT = ['created' => 'заведён', 'email_changed' => 'почта', 'revoked' => 'отключён', 'restored' => 'включён',
+    public const EVENT = ['created' => 'заведён', 'email_changed' => 'почта', 'revoked' => 'отозван', 'restored' => 'возвращён',
         'role_changed' => 'роль', 'conflict' => 'конфликт', 'paid' => 'оплата', 'exempt_changed' => 'без подписки',
         'replaced' => 'заменён', 'subscription_changed' => 'срок подписки'];
 
@@ -544,7 +571,7 @@ class UserResource extends Resource
             $url = self::getUrl('view', ['record' => $k->id]);
             $me = $k->id === $u->id ? ' class="vp-me"' : '';
             $html .= "<tr{$me}><td><a href=\"".e($url).'">'.e($k->name).'</a>'.($k->role === 'admin' ? ' <span class="vp-tag">суперадмин</span>' : '')
-                .'</td><td>'.e((string) ($k->cell ?? '-')).'</td><td>'.($k->active ? 'работает' : 'отключён'.($k->revoked_reason ? ': '.e(self::REASON[$k->revoked_reason] ?? $k->revoked_reason) : ''))
+                .'</td><td>'.e((string) ($k->cell ?? '-')).'</td><td>'.($k->active ? 'работает' : e(self::REASON[$k->revoked_reason ?? ''] ?? ($k->revoked_reason ?: 'отключён')))
                 .'</td><td>'.e(self::subscriptionText($k)).'</td><td>'.e($k->created_at ? Time::parse($k->created_at)->setTimezone(config('vampn.admin_tz'))->format('d.m.Y') : '-').'</td></tr>';
         }
         $live = count(KeyPool::pool(app(\App\Services\Store::class)->keysByEmail($u->email)));
@@ -574,7 +601,7 @@ class UserResource extends Resource
             self::keyAction()->button(),
             self::subscriptionAction()->button()->color('gray'),
             ActionGroup::make([self::resendAction(), self::reissueAction(), self::addKeyAction(), self::moveAction(), self::emailAction(),
-                self::makeAdminAction(), self::makeUserAction(), self::revokeAction(), self::restoreAction()])
+                self::makeAdminAction(), self::makeUserAction(), self::revokeAction(), self::restoreAction(), self::deleteAction()])
                 ->label('ещё')->icon(Heroicon::OutlinedEllipsisHorizontal)->button()->color('gray'),
         ];
     }

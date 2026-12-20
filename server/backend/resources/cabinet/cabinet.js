@@ -169,6 +169,9 @@ function badge(k) {
     }
     return ['muted', 'предложен другу'];
   }
+  if (!k.active && k.revoked_reason === 'revoked_by_owner') {
+    return ['muted', 'отозван вами'];
+  }
   return {pending: ['signal', 'ждёт оплаты'], suspended: ['signal', 'отключён'], unpaid: ['signal', 'не оплачен']}[k.state] || ['ok', 'работает'];
 }
 function shareLine(k) {
@@ -243,12 +246,15 @@ function loginView() {
 function keyCard(k) {
   const [tone, text] = badge(k);
   const usable = k.in_pool && k.active && !k.share;
-  const payable = k.in_pool && (k.state === 'pending' || k.state === 'suspended' || k.state === 'unpaid');
+  const paused = k.in_pool && !k.active && k.revoked_reason === 'revoked_by_owner';
+  const payable = k.in_pool && !paused && (k.state === 'pending' || k.state === 'suspended' || k.state === 'unpaid');
   const n = k.name;
   let acts = '';
   if (k.in_pool && k.share) {
+    // ключ отдан другу: отозвать у него (вернётся к вам перевыпущенным) или удалить совсем
     acts = `<p class="cab-line">${shareLine(k)}</p><div class="cab-acts">`
-      + btn('recall', k.share.status === 'accepted' ? 'Забрать ключ' : 'Отменить передачу', {name: n, busyKey: 'recall-' + n}) + '</div>';
+      + btn('recall', k.share.status === 'accepted' ? 'Отозвать у друга' : 'Отменить передачу', {name: n, busyKey: 'recall-' + n})
+      + btn('delete', 'Удалить', {name: n, kind: 'danger'}) + '</div>';
   } else if (usable) {
     acts = '<div class="cab-acts">'
       + btn('share', 'Передать', {name: n, kind: 'main'})
@@ -256,6 +262,12 @@ function keyCard(k) {
       + btn('resend', 'На почту', {name: n, busyKey: 'resend-' + n})
       + btn('label', 'Подпись', {name: n})
       + btn('reissue', 'Перевыпустить', {name: n})
+      + btn('revoke', 'Отозвать', {name: n})
+      + btn('delete', 'Удалить', {name: n, kind: 'danger'}) + '</div>';
+  } else if (paused) {
+    acts = '<p class="cab-line">Вы отозвали этот ключ: он не работает, пока вы его не вернёте.</p><div class="cab-acts">'
+      + btn('restore', 'Вернуть', {name: n, kind: 'main', busyKey: 'restore-' + n})
+      + btn('label', 'Подпись', {name: n})
       + btn('delete', 'Удалить', {name: n, kind: 'danger'}) + '</div>';
   } else if (k.in_pool) {
     acts = (payable ? '<p class="cab-line">Оплатить подписку можно в приложении vampn.</p>' : '')
@@ -585,7 +597,7 @@ root?.addEventListener('click', e => {
     case 'recall': {
       const k = findKey(name);
       const accepted = k?.share?.status === 'accepted';
-      st.modal = {type: 'confirm', title: accepted ? 'Забрать ключ?' : 'Отменить передачу?', yes: accepted ? 'Забрать' : 'Отменить передачу',
+      st.modal = {type: 'confirm', title: accepted ? 'Отозвать ключ у друга?' : 'Отменить передачу?', yes: accepted ? 'Отозвать' : 'Отменить передачу',
         text: accepted ? 'Ключ перевыпустится: копия у друга перестанет работать, а у вас ключ снова заработает.' : 'Код и файл передачи перестанут действовать.',
         go: () => api('POST', `/v1/keys/${enc(name)}/recall`)};
       render();
@@ -597,12 +609,27 @@ root?.addEventListener('click', e => {
         go: () => api('POST', `/v1/keys/${enc(name)}/reissue`), ok: 'Ключ перевыпущен.'};
       render();
       break;
-    case 'delete':
+    case 'revoke':
+      st.modal = {type: 'confirm', danger: true, title: 'Отозвать ключ?', yes: 'Отозвать',
+        text: `«${keyTitle(findKey(name) || {name})}» сразу перестанет работать везде, в том числе в AmneziaVPN. Он останется в ваших ключах: вернуть его можно в любой момент, с новыми ключами шифрования.`,
+        go: () => api('POST', `/v1/keys/${enc(name)}/revoke`), ok: 'Ключ отозван.'};
+      render();
+      break;
+    case 'restore':
+      run('restore-' + name, async () => {
+        await api('POST', `/v1/keys/${enc(name)}/restore`);
+        await refresh();
+      }, 'Ключ снова работает: новые настройки придут на почту, приложения vampn подхватят их сами.');
+      break;
+    case 'delete': {
+      const k = findKey(name);
+      const lent = k?.share?.status === 'accepted';
       st.modal = {type: 'confirm', danger: true, title: 'Удалить ключ?', yes: 'Удалить навсегда',
-        text: `«${keyTitle(findKey(name) || {name})}» перестанет работать везде, место освободится для нового. Вернуть его нельзя.`,
+        text: `«${keyTitle(k || {name})}» перестанет работать везде${lent ? ', в том числе у друга' : ''}, место освободится для нового. Вернуть его нельзя.`,
         go: () => api('POST', `/v1/keys/${enc(name)}/delete`), ok: 'Ключ удалён.'};
       render();
       break;
+    }
     case 'yes':
       run('yes', async () => {
         await md.go();

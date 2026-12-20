@@ -286,4 +286,11 @@ class AdminController extends Base
         $res = $this->ops->reissueKey($name, $this->by($r));
         return ['ok' => true, 'key_id' => $res['key_id'], 'notification_id' => $res['notification_id']];
     }
+
+    /** Удалить ключ насовсем (любой: свой, чужой, отданный другу) - только с confirm: true. */
+    public function userDelete(Request $r, string $name)
+    {
+        $this->confirmed($r, 'ключ перестанет работать везде, в том числе у друга, и уйдёт из ключей человека; вернуть его нельзя');
+        return $this->ops->deleteKey($name, $this->by($r));
+    }
 }

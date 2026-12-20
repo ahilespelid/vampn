@@ -64,6 +64,9 @@ final class Subs
 
     public static function accountState(array $user, CarbonImmutable $now): string
     {
+        if (empty($user['active']) && ($user['revoked_reason'] ?? null) === KeyPool::OWNER_REVOKED) {
+            return 'paused';   // владелец сам отозвал ключ: про подписку тут нечего сказать
+        }
         if (($user['role'] ?? null) === 'admin') {
             return 'admin';
         }

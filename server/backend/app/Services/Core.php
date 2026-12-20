@@ -254,17 +254,40 @@ class Core
         // имя было у этого человека раньше (ключ отозван) - прежняя строка уходит в историю, имя достаётся новому ключу
         $uid = $prev ? $store->retireNameAnd($prev, KeyNames::historyName($name, $now, $taken), $now, $make) : (int) $make();
         $store->addEvent($uid, 'created', null, $email, 'app');
-        $cell = null;
-        foreach (array_reverse(KeyPool::pool($keys)) as $k) {   // keysByEmail - от новых к старым: первый ключ - последний
-            $row = $store->userByName($k['name']);
-            if ($row && ! empty($row['active']) && ! empty($row['cell'])) {
-                $cell = (int) $row['cell'];
-                break;
-            }
-        }
+        $cell = $this->personCell($email);
         $note = $this->subs->activate($store->getUserById($uid), $now, $cell);
         Log::warning("KEY NEW {$name} for {$email}".($cell ? " (ячейка {$cell})" : ''));
         return ['name' => $name, 'note' => $note, 'replaced' => null];
+    }
+
+    /** Ячейка первого действующего ключа человека: туда встаёт его новый или возвращённый ключ (null - пусть выберет vampn). */
+    public function personCell(string $email): ?int
+    {
+        foreach (array_reverse(KeyPool::pool($this->store->keysByEmail($email))) as $k) {   // от новых к старым: первый - последний
+            $row = $this->store->userByName($k['name']);
+            if ($row && ! empty($row['active']) && ! empty($row['cell'])) {
+                return (int) $row['cell'];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Человек сам отключает или удаляет свой ключ: последний работающий нельзя (без него не войти в vampn),
+     * и последний работающий ключ суперадмина - тоже.
+     */
+    public function guardOwnKeyOff(Principal $p, array $key, string $what): void
+    {
+        if (empty($key['active'])) {
+            return;
+        }
+        $live = array_filter(KeyPool::pool($this->store->keysByEmail($p->email)), fn ($k) => ! empty($k['active']));
+        if (count($live) <= 1) {
+            throw ApiError::conflict("это ваш последний работающий ключ: без него не войти в vampn, {$what} его нельзя. Его можно перевыпустить или передать");
+        }
+        if (($key['role'] ?? null) === 'admin' && $this->store->activeAdminCount() <= 1) {
+            throw ApiError::conflict("это последний ключ суперадмина: {$what} его нельзя");
+        }
     }
 
     /** Отозвать ключ насовсем (остаётся в истории): передача закрывается, строка уходит из users.conf. */

@@ -297,21 +297,69 @@ class KeysController extends Base
         return ['name' => $key['name'], 'conf' => $conf, 'link' => $link, 'confs' => $this->confs($v, $key['name'])];
     }
 
-    /** Удалить свой ключ насовсем: место из трёх освобождается, ключ остаётся в истории. Последний свой ключ не удаляется. */
+    /**
+     * Удалить свой ключ насовсем (и отданный другу - у друга он тоже перестаёт работать): место из трёх освобождается,
+     * ключ остаётся в истории. Последний свой работающий ключ не удаляется. Чужие ключи (принятые) - только вернуть владельцу.
+     */
     public function destroy(Request $r, string $name)
     {
         $p = $this->p($r);
         $now = $this->core->now();
         $store = $this->core->store;
         $key = $this->core->ownKey($p, $name);
-        $live = array_filter(KeyPool::pool($store->keysByEmail($p->email)), fn ($k) => ! empty($k['active']));
-        if (! empty($key['active']) && count($live) <= 1) {
-            throw ApiError::conflict('это ваш последний ключ: без него не войти в vampn. Его можно перевыпустить или передать');
-        }
+        $this->core->guardOwnKeyOff($p, $key, 'удалить');
         $this->core->retireKey($key, 'deleted', $now);
         $store->dropKeyPrefs($key['name']);
         Log::warning("KEY DELETED {$key['name']} by {$p->email}");
         return ['ok' => true, 'name' => $key['name'], 'user' => $this->core->userView($p->email, $store->loginAccountsByEmail($p->email))];
+    }
+
+    /**
+     * Отозвать свой ключ: перестаёт работать везде (в том числе в AmneziaVPN), остаётся в ваших ключах и занимает место,
+     * вернуть можно самому (с новыми ключами шифрования). Ключ у друга отзывается иначе - «отозвать у друга» (recall).
+     */
+    public function revoke(Request $r, string $name)
+    {
+        $p = $this->p($r);
+        $now = $this->core->now();
+        $key = $this->core->ownKey($p, $name);
+        if (empty($key['active'])) {
+            throw ApiError::conflict('ключ и так не работает');
+        }
+        $sh = $this->core->liveShare((int) $key['id'], $now);
+        if ($sh && $sh['status'] === 'accepted') {
+            throw ApiError::conflict("ключ сейчас у друга ({$sh['to_email']}): отзовите его у друга", ['shared_to' => $sh['to_email']]);
+        }
+        $this->core->guardOwnKeyOff($p, $key, 'отозвать');
+        if ($sh) {   // код QR или файла ещё не приняли - он больше не действует
+            $this->core->finishShare($sh, 'cancelled', $p->email);
+        }
+        $this->core->subs->suspend($key['name'], (int) $key['id'], KeyPool::OWNER_REVOKED, $now);
+        Log::warning("KEY REVOKED BY OWNER {$key['name']} by {$p->email}");
+        return ['ok' => true, 'name' => $key['name'],
+            'user' => $this->core->userView($p->email, $this->core->store->loginAccountsByEmail($p->email))];
+    }
+
+    /** Вернуть свой отозванный ключ: снова заработает с новыми ключами шифрования (придёт на почту). Кончилась подписка - сначала оплата. */
+    public function restore(Request $r, string $name)
+    {
+        $p = $this->p($r);
+        $now = $this->core->now();
+        $key = $this->core->ownKey($p, $name);
+        if (! empty($key['active']) || ($key['revoked_reason'] ?? null) !== KeyPool::OWNER_REVOKED) {
+            throw ApiError::conflict('этот ключ вернуть нельзя: его отозвали не вы');
+        }
+        $expired = ($key['role'] ?? null) !== 'admin' && empty($key['subscription_exempt'])
+            && ! empty($key['paid_until']) && Time::parse($key['paid_until']) <= $now;
+        if ($expired) {
+            throw ApiError::paymentRequired('подписка закончилась: оплатите её, и ключ можно будет вернуть',
+                ['name' => $key['name'], 'state' => 'suspended']);
+        }
+        $cell = $this->core->personCell($p->email);
+        $note = $this->core->subs->activate($key, $now, $cell);
+        Log::warning("KEY RESTORED BY OWNER {$key['name']} by {$p->email}");
+        return ['ok' => true, 'name' => $key['name'], 'note' => $note,
+            'user' => $this->core->userView($p->email, $this->core->store->loginAccountsByEmail($p->email))];
     }
 
     /** Закрепить ключ и/или подписать его своими словами: свой ключ или принятый от другого. */

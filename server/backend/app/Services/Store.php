@@ -95,6 +95,12 @@ class Store
             .' FROM users ORDER BY id');
     }
 
+    /** Сколько работающих ключей суперадмина: последний не отзывается и не удаляется. */
+    public function activeAdminCount(): int
+    {
+        return (int) ($this->one("SELECT COUNT(*) AS n FROM users WHERE role='admin' AND active=1")['n'] ?? 0);
+    }
+
     public function nameTaken(string $name): bool
     {
         return $this->one('SELECT id FROM users WHERE name=?', [$name]) !== null;
@@ -120,7 +126,7 @@ class Store
     public function setPaidUntilEmail(string $email, ?CarbonImmutable $paidUntil): void
     {
         $this->exec('UPDATE users SET paid_until=?,reminded_at=NULL WHERE email=? AND (active=1 OR revoked_reason IN ('
-            .self::in(count(KeyPool::PAY_REASONS)).'))', [$paidUntil, $email, ...KeyPool::PAY_REASONS]);
+            .self::in(count(KeyPool::poolReasons())).'))', [$paidUntil, $email, ...KeyPool::poolReasons()]);
     }
 
     // ---------- ключи человека ----------

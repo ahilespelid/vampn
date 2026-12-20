@@ -23,10 +23,26 @@ final class KeyPool
     public const LIVE = ['offered', 'accepted'];
     /** причины отзыва, при которых человек остаётся в приложении: ключа нет, но можно войти и оплатить */
     public const PAY_REASONS = ['awaiting_payment', 'payment_rejected', 'subscription_expired'];
+    /** владелец сам отозвал свой ключ: не работает, но остаётся его ключом (место из трёх занято), вернуть может он сам */
+    public const OWNER_REVOKED = 'revoked_by_owner';
+    /** ключ ушёл насовсем: удалён (место свободно) или заменён новым (строка истории имя.ММДД) - не возвращается */
+    public const GONE_REASONS = ['deleted', 'replaced'];
+
+    /** Причины, при которых неработающий ключ всё ещё ключ человека (в его списке и в счёте трёх). */
+    public static function poolReasons(): array
+    {
+        return [...self::PAY_REASONS, self::OWNER_REVOKED];
+    }
 
     public static function inPool(?array $user): bool
     {
-        return (bool) $user && (! empty($user['active']) || in_array($user['revoked_reason'] ?? null, self::PAY_REASONS, true));
+        return (bool) $user && (! empty($user['active']) || in_array($user['revoked_reason'] ?? null, self::poolReasons(), true));
+    }
+
+    /** Удалён или заменён: в списках суперадмина - только в истории, вернуть нельзя. */
+    public static function gone(?array $user): bool
+    {
+        return (bool) $user && empty($user['active']) && in_array($user['revoked_reason'] ?? null, self::GONE_REASONS, true);
     }
 
     public static function pool(array $keys): array

@@ -60,6 +60,8 @@ Route::prefix('v1')->group(function () {
         Route::post('keys/{name}/share', [K::class, 'share']);
         Route::post('keys/{name}/recall', [K::class, 'recall']);
         Route::post('keys/{name}/delete', [K::class, 'destroy']);
+        Route::post('keys/{name}/revoke', [K::class, 'revoke']);
+        Route::post('keys/{name}/restore', [K::class, 'restore']);
         Route::post('keys/prefs', [K::class, 'prefs']);
         Route::get('shares', [K::class, 'incoming']);
         Route::post('shares/redeem', [K::class, 'redeem']);
@@ -122,6 +124,7 @@ Route::prefix('v1')->group(function () {
         Route::get('users/{name}/key', [A::class, 'userKey']);
         Route::post('users/{name}/resend', [A::class, 'userResend']);
         Route::post('users/{name}/reissue', [A::class, 'userReissue']);
+        Route::post('users/{name}/delete', [A::class, 'userDelete']);
         Route::get('events', [A::class, 'events']);
 
         Route::get('orders', [O::class, 'adminList']);

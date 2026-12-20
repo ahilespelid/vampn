@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Support\ApiError;
 use App\Support\Cells;
 use App\Support\EmergencyParse;
+use App\Support\JobPending;
 use App\Support\KeyNames;
 use App\Support\KeyPool;
 use App\Support\Requisites;
@@ -292,24 +293,136 @@ class AdminOps
         if (($b['active'] ?? null) !== null) {
             $u = $store->getUser($name) ?? $u;
             if ((bool) $u['active'] !== (bool) $b['active']) {
-                if (! $b['active']) {
-                    if ($u['role'] === 'admin' && $admins() <= 1) {
-                        throw ApiError::conflict('нельзя отозвать последнего суперадмина');
-                    }
-                    $store->revokeUser($name, 'revoked_in_app', $now);
-                    $store->revokeUserSessions([(int) $u['id']], $now);
-                    $store->addEvent((int) $u['id'], 'revoked', $u['email'], null, 'app');
-                    $notes[] = 'ключ отключён: сервер уберёт его в течение минуты';
-                } else {
-                    $email = ($b['email'] ?? null) ? Security::normalizeEmail($b['email']) : $u['email'];
-                    $store->restoreUser($name, $email);
-                    $store->addEvent((int) $u['id'], 'restored', null, $email, 'app');
-                    $notes[] = 'ключ включён: придёт на почту в течение минуты';
-                }
+                $notes = [...$notes, ...($b['active'] ? $this->restoreKey($name, $by) : $this->revokeKey($name, $by))];
             }
         }
         $fresh = $store->getUser($name) ?? $u;
         return ['ok' => true, 'notes' => $notes, 'subscription' => Subs::subscriptionView($fresh, $now)];
+    }
+
+    /**
+     * Отозвать ключ: перестаёт работать сразу (vampn del, а не через минуту синхронизацией - у неё предел 2 ключа за раз),
+     * входы с ним закрываются; запись, история и передача другу остаются, вернуть можно. Последнего суперадмина - нельзя.
+     *
+     * @return list<string>
+     */
+    public function revokeKey(string $name, string $by): array
+    {
+        $store = $this->core->store;
+        $u = $this->userRow($name);
+        $now = $this->core->now();
+        if (! $u['active']) {
+            throw ApiError::conflict('ключ уже отозван');
+        }
+        if ($u['role'] === 'admin' && $store->activeAdminCount() <= 1) {
+            throw ApiError::conflict('нельзя отозвать последнего суперадмина');
+        }
+        $notes = [];
+        $sh = $this->core->liveShare((int) $u['id'], $now);
+        if ($sh && $sh['status'] === 'offered') {   // код QR или файла ещё не приняли - больше не действует
+            $this->core->finishShare($sh, 'cancelled', $by);
+            $notes[] = 'передача по коду отменена';
+        }
+        $done = $this->vampnDel($name, $by);
+        $store->revokeUser($name, 'revoked_in_app', $now);
+        $store->revokeUserSessions([(int) $u['id']], $now);
+        $store->addEvent((int) $u['id'], 'revoked', null, 'revoked_in_app', 'app');
+        $this->core->notifyPerson($u['email'], sprintf('Ключ VPN «%s» отозван администратором', KeyPool::profile($u) ?? $name));
+        Log::warning("KEY REVOKED {$name} by {$by}");
+        $notes[] = 'ключ отозван: '.($done ?? 'перестал работать на серверах').'; вернуть можно';
+        if ($sh && $sh['status'] === 'accepted') {
+            $notes[] = "у {$sh['to_email']} он тоже не работает, пока ключ отозван";
+        }
+        return $notes;
+    }
+
+    /**
+     * Вернуть отозванный ключ: vampn add в ячейку первого работающего ключа человека (нет такой - выберет vampn),
+     * новые ключи шифрования придут на почту. Удалённый и заменённый ключ не возвращается: человеку выдают новый.
+     *
+     * @return list<string>
+     */
+    public function restoreKey(string $name, string $by): array
+    {
+        $store = $this->core->store;
+        $u = $this->userRow($name);
+        if ($u['active']) {
+            throw ApiError::conflict('ключ и так работает');
+        }
+        if (KeyPool::gone($u)) {
+            throw ApiError::conflict($u['revoked_reason'] === 'deleted'
+                ? 'ключ удалён: вернуть его нельзя, выдайте человеку новый'
+                : 'это запись истории: ключ заменён новым');
+        }
+        $cell = $this->core->personCell($u['email']);
+        $note = $this->vampnAdd($u, $cell, $by);
+        $store->restoreUser($name, $u['email']);
+        $store->addEvent((int) $u['id'], 'restored', null, $u['email'], 'app');
+        Log::warning("KEY RESTORED {$name} by {$by}");
+        return ['ключ возвращён: '.$note];
+    }
+
+    /**
+     * Удалить ключ насовсем: перестаёт работать везде (и у друга, если ключ у него), уходит из ключей человека - место
+     * освобождается, входы с ним закрываются. Строка и история остаются в базе (запись не стирается). Вернуть нельзя.
+     *
+     * @return array{ok: true, notes: list<string>}
+     */
+    public function deleteKey(string $name, string $by): array
+    {
+        $store = $this->core->store;
+        $u = $this->userRow($name);
+        $now = $this->core->now();
+        if (KeyPool::gone($u)) {
+            throw ApiError::conflict($u['revoked_reason'] === 'deleted' ? 'ключ уже удалён' : 'это запись истории: ключ заменён новым');
+        }
+        if ($u['role'] === 'admin' && $u['active'] && $store->activeAdminCount() <= 1) {
+            throw ApiError::conflict('нельзя удалить последнего суперадмина');
+        }
+        $notes = [];
+        $sh = $this->core->liveShare((int) $u['id'], $now);
+        if ($sh) {
+            $this->core->finishShare($sh, 'revoked', $by);
+            $notes[] = $sh['status'] === 'accepted' ? "у {$sh['to_email']} ключ тоже перестал работать" : 'передача по коду отменена';
+        }
+        $done = $u['active'] ? $this->vampnDel($name, $by) : null;
+        $store->revokeUser($name, 'deleted', $now);
+        $store->revokeUserSessions([(int) $u['id']], $now);
+        $store->dropKeyPrefs($name);
+        $store->addEvent((int) $u['id'], 'revoked', null, 'deleted', 'app');
+        $this->core->notifyPerson($u['email'], sprintf('Ключ VPN «%s» удалён администратором', KeyPool::profile($u) ?? $name));
+        Log::warning("KEY DELETED {$name} by {$by} (admin)");
+        array_unshift($notes, 'ключ удалён'.($done ? ': '.$done : '').'; место у человека освободилось, запись осталась в истории');
+        return ['ok' => true, 'notes' => $notes];
+    }
+
+    /** vampn del сразу; null - сделано, иначе что вышло (идёт заданием или уберёт синхронизация). */
+    private function vampnDel(string $name, string $by): ?string
+    {
+        try {
+            $this->vampn($by)->runOk('del', $name, timeout: 180);
+            return null;
+        } catch (JobPending $e) {
+            return "сервер ещё убирает его (задание #{$e->jobId})";
+        } catch (ApiError $e) {
+            Log::warning("vampn del {$name} не прошёл ({$e->getMessage()}): ключ уберёт синхронизация");
+            return 'сервер VPN не ответил - уберёт синхронизация в течение минуты';
+        }
+    }
+
+    /** vampn add сразу (ключ уходит на почту); не вышло - заведёт синхронизация по отметке в базе. */
+    private function vampnAdd(array $u, ?int $cell, string $by): string
+    {
+        $arg = implode(' ', array_filter([$u['name'], $u['email'], $cell ? (string) $cell : '']));
+        try {
+            $out = trim($this->vampn($by)->runOk('add', $arg, timeout: 180));
+            return $out !== '' ? $out : 'придёт на почту в течение минуты';
+        } catch (JobPending $e) {
+            return "заводится на сервере (задание #{$e->jobId}), придёт на почту";
+        } catch (ApiError $e) {
+            Log::warning("vampn add {$u['name']} не прошёл ({$e->getMessage()}): ключ добавит синхронизация");
+            return 'сервер VPN не ответил - синхронизация заведёт ключ и пришлёт на почту в течение минуты';
+        }
     }
 
     /** Снять подписку: срок и «без подписки» убираются, работающие ключи человека отключаются, ему уходит письмо. */
