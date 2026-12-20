@@ -1792,7 +1792,7 @@ ok "reserve_cell: резервная теперь 6" "[[ \$(reserve_cell) == 6 ]
 echo "-- запас: живых ячеек меньше двух - тревога (не чаще раза в 6 часов), две - «запас восстановлен»"
 eval "$(sed -n '/^POOL_MIN=/p;/^pool_watch() {/,/^}/p' "$FILE")"
 notify() { echo "NOTIFY $1 [${2:-}]" >> "$CALLS"; }
-pool_rent() { echo "$1" > "$E/pool_rent.n"; }; pool_trim() { echo "$1" > "$E/pool_trim.n"; }; money_watch() { :; }
+pool_rent() { echo "$1" > "$E/pool_rent.n"; }; pool_trim() { echo "$1" > "$E/pool_trim.n"; }; money_watch() { :; }; ai_watch() { :; }
 emreset; mkcell 2 активна; mkcell 3 активна; echo 10 > "$E/hs.2"; echo 999999 > "$E/hs.3"; echo 999999 > "$E/hs.1"
 pool_watch
 ok "pool: живая одна (2) - тревога в Telegram и на почту с подсказкой emergency add" "grep -q 'NOTIFY живая ячейка одна (2, .*emergency add АДРЕС \[mail\]' $CALLS"
@@ -1807,7 +1807,7 @@ ok "pool: снова две живые - одно сообщение «запа�
 ok "pool: всё в порядке - тишина" "[[ ! -s $CALLS ]]"
 echo 999999 > "$E/hs.2"; echo 999999 > "$E/hs.3"; : > "$CALLS"; pool_watch
 ok "pool: живых нет - тревога «VPN не работает ни у кого»" "grep -q 'живых ячеек нет' $CALLS"
-eval "$(sed -n '/^pool_rent() {/,/^}/p;/^pool_trim() {/,/^}/p;/^money_watch() {/,/^}/p' "$FILE")"   # дальше - настоящие (заглушки были только для pool_watch)
+eval "$(sed -n '/^pool_rent() {/,/^}/p;/^pool_trim() {/,/^}/p;/^money_watch() {/,/^}/p;/^ai_watch() {/,/^}/p' "$FILE")"   # дальше - настоящие (заглушки были только для pool_watch)
 notify() { echo "NOTIFY $1" >> "$CALLS"; }
 
 echo "-- перенос: куда (самая свободная живая), боты вслед за людьми, переносить некуда"
@@ -2087,6 +2087,82 @@ fxr; FXC=$'198.51.100.1\n198.51.100.2\n198.51.100.3\n198.51.100.4' FXR="" fx
 ok "аренда: 3 новых адреса не доходят - сбой (сервер выбросит spawn_loop), четвёртый не просит" 'grep -qx "rc=1 ip=203.0.113.9" $CALLS && [[ $(grep -c "twa POST /servers/777/ips" $CALLS) == 3 && $(grep -c "twa DELETE" $CALLS) == 3 ]]'
 fxr; FXC="" FXR="" fx
 ok "аренда: Timeweb не даёт новый адрес (лимит) - сбой с причиной, без лишних запросов" 'grep -qx "rc=1 ip=203.0.113.9" $CALLS && [[ $(grep -c "twa POST /servers/777/ips" $CALLS) == 1 ]] && grep -q "SPLOG Timeweb не выдал новый адрес: Daily limit" $CALLS'
+
+echo "== 26. ИИ-оператор (vampn ai): ключ, предел трат, когда звать, разбор советчиком и всерьёз (API на заглушке)"
+A=$T/ai26; rm -rf "$A"; mkdir -p "$A/etc/cells" "$A/ai" "$A/st" "$A/spawn"
+printf 'CELL_NAME=vampn\nCELL_NET=10.77.4\nCELL_STATE=активна\n' > "$A/etc/cells/2.env"
+printf 'CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_STATE=активна\n' > "$A/etc/cells/3.env"
+aienv() { ETC_DIR=$A/etc CELLS_DIR=$A/etc/cells AI_DIR=$A/ai STATE=$A/st SPAWN_DIR=$A/spawn SELF=$A/self
+  cell_ids() { printf '1\n2\n3\n'; }; cell_live() { [[ " ${ALIVE:-2 3} " == *" $1 "* ]]; }; bots_cell() { echo 2; }
+  cells_main() { echo "ЯЧЕЙКИ 2 3"; }; account_main() { echo "КАБИНЕТЫ"; }; spawn_status() { echo "АРЕНДА"; }; mailstatus() { echo M; }; bots_main() { echo B; }
+  tg() { echo "TG $*" >> "$CALLS"; }; log() { :; }
+  ai_http() { if [[ $2 == /models ]]; then [[ ${AIKEYOK:-1} == 1 ]] && echo '{"data":[{"id":"claude-sonnet-5-5"}]}' || echo '{"type":"error","error":{"message":"invalid x-api-key"}}'; return; fi
+    local k; k=$(( $(cat "$A/ai.n" 2>/dev/null || echo 0) + 1 )); echo "$k" > "$A/ai.n"; cp "$1" "$A/body.$k.json"; cat "$A/resp$k.json" 2>/dev/null || echo '{"type":"error","error":{"message":"overloaded"}}'; }
+  printf '#!/bin/bash\necho "self VAMPN_CELL=${VAMPN_CELL:-} $*" >> "%s"\n' "$CALLS" > "$A/self"; chmod +x "$A/self"; }
+air() { : > "$CALLS"; rm -f "$A"/ai.n "$A"/resp*.json "$A"/body.*.json; }
+resp() { # N JSON-содержимое [stop]
+  printf '{"content":%s,"stop_reason":"%s","usage":{"input_tokens":1000,"output_tokens":500}}' "$2" "${3:-tool_use}" > "$A/resp$1.json"; }
+# ключ
+o=$( aienv; echo "не-ключ" | ai_key 2>&1 ); r=$?
+ok "ai key: не похоже на ключ - отказ, файла нет" '[[ $r != 0 && $o == *"sk-ant-"* && ! -e $A/etc/ai.env ]]'
+o=$( aienv; AIKEYOK=0; echo "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ" | ai_key 2>&1 ); r=$?
+ok "ai key: API не принял - ключ не остаётся, причина в выводе" '[[ $r != 0 && $o == *"invalid x-api-key"* && -z $(sed -n "s/^ANTHROPIC_API_KEY=//p" $A/etc/ai.env) ]]'
+FAKE_NOW=5000000; o=$( aienv; echo "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ" | ai_key 2>&1 ); r=$?
+ok "ai key: принят - файл 600, время начала, ключа в выводе нет, сказано про советчика и предел" '[[ $r == 0 && $(stat -c %a $A/etc/ai.env) == 600 ]] && grep -q "^AI_SINCE=5000000$" $A/etc/ai.env && [[ $o != *ABCDEFGH* && $o == *советчик* && $o == *"limit +2"* ]]'
+# предел
+o=$( aienv; ai_limit_cmd "" )
+ok "ai limit: по умолчанию 2 \$ в сутки, потрачено 0" '[[ $o == *"потрачено 0.00 из 2.00"* ]]'
+o=$( aienv; ai_limit_cmd +2 ); o2=$( aienv; ai_limit_cmd +0.5 )
+ok "ai limit +2: на сегодня 4 \$, ещё +0.5 - 4.5 (складывается)" '[[ $o == *"из 4.00"* && $o2 == *"из 4.50"* ]]'
+FAKE_NOW=$(( 5000000 + 86400 )); o=$( aienv; ai_limit_cmd "" ); FAKE_NOW=5000000
+ok "ai limit: добавленное - только на тот день" '[[ $o == *"из 2.00"* ]]'
+o=$( aienv; ai_limit_cmd 5 ); o3=$( aienv; ai_limit_cmd abc 2>&1 ); r3=$?
+ok "ai limit 5: предел в сутки 5 \$ (в файле); мусор - отказ с подсказкой" 'grep -q "^AI_DAY_USD=5$" $A/etc/ai.env && [[ $o == *"в сутки 5"* && $r3 != 0 && $o3 == *"limit +2"* ]]'
+( aienv; ai_set AI_DAY_USD 2; rm -f "$A/ai/extra."*; ai_charge 1000 500 )
+ok "ai: траты по ценам Sonnet 5.5 (1000 вх. x 2 + 500 вых. x 10 = 0,007 \$)" '[[ $(cat $A/ai/spent.*) == 7000 ]]'
+ok "ai: первые сутки - советчик, потом сам; mode act/advise - принудительно" '( aienv; ! ai_acting ) && ( aienv; FAKE_NOW=$(( 5000000 + 86400 )); ai_acting ) && ( aienv; ai_set AI_MODE act; ai_acting ) && ( aienv; ai_set AI_MODE advise; FAKE_NOW=9999999; ! ai_acting ); ( aienv; ai_set AI_MODE auto )'
+# когда звать
+aw() { ( aienv; systemd-run() { echo "systemd-run $*" >> "$CALLS"; }; ai_watch "$1" ); }
+rm -f "$A/ai/since" "$A/ai/last_run" "$A/ai/last_sig"; : > "$CALLS"; FAKE_NOW=5000000; ALIVE="2 3" aw 2
+ok "ai_watch: две живые, аренд не было - не зовёт" '! grep -q systemd-run $CALLS && [[ ! -e $A/ai/since ]]'
+ALIVE="2" aw 1
+ok "ai_watch: живая одна - сначала только засекает время (правилам - 10 минут)" '! grep -q systemd-run $CALLS && [[ $(cat $A/ai/since) == 5000000 ]]'
+FAKE_NOW=$(( 5000000 + 9*60 )); ALIVE="2" aw 1
+ok "ai_watch: через 9 минут - ещё нет" '! grep -q systemd-run $CALLS'
+FAKE_NOW=$(( 5000000 + 11*60 )); ALIVE="2" aw 1
+ok "ai_watch: через 11 минут - разбор службой vampnai с причиной (живых 1, лежит 3)" 'grep -q "systemd-run --unit=vampnai --collect --quiet $A/self ai run живых ячеек 1 из 3; лежат ячейки 3" $CALLS'
+: > "$CALLS"; FAKE_NOW=$(( 5000000 + 40*60 )); ALIVE="2" aw 1
+ok "ai_watch: та же беда через полчаса - не зовёт (не чаще раза в час)" '! grep -q systemd-run $CALLS'
+FAKE_NOW=$(( 5000000 + 75*60 )); ALIVE="2" aw 1
+ok "ai_watch: та же беда через час с лишним - зовёт снова" 'grep -q systemd-run $CALLS'
+: > "$CALLS"; rm -f "$A/ai/last_run"; echo 99000000 > "$A/ai/spent.$(date -d @$(( 5000000 + 75*60 )) +%Y%m%d)"; ALIVE="2" aw 1; ALIVE="2" aw 1
+ok "ai_watch: предел трат исчерпан - не зовёт, одно сообщение «🧠» с командой добавить" '! grep -q systemd-run $CALLS && [[ $(grep -c "TG notify alerts 🧠 дневной предел ИИ 2.00 \$ исчерпан.*vampn ai limit +2" $CALLS) == 1 ]]'
+rm -f "$A/ai/spent."* "$A/ai/limit_said."*; : > "$CALLS"; mv "$A/etc/ai.env" "$A/etc/ai.env.k"; ALIVE="2" aw 1; mv "$A/etc/ai.env.k" "$A/etc/ai.env"
+ok "ai_watch: ключа нет - ИИ не подключён, ничего не делает" '[[ ! -s $CALLS ]]'
+# разбор: советчик
+air; FAKE_NOW=5000000
+resp 1 '[{"type":"text","text":"Смотрю ячейки."},{"type":"tool_use","id":"t1","name":"status","input":{"what":"cells"}},{"type":"tool_use","id":"t2","name":"action","input":{"name":"rotate","cell":3,"reason":"адрес режется"}}]'
+resp 2 '[{"type":"tool_use","id":"t3","name":"report","input":{"text":"Ячейка 3 не отвечает: её адрес режется у провайдера homeserv, нужна смена IP."}}]'
+o=$( aienv; ai_run "лежит ячейка 3" 2>/dev/null )
+ok "ai run (советчик): контекст и инструменты ушли в API, действие НЕ выполнено, в Telegram «🧠 советчик:» с «сделал бы»" 'jq -e ".tools | length == 4" $A/body.1.json >/dev/null && jq -r ".messages[0].content" $A/body.1.json | grep -q "ЯЧЕЙКИ 2 3" && ! grep -q "^self" $CALLS && grep -q "TG notify alerts 🧠 советчик: Ячейка 3 не отвечает.*(сделал бы: rotate 3)" $CALLS'
+ok "ai run: ответ инструмента вернулся в API (tool_result со списком ячеек), траты двух ходов учтены" 'jq -e ".messages[2].content[0].tool_use_id == \"t1\" and (.messages[2].content[0].content | contains(\"ЯЧЕЙКИ\"))" $A/body.2.json >/dev/null && [[ $(cat $A/ai/spent.*) == 14000 ]]'
+# разбор: всерьёз
+air; rm -f "$A/ai/spent."*
+resp 1 '[{"type":"tool_use","id":"t1","name":"action","input":{"name":"rotate","cell":3,"reason":"адрес режется"}},{"type":"tool_use","id":"t2","name":"action","input":{"name":"bots","cell":7,"reason":"x"}}]'
+resp 2 '[{"type":"text","text":"Сменила IP ячейки 3."}]' end_turn
+o=$( aienv; ai_set AI_MODE act; ai_run "лежит ячейка 3" 2>/dev/null; ai_set AI_MODE auto )
+ok "ai run (сам): смена IP ячейки 3 выполнена (VAMPN_CELL=3 vampn rotate), несуществующая ячейка 7 - отказ; итог без report - из текста" 'grep -qx "self VAMPN_CELL=3 rotate" $CALLS && ! grep -q "bots 7" $CALLS && jq -r ".messages[2].content[1].content" $A/body.2.json | grep -q "нет ячейки 7" && grep -q "TG notify alerts 🧠 Сменила IP ячейки 3. (сделано: rotate 3)" $CALLS'
+air
+resp 1 '[{"type":"tool_use","id":"a1","name":"action","input":{"name":"reboot","cell":2,"reason":"1"}},{"type":"tool_use","id":"a2","name":"action","input":{"name":"reboot","cell":3,"reason":"2"}},{"type":"tool_use","id":"a3","name":"action","input":{"name":"rescue","cell":2,"reason":"3"}},{"type":"tool_use","id":"a4","name":"action","input":{"name":"rotate","cell":2,"reason":"4"}}]'
+resp 2 '[{"type":"tool_use","id":"r","name":"report","input":{"text":"ок"}}]'
+o=$( aienv; ai_set AI_MODE act; ai_run "x" 2>/dev/null; ai_set AI_MODE auto )
+ok "ai run: не больше 3 действий за разбор - четвёртое отказано" '[[ $(grep -c "^self" $CALLS) == 3 ]] && ! grep -q "VAMPN_CELL=2 rotate" $CALLS && jq -r ".messages[2].content[3].content" $A/body.2.json | grep -q "лимит действий"'
+air; o=$( aienv; ai_run "x" 2>/dev/null )
+ok "ai run: API не ответил - сообщение с причиной, ничего не сделано" 'grep -q "TG notify alerts 🧠 советчик: API Claude не ответил: overloaded" $CALLS && ! grep -q "^self" $CALLS'
+air; echo 99000000 > "$A/ai/spent.$(date -d @5000000 +%Y%m%d)"; o=$( aienv; ai_run "x" 2>/dev/null ); rm -f "$A/ai/spent."*
+ok "ai run: предел исчерпан - в API не ходит" '[[ ! -e $A/ai.n ]] && grep -q "предел трат на сегодня исчерпан" $CALLS'
+o=$( aienv; ai_tool probe "{\"ip\":\"1.2.3.4; rm -rf /\"}" ); o2=$( aienv; tcp_probe() { return 2; }; ip_routed() { return 1; }; ai_tool probe "{\"ip\":\"203.0.113.5\",\"port\":22}" )
+ok "ai probe: мусор вместо адреса - отказ; адрес молчит и режется - так и пишет" '[[ $o == "плохой адрес или порт" && $o2 == *"молчит"* && $o2 == *"обрывается сразу за провайдером"* ]]'
 
 echo; echo "итого: $pass прошло, $failn не прошло"
 rm -rf "$T"

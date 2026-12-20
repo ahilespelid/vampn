@@ -38,6 +38,9 @@
 #   (цена самого дешёвого тарифа за 30 дней; не больше 2 аренд в сутки на кабинет, в OneDash не больше 4 серверов; кабинет, где аренда
 #   не вышла, 2 ч пропускается). Больше (сервер подключили вручную: adopt, emergency add) - люди самого пустого арендованного сервера
 #   переезжают на ручной, арендованный удаляется. Раз в 6 ч - на сколько дней хватит денег в кабинетах Timeweb (меньше 7 дней - сообщение)
+#   vampn ai key|limit|mode|status|log|run  ИИ-оператор (Claude по API через живую ячейку): разбирает беды, с которыми не справились
+#                         правила (живых меньше двух, аренда не выходит, ячейка лежит 10 мин); первые сутки - советчик. Ключ - vampn ai key
+#                         (ввод скрыт); предел 2 $ в сутки, добавить на сегодня: vampn ai limit +2; журнал: vampn ai log
 #   vampn spawn [КАБИНЕТ]  арендовать сервер vampn_N и развернуть ячейку; ход: vampn spawnstatus. Timeweb - Амстердам, самый дешёвый, Debian;
 #                         OneDash - на 30 дней самый дешёвый, в локации, где наших ячеек меньше (чередование), Debian 13/12
 #   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 2 попыток; отказ хостинга
@@ -1821,6 +1824,7 @@ pool_watch() {
   pool_rent "$n"
   pool_trim "$n"
   money_watch
+  ai_watch "$n"
   if (( n >= POOL_MIN )); then
     if [[ -f $STATE/pool_low ]]; then
       rm -f "$STATE/pool_low" "$STATE/thr_pool_low" "$STATE/pool_low_since"
@@ -5823,6 +5827,251 @@ JOBS_EOF
 }
 # <<< vampnjobs.py
 
+# ---------- ИИ-оператор (vampn ai): Claude разбирает то, с чем правила сторожа не справились ----------
+# Известное сторож решает правилами сам. Если беда держится AI_AFTER (живых ячеек меньше двух, аренда не выходит, ячейка лежит),
+# сторож ячейки 1 запускает разбор (служба vampnai): Claude по API читает состояние и журналы, проверяет адреса с homeserv и действует
+# только командами из списка - смена IP, перезагрузка, аренда в самом дешёвом кабинете (по правилам и лимитам аренды), перевод ботов,
+# перенос отвалившихся, доустановка сервера. Не больше AI_MAX_ACTIONS действий за разбор; удалять он не может ничего.
+# Первые сутки после ввода ключа - советчик: пишет, что сделал бы, и ничего не делает (vampn ai mode - сменить).
+# Каждое решение - в журнал (vampn ai log) и в Telegram с «🧠». Предел трат - AI_DAY_USD в сутки по ценам модели; кончился - ИИ молчит
+# до завтра, одно сообщение. Добавить на сегодня одной строкой: vampn ai limit +2.
+# API Claude из России не отвечает (403), поэтому запросы идут SOCKS-туннелем ssh через живую ячейку; TLS - от homeserv до
+# api.anthropic.com, ключ на сервер ячейки не попадает.
+AI_API=${VAMPN_AI_API:-https://api.anthropic.com/v1} AI_MODEL_DEFAULT=claude-sonnet-5-5 AI_DAY_USD_DEFAULT=2
+AI_AFTER=$((10*60)) AI_GAP=$((60*60)) AI_MIN_GAP=$((15*60)) AI_TURNS=8 AI_MAX_ACTIONS=3 AI_ADVISE_FOR=86400 AI_SOCKS_PORT=18181
+ai_dir() { local d=${AI_DIR:-/var/lib/vampn/ai}; install -d -m 700 "$d"; echo "$d"; }
+ai_conf() { [[ -f $ETC_DIR/ai.env ]] && sed -n "s/^$1=//p" "$ETC_DIR/ai.env" | tail -n 1; }
+ai_set() { # КЛЮЧ ЗНАЧЕНИЕ
+  local f=$ETC_DIR/ai.env
+  ( umask 077; { grep -v "^$1=" "$f" 2>/dev/null; printf '%s=%s\n' "$1" "$2"; } > "$f.new" ) && mv -f "$f.new" "$f"
+}
+ai_day() { date -d "@$(now)" +%Y%m%d; }
+ai_model() { local m; m=$(ai_conf AI_MODEL); echo "${m:-$AI_MODEL_DEFAULT}"; }
+ai_day_usd() { local v; v=$(ai_conf AI_DAY_USD); echo "${v:-$AI_DAY_USD_DEFAULT}"; }
+ai_spent() { cat "$(ai_dir)/spent.$(ai_day)" 2>/dev/null || echo 0; }          # миллионные доли доллара
+ai_extra() { cat "$(ai_dir)/extra.$(ai_day)" 2>/dev/null || echo 0; }          # добавлено на сегодня, $
+ai_limit() { awk -v a="$(ai_day_usd)" -v b="$(ai_extra)" 'BEGIN { printf "%d", (a + b) * 1000000 }'; }
+ai_usd() { awk -v m="$1" 'BEGIN { printf "%.2f", m / 1000000 }'; }
+ai_prices() { # модель -> «вход выход» в $ за миллион токенов
+  local i o; i=$(ai_conf AI_PRICE_IN); o=$(ai_conf AI_PRICE_OUT)
+  if [[ -z $i || -z $o ]]; then case $(ai_model) in *haiku*) i=0.10 o=0.50 ;; *opus*) i=4 o=20 ;; *fable*|*mythos*) i=8 o=40 ;; *) i=2 o=10 ;; esac; fi
+  echo "$i $o"
+}
+ai_charge() { # ТОКЕНЫ_ВХОДА ТОКЕНЫ_ВЫХОДА - добавить к тратам дня
+  local p c; p=$(ai_prices)
+  c=$(awk -v a="$1" -v b="$2" -v i="${p% *}" -v o="${p#* }" 'BEGIN { printf "%d", a * i + b * o + 0.5 }')
+  echo $(( $(ai_spent) + c )) > "$(ai_dir)/spent.$(ai_day)"
+}
+ai_acting() { # 0 - ИИ действует сам, 1 - советчик
+  case $(ai_conf AI_MODE) in act) return 0 ;; advise) return 1 ;; esac
+  (( $(now) - ${AI_SINCE_OVERRIDE:-$(ai_conf AI_SINCE)} >= AI_ADVISE_FOR ))
+}
+ai_log() { echo "$(date -d "@$(now)" '+%F %T') $*" >> "$(ai_dir)/ai.log"; }
+ai_say() { ai_log "telegram: $1"; log "ИИ: $1"; tg notify alerts "🧠 $1" >/dev/null 2>&1 || true; }
+ai_exit_cell() { # живая ячейка для выхода к API: сначала та, где боты, потом остальные
+  local c b; b=$(bots_cell 2>/dev/null)
+  [[ -n $b && $b != 0 ]] && cell_live "$b" && { echo "$b"; return 0; }
+  for c in $(cell_ids); do cell_live "$c" && { echo "$c"; return 0; }; done
+  return 1
+}
+ai_http() { # ФАЙЛ_ТЕЛА|"" ПУТЬ - запрос к API Claude через туннель; ключ - заголовком через stdin
+  local body=$1 path=$2 c k pid rc
+  k=$(ai_conf ANTHROPIC_API_KEY); [[ -n $k ]] || { echo '{"error":{"message":"нет ключа: vampn ai key"}}'; return 1; }
+  c=$(ai_exit_cell) || { echo '{"error":{"message":"нет живой ячейки для выхода к API"}}'; return 1; }
+  ssh -N -D "127.0.0.1:$AI_SOCKS_PORT" -o ExitOnForwardFailure=yes -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -i "$ETC_DIR/spawn.key" "root@$(cell_tip "$c")" </dev/null &
+  pid=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do timeout 1 bash -c "</dev/tcp/127.0.0.1/$AI_SOCKS_PORT" 2>/dev/null && break; sleep 1; done
+  if [[ -n $body ]]; then
+    printf 'header = "x-api-key: %s"\n' "$k" | curl -sS -m 180 --socks5-hostname "127.0.0.1:$AI_SOCKS_PORT" -K - -H 'anthropic-version: 2023-06-01' \
+      -H 'content-type: application/json' --data-binary @"$body" "$AI_API$path"; rc=$?
+  else
+    printf 'header = "x-api-key: %s"\n' "$k" | curl -sS -m 30 --socks5-hostname "127.0.0.1:$AI_SOCKS_PORT" -K - -H 'anthropic-version: 2023-06-01' "$AI_API$path"; rc=$?
+  fi
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  return $rc
+}
+cell_tip() { echo "$(cell_field "$1" CELL_NET).1"; }
+
+ai_main() {
+  local cmd=${1:-status}; shift || true
+  case $cmd in
+    key)    ai_key ;;
+    limit)  ai_limit_cmd "${1:-}" ;;
+    mode)   case ${1:-} in act|advise|auto) ai_set AI_MODE "$1"; echo "режим: $1 ($(ai_acting && echo действует сам || echo советчик))" ;;
+              *) die "vampn ai mode act|advise|auto (auto - первые сутки советчик, потом сам)" ;; esac ;;
+    status) ai_status ;;
+    log)    tail -n "${1:-40}" "$(ai_dir)/ai.log" 2>/dev/null || echo "журнал ИИ пуст" ;;
+    run)    ai_run "${1:-вручную}" ;;
+    *)      die "vampn ai key | limit +ДОЛЛАРЫ (на сегодня) | limit ДОЛЛАРЫ (в сутки) | mode act|advise|auto | status | log [N] | run [причина]" ;;
+  esac
+}
+ai_key() {
+  local k r
+  if [[ -t 0 ]]; then IFS= read -rsp "Ключ API Claude (sk-ant-..., ввод не виден): " k; echo >&2; else IFS= read -r k || true; fi
+  k=${k//[[:space:]]/}
+  [[ $k =~ ^sk-ant-[A-Za-z0-9_-]{20,}$ ]] || die "это не похоже на ключ API Claude (он начинается с sk-ant-)"
+  ai_set ANTHROPIC_API_KEY "$k"
+  r=$(ai_http "" /models 2>&1)
+  if ! jq -e '.data' >/dev/null 2>&1 <<<"$r"; then
+    ai_set ANTHROPIC_API_KEY ""
+    die "API Claude не принял ключ: $(jq -r '.error.message // empty' <<<"$r" 2>/dev/null | head -c 200)"
+  fi
+  [[ -n $(ai_conf AI_SINCE) ]] || ai_set AI_SINCE "$(now)"
+  echo "ключ принят (модель $(ai_model)). Первые сутки ИИ - советчик: пишет, что сделал бы, сам ничего не делает. Предел $(ai_day_usd) \$ в сутки; добавить на сегодня: vampn ai limit +2"
+}
+ai_limit_cmd() { # +N - добавить на сегодня; N - предел в сутки
+  local v=$1
+  if [[ $v =~ ^\+([0-9]+([.][0-9]+)?)$ ]]; then
+    awk -v a="$(ai_extra)" -v b="${BASH_REMATCH[1]}" 'BEGIN { printf "%g", a + b }' > "$(ai_dir)/extra.$(ai_day).n" && mv -f "$(ai_dir)/extra.$(ai_day).n" "$(ai_dir)/extra.$(ai_day)"
+    rm -f "$(ai_dir)/limit_said.$(ai_day)"
+    ai_log "предел на сегодня увеличен на ${BASH_REMATCH[1]} \$"
+  elif [[ $v =~ ^[0-9]+([.][0-9]+)?$ ]]; then ai_set AI_DAY_USD "$v"; ai_log "предел в сутки: $v \$"
+  elif [[ -n $v ]]; then die "vampn ai limit +2 (добавить 2 \$ на сегодня) или vampn ai limit 5 (5 \$ в сутки)"; fi
+  echo "ИИ сегодня: потрачено $(ai_usd "$(ai_spent)") из $(ai_usd "$(ai_limit)") \$ (в сутки $(ai_day_usd), добавлено на сегодня $(ai_extra))"
+}
+ai_status() {
+  if [[ -z $(ai_conf ANTHROPIC_API_KEY) ]]; then echo "ИИ не подключён: ключ не введён (vampn ai key)"; return 0; fi
+  echo "модель $(ai_model); $(ai_acting && echo "действует сам" || echo "советчик (сам начнёт $(date -d "@$(( $(ai_conf AI_SINCE) + AI_ADVISE_FOR ))" '+%d.%m %H:%M'), если режим auto)")"
+  ai_limit_cmd ""
+  echo "последнее:"; tail -n 8 "$(ai_dir)/ai.log" 2>/dev/null | sed 's/^/  /'
+}
+
+ai_watch() { # N_ЖИВЫХ - из pool_watch: беда держится AI_AFTER - разбор ИИ (служба vampnai), не чаще AI_MIN_GAP, та же беда - не чаще AI_GAP
+  local n=$1 t sig since c dead="" st
+  [[ -n $(ai_conf ANTHROPIC_API_KEY) ]] || return 0
+  t=$(now)
+  for c in $(cell_ids); do [[ $c == 1 ]] && continue; [[ $(cell_field "$c" CELL_STATE) == активна ]] && ! cell_live "$c" && dead+="$c "; done
+  st=$(cat "$SPAWN_DIR/job.state" 2>/dev/null)
+  sig=""
+  (( n < POOL_MIN )) && sig+="живых ячеек $n из $POOL_TARGET; "
+  [[ -n $dead ]] && sig+="лежат ячейки ${dead% }; "
+  (( n < POOL_TARGET )) && [[ $st == failed* ]] && (( t - $(stat -c %Y "$SPAWN_DIR/job.state" 2>/dev/null || echo 0) < 3*3600 )) && sig+="аренда не вышла; "
+  (( n < POOL_TARGET )) && (( t - $(get thr_rent_none) < 6*3600 )) && sig+="арендовать негде; "
+  if [[ -z $sig ]]; then rm -f "$(ai_dir)/since"; return 0; fi
+  since=$(cat "$(ai_dir)/since" 2>/dev/null || echo 0); (( since > 0 )) || { echo "$t" > "$(ai_dir)/since"; return 0; }
+  (( t - since >= AI_AFTER )) || return 0
+  (( t - $(cat "$(ai_dir)/last_run" 2>/dev/null || echo 0) >= AI_MIN_GAP )) || return 0
+  [[ $sig == "$(cat "$(ai_dir)/last_sig" 2>/dev/null)" ]] && (( t - $(cat "$(ai_dir)/last_run" 2>/dev/null || echo 0) < AI_GAP )) && return 0
+  if (( $(ai_spent) >= $(ai_limit) )); then
+    [[ -f $(ai_dir)/limit_said.$(ai_day) ]] && return 0
+    touch "$(ai_dir)/limit_said.$(ai_day)"
+    ai_say "дневной предел ИИ $(ai_usd "$(ai_limit)") \$ исчерпан, разбирает только сторож по правилам (${sig%; }). Добавить на сегодня: vampn ai limit +2"
+    return 0
+  fi
+  echo "$t" > "$(ai_dir)/last_run"; echo "$sig" > "$(ai_dir)/last_sig"
+  systemd-run --unit=vampnai --collect --quiet "$SELF" ai run "${sig%; }" >/dev/null 2>&1 || ai_log "разбор не запустился (служба vampnai уже идёт?)"
+}
+
+ai_context() { # что видит ИИ в начале разбора
+  echo "== ячейки (vampn cells)"; cells_main 2>&1 | head -20
+  echo "== кабинеты (vampn account list)"; account_main list 2>&1 | head -10
+  echo "== последняя аренда или подключение (vampn spawnstatus)"; spawn_status 15 2>&1
+  echo "== аренды за сутки и паузы кабинетов"; cat "$STATE/rent_log" 2>/dev/null | tail -n 10
+  local a; for a in $(acct_names); do (( $(get "rent_pause_$a") > $(now) )) && echo "пауза аренды $a до $(date -d "@$(get "rent_pause_$a")" '+%T')"; done
+  echo "== журнал сторожа (без повторов)"; grep -av 'повтор, без' "$STATE/vampn.log" 2>/dev/null | tail -n 40
+  echo "== прошлые разборы ИИ"; tail -n 12 "$(ai_dir)/ai.log" 2>/dev/null
+}
+ai_system() {
+  cat <<'SYS'
+Ты - дежурный оператор VPN-сервиса vampn. Пишешь по-русски, коротко и по делу. Цель: ни у кого из людей не должен пропадать VPN.
+Устройство: homeserv (дом, Россия) управляет ячейками - серверами за границей (Timeweb, OneDash). У каждого человека ключ в каждой ячейке,
+основная ячейка - номер в списке людей. Нужно 3 живые ячейки (2 + 1 запасная). Сторож уже сам: переносит людей с лежащей ячейки через
+15 мин, арендует сервер в самом дешёвом кабинете, меняет недоходящий адрес нового сервера Timeweb, через 30 мин убирает ячейку, чей
+сервер исчез у хостинга. Ты нужен, когда правила не помогли или данные противоречат друг другу.
+Что известно по опыту: часть зарубежных адресов режется на пути от провайдера homeserv (трасса обрывается сразу за его шлюзом) -
+probe это покажет; тогда помогает смена IP. Timeweb при частых созданиях серверов включает антиабуз («Abuse prepayment required»).
+OneDash создаёт серверы, только если IP homeserv в белом списке ключа API, и нужен выделенный IP.
+Правила работы: сначала посмотри (status, log, probe), потом действуй. Не больше 3 действий. Не трать деньги без нужды: аренда - только
+если живых меньше 3 и правила сами не справляются. Не повторяй действие, которое только что не помогло. Удалять ты ничего не можешь.
+Если ничего делать не надо или решение за человеком (деньги, пароль, панель хостинга) - так и скажи.
+Закончи разбор вызовом report: что увидел, что сделал (или сделал бы), что нужно от человека. 2-5 предложений.
+SYS
+}
+ai_tools() {
+  cat <<'TOOLS'
+[{"name":"status","description":"Посмотреть состояние: cells - ячейки; accounts - кабинеты и балансы; spawn - последняя аренда; mail - рассылка ключей; bots - выход ботов Telegram; log - журнал сторожа (последние 60 строк без повторов).","input_schema":{"type":"object","properties":{"what":{"type":"string","enum":["cells","accounts","spawn","mail","bots","log"]}},"required":["what"]}},
+ {"name":"probe","description":"Проверить с homeserv адрес: отвечает ли TCP-порт и проходит ли трасса дальше провайдера homeserv.","input_schema":{"type":"object","properties":{"ip":{"type":"string"},"port":{"type":"integer"}},"required":["ip"]}},
+ {"name":"action","description":"Действие. rotate - сменить IP сервера ячейки; reboot - перезагрузить сервер ячейки; rent - арендовать сервер в самом дешёвом кабинете (по правилам аренды и лимитам); bots - перевести ботов Telegram на ячейку; rescue - перенести отвалившихся людей в ячейку; spawnresume - доустановить ячейку на уже созданном сервере.","input_schema":{"type":"object","properties":{"name":{"type":"string","enum":["rotate","reboot","rent","bots","rescue","spawnresume"]},"cell":{"type":"integer"},"reason":{"type":"string"}},"required":["name","reason"]}},
+ {"name":"report","description":"Закончить разбор: короткий отчёт человеку в Telegram.","input_schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]
+TOOLS
+}
+ai_tool() { # ИМЯ ВХОД_JSON - выполнить инструмент; вывод - результат для ИИ
+  local name=$1 in=$2 what ip port c a r
+  case $name in
+    status)
+      what=$(jq -r '.what // empty' <<<"$in")
+      case $what in
+        cells) cells_main 2>&1 | head -20 ;; accounts) account_main list 2>&1 | head -10 ;; spawn) spawn_status 25 2>&1 ;;
+        mail) mailstatus 2>&1 | tail -n 30 ;; bots) bots_main 2>&1 | head -5 ;; log) grep -av 'повтор, без' "$STATE/vampn.log" 2>/dev/null | tail -n 60 ;;
+        *) echo "неизвестно: $what" ;;
+      esac ;;
+    probe)
+      ip=$(jq -r '.ip // empty' <<<"$in"); port=$(jq -r '.port // 22' <<<"$in")
+      [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && $port =~ ^[0-9]{1,5}$ ]] || { echo "плохой адрес или порт"; return 0; }
+      tcp_probe "$ip" "$port"; case $? in 0) echo "$ip:$port отвечает" ;; 1) echo "$ip:$port: соединение отклонено" ;; *) echo "$ip:$port молчит (таймаут)" ;; esac
+      ip_routed "$ip" && echo "трасса до $ip проходит дальше провайдера homeserv" || echo "трасса до $ip обрывается сразу за провайдером homeserv (адрес режется по пути)" ;;
+    action)
+      a=$(jq -r '.name // empty' <<<"$in"); c=$(jq -r '.cell // empty' <<<"$in"); r=$(jq -r '.reason // ""' <<<"$in")
+      if [[ $a != rent ]]; then
+        [[ $c =~ ^[0-9]+$ && ( -f $CELLS_DIR/$c.env || $c == 1 ) ]] || { echo "нет ячейки ${c:-?}"; return 0; }
+      fi
+      (( AI_ACTIONS < AI_MAX_ACTIONS )) || { echo "лимит действий за разбор ($AI_MAX_ACTIONS) исчерпан"; return 0; }
+      AI_ACTIONS=$(( AI_ACTIONS + 1 ))
+      if ! ai_acting; then ai_log "советчик, не выполнено: $a ${c:-} ($r)"; AI_WOULD+="$a ${c:-}; "; echo "режим советчика: действие не выполнено, только записано"; return 0; fi
+      ai_log "действие: $a ${c:-} ($r)"; AI_DID+="$a ${c:-}; "
+      case $a in
+        rotate)      VAMPN_CELL=$c timeout 900 "$SELF" rotate 2>&1 | tail -n 15 ;;
+        reboot)      VAMPN_CELL=$c timeout 300 "$SELF" reboot 2>&1 | tail -n 10 ;;
+        bots)        timeout 300 "$SELF" bots "$c" 2>&1 | tail -n 5 ;;
+        rescue)      timeout 900 "$SELF" rescue "$c" 2>&1 | tail -n 20 ;;
+        spawnresume) env -u VAMPN_CELL timeout 120 "$SELF" spawnresume "$c" 2>&1 | tail -n 5 ;;
+        rent)
+          local pick acct
+          ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) 2>/dev/null || { echo "аренда или подключение уже идёт"; return 0; }
+          pick=$(rent_pick) || { echo "арендовать негде: $pick"; return 0; }
+          acct=${pick%% *}; echo "$(now) $acct" >> "$STATE/rent_log"; put rent_acct "$acct"
+          env -u VAMPN_CELL "$SELF" spawn "$acct" </dev/null >/dev/null 2>&1 && echo "аренда запущена: $pick (ход: vampn spawnstatus)" || echo "аренда не запустилась" ;;
+      esac ;;
+    *) echo "нет такого инструмента" ;;
+  esac
+}
+ai_run() { # ПРИЧИНА - один разбор
+  local why=$1 d msgs body resp stop turn u_in u_out text calls id name in out rep=""
+  [[ -n $(ai_conf ANTHROPIC_API_KEY) ]] || die "ИИ не подключён: vampn ai key"
+  d=$(ai_dir); msgs=$d/run.messages.json; body=$d/run.body.json
+  AI_ACTIONS=0 AI_DID="" AI_WOULD=""
+  ai_log "разбор: $why ($(ai_acting && echo сам || echo советчик), модель $(ai_model))"
+  jq -n --arg t "Причина разбора: $why
+Режим: $(ai_acting && echo 'действуешь сам' || echo 'советчик: действия не выполняются, только записываются')
+$(ai_context)" '[{role:"user", content:$t}]' > "$msgs"
+  for (( turn = 1; turn <= AI_TURNS; turn++ )); do
+    if (( $(ai_spent) >= $(ai_limit) )); then rep="предел трат на сегодня исчерпан посреди разбора (vampn ai limit +2)"; break; fi
+    jq -n --arg m "$(ai_model)" --arg s "$(ai_system)" --argjson tools "$(ai_tools)" --slurpfile msgs "$msgs" \
+      '{model:$m, max_tokens:2000, system:$s, tools:$tools, messages:$msgs[0]}' > "$body"
+    resp=$(ai_http "$body" /messages)
+    if ! jq -e '.content' >/dev/null 2>&1 <<<"$resp"; then rep="API Claude не ответил: $(jq -r '.error.message // empty' <<<"$resp" 2>/dev/null | head -c 200)"; break; fi
+    u_in=$(jq -r '.usage.input_tokens // 0' <<<"$resp"); u_out=$(jq -r '.usage.output_tokens // 0' <<<"$resp"); ai_charge "$u_in" "$u_out"
+    jq --argjson c "$(jq -c '.content' <<<"$resp")" '. + [{role:"assistant", content:$c}]' "$msgs" > "$msgs.n" && mv -f "$msgs.n" "$msgs"
+    text=$(jq -r '[.content[] | select(.type == "text") | .text] | join(" ")' <<<"$resp"); [[ -n $text ]] && ai_log "ИИ: ${text:0:500}"
+    stop=$(jq -r '.stop_reason // ""' <<<"$resp")
+    calls=$(jq -c '.content[] | select(.type == "tool_use")' <<<"$resp")
+    [[ -z $calls || $stop != tool_use ]] && { [[ -z $rep ]] && rep=$text; break; }
+    local results="[]"
+    while IFS= read -r call; do
+      id=$(jq -r .id <<<"$call"); name=$(jq -r .name <<<"$call"); in=$(jq -c .input <<<"$call")
+      if [[ $name == report ]]; then rep=$(jq -r '.text // ""' <<<"$in"); out="отчёт принят"
+      else ai_log "инструмент: $name $in"; ai_tool "$name" "$in" > "$d/tool.out" 2>&1; out=$(head -c 6000 "$d/tool.out"); fi   # не в $(...): счётчик действий живёт в этой оболочке
+      results=$(jq --arg id "$id" --arg o "$out" '. + [{type:"tool_result", tool_use_id:$id, content:$o}]' <<<"$results")
+    done <<<"$calls"
+    jq --argjson r "$results" '. + [{role:"user", content:$r}]' "$msgs" > "$msgs.n" && mv -f "$msgs.n" "$msgs"
+    [[ -n $rep ]] && break
+  done
+  [[ -n $rep ]] || rep="разбор закончился без отчёта (ходов: $AI_TURNS)"
+  ai_say "$(ai_acting || echo 'советчик: ')${rep}$( [[ -n $AI_WOULD ]] && echo " (сделал бы: ${AI_WOULD%; })")$( [[ -n $AI_DID ]] && echo " (сделано: ${AI_DID%; })") [потрачено сегодня $(ai_usd "$(ai_spent)") из $(ai_usd "$(ai_limit)") \$]"
+  echo "$rep"
+}
+
 home_main() {
   local cmd=${1:-}
   case $cmd in
@@ -5846,6 +6095,7 @@ home_main() {
     cells)      cells_main; return ;;
     bots)       shift; bots_main "$@"; return ;;
     account)    shift; account_main "$@"; return ;;
+    ai)         shift; ai_main "$@"; return ;;
     spawn)      spawn_main "${2:-}"; return ;;
     adopt)      shift; adopt_main "$@"; return ;;
     rescue)     shift; rescue_main "$@"; return ;;
