@@ -5850,8 +5850,8 @@ ai_model() { local m; m=$(ai_conf AI_MODEL); echo "${m:-$AI_MODEL_DEFAULT}"; }
 ai_day_usd() { local v; v=$(ai_conf AI_DAY_USD); echo "${v:-$AI_DAY_USD_DEFAULT}"; }
 ai_spent() { cat "$(ai_dir)/spent.$(ai_day)" 2>/dev/null || echo 0; }          # миллионные доли доллара
 ai_extra() { cat "$(ai_dir)/extra.$(ai_day)" 2>/dev/null || echo 0; }          # добавлено на сегодня, $
-ai_limit() { awk -v a="$(ai_day_usd)" -v b="$(ai_extra)" 'BEGIN { printf "%d", (a + b) * 1000000 }'; }
-ai_usd() { awk -v m="$1" 'BEGIN { printf "%.2f", m / 1000000 }'; }
+ai_limit() { LC_ALL=C awk -v a="$(ai_day_usd)" -v b="$(ai_extra)" 'BEGIN { printf "%d", (a + b) * 1000000 }'; }
+ai_usd() { LC_ALL=C awk -v m="$1" 'BEGIN { printf "%.2f", m / 1000000 }'; }
 ai_prices() { # модель -> «вход выход» в $ за миллион токенов
   local i o; i=$(ai_conf AI_PRICE_IN); o=$(ai_conf AI_PRICE_OUT)
   if [[ -z $i || -z $o ]]; then case $(ai_model) in *haiku*) i=0.10 o=0.50 ;; *opus*) i=4 o=20 ;; *fable*|*mythos*) i=8 o=40 ;; *) i=2 o=10 ;; esac; fi
@@ -5859,7 +5859,7 @@ ai_prices() { # модель -> «вход выход» в $ за миллион
 }
 ai_charge() { # ТОКЕНЫ_ВХОДА ТОКЕНЫ_ВЫХОДА - добавить к тратам дня
   local p c; p=$(ai_prices)
-  c=$(awk -v a="$1" -v b="$2" -v i="${p% *}" -v o="${p#* }" 'BEGIN { printf "%d", a * i + b * o + 0.5 }')
+  c=$(LC_ALL=C awk -v a="$1" -v b="$2" -v i="${p% *}" -v o="${p#* }" 'BEGIN { printf "%d", a * i + b * o + 0.5 }')
   echo $(( $(ai_spent) + c )) > "$(ai_dir)/spent.$(ai_day)"
 }
 ai_acting() { # 0 - ИИ действует сам, 1 - советчик
@@ -5923,7 +5923,7 @@ ai_key() {
 ai_limit_cmd() { # +N - добавить на сегодня; N - предел в сутки
   local v=$1
   if [[ $v =~ ^\+([0-9]+([.][0-9]+)?)$ ]]; then
-    awk -v a="$(ai_extra)" -v b="${BASH_REMATCH[1]}" 'BEGIN { printf "%g", a + b }' > "$(ai_dir)/extra.$(ai_day).n" && mv -f "$(ai_dir)/extra.$(ai_day).n" "$(ai_dir)/extra.$(ai_day)"
+    LC_ALL=C awk -v a="$(ai_extra)" -v b="${BASH_REMATCH[1]}" 'BEGIN { printf "%g", a + b }' > "$(ai_dir)/extra.$(ai_day).n" && mv -f "$(ai_dir)/extra.$(ai_day).n" "$(ai_dir)/extra.$(ai_day)"
     rm -f "$(ai_dir)/limit_said.$(ai_day)"
     ai_log "предел на сегодня увеличен на ${BASH_REMATCH[1]} \$"
   elif [[ $v =~ ^[0-9]+([.][0-9]+)?$ ]]; then ai_set AI_DAY_USD "$v"; ai_log "предел в сутки: $v \$"
