@@ -6,12 +6,18 @@ use Carbon\CarbonImmutable;
 
 /**
  * Ключи человека и передача ключа другу (server/api/vampn_api/keypool.py).
- * Человек - это почта, у него до KEY_LIMIT действующих ключей; ключ передаётся другу целиком.
+ * Человек - это почта: сам выпускает до KEY_LIMIT ключей (сверх них выдаёт только суперадмин), принимать ключи от других
+ * может сколько угодно. Ключ передаётся другу целиком: по почте, QR-кодом (10 минут) или файлом .vampn (7 дней).
  */
 final class KeyPool
 {
     public const KEY_LIMIT = 3;
     public const QR_TTL_MINUTES = 10;
+    public const FILE_TTL_DAYS = 7;
+    /** передачи по одноразовому коду: QR на экране и файл .vampn */
+    public const TOKEN_VIAS = ['qr', 'file'];
+    public const FILE_FORMAT = 'vampn-key';
+    public const LABEL_MAX = 40;
     public const QR_PREFIX = 'vampn://share/';
     public const TOKEN_RE = '/^[A-Za-z0-9_-]{16,64}$/';
     public const LIVE = ['offered', 'accepted'];
@@ -71,10 +77,40 @@ final class KeyPool
         return preg_match(self::TOKEN_RE, $text) ? $text : null;
     }
 
+    /** Передача по коду (QR или файл), код которой просрочен. */
     public static function liveQrExpired(array $share, CarbonImmutable $now): bool
     {
-        return $share['via'] === 'qr' && $share['status'] === 'offered'
+        return in_array($share['via'], self::TOKEN_VIAS, true) && $share['status'] === 'offered'
             && (empty($share['token_expires_at']) || $share['token_expires_at'] <= $now);
+    }
+
+    /** Код из содержимого файла .vampn (JSON с format=vampn-key); не файл - null. */
+    public static function codeFromFile(string $text): ?string
+    {
+        $text = trim($text);
+        if ($text === '' || $text[0] !== '{') {
+            return null;
+        }
+        $j = json_decode($text, true);
+        return (is_array($j) && ($j['format'] ?? null) === self::FILE_FORMAT && is_string($j['code'] ?? null)) ? $j['code'] : null;
+    }
+
+    /** Подпись ключа от человека: без переводов строк и управляющих символов, до LABEL_MAX знаков; пусто - null. */
+    public static function cleanLabel(?string $label): ?string
+    {
+        $label = trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) $label) ?? '');
+        $label = preg_replace('/\s+/u', ' ', $label) ?? '';
+        return $label === '' ? null : mb_substr($label, 0, self::LABEL_MAX);
+    }
+
+    /**
+     * Содержимое файла .vampn: открыть его в любом приложении vampn (или на сайте) = принять ключ.
+     * Внутри нет настроек туннеля, только одноразовый код передачи и адрес сервера.
+     */
+    public static function filePayload(string $token, string $name, ?string $profile, string $fromEmail, string $server, CarbonImmutable $expires): array
+    {
+        return ['format' => self::FILE_FORMAT, 'version' => 1, 'name' => $name, 'profile' => $profile, 'from' => $fromEmail,
+            'server' => $server, 'code' => self::QR_PREFIX.$token, 'expires_at' => Time::iso($expires)];
     }
 
     /** Имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna); пока ячейки нет - null. */

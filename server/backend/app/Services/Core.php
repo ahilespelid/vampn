@@ -64,13 +64,7 @@ class Core
         $email = Security::normalizeEmail($email);
         $role = in_array('admin', array_column($accounts, 'role'), true) ? 'admin' : 'user';
         $incoming = $this->liveIncoming($email);
-        $held = null;
-        foreach ($incoming as $sh) {
-            if ($sh['status'] === 'accepted') {
-                $held = $sh;
-                break;
-            }
-        }
+        $held = array_values(array_filter($incoming, fn ($sh) => $sh['status'] === 'accepted'));
         $now = $this->now();
         $lent = [];
         foreach ($accounts as $a) {
@@ -79,7 +73,9 @@ class Core
             }
         }
         return ['email' => $email, 'role' => $role, 'accounts' => array_map(fn ($a) => $this->publicAccount($a), $accounts),
-            'shared_key' => $held ? $this->incomingView($held) : null,
+            // принятых ключей сколько угодно: shared_keys - все, shared_key - первый (старые версии приложения)
+            'shared_key' => $held ? $this->incomingView($held[0]) : null,
+            'shared_keys' => array_map(fn ($sh) => $this->incomingView($sh), $held),
             'offers' => count(array_filter($incoming, fn ($sh) => $sh['status'] === 'offered')), 'lent' => $lent];
     }
 
@@ -98,13 +94,13 @@ class Core
     {
         return ['id' => (int) $sh['id'], 'status' => $sh['status'], 'via' => $sh['via'], 'to_email' => $sh['to_email'],
             'created_at' => Time::iso($sh['created_at']), 'accepted_at' => Time::iso($sh['accepted_at']),
-            'expires_at' => ($sh['via'] === 'qr' && $sh['status'] === 'offered') ? Time::iso($sh['token_expires_at']) : null];
+            'expires_at' => (in_array($sh['via'], KeyPool::TOKEN_VIAS, true) && $sh['status'] === 'offered') ? Time::iso($sh['token_expires_at']) : null];
     }
 
     public function incomingView(array $sh): array
     {
         $key = $this->store->getUserById((int) $sh['key_user_id']);
-        return ['id' => (int) $sh['id'], 'status' => $sh['status'], 'name' => $key['name'] ?? null, 'profile' => KeyPool::profile($key),
+        return ['id' => (int) $sh['id'], 'status' => $sh['status'], 'via' => $sh['via'], 'name' => $key['name'] ?? null, 'profile' => KeyPool::profile($key),
             'owner_email' => $sh['owner_email'], 'active' => (bool) ($key && $key['active']),
             'created_at' => Time::iso($sh['created_at']), 'accepted_at' => Time::iso($sh['accepted_at'])];
     }
@@ -287,14 +283,9 @@ class Core
         $this->store->addEvent((int) $key['id'], 'revoked', null, $reason, 'app');
     }
 
-    /** Друг принял ключ. Чужой ключ у человека один: прежний принятый возвращается владельцу. */
+    /** Друг принял ключ. Принятых ключей у человека может быть сколько угодно. */
     public function acceptShare(array $sh, Principal $p): array
     {
-        foreach ($this->liveIncoming($p->email) as $other) {
-            if ($other['status'] === 'accepted' && (int) $other['id'] !== (int) $sh['id']) {
-                $this->finishShare($other, 'returned', $p->email);
-            }
-        }
         $this->store->acceptShare((int) $sh['id'], $p->email, $this->now());
         $key = $this->store->getUserById((int) $sh['key_user_id']);
         $this->notifyPerson($sh['owner_email'], sprintf('Ключ VPN «%s» принят: %s', $key['name'] ?? '?', $p->email));

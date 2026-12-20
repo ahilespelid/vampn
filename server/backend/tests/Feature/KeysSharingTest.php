@@ -124,7 +124,7 @@ class KeysSharingTest extends TestCase
         $this->as($ho)->postJson('/v1/keys/owner/link')->assertStatus(409)->assertJson(['shared_to' => 'friend@example.com']);
         $conf = $this->as($hf)->postJson('/v1/shares/'.$inc[0]['id'].'/conf')->assertOk();
         $this->assertSame("[Interface]\nPrivateKey = TEST", $conf->json('conf'));
-        $this->assertNull($conf->json('link'));
+        $this->assertSame('vpn://TESTLINK', $conf->json('link'));   // принятый ключ выгружается и для AmneziaVPN
         $this->as($hf)->getJson('/v1/stats/keys/owner')->assertOk();
         // друг без своего ключа: просить действия с сервером нельзя
         $this->as($hf)->postJson('/v1/control/rotate', [])->assertStatus(403);
@@ -157,6 +157,113 @@ class KeysSharingTest extends TestCase
         $this->travel2('+11 minutes');
         $this->as($ht)->postJson('/v1/shares/redeem', ['code' => $qr2])->assertStatus(409);
         $this->assertSame('expired', DB::table('key_shares')->orderByDesc('id')->value('status'));
+    }
+
+    public function test_share_by_file_lives_seven_days_and_opens_from_file_text(): void
+    {
+        $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1, 'cell' => 3]);
+        $this->user('friendkey', 'friend@example.com', ['subscription_exempt' => 1]);
+        $ho = $this->login('owner@example.com');
+        $hf = $this->login('friend@example.com');
+        $r = $this->as($ho)->postJson('/v1/keys/owner/share', ['file' => true])->assertOk()->json();
+        $this->assertSame('file', $r['via']);
+        $this->assertSame('vampn3-owner.vampn', $r['filename']);
+        $f = $r['file'];
+        $this->assertSame(['vampn-key', 1, 'owner', 'vampn3-owner', 'owner@example.com'], [$f['format'], $f['version'], $f['name'], $f['profile'], $f['from']]);
+        $this->assertStringStartsWith('vampn://share/', $f['code']);
+        $this->assertStringStartsWith('http', $f['server']);
+        $this->assertArrayNotHasKey('conf', $f);   // в файле нет настроек туннеля, только код передачи
+        $this->assertSame(7 * 86400, strtotime($r['expires_at']) - strtotime($r['created_at']));
+        // файл живёт неделю: через 6 дней открывается - целиком, как текст файла
+        $this->travel2('+6 days');
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => json_encode($f)])->assertOk()->assertJson(['status' => 'accepted', 'name' => 'owner', 'via' => 'file']);
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => json_encode($f)])->assertStatus(404);   // одноразовый
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => '{"format":"other","code":"x"}'])->assertStatus(400);
+        // через 8 дней - устарел
+        $this->as($hf)->postJson('/v1/shares/'.DB::table('key_shares')->value('id').'/return')->assertOk();
+        $f2 = $this->as($ho)->postJson('/v1/keys/owner/share', ['file' => true])->assertOk()->json('file');
+        $this->travel2('+8 days');
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => json_encode($f2)])->assertStatus(409);
+        $this->assertSame('expired', DB::table('key_shares')->orderByDesc('id')->value('status'));
+    }
+
+    public function test_receive_any_number_of_keys_and_export_received_key(): void
+    {
+        $this->user('anna', 'anna@example.com', ['subscription_exempt' => 1]);
+        $this->user('boris', 'boris@example.com', ['subscription_exempt' => 1]);
+        $this->user('friendkey', 'friend@example.com', ['subscription_exempt' => 1]);
+        $hf = $this->login('friend@example.com');
+        foreach (['anna', 'boris'] as $who) {
+            $h = $this->login("{$who}@example.com");
+            $code = $this->as($h)->postJson("/v1/keys/{$who}/share", ['qr' => true])->assertOk()->json('qr');
+            $this->as($hf)->postJson('/v1/shares/redeem', ['code' => $code])->assertOk();
+        }
+        // оба принятых ключа остаются у друга (раньше второй возвращал первый владельцу)
+        $this->assertSame(2, DB::table('key_shares')->where('status', 'accepted')->count());
+        $me = $this->as($hf)->getJson('/v1/me')->json();
+        $this->assertEqualsCanonicalizing(['anna', 'boris'], array_column($me['shared_keys'], 'name'));
+        $this->assertNotNull($me['shared_key']);
+        // принятый ключ можно выгрузить для AmneziaVPN: ссылка есть
+        $sid = DB::table('key_shares')->where('status', 'accepted')->orderBy('id')->value('id');
+        $this->assertSame('vpn://TESTLINK', $this->as($hf)->postJson("/v1/shares/{$sid}/conf")->assertOk()->json('link'));
+        // статистика видна по каждому принятому ключу
+        $this->as($hf)->getJson('/v1/stats/keys/anna')->assertOk();
+        $this->as($hf)->getJson('/v1/stats/keys/boris')->assertOk();
+    }
+
+    public function test_delete_own_key_frees_a_place_but_not_the_last_one(): void
+    {
+        $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1, 'cell' => 1]);
+        $this->user('friendkey', 'friend@example.com', ['subscription_exempt' => 1]);
+        $h = $this->login('owner@example.com');
+        $hf = $this->login('friend@example.com');
+        $this->as($h)->postJson('/v1/keys/owner/delete')->assertStatus(409);   // последний свой ключ
+        $this->as($h)->postJson('/v1/keys/new', [])->assertOk();
+        $this->travel2('+1 minute');
+        $this->as($h)->postJson('/v1/keys/new', [])->assertOk();
+        $this->travel2('+1 minute');
+        $this->as($h)->postJson('/v1/keys/new', [])->assertStatus(409);   // три своих
+        // owner2 у друга: удаление закрывает передачу, ключ уходит в историю, место освобождается
+        $code = $this->as($h)->postJson('/v1/keys/owner2/share', ['qr' => true])->assertOk()->json('qr');
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => $code])->assertOk();
+        $this->as($h)->postJson('/v1/keys/prefs', ['name' => 'owner2', 'pinned' => true])->assertOk();
+        $this->as($h)->postJson('/v1/keys/owner2/delete')->assertOk()->assertJson(['ok' => true, 'name' => 'owner2']);
+        $this->assertContains(['del', 'owner2'], $this->vampn->calls);
+        $row = DB::table('users')->where('name', 'owner2')->first();
+        $this->assertSame([0, 'deleted'], [(int) $row->active, $row->revoked_reason]);
+        $this->assertSame('revoked', DB::table('key_shares')->orderByDesc('id')->value('status'));
+        $this->assertSame(0, DB::table('key_prefs')->where('key_name', 'owner2')->count());
+        $m = $this->as($h)->getJson('/v1/keys/mine')->json();
+        $this->assertSame(2, $m['count']);
+        $this->as($h)->postJson('/v1/keys/new', [])->assertOk()->assertJson(['name' => 'owner2']);   // место снова есть
+        $this->as($h)->postJson('/v1/keys/nobody/delete')->assertStatus(404);
+        $this->as($hf)->postJson('/v1/keys/owner/delete')->assertStatus(404);   // чужой ключ удалить нельзя
+    }
+
+    public function test_pin_and_label_own_and_received_keys(): void
+    {
+        $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1]);
+        $this->user('friendkey', 'friend@example.com', ['subscription_exempt' => 1]);
+        $ho = $this->login('owner@example.com');
+        $hf = $this->login('friend@example.com');
+        $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'pinned' => true, 'label' => "  Домашний\n ноутбук  "])->assertOk()
+            ->assertExactJson(['name' => 'owner', 'pinned' => true, 'label' => 'Домашний ноутбук']);
+        $k = $this->as($ho)->getJson('/v1/keys/mine')->json('keys.0');
+        $this->assertSame([true, 'Домашний ноутбук'], [$k['pinned'], $k['label']]);
+        // подпись меняется отдельно, закрепление остаётся; пустая подпись - убрать
+        $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'label' => ''])->assertOk()->assertJson(['pinned' => true, 'label' => null]);
+        $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'label' => str_repeat('я', 60)])->assertOk();
+        $this->assertSame(40, mb_strlen(DB::table('key_prefs')->where('key_name', 'owner')->value('label')));
+        // чужой ключ - только после передачи
+        $this->as($hf)->postJson('/v1/keys/prefs', ['name' => 'owner', 'pinned' => true])->assertStatus(404);
+        $code = $this->as($ho)->postJson('/v1/keys/owner/share', ['qr' => true])->assertOk()->json('qr');
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => $code])->assertOk();
+        $this->as($hf)->postJson('/v1/keys/prefs', ['name' => 'owner', 'pinned' => true, 'label' => 'От Ани'])->assertOk();
+        $inc = $this->as($hf)->getJson('/v1/keys/mine')->json('incoming.0');
+        $this->assertSame(['owner', true, 'От Ани'], [$inc['name'], $inc['pinned'], $inc['label']]);
+        // у владельца свои закрепления: подпись друга ему не видна
+        $this->assertSame(str_repeat('я', 40), $this->as($ho)->getJson('/v1/keys/mine')->json('keys.0.label'));
+        $this->as($hf)->postJson('/v1/keys/prefs', ['name' => 'bad name'])->assertStatus(400);
     }
 
     public function test_sharing_needs_subscription(): void

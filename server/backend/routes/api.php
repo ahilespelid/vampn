@@ -54,6 +54,8 @@ Route::prefix('v1')->group(function () {
         Route::post('keys/{name}/reissue', [K::class, 'reissue']);
         Route::post('keys/{name}/share', [K::class, 'share']);
         Route::post('keys/{name}/recall', [K::class, 'recall']);
+        Route::post('keys/{name}/delete', [K::class, 'destroy']);
+        Route::post('keys/prefs', [K::class, 'prefs']);
         Route::get('shares', [K::class, 'incoming']);
         Route::post('shares/redeem', [K::class, 'redeem']);
         Route::post('shares/{sid}/accept', [K::class, 'accept'])->whereNumber('sid');

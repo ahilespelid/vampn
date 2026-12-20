@@ -205,6 +205,33 @@ class Store
         $this->exec('UPDATE key_shares SET status=?,ended_at=?,token_hash=NULL WHERE id=?', [$status, $now, $sid]);
     }
 
+    // ---------- закрепление и подпись ключей ----------
+    /** @return array<string, array{pinned: bool, label: ?string}> по имени ключа */
+    public function keyPrefs(string $email): array
+    {
+        $out = [];
+        foreach ($this->all('SELECT key_name,pinned,label FROM key_prefs WHERE email=?', [$email]) as $r) {
+            $out[$r['key_name']] = ['pinned' => (bool) $r['pinned'], 'label' => $r['label']];
+        }
+        return $out;
+    }
+
+    public function setKeyPrefs(string $email, string $keyName, bool $pinned, ?string $label, CarbonImmutable $now): void
+    {
+        if (! $pinned && $label === null) {
+            $this->exec('DELETE FROM key_prefs WHERE email=? AND key_name=?', [$email, $keyName]);
+            return;
+        }
+        $this->exec('INSERT INTO key_prefs (email,key_name,pinned,label,updated_at) VALUES (?,?,?,?,?) '
+            .'ON DUPLICATE KEY UPDATE pinned=VALUES(pinned),label=VALUES(label),updated_at=VALUES(updated_at)',
+            [$email, $keyName, $pinned ? 1 : 0, $label, $now]);
+    }
+
+    public function dropKeyPrefs(string $keyName): void
+    {
+        $this->exec('DELETE FROM key_prefs WHERE key_name=?', [$keyName]);
+    }
+
     public function markReminded(int $userId, CarbonImmutable $now): void
     {
         $this->exec('UPDATE users SET reminded_at=? WHERE id=?', [$now, $userId]);

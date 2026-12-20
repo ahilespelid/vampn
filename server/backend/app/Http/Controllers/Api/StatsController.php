@@ -46,14 +46,13 @@ class StatsController extends Base
         $store = $this->core->store;
         $user = $store->getUser($name);
         $st = $store->keyStatsList([$name])[0] ?? null;
-        $heldName = null;
+        $held = [];   // принятые от других ключи (их сколько угодно)
         foreach ($this->core->liveIncoming($p->email) as $sh) {
             if ($sh['status'] === 'accepted') {
-                $heldName = $store->getUserById((int) $sh['key_user_id'])['name'] ?? null;
-                break;
+                $held[] = $store->getUserById((int) $sh['key_user_id'])['name'] ?? null;
             }
         }
-        if (! in_array($name, $p->names(), true) && $name !== $heldName && ! ($p->isAdmin() && ($user || $st))) {
+        if (! in_array($name, $p->names(), true) && ! in_array($name, $held, true) && ! ($p->isAdmin() && ($user || $st))) {
             throw ApiError::notFound('нет такого ключа');   // чужой ключ и несуществующий неотличимы
         }
         $view = $this->core->keyView($name, $user, $st, $this->core->trafficSums([$name], $now), $now);

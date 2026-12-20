@@ -13,7 +13,10 @@ use App\Support\VampnArgs;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
-/** Ключи: ссылка и .conf, перевыпуск, до трёх ключей на человека, передача другу и возврат. */
+/**
+ * Ключи: ссылка и .conf, перевыпуск, свои ключи (выпустить до трёх, удалить), закрепление и подпись,
+ * передача другу (по почте, QR, файлом .vampn) и возврат; принимать ключи от других - сколько угодно.
+ */
 class KeysController extends Base
 {
     public function index(Request $r)
@@ -83,6 +86,8 @@ class KeysController extends Base
         $p = $this->p($r);
         $now = $this->core->now();
         $keys = $this->core->store->keysByEmail($p->email);
+        $prefs = $this->core->store->keyPrefs($p->email);
+        $pref = fn (?string $n) => ['pinned' => (bool) ($prefs[$n ?? '']['pinned'] ?? false), 'label' => $prefs[$n ?? '']['label'] ?? null];
         $out = [];
         foreach ($keys as $k) {
             $sh = KeyPool::inPool($k) ? $this->core->liveShare((int) $k['id'], $now) : null;
@@ -90,10 +95,13 @@ class KeysController extends Base
                 'state' => Subs::accountState($k, $now), 'created_at' => Time::iso($k['created_at']),
                 'revoked_at' => ! $k['active'] ? Time::iso($k['revoked_at']) : null,
                 'revoked_reason' => ! $k['active'] ? $k['revoked_reason'] : null,
-                'share' => $sh ? $this->core->shareView($sh) : null];
+                'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) : ['pinned' => false, 'label' => null]);
         }
         return ['limit' => KeyPool::limitFor($p->isAdmin()), 'count' => count(KeyPool::pool($keys)), 'keys' => $out,
-            'incoming' => array_map(fn ($sh) => $this->core->incomingView($sh), $this->core->liveIncoming($p->email))];
+            'incoming' => array_map(function ($sh) use ($pref) {
+                $v = $this->core->incomingView($sh);
+                return $v + $pref($v['name']);
+            }, $this->core->liveIncoming($p->email))];
     }
 
     /** Новый ключ: пока ключей меньше трёх - добавляется (имя-2, имя-3); replace - новый ключ под тем же именем, старый - в историю. */
@@ -137,7 +145,7 @@ class KeysController extends Base
     /** Передать ключ другу: по почте (друг уже есть в приложении) или QR-кодом. */
     public function share(Request $r, string $name)
     {
-        $b = $this->body($r, ['email' => 'nullable|string|max:255', 'qr' => 'nullable|boolean']);
+        $b = $this->body($r, ['email' => 'nullable|string|max:255', 'qr' => 'nullable|boolean', 'file' => 'nullable|boolean']);
         $p = $this->p($r);
         $store = $this->core->store;
         $key = $this->core->ownKey($p, $name);
@@ -153,6 +161,15 @@ class KeysController extends Base
         if ($sh) {
             $this->core->finishShare($sh, 'cancelled', $p->email);
         }
+        if (! empty($b['file'])) {   // файл .vampn: кто откроет его в vampn, тот и примет ключ (код живёт 7 дней)
+            [$token, $digest] = KeyPool::newToken();
+            $expires = $now->addDays(KeyPool::FILE_TTL_DAYS);
+            $sid = $store->createShare((int) $key['id'], $p->email, null, 'file', $digest, $expires, $now);
+            Log::warning("SHARE #{$sid} file {$name} by {$p->email}");
+            return $this->core->shareView($store->getShare($sid)) + ['qr' => KeyPool::QR_PREFIX.$token,
+                'file' => KeyPool::filePayload($token, $key['name'], KeyPool::profile($key), $p->email, $r->getSchemeAndHttpHost(), $expires),
+                'filename' => (KeyPool::profile($key) ?? $key['name']).'.vampn'];
+        }
         if (! empty($b['qr'])) {
             [$token, $digest] = KeyPool::newToken();
             $sid = $store->createShare((int) $key['id'], $p->email, null, 'qr', $digest, $now->addMinutes(KeyPool::QR_TTL_MINUTES), $now);
@@ -161,7 +178,7 @@ class KeysController extends Base
         }
         $email = Security::normalizeEmail($b['email'] ?? '');
         if (! Security::validEmail($email)) {
-            throw ApiError::badRequest('укажите почту друга или выберите QR-код');
+            throw ApiError::badRequest('укажите почту друга или выберите QR-код или файл');
         }
         if ($email === Security::normalizeEmail($p->email)) {
             throw ApiError::badRequest('это ваша почта');
@@ -197,21 +214,21 @@ class KeysController extends Base
 
     public function redeem(Request $r)
     {
-        $b = $this->body($r, ['code' => 'required|string|max:200']);
+        $b = $this->body($r, ['code' => 'required|string|max:4000']);
         $p = $this->p($r);
         $store = $this->core->store;
-        $token = KeyPool::tokenFromText($b['code']);
+        $token = KeyPool::tokenFromText(KeyPool::codeFromFile($b['code']) ?? $b['code']);
         if (! $token) {
-            throw ApiError::badRequest('это не QR-код ключа vampn');
+            throw ApiError::badRequest('это не код и не файл ключа vampn');
         }
         $sh = $store->shareByToken(KeyPool::tokenHash($token));
-        if (! $sh || $sh['status'] !== 'offered' || $sh['via'] !== 'qr') {
-            throw ApiError::notFound('код не найден или уже использован: попросите показать новый');
+        if (! $sh || $sh['status'] !== 'offered' || ! in_array($sh['via'], KeyPool::TOKEN_VIAS, true)) {
+            throw ApiError::notFound('код не найден или уже использован: попросите новый');
         }
         $now = $this->core->now();
         if (KeyPool::liveQrExpired($sh, $now)) {
             $store->endShare((int) $sh['id'], 'expired', $now);
-            throw ApiError::conflict('код устарел: попросите показать новый');
+            throw ApiError::conflict('код устарел: попросите новый');
         }
         if ($sh['owner_email'] === Security::normalizeEmail($p->email)) {
             throw ApiError::conflict('это ваш ключ');
@@ -272,6 +289,55 @@ class KeysController extends Base
         if ($conf === '') {
             throw ApiError::commandFailed('vampn не отдал настройки ключа');
         }
-        return ['name' => $key['name'], 'conf' => $conf, 'link' => null, 'confs' => $this->confs($v, $key['name'])];
+        try {   // ключ (токен) для AmneziaVPN: владелец заберёт ключ - его перевыпуск отключит и эту копию
+            $link = VampnArgs::extractLink($v->runOk('link', $key['name']));
+        } catch (ApiError) {
+            $link = null;
+        }
+        return ['name' => $key['name'], 'conf' => $conf, 'link' => $link, 'confs' => $this->confs($v, $key['name'])];
+    }
+
+    /** Удалить свой ключ насовсем: место из трёх освобождается, ключ остаётся в истории. Последний свой ключ не удаляется. */
+    public function destroy(Request $r, string $name)
+    {
+        $p = $this->p($r);
+        $now = $this->core->now();
+        $store = $this->core->store;
+        $key = $this->core->ownKey($p, $name);
+        $live = array_filter(KeyPool::pool($store->keysByEmail($p->email)), fn ($k) => ! empty($k['active']));
+        if (! empty($key['active']) && count($live) <= 1) {
+            throw ApiError::conflict('это ваш последний ключ: без него не войти в vampn. Его можно перевыпустить или передать');
+        }
+        $this->core->retireKey($key, 'deleted', $now);
+        $store->dropKeyPrefs($key['name']);
+        Log::warning("KEY DELETED {$key['name']} by {$p->email}");
+        return ['ok' => true, 'name' => $key['name'], 'user' => $this->core->userView($p->email, $store->loginAccountsByEmail($p->email))];
+    }
+
+    /** Закрепить ключ и/или подписать его своими словами: свой ключ или принятый от другого. */
+    public function prefs(Request $r)
+    {
+        $b = $this->body($r, ['name' => 'required|string|max:64', 'pinned' => 'nullable|boolean', 'label' => 'nullable|string|max:200']);
+        $p = $this->p($r);
+        $name = $b['name'];
+        if (! Security::validName($name)) {
+            throw ApiError::badRequest('плохое имя');
+        }
+        $mine = false;
+        foreach ($this->core->store->keysByEmail($p->email) as $k) {
+            $mine = $mine || ($k['name'] === $name && KeyPool::inPool($k));
+        }
+        foreach ($this->core->liveIncoming($p->email) as $sh) {
+            $u = $this->core->store->getUserById((int) $sh['key_user_id']);
+            $mine = $mine || ($u && $u['name'] === $name);
+        }
+        if (! $mine) {
+            throw ApiError::notFound('нет такого ключа');
+        }
+        $cur = $this->core->store->keyPrefs($p->email)[$name] ?? ['pinned' => false, 'label' => null];
+        $pinned = array_key_exists('pinned', $b) && $b['pinned'] !== null ? (bool) $b['pinned'] : $cur['pinned'];
+        $label = array_key_exists('label', $b) ? KeyPool::cleanLabel($b['label']) : $cur['label'];
+        $this->core->store->setKeyPrefs(Security::normalizeEmail($p->email), $name, $pinned, $label, $this->core->now());
+        return ['name' => $name, 'pinned' => $pinned, 'label' => $label];
     }
 }
