@@ -33,7 +33,11 @@
 #   vampn cells            ячейки: номер, имя, IP, пользователей/лимит, рукопожатие, состояние (таблица через табуляцию)
 #   vampn account add ИМЯ  добавить кабинет хостинга: ключ API Timeweb или OneDash (на stdin, в терминале спросит; какой хостинг - понятно
 #                         по ключу); account list|default|del. Кабинет OneDash: сторож сам продлевает его серверы за 2 дня до конца, перезагружает
-#                         и удаляет мёртвые, а когда живых ячеек меньше двух 15 мин - арендует новый (не чаще раза в 6 ч, не больше 4 серверов)
+#                         и удаляет мёртвые
+#   Запас: сторож держит 3 живые ячейки (2 + 1 запасная). Меньше - сам арендует сервер в самом дешёвом из добавленных кабинетов
+#   (цена самого дешёвого тарифа за 30 дней; не больше 2 аренд в сутки на кабинет, в OneDash не больше 4 серверов; кабинет, где аренда
+#   не вышла, 2 ч пропускается). Больше (сервер подключили вручную: adopt, emergency add) - люди самого пустого арендованного сервера
+#   переезжают на ручной, арендованный удаляется. Раз в 6 ч - на сколько дней хватит денег в кабинетах Timeweb (меньше 7 дней - сообщение)
 #   vampn spawn [КАБИНЕТ]  арендовать сервер vampn_N и развернуть ячейку; ход: vampn spawnstatus. Timeweb - Амстердам, самый дешёвый, Debian;
 #                         OneDash - на 30 дней самый дешёвый, в локации, где наших ячеек меньше (чередование), Debian 13/12
 #   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 2 попыток; отказ хостинга
@@ -1197,6 +1201,10 @@ alive() { (( $(hs_age) < HS_FRESH )) || probe_tunnel; }
 # адрес проходим, если трасса с homeserv идёт дальше узлов провайдера (режущийся диапазон обрывается на 3-м узле)
 ip_routed() { timeout 45 traceroute -n -I -w 2 -q 1 -m 8 "$1" 2>&1 | awk -v m="$ROUTE_MIN_HOP" 'NR>1 && ($1+0)>=m && $2!="*"{ok=1} END{exit !ok}'; }
 inet_ok() { curl -s -o /dev/null -m 10 https://ya.ru || curl -s -o /dev/null -m 10 https://vk.com; }
+tcp_probe() { # IP ПОРТ - 0: порт отвечает; 1: соединение отклонено (или адрес недоступен); 2: тишина (таймаут)
+  local rc; timeout 8 bash -c "</dev/tcp/$1/$2" 2>/dev/null; rc=$?
+  (( rc == 0 )) && return 0; (( rc == 124 )) && return 2; return 1
+}
 
 tun_set_endpoint() { # IP - перевести свой туннель на новый адрес сервера
   local ip=$1 p; p=$(tun_port)
@@ -1795,17 +1803,24 @@ auto_rescue() { # FAILS - из check(): ячейка лежит RESCUE_AT мин
   fi
 }
 
-# ---------- запас по ячейкам: у каждого человека должен быть живой запасной ключ ----------
+# ---------- запас по ячейкам: 2 живые + 1 запасная; аренда в самом дешёвом кабинете; лишний арендованный сервер уступает ручному ----------
 # Каждый человек есть во всех ячейках, поэтому, пока живых ячеек хотя бы две (лучше у разных хостингов), падение одного сервера людям
-# почти незаметно. Сторож ячейки 1 раз в минуту считает живые ячейки; меньше двух - тревога (Telegram и почта) не чаще раза в 6 часов,
-# вернулось две - одно сообщение «запас восстановлен».
-POOL_MIN=2 POOL_ALERT_EVERY=$((6*3600))
+# почти незаметно. Сторож ячейки 1 раз в минуту считает живые ячейки:
+#  - меньше POOL_MIN (2) - тревога (Telegram и почта) не чаще раза в 6 часов, вернулось две - одно сообщение «запас восстановлен»;
+#  - меньше POOL_TARGET (3: 2 живые + 1 запасная) - аренда сервера в самом дешёвом из добавленных кабинетов (pool_rent);
+#  - больше POOL_TARGET (сервер подключили вручную) - люди самого пустого арендованного сервера переезжают на ручной, арендованный
+#    удаляется (pool_trim);
+#  - раз в 6 часов - на сколько дней хватит денег в кабинетах (money_watch).
+POOL_MIN=2 POOL_TARGET=3 POOL_ALERT_EVERY=$((6*3600))
 pool_watch() {
   local c n; local -a alive=()
   orphans_rescue
   tw_link
   for c in $(cell_ids); do cell_live "$c" && alive+=("$c"); done
   n=${#alive[@]}
+  pool_rent "$n"
+  pool_trim "$n"
+  money_watch
   if (( n >= POOL_MIN )); then
     if [[ -f $STATE/pool_low ]]; then
       rm -f "$STATE/pool_low" "$STATE/thr_pool_low" "$STATE/pool_low_since"
@@ -1818,11 +1833,152 @@ pool_watch() {
   (( $(get pool_low_since) > 0 )) || put pool_low_since "$(now)"
   od_watch
   if (( n == 0 )); then
-    throttle pool_low "$POOL_ALERT_EVERY" "живых ячеек нет: VPN не работает ни у кого. Подключите сервер: vampn emergency add АДРЕС (или в приложении «Аварийный сервер»)" mail
+    throttle pool_low "$POOL_ALERT_EVERY" "живых ячеек нет: VPN не работает ни у кого. Сторож арендует сервер сам (ход: vampn spawnstatus); подключить свой: vampn emergency add АДРЕС (или в приложении «Аварийный сервер»)" mail
   else
-    throttle pool_low "$POOL_ALERT_EVERY" "живая ячейка одна (${alive[0]}, $(cell_ip "${alive[0]}")): запасного сервера у людей нет, при её падении VPN ляжет у всех. Подключите второй сервер другого хостинга: vampn emergency add АДРЕС" mail
+    throttle pool_low "$POOL_ALERT_EVERY" "живая ячейка одна (${alive[0]}, $(cell_ip "${alive[0]}")): запасного сервера у людей нет, при её падении VPN ляжет у всех. Сторож арендует ещё сервер сам; подключить свой другого хостинга: vampn emergency add АДРЕС" mail
   fi
   return 0
+}
+
+# Аренда: живых ячеек меньше POOL_TARGET - сервер арендуется в том из добавленных кабинетов (Timeweb, OneDash), где самый дешёвый
+# подходящий тариф за границей (цена за 30 дней; при равной цене - где больше денег). Кабинет пропускается, если денег мало, за сутки
+# в нём уже RENT_DAY_MAX аренд или прошлая аренда в нём не вышла меньше RENT_FAIL_PAUSE назад - тогда берётся следующий по цене.
+# Живых нет совсем - аренда сразу; живых меньше нужного - через RENT_AFTER (ячейка могла просто мигнуть). Аренда идёт одна за раз.
+RENT_AFTER=$((15*60)) RENT_DAY_MAX=2 RENT_FAIL_PAUSE=$((2*3600))
+rent_used() { awk -v a="$1" -v d=$(( $(now) - 86400 )) '$2 == a && $1 > d' "$STATE/rent_log" 2>/dev/null | wc -l; }
+rent_offer() { # КАБИНЕТ -> «цена_за_30_дней баланс хостинг локация»; кабинет не годится - код 1 и причина
+  local a=$1 tok r p per loc bal hl m
+  case $(acct_provider "$a" 2>/dev/null) in
+    onedash)
+      [[ $(od_conf "$a" ONEDASH_AUTO) == 0 ]] && { echo "автоаренда выключена (ONEDASH_AUTO=0)"; return 1; }
+      (( $(od_cells "$a" | wc -l) < OD_MAX )) || { echo "уже $OD_MAX серверов vampn"; return 1; }
+      tok=$(od_token "$a") && [[ -n $tok ]] || { echo "нет ключа API"; return 1; }
+      r=$(od_pick "$tok" "$a") || { echo "$r"; return 1; }
+      read -r loc _ _ _ p per <<<"$r"
+      bal=$(od_balance "$tok") || { echo "OneDash не отдал баланс"; return 1; }; bal=${bal%% *}
+      awk -v b="$bal" -v p="$p" 'BEGIN { exit !(b + 0 >= p + 0) }' || { echo "на балансе $bal ₽, а сервер на $per дн. стоит $p ₽"; return 1; }
+      m=$(awk -v p="$p" -v d="$per" 'BEGIN { printf "%d", p * 30 / d + 0.5 }')
+      echo "$m $bal OneDash $loc" ;;
+    timeweb)
+      tok=$(acct_token "$a") && [[ -n $tok ]] || { echo "нет токена"; return 1; }
+      r=$(twa "$tok" GET /presets/servers 2>/dev/null)
+      p=$(jq -r --arg loc "$SPAWN_LOC" '[.server_presets[]? | select(.location == $loc)] | sort_by(.price) | .[0].price // empty' <<<"$r" 2>/dev/null)
+      [[ $p =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "Timeweb не отдал тарифы $SPAWN_LOC"; return 1; }
+      r=$(twa "$tok" GET /account/finances 2>/dev/null)
+      bal=$(jq -r '.finances.balance // empty' <<<"$r" 2>/dev/null); hl=$(jq -r '.finances.hours_left // empty' <<<"$r" 2>/dev/null)
+      [[ $bal =~ ^-?[0-9]+([.][0-9]+)?$ ]] || { echo "Timeweb не отдал баланс"; return 1; }
+      # Timeweb списывает по часам: денег должно хватить на новый сервер хотя бы на 3 дня, и сам кабинет не должен кончиться раньше суток
+      awk -v b="$bal" -v p="$p" 'BEGIN { exit !(b + 0 >= p / 10) }' || { echo "на балансе $bal ₽ - меньше чем на 3 дня нового сервера ($p ₽ в месяц)"; return 1; }
+      [[ $hl =~ ^[0-9]+$ ]] && (( hl < 24 )) && { echo "денег в кабинете меньше чем на сутки ($hl ч)"; return 1; }
+      echo "${p%.*} ${bal%.*} Timeweb $SPAWN_LOC" ;;
+    *) echo "неизвестный хостинг"; return 1 ;;
+  esac
+}
+rent_pick() { # -> «кабинет цена баланс хостинг локация» самого дешёвого годного кабинета; нет такого - код 1 и причины по каждому
+  local a out best="" bp=-1 bb=0 why="" p b
+  for a in $(acct_names); do
+    if (( $(get "rent_pause_$a") > $(now) )); then why+="$a: аренда не вышла, пауза до $(TZ=Europe/Moscow date -d @"$(get "rent_pause_$a")" '+%d.%m %H:%M'); "; continue; fi
+    if (( $(rent_used "$a") >= RENT_DAY_MAX )); then why+="$a: уже $RENT_DAY_MAX аренды за сутки; "; continue; fi
+    out=$(rent_offer "$a") || { why+="$a: $out; "; continue; }
+    read -r p b _ <<<"$out"
+    if (( bp < 0 || p < bp || (p == bp && b > bb) )); then best="$a $out"; bp=$p; bb=$b; fi
+  done
+  [[ -n $best ]] && { echo "$best"; return 0; }
+  echo "${why%; }"; return 1
+}
+rent_followup() { # прошлая автоаренда закончилась: не вышла - кабинету пауза, следующую возьмёт следующий по цене
+  local a st
+  a=$(cat "$STATE/rent_acct" 2>/dev/null); [[ -n $a ]] || return 0
+  ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) 2>/dev/null || return 0                          # ещё идёт
+  st=$(cat "$SPAWN_DIR/job.state" 2>/dev/null); rm -f "$STATE/rent_acct"
+  [[ $st == done* ]] && return 0
+  put "rent_pause_$a" $(( $(now) + RENT_FAIL_PAUSE ))
+  log "автоаренда в кабинете $a не вышла (${st:-нет состояния}): до $(date -d @"$(get "rent_pause_$a")" '+%F %T') аренда идёт в следующем по цене"
+}
+pool_rent() { # N_ЖИВЫХ - из pool_watch
+  local n=$1 t since c pick a p b prov loc
+  t=$(now)
+  install -d -m 700 "$SPAWN_DIR"
+  rent_followup
+  if (( n >= POOL_TARGET )); then rm -f "$STATE/pool_short_since"; return 0; fi
+  since=$(get pool_short_since); (( since > 0 )) || { since=$t; put pool_short_since "$t"; }
+  (( n == 0 || t - since >= RENT_AFTER )) || return 0
+  [[ -n $(acct_names) ]] || return 0
+  ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) 2>/dev/null || return 0                          # аренда или подключение уже идёт
+  [[ -s $STATE/rent_acct ]] && return 0                                                     # прошлая ещё не разобрана
+  for c in $(cell_ids); do [[ $(cell_field "$c" CELL_STATE) == создаётся ]] && return 0; done   # новая ячейка ещё ставится
+  if ! pick=$(rent_pick); then
+    throttle rent_none $((6*3600)) "живых ячеек $n из $POOL_TARGET, а арендовать сервер негде: $pick. Пополните кабинет или подключите сервер сами: vampn emergency add АДРЕС" mail
+    return 0
+  fi
+  read -r a p b prov loc <<<"$pick"
+  echo "$t $a" >> "$STATE/rent_log"; tail -n 50 "$STATE/rent_log" > "$STATE/rent_log.n" && mv -f "$STATE/rent_log.n" "$STATE/rent_log"
+  put rent_acct "$a"
+  notify "живых ячеек $n из $POOL_TARGET - арендую сервер в самом дешёвом кабинете: $a ($prov $loc, $p ₽ за 30 дней, на балансе $b ₽). Ход: vampn spawnstatus"
+  env -u VAMPN_CELL "$SELF" spawn "$a" </dev/null >/dev/null 2>&1 || notify "аренда в кабинете $a не запустилась: vampn spawnstatus"
+}
+
+# Ручной сервер вместо арендованного: живых ячеек больше POOL_TARGET уже TRIM_AFTER (подключили сервер: adopt, emergency add) - люди
+# самого пустого арендованного сервера переезжают на ручной (самый новый из ручных; ручного нет - в самую свободную живую ячейку),
+# арендованный сервер удаляется у хостинга, чтобы за него не платить. Не чаще раза в TRIM_GAP; ячейку 1 и ручные серверы не трогает.
+TRIM_AFTER=$((30*60)) TRIM_GAP=3600
+cell_rented() { # N - сервер ячейки арендовал сам сторож (vampn spawn, автоаренда), а не подключили вручную (adopt, emergency add)
+  [[ $1 == 1 ]] && return 1
+  [[ $(cell_field "$1" CELL_RENTED) == 1 ]] && return 0
+  [[ $(cell_field "$1" CELL_ADOPTED) == 1 || $(cell_field "$1" CELL_RESERVE) == 1 || $(cell_field "$1" CELL_LINKED) == 1 ]] && return 1
+  [[ -f $CELLS_DIR/$1.timeweb.env || $(cell_field "$1" CELL_PROVIDER) == onedash ]]
+}
+pool_trim() { # N_ЖИВЫХ - из pool_watch
+  local n=$1 t since c from="" fu=-1 to="" tc="" us cr out r
+  t=$(now)
+  if (( n <= POOL_TARGET )); then rm -f "$STATE/pool_surplus_since"; return 0; fi
+  since=$(get pool_surplus_since); (( since > 0 )) || { put pool_surplus_since "$t"; return 0; }
+  (( t - since >= TRIM_AFTER && t - $(get trim_last) >= TRIM_GAP )) || return 0
+  install -d -m 700 "$SPAWN_DIR"
+  ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) 2>/dev/null || return 0                          # аренда или подключение ещё идёт
+  for c in $(cell_ids); do
+    [[ $c == 1 ]] && continue
+    cell_live "$c" || continue
+    if cell_rented "$c"; then
+      us=$(cell_users "$c"); if (( fu < 0 || us < fu )); then from=$c; fu=$us; fi
+    else
+      cr=$(cell_field "$c" CELL_CREATED); if [[ -z $to || $cr > $tc ]]; then to=$c; tc=$cr; fi
+    fi
+  done
+  [[ -n $from ]] || return 0                                  # лишние - только ручные серверы: их не трогаем
+  put trim_last "$t"
+  if ! out=$(evacuate_cell "$from" "$to"); then
+    notify "живых ячеек $n при нужных $POOL_TARGET, но людей арендованной ячейки $from перенести не вышло ($out) - её сервер не удаляю" mail
+    return 0
+  fi
+  sed -i "/ vampn-mailrelay-$from\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
+  r=$( (cell_del "$from" --yes) 2>&1 | tr '\n' ' ')
+  notify "♻️ живых ячеек $n при нужных $POOL_TARGET (2 живые + 1 запасная): $out. Сервер арендованной ячейки $from удалён, чтобы за него не платить. ${r% }" mail
+}
+
+# Деньги: раз в MONEY_EVERY - на сколько дней хватит денег в кабинетах Timeweb (он списывает по часам, и на нём же может висеть не только
+# vampn). Меньше MONEY_WARN_DAYS - сообщение раз в сутки, меньше MONEY_ALARM_DAYS - раз в 6 часов и на почту. Платить сторож не может.
+# OneDash оплачивается вперёд, о нехватке на продление предупреждает od_renew.
+MONEY_EVERY=$((6*3600)) MONEY_WARN_DAYS=7 MONEY_ALARM_DAYS=3
+money_watch() {
+  local t a tok r bal hc hl d
+  t=$(now); (( t - $(get money_last) >= MONEY_EVERY )) || return 0
+  put money_last "$t"
+  for a in $(acct_names); do
+    [[ $(acct_provider "$a" 2>/dev/null) == timeweb ]] || continue
+    tok=$(acct_token "$a") && [[ -n $tok ]] || continue
+    r=$(twa "$tok" GET /account/finances 2>/dev/null)
+    bal=$(jq -r '.finances.balance // empty' <<<"$r" 2>/dev/null); hc=$(jq -r '.finances.hourly_cost // empty' <<<"$r" 2>/dev/null)
+    hl=$(jq -r '.finances.hours_left // empty' <<<"$r" 2>/dev/null)
+    [[ $hl =~ ^[0-9]+$ ]] || continue                      # расходов нет или кабинет не ответил
+    d=$(( hl / 24 ))
+    log "деньги: кабинет $a (Timeweb) $bal ₽, $hc ₽/ч - примерно на $d дн."
+    if (( d < MONEY_ALARM_DAYS )); then
+      throttle "money_$a" $((6*3600)) "💰 кабинет $a (Timeweb): денег примерно на $hl ч ($bal ₽ при $hc ₽/ч). Пополните, иначе серверы встанут" mail
+    elif (( d < MONEY_WARN_DAYS )); then
+      throttle "money_$a" 86400 "💰 кабинет $a (Timeweb): денег примерно на $d дн. ($bal ₽ при $hc ₽/ч). Пополните заранее"
+    fi
+  done
 }
 
 # ---------- сервер, который не оживить: отчёт админу и удаление ----------
@@ -2335,7 +2491,7 @@ account_main() {
       if jq -e '.type == true and .data.authorized == true' >/dev/null 2>&1 <<<"$resp"; then
         local bal ip; bal=$(od_balance "$tok") || bal="? RUB"; ip=$(jq -r '.data.client_ip // empty' <<<"$resp")
         install -d -m 700 "$ACCT_DIR"; f=$ACCT_DIR/$name.env
-        ( umask 077; printf '# кабинет OneDash %s (добавлен %s). ONEDASH_AUTO=1 - сторож сам арендует сервер, когда живых ячеек меньше двух;\n# ONEDASH_LOCATIONS="код код" - только эти локации (пусто - все, кроме российских)\nPROVIDER=onedash\nONEDASH_TOKEN=%s\nONEDASH_AUTO=1\nONEDASH_LOCATIONS=\n' \
+        ( umask 077; printf '# кабинет OneDash %s (добавлен %s). ONEDASH_AUTO=1 - кабинет участвует в автоаренде (сторож арендует там, где дешевле, когда живых ячеек меньше трёх);\n# ONEDASH_LOCATIONS="код код" - только эти локации (пусто - все, кроме российских)\nPROVIDER=onedash\nONEDASH_TOKEN=%s\nONEDASH_AUTO=1\nONEDASH_LOCATIONS=\n' \
             "$name" "$(date -Iseconds)" "$tok" > "$f" )
         echo "кабинет $name (OneDash) добавлен: баланс $bal; запросы идут с IP ${ip:-?} - он должен быть в белом списке ключа"
         echo "сторож теперь сам продлевает серверы OneDash за 2 дня до конца, перезагружает и удаляет мёртвые, а при нехватке живых ячеек арендует новый"
@@ -2394,11 +2550,11 @@ account_main() {
 # Сервер арендуется на OD_DAYS дней самым дешёвым тарифом (Debian 13/12, иначе Ubuntu 24/22) в локации, где сейчас меньше всего
 # наших ячеек (так серверы чередуются: Нью-Йорк, Европа...). Российские локации не берутся: VPN нужен снаружи.
 # Сторож (ячейка 1, раз в час): привязывает к кабинету ячейки на серверах OneDash, добавленные вручную (emergency add), продлевает
-# их за OD_RENEW_BEFORE до конца (не чаще раза в сутки на сервер, сперва сверив баланс) и, если живых ячеек меньше двух уже
-# OD_RENT_AFTER, арендует новый сервер (не чаще раза в OD_RENT_GAP и не больше OD_MAX серверов OneDash). Сторож ячейки на
+# их за OD_RENEW_BEFORE до конца (не чаще раза в сутки на сервер, сперва сверив баланс). Новые серверы арендует общая автоаренда
+# (pool_rent: в самом дешёвом из кабинетов), в OneDash - не больше OD_MAX серверов vampn на кабинет. Сторож ячейки на
 # сервере OneDash перезагружает его через API, а сервер, который не ожил за RETIRE_AT мин, удаляет (остаток денег OneDash вернёт).
 OD_API=${VAMPN_OD_API:-https://api.rdp-onedash.ru/api}
-OD_DAYS=30 OD_RENEW_BEFORE=$((2*86400)) OD_RENEW_GAP=86400 OD_MAX=4 OD_RENT_GAP=$((6*3600)) OD_RENT_AFTER=$((15*60)) OD_WATCH_EVERY=3600
+OD_DAYS=30 OD_RENEW_BEFORE=$((2*86400)) OD_RENEW_GAP=86400 OD_MAX=4 OD_WATCH_EVERY=3600
 OD_RU_LOCATIONS=' msk spb ru moscow russia '
 oda() { # ТОКЕН МЕТОД ПУТЬ [ТЕЛО] - вызов API OneDash; ключ уходит curl через stdin (в списке процессов его не видно)
   local -a copt=(-sS -m 40 -K - -X "$2" -H 'Accept: application/json')
@@ -2494,7 +2650,7 @@ od_rent() { # КАБИНЕТ - из spawn_run: арендовать сервер
   oid=$(jq -r '.order_id // .data.order_id // empty' <<<"$resp")
   [[ -n $oid ]] && od_ok "$resp" || sp_fail "OneDash не создал сервер: $(od_err "$resp")$(grep -q 'whitelist\|403\|ip_not_allowed' <<<"$resp" && echo " (в белый список ключа API нужно вписать IP homeserv)")"
   SPAWN_CELL=$n
-  ( umask 077; printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=%s\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=\nCELL_ORDER_ID=%s\nCELL_LOCATION=%s\nCELL_IP=\nCELL_STATE=создаётся\nCELL_CREATED=%s\n' \
+  ( umask 077; printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=%s\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=\nCELL_ORDER_ID=%s\nCELL_LOCATION=%s\nCELL_IP=\nCELL_STATE=создаётся\nCELL_CREATED=%s\nCELL_RENTED=1\n' \
       "$name" "$net" "$acct" "$oid" "$loc" "$(date -Iseconds)" > "$CELLS_DIR/$n.env" )
   sp_log "заказ OneDash $oid оформлен: жду сервер"
   sp_step "ожидание сервера OneDash"
@@ -2572,28 +2728,8 @@ od_renew() { # сторож ячейки 1: продлить серверы яч
   done
 }
 
-od_autorent() { # сторож ячейки 1: живых ячеек меньше двух уже OD_RENT_AFTER - арендовать сервер в кабинете OneDash с ONEDASH_AUTO=1
-  local since a c t; t=$(now)
-  since=$(get pool_low_since); (( since > 0 && t - since >= OD_RENT_AFTER )) || return 0
-  (( t - $(get od_rent_last) >= OD_RENT_GAP )) || return 0
-  ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) || return 0                                     # аренда или подключение уже идёт
-  for c in $(cell_ids); do [[ $(cell_field "$c" CELL_STATE) == создаётся ]] && return 0; done   # новая ячейка ещё ставится
-  for a in $(od_accounts); do
-    [[ $(od_conf "$a" ONEDASH_AUTO) == 1 ]] || continue
-    if (( $(od_cells "$a" | wc -l) >= OD_MAX )); then
-      throttle "od_max_$a" 43200 "OneDash: живых ячеек мало, но в кабинете $a уже $OD_MAX серверов vampn - новый не арендую (лишние: vampn celldel N --yes)"
-      continue
-    fi
-    put od_rent_last "$t"
-    notify "живых ячеек меньше двух уже $(( (t - since) / 60 )) мин - арендую сервер в OneDash (кабинет $a). Ход: vampn spawnstatus"
-    env -u VAMPN_CELL "$SELF" spawn "$a" </dev/null >/dev/null 2>&1 || notify "аренда в OneDash (кабинет $a) не запустилась: vampn spawnstatus"
-    return 0
-  done
-}
-
-od_watch() { # из pool_watch: раз в час - привязка, продление, при нехватке живых ячеек - аренда
+od_watch() { # из pool_watch: раз в час - привязка и продление (аренду ведёт pool_rent)
   [[ -n $(od_accounts) ]] || return 0
-  od_autorent
   (( $(now) - $(get od_watch_last) >= OD_WATCH_EVERY )) || return 0
   put od_watch_last "$(now)"
   od_link
@@ -2685,6 +2821,27 @@ spawn_pick() { # ТОКЕН -> "preset_id os_id" или ошибка
   os=$(jq -r '[.servers_os[]? | select(.name == "debian" and (.version | tonumber? // 0) >= 12)] | sort_by(.version | tonumber) | reverse | .[0].id // empty' <<<"$oss")
   [[ -n $os ]] || { echo "нет образа Debian 12/13"; return 1; }
   echo "$preset $os"
+}
+
+sp_fix_ip() { # из spawn_run (его tok sid ip n): адрес нового сервера Timeweb не доходит с homeserv - сменить адрес, а не брать новый
+  # сервер (частые создания и удаления серверов включают у Timeweb антиабуз). До SPAWN_IP_TRIES новых адресов, каждый сначала - трассой.
+  local k cand r
+  ip_routed "$ip" && return 0
+  sp_step "адрес $ip не доходит с homeserv: меняю адрес сервера"
+  for (( k = 1; k <= ${SPAWN_IP_TRIES:-3}; k++ )); do
+    r=$(twa "$tok" POST "/servers/$sid/ips" '{"type":"ipv4"}'); cand=$(jq -r '.server_ip.ip // empty' <<<"$r" 2>/dev/null)
+    if [[ -z $cand ]]; then sp_log "Timeweb не выдал новый адрес: $(jq -r '.message // .error_code // "нет ответа"' <<<"$r" 2>/dev/null | head -c 200)"; break; fi
+    if ip_routed "$cand"; then
+      twa "$tok" DELETE "/servers/$sid/ips" "{\"ip\":\"$ip\"}" >/dev/null
+      sp_log "новый адрес $cand доходит с homeserv, прежний $ip удалён; перезагружаю сервер, чтобы он взял новый адрес"
+      ip=$cand; sed -i "s|^CELL_IP=.*|CELL_IP=$ip|" "$CELLS_DIR/$n.env"
+      twa "$tok" POST "/servers/$sid/action" '{"action":"reboot"}' >/dev/null
+      return 0
+    fi
+    twa "$tok" DELETE "/servers/$sid/ips" "{\"ip\":\"$cand\"}" >/dev/null
+    sp_log "адрес $cand тоже не доходит с homeserv - убран"
+  done
+  return 1
 }
 
 sp_udp_check() { # IP - доходит ли UDP от homeserv до сервера и обратно (часть адресов Timeweb режется по пути: туннель на таком не поднимется, а ставить на него бессмысленно)
@@ -2824,7 +2981,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
         '{name:$name, preset_id:$p, os_id:$os, availability_zone:$z, ssh_keys_ids:[$k], is_ddos_guard:false, comment:"vampn: ячейка (создан сторожем)"}')")
   sid=$(jq -r '.server.id // empty' <<<"$resp"); [[ -n $sid ]] || sp_fail "Timeweb не создал сервер: $(jq -r '.message // .error_code // "?"' <<<"$resp")"
   SPAWN_CELL=$n
-  ( umask 077; { printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=%s\nCELL_SERVER_ID=%s\nCELL_IP=\nCELL_STATE=создаётся\nCELL_CREATED=%s\n' \
+  ( umask 077; { printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=%s\nCELL_SERVER_ID=%s\nCELL_IP=\nCELL_STATE=создаётся\nCELL_CREATED=%s\nCELL_RENTED=1\n' \
       "$name" "$net" "$acct" "$sid" "$(date -Iseconds)"; } > "$CELLS_DIR/$n.env"
     printf 'TIMEWEB_TOKEN=%s\nTIMEWEB_SERVER_ID=%s\n' "$tok" "$sid" > "$CELLS_DIR/$n.timeweb.env" )
   sp_log "сервер создан: id=$sid"
@@ -2849,6 +3006,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   done
   [[ $st == on && -n $ip ]] || sp_fail "сервер не запустился за 15 минут (статус: ${st:-?}, ip: ${ip:-нет})"
   sed -i "s|^CELL_IP=.*|CELL_IP=$ip|" "$CELLS_DIR/$n.env"; sp_log "запущен, IPv4 $ip"
+  sp_fix_ip || sp_fail "ни один адрес сервера не доходит с homeserv (трасса обрывается у провайдера): берём новый сервер"
   fi
 
   ifc=vampn; (( n > 1 )) && ifc=vampn$n   # интерфейс туннеля ячейки: у ячейки 1 он прежний - vampn
@@ -3099,6 +3257,16 @@ adopt_main() { # IP [--hours Ч] [--no-rescue] - сервер, поднятый 
   install -d -m 700 "$SPAWN_DIR"
   if ! ssh -T -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
         -o UserKnownHostsFile=/dev/null -i "$ETC_DIR/spawn.key" "root@$ip" true </dev/null 2>/dev/null; then
+    # сначала - доходит ли адрес вообще: часть адресов режется по пути из России, и ключ тогда ни при чём
+    if ! tcp_probe "$ip" 22; then
+      if ip_routed "$ip"; then
+        echo "$ip: порт 22 не отвечает, хотя адрес с homeserv доходит. Проверьте, что сервер включён и на нём выполнен vampn init, и повторите vampn adopt $ip" >&2
+      else
+        echo "адрес $ip не доходит с homeserv: трасса обрывается сразу за провайдером homeserv (адрес режется по пути). Ключ тут ни при чём." >&2
+        echo "Дайте серверу другой адрес («Сменить IP» в панели хостинга) и запустите vampn adopt НОВЫЙ_IP" >&2
+      fi
+      exit 1
+    fi
     echo "не могу войти на $ip по ключу homeserv. Выполните на том сервере одну строку и повторите vampn adopt $ip:" >&2
     echo "  echo '$key homeserv' >> /root/.ssh/authorized_keys" >&2
     exit 1

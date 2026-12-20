@@ -911,6 +911,7 @@ ok "vampn users sync без параметров печатает использ
 ok "в справке vampn есть users sync и metrics" 'grep -q "^#   vampn users sync" "$FILE" && grep -q "^#   vampn metrics" "$FILE"'
 ok "homeserv: users sync и metrics разобраны диспетчером (users sync не рассылает по ячейкам)" 'grep -q "if \[\[ \${2:-} == sync \]\]; then shift 2; usersync_main" "$FILE" && grep -q "metrics)    shift; metrics_main" "$FILE"'
 S=$T/sp; rm -rf "$S"; mkdir -p "$S/etc" "$S/awg" "$S/units" "$S/spawn"
+routed_list 203.0.113.9   # адрес нового сервера доходит с homeserv (смена недоходящего адреса - раздел 25)
 ETC_DIR=$S/etc CELLS_DIR=$S/etc/cells ACCT_DIR=$S/etc/accounts SPAWN_DIR=$S/spawn AWG_DIR=$S/awg HOME_AK=$S/ak VAMPN_KEYRING=$S/gpg VAMPN_UNITS=$S/units VAMPN_USERS=$S/users.conf
 : > "$S/ak"; echo gpgdata > "$S/gpg"; echo "ssh-ed25519 AAAAUSERS users" > "$S/etc/users.key.pub"; echo "ssh-ed25519 AAAAMIRROR mirror" > "$S/etc/mirror.key.pub"
 printf '# k\nMAIL_FROM=vpn@x.ru\nSMTP_PASS=secret\n' > "$S/etc/secrets.env"
@@ -1134,8 +1135,13 @@ ok "adopt: неудачную или оборванную прошлую поп�
 rm -f "$CELLS_DIR"/4.* "$AWG_DIR"/vampn4.conf; sed -i "/vampn-mailrelay-4/d" "$HOME_AK"; TW_SERVERS='{"servers":[]}'; rm -rf "$S/spawn"; mkdir -p "$S/spawn"
 ( SPAWN_ADOPT=203.0.113.9 SPAWN_RESCUE_HOURS=0 SELF=$T/fakeself2 spawn_run main ) >/dev/null 2>&1
 ok "adopt: сервера с таким адресом нет в Timeweb - отказ, ячейка не создаётся" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed && ! -f $CELLS_DIR/4.env ]] && grep -q "не найден в кабинетах" "$SPAWN_DIR/job.log"'
-SSH_DENY=1; a_out=$(adopt_main 203.0.113.9 2>&1); a_rc=$?; unset SSH_DENY
-ok "adopt: нет доступа по ключу homeserv - печатает строку для authorized_keys и не стартует" '[[ $a_rc != 0 && $a_out == *"authorized_keys"* && $a_out == *"AAAAFAKE homeserv"* ]]'
+SSH_DENY=1; a_out=$( tcp_probe() { return 0; }; adopt_main 203.0.113.9 2>&1); a_rc=$?
+ok "adopt: порт 22 отвечает, а ключ не принят - печатает строку для authorized_keys и не стартует" '[[ $a_rc != 0 && $a_out == *"authorized_keys"* && $a_out == *"AAAAFAKE homeserv"* ]]'
+a_out=$( tcp_probe() { return 2; }; ip_routed() { return 1; }; adopt_main 203.0.113.9 2>&1); a_rc=$?
+ok "adopt: адрес не доходит с homeserv (трасса обрывается) - так и пишет, про ключ ни слова, советует сменить IP" '[[ $a_rc != 0 && $a_out == *"не доходит с homeserv"* && $a_out == *"Сменить IP"* && $a_out != *authorized_keys* ]]'
+a_out=$( tcp_probe() { return 2; }; ip_routed() { return 0; }; adopt_main 203.0.113.9 2>&1); a_rc=$?
+ok "adopt: адрес доходит, а порт 22 молчит - проверить, что сервер включён и выполнен vampn init" '[[ $a_rc != 0 && $a_out == *"порт 22 не отвечает"* && $a_out == *"vampn init"* && $a_out != *authorized_keys* ]]'
+unset SSH_DENY
 ok "adopt: плохой IP и лишние параметры отклоняются" '! (adopt_main abc) >/dev/null 2>&1 && ! (adopt_main 1.2.3.4 --bogus) >/dev/null 2>&1'
 
 # -- ключ почты сервера ячейки на homeserv (relay failed ... Permission denied)
@@ -1339,19 +1345,57 @@ ok "od_link: ячейка, подключённая вручную на серв
 ok "od_link: уже привязанную не трогает" '! grep -q NOTIFY $CALLS && [[ $(grep -c CELL_PROVIDER "$CELLS_DIR/6.env") == 1 ]]'
 rm -f "${CELLS_DIR:?}/3.env" "${CELLS_DIR:?}/6.env"; : > "$CALLS"
 SELF_SAVE=$SELF; SELF=$T/fakeself2
-put pool_low_since $(( $(now) - 600 )); od_autorent
-ok "автоаренда: живых меньше двух всего 10 мин - ждёт" '! grep -q "self spawn" $CALLS'
-put pool_low_since $(( $(now) - 1000 )); od_autorent
-ok "автоаренда: 16 мин - аренда в кабинете с ONEDASH_AUTO=1, сообщение" 'grep -q "^self spawn od$" $CALLS && grep -q "NOTIFY живых ячеек меньше двух уже 16 мин - арендую сервер в OneDash" $CALLS'
-: > "$CALLS"; od_autorent
-ok "автоаренда: второй раз в течение 6 часов - нет" '! grep -q "self spawn" $CALLS'
-put od_rent_last 0; printf 'CELL_NAME=vampn_7\nCELL_NET=10.77.24\nCELL_STATE=создаётся\n' > "$CELLS_DIR/7.env"; od_autorent; rm -f "${CELLS_DIR:?}/7.env"
-ok "автоаренда: новая ячейка ещё ставится - не арендует" '! grep -q "self spawn" $CALLS'
-sed -i 's/^ONEDASH_AUTO=.*/ONEDASH_AUTO=0/' "$ACCT_DIR/od.env"; od_autorent; sed -i 's/^ONEDASH_AUTO=.*/ONEDASH_AUTO=1/' "$ACCT_DIR/od.env"
-ok "автоаренда: ONEDASH_AUTO=0 - не арендует" '! grep -q "self spawn" $CALLS'
-for c in 3 5 6 7; do printf 'CELL_NAME=v%s\nCELL_PROVIDER=onedash\nCELL_ACCOUNT=od\nCELL_STATE=активна\n' $c > "$CELLS_DIR/$c.env"; done; od_autorent
+# автоаренда: всегда в самом дешёвом кабинете (main и second - Timeweb nl-1 950 ₽, od - OneDash Нью-Йорк 149 ₽ за 30 дн.)
+ok "rent_offer: Timeweb - самый дешёвый тариф nl-1 за месяц и баланс" '[[ $(rent_offer main) == "950 5000 Timeweb nl-1" ]]'
+ok "rent_offer: OneDash - цена за 30 дней и баланс" '[[ $(rent_offer od) == "149 500 OneDash nyc" ]]'
+ok "rent_offer: OneDash, тариф только на 60 дн. - цена пересчитана на 30" '[[ $( od_pick() { echo "ams intel debian_13 5 300 60"; }; rent_offer od) == "150 500 OneDash ams" ]]'
+ok "rent_offer: OneDash, денег меньше цены - не годится, причина" 'o=$(OD_BAL=100 rent_offer od); [[ $? != 0 && $o == *"на балансе 100"* ]]'
+ok "rent_offer: Timeweb, денег меньше чем на 3 дня нового сервера - не годится" 'o=$( twa() { [[ $3 == /account/finances ]] && echo "{\"finances\":{\"balance\":80,\"currency\":\"RUB\"}}" || echo "$PRESETS"; }; rent_offer main); [[ $? != 0 && $o == *"меньше чем на 3 дня"* ]]'
+ok "rent_offer: Timeweb, кабинет кончится раньше суток - не годится" 'o=$( twa() { [[ $3 == /account/finances ]] && echo "{\"finances\":{\"balance\":3000,\"hours_left\":20}}" || echo "$PRESETS"; }; rent_offer main); [[ $? != 0 && $o == *"меньше чем на сутки"* ]]'
+ok "rent_pick: самый дешёвый кабинет - od" '[[ $(rent_pick) == "od 149 500 OneDash nyc" ]]'
+ok "rent_pick: в od денег мало - следующий по цене (Timeweb main и second по 950: берётся первый)" '[[ $(OD_BAL=100 rent_pick) == "main 950 5000 Timeweb nl-1" ]]'
+ok "rent_pick: при равной цене - где больше денег" '[[ $( OD_BAL=100; twa() { case $3 in /account/finances) [[ $1 == tok-new* ]] && echo "{\"finances\":{\"balance\":9000}}" || echo "{\"finances\":{\"balance\":5000}}" ;; *) echo "$PRESETS" ;; esac; }; rent_pick) == "second 950 9000 Timeweb nl-1" ]]'
+put rent_pause_od $(( $(now) + 600 ))
+ok "rent_pick: в od недавно не вышла аренда (пауза) - берётся следующий" '[[ $(rent_pick) == main* ]]'
+rm -f "$STATE/rent_pause_od"; printf '%s od\n%s od\n' $(( $(now) - 3600 )) $(( $(now) - 7200 )) > "$STATE/rent_log"
+ok "rent_pick: в od уже 2 аренды за сутки - берётся следующий" '[[ $(rent_pick) == main* ]]'
+printf '%s od\n%s od\n' $(( $(now) - 90000 )) $(( $(now) - 7200 )) > "$STATE/rent_log"
+ok "rent_pick: аренды старше суток не считаются" '[[ $(rent_pick) == od* ]]'
+rm -f "$STATE/rent_log"
+sed -i 's/^ONEDASH_AUTO=.*/ONEDASH_AUTO=0/' "$ACCT_DIR/od.env"
+ok "rent_pick: ONEDASH_AUTO=0 - кабинет OneDash в аренде не участвует" '[[ $(rent_pick) == main* ]]'
+sed -i 's/^ONEDASH_AUTO=.*/ONEDASH_AUTO=1/' "$ACCT_DIR/od.env"
+for c in 3 5 6 7; do printf 'CELL_NAME=v%s\nCELL_PROVIDER=onedash\nCELL_ACCOUNT=od\nCELL_STATE=активна\n' $c > "$CELLS_DIR/$c.env"; done
+ok "rent_pick: в OneDash уже 4 сервера vampn - берётся следующий" '[[ $(rent_pick) == main* ]]'
 for c in 3 5 6 7; do rm -f "${CELLS_DIR:?}/$c.env"; done
-ok "автоаренда: в кабинете уже 4 сервера vampn - не арендует, тревога" '! grep -q "self spawn" $CALLS && grep -q "уже 4 серверов vampn" $CALLS'
+ok "rent_pick: годных нет - код 1 и причина по каждому кабинету" 'o=$(OD_BAL=100 TW_TOKEN_OK=0 rent_pick); [[ $? != 0 && $o == *"main: Timeweb не отдал баланс"* && $o == *"od: на балансе 100"* ]]'
+# pool_rent: сколько живых, когда арендовать
+prr() { rm -f "$STATE"/rent_* "$STATE"/pool_short_since "$STATE"/thr_rent_none; : > "$CALLS"; }
+prr; pool_rent 0
+ok "pool_rent: живых нет - аренда сразу, в самом дешёвом кабинете (od), сообщение с ценой" 'grep -q "^self spawn od$" $CALLS && grep -q "NOTIFY живых ячеек 0 из 3 - арендую сервер в самом дешёвом кабинете: od (OneDash nyc, 149 ₽ за 30 дней, на балансе 500 ₽)" $CALLS && [[ $(cat $STATE/rent_acct) == od ]] && grep -q " od$" $STATE/rent_log'
+: > "$CALLS"; exec 8>"$SPAWN_DIR/lock"; flock -n 8; pool_rent 0; exec 8>&-
+ok "pool_rent: прошлая аренда ещё идёт - вторую не начинает, кабинет не на паузе" '! grep -q "self spawn" $CALLS && [[ $(cat $STATE/rent_acct) == od && ! -e $STATE/rent_pause_od ]]'
+prr; pool_rent 2
+ok "pool_rent: живых 2 из 3 - сначала ждёт (ячейка могла мигнуть)" '! grep -q "self spawn" $CALLS && [[ $(cat $STATE/pool_short_since) == $(now) ]]'
+FAKE_NOW=$(( $(now) + 14*60 )); pool_rent 2
+ok "pool_rent: через 14 мин - всё ещё ждёт" '! grep -q "self spawn" $CALLS'
+FAKE_NOW=$(( $(now) + 2*60 )); pool_rent 2
+ok "pool_rent: через 16 мин - аренда" 'grep -q "^self spawn od$" $CALLS'
+prr; put pool_short_since 5; pool_rent 3
+ok "pool_rent: живых 3 - ничего, отсчёт сброшен" '! grep -q "self spawn" $CALLS && [[ ! -e $STATE/pool_short_since ]]'
+prr; printf 'CELL_NAME=vampn_7\nCELL_NET=10.77.24\nCELL_STATE=создаётся\n' > "$CELLS_DIR/7.env"; pool_rent 0; rm -f "${CELLS_DIR:?}/7.env"
+ok "pool_rent: новая ячейка ещё ставится - не арендует" '! grep -q "self spawn" $CALLS'
+prr; exec 8>"$SPAWN_DIR/lock"; flock -n 8; pool_rent 0; exec 8>&-
+ok "pool_rent: аренда или подключение уже идёт (замок) - не арендует" '! grep -q "self spawn" $CALLS'
+prr; OD_BAL=100 TW_TOKEN_OK=0 pool_rent 0
+ok "pool_rent: арендовать негде - одно сообщение с причинами и подсказкой" 'grep -q "NOTIFY живых ячеек 0 из 3, а арендовать сервер негде: .*vampn emergency add АДРЕС" $CALLS && ! grep -q "self spawn" $CALLS'
+: > "$CALLS"; OD_BAL=100 TW_TOKEN_OK=0 pool_rent 0
+ok "pool_rent: «негде» - не чаще раза в 6 часов" '! grep -q "NOTIFY.*арендовать сервер негде" $CALLS'
+prr; put rent_acct od; echo "failed: Timeweb не создал сервер" > "$SPAWN_DIR/job.state"; pool_rent 3
+ok "rent_followup: аренда в od не вышла - od на паузу (2 ч), следующая аренда - в следующем по цене" '[[ $(cat $STATE/rent_pause_od) == $(( $(now) + 7200 )) && ! -e $STATE/rent_acct ]] && [[ $(rent_pick) == main* ]]'
+prr; put rent_acct od; echo "done: ячейка 2 готова" > "$SPAWN_DIR/job.state"; pool_rent 3
+ok "rent_followup: аренда вышла - без паузы" '[[ ! -e $STATE/rent_pause_od && ! -e $STATE/rent_acct ]]'
+prr; rm -f "$SPAWN_DIR/job.state"
 SELF=$SELF_SAVE; STATE=$STATE_SAVE
 # сторож ячейки на сервере OneDash: перезагрузка и удаление
 oc() { ( STATE=$S/oc; mkdir -p "$STATE"; CELL=3 CELL_ACCOUNT=od CELL_SERVER_ID=7001
@@ -1726,9 +1770,11 @@ ok "reserve_cell: резервная теперь 6" "[[ \$(reserve_cell) == 6 ]
 echo "-- запас: живых ячеек меньше двух - тревога (не чаще раза в 6 часов), две - «запас восстановлен»"
 eval "$(sed -n '/^POOL_MIN=/p;/^pool_watch() {/,/^}/p' "$FILE")"
 notify() { echo "NOTIFY $1 [${2:-}]" >> "$CALLS"; }
+pool_rent() { echo "$1" > "$E/pool_rent.n"; }; pool_trim() { echo "$1" > "$E/pool_trim.n"; }; money_watch() { :; }
 emreset; mkcell 2 активна; mkcell 3 активна; echo 10 > "$E/hs.2"; echo 999999 > "$E/hs.3"; echo 999999 > "$E/hs.1"
 pool_watch
 ok "pool: живая одна (2) - тревога в Telegram и на почту с подсказкой emergency add" "grep -q 'NOTIFY живая ячейка одна (2, .*emergency add АДРЕС \[mail\]' $CALLS"
+ok "pool: аренде и проверке лишних передано число живых (1)" "[[ \$(cat $E/pool_rent.n) == 1 && \$(cat $E/pool_trim.n) == 1 ]]"
 : > "$CALLS"; pool_watch
 ok "pool: через минуту - без повтора" "! grep -q 'tg notify' $CALLS"
 : > "$CALLS"; FAKE_NOW=$(( FAKE_NOW + 6*3600 )); pool_watch
@@ -1739,6 +1785,7 @@ ok "pool: снова две живые - одно сообщение «запа�
 ok "pool: всё в порядке - тишина" "[[ ! -s $CALLS ]]"
 echo 999999 > "$E/hs.2"; echo 999999 > "$E/hs.3"; : > "$CALLS"; pool_watch
 ok "pool: живых нет - тревога «VPN не работает ни у кого»" "grep -q 'живых ячеек нет' $CALLS"
+eval "$(sed -n '/^pool_rent() {/,/^}/p;/^pool_trim() {/,/^}/p;/^money_watch() {/,/^}/p' "$FILE")"   # дальше - настоящие (заглушки были только для pool_watch)
 notify() { echo "NOTIFY $1" >> "$CALLS"; }
 
 echo "-- перенос: куда (самая свободная живая), боты вслед за людьми, переносить некуда"
@@ -1929,6 +1976,95 @@ ok "tw_link: ячейку, у которой id сервера уже есть, 
 ok "tw_link: ячейку OneDash и кабинет OneDash не трогает" '( . "$G/tlcells/6.env"; [[ $CELL_PROVIDER == onedash && $CELL_SERVER_ID == 7001 ]] ) && ! grep -q "twa tok-od" $CALLS'
 : > "$CALLS"; tl
 ok "tw_link: не чаще раза в час" '! grep -q twa $CALLS'
+
+echo "== 25. запас 2+1: арендованные и ручные серверы, ручной забирает людей самого пустого арендованного, деньги, смена недоходящего адреса при аренде (на заглушках)"
+P=$T/pool25; rm -rf "$P"; mkdir -p "$P/cells" "$P/spawn"
+pc() { printf '%s\n' "${@:2}" > "$P/cells/$1.env"; }
+pc 2 CELL_NAME=vampn_2 CELL_STATE=активна CELL_ACCOUNT=main CELL_SERVER_ID=11 CELL_CREATED=2026-12-01T10:00:00+03:00 CELL_RENTED=1
+pc 3 CELL_NAME=vampn_3 CELL_STATE=активна CELL_ACCOUNT=main CELL_SERVER_ID=12 CELL_CREATED=2026-12-02T10:00:00+03:00; echo x > "$P/cells/3.timeweb.env"
+pc 4 CELL_NAME=vampn_4 CELL_STATE=активна CELL_PROVIDER=onedash CELL_ACCOUNT=od CELL_SERVER_ID=7001 CELL_ORDER_ID=9001 CELL_CREATED=2026-12-03T10:00:00+03:00
+pc 5 CELL_NAME=vampn_5 CELL_STATE=активна CELL_ADOPTED=1 CELL_ACCOUNT=main CELL_SERVER_ID=13 CELL_CREATED=2026-12-05T10:00:00+03:00; echo x > "$P/cells/5.timeweb.env"
+pc 6 CELL_NAME=vampn_6 CELL_STATE=активна CELL_RESERVE=1 CELL_IP=203.0.113.6 CELL_CREATED=2026-12-06T10:00:00+03:00
+pc 7 CELL_NAME=vampn_7 CELL_STATE=активна CELL_RESERVE=1 CELL_PROVIDER=onedash CELL_ACCOUNT=od CELL_SERVER_ID=7002 CELL_CREATED=2026-12-04T10:00:00+03:00
+pc 8 CELL_NAME=vampn_8 CELL_STATE=активна CELL_RESERVE=1 CELL_PROVIDER=timeweb CELL_ACCOUNT=main CELL_SERVER_ID=14 CELL_LINKED=1 CELL_CREATED=2026-12-07T10:00:00+03:00
+cr() { ( CELLS_DIR=$P/cells; cell_rented "$1" ); }
+ok "арендованный: метка CELL_RENTED (новые аренды)" 'cr 2'
+ok "арендованный: старая аренда Timeweb (доступ к серверу, без меток ручного)" 'cr 3'
+ok "арендованный: старая аренда OneDash" 'cr 4'
+ok "ручной: adopt (хоть у него и полный доступ к серверу Timeweb)" '! cr 5'
+ok "ручной: emergency add, в том числе позже привязанный к OneDash и к Timeweb" '! cr 6 && ! cr 7 && ! cr 8'
+ok "ячейка 1 в арендованные не попадает (её сервер не трогаем)" '! cr 1'
+# pool_trim: живые ячейки - PLIVE, люди по ячейкам - PU_N
+pt() { ( STATE=$P/st; mkdir -p "$STATE"; CELLS_DIR=$P/cells; SPAWN_DIR=$P/spawn; HOME_AK=$P/ak
+  cell_ids() { printf '%s\n' 1 2 3 4 5 6 7 8; }
+  cell_live() { [[ " ${PLIVE:-} " == *" $1 "* ]]; }
+  cell_users() { local v="PU_$1"; echo "${!v:-0}"; }
+  evacuate_cell() { echo "evac $1 -> ${2:-авто}" >> "$CALLS"; [[ ${PEVAC:-0} == 0 ]] && { echo "ячейка $1 -> ${2:-?}: основная ячейка у 1 (ann) теперь ${2:-?}"; return 0; }; echo "ячейка $1: перенести некуда"; return 1; }
+  cell_del() { echo "celldel $*" >> "$CALLS"; echo "Timeweb: запрос принят"; echo "ячейка $1 убрана из системы"; }
+  notify() { echo "NOTIFY $1 ${2:-}" >> "$CALLS"; }
+  pool_trim "$1" ); }
+ptr() { rm -rf "$P/st"; : > "$CALLS"; FAKE_NOW=3000000; printf 'ssh-ed25519 AAAAREL vampn-mailrelay-3\nssh-ed25519 AAAAOTHER other\n' > "$P/ak"; }
+ptr; PLIVE="2 3 4 5" PU_2=6 PU_3=1 PU_4=3 PU_5=0 pt 4
+ok "лишняя ячейка: в первую минуту только засекает время" '[[ ! -s $CALLS && $(cat $P/st/pool_surplus_since) == 3000000 ]]'
+FAKE_NOW=$(( 3000000 + 29*60 )); PLIVE="2 3 4 5" PU_2=6 PU_3=1 PU_4=3 pt 4
+ok "лишняя ячейка: через 29 мин - ещё ждёт (ручной сервер должен поработать)" '[[ ! -s $CALLS ]]'
+FAKE_NOW=$(( 3000000 + 31*60 )); PLIVE="2 3 4 5" PU_2=6 PU_3=1 PU_4=3 pt 4
+ok "лишняя ячейка: через 31 мин - люди самого пустого арендованного (3) переезжают на ручной (5), его сервер удалён" 'grep -qx "evac 3 -> 5" $CALLS && grep -qx "celldel 3 --yes" $CALLS'
+ok "лишняя ячейка: ключ почты удалённого сервера убран с homeserv, чужие ключи на месте" '! grep -q mailrelay-3 $P/ak && grep -q AAAAOTHER $P/ak'
+ok "лишняя ячейка: сообщение в Telegram и на почту - кто куда переехал и что сервер удалён" 'grep -q "NOTIFY ♻️ живых ячеек 4 при нужных 3 (2 живые + 1 запасная): ячейка 3 -> 5: основная ячейка у 1 (ann) теперь 5. Сервер арендованной ячейки 3 удалён, чтобы за него не платить. Timeweb: запрос принят ячейка 3 убрана из системы mail" $CALLS'
+: > "$CALLS"; FAKE_NOW=$(( 3000000 + 50*60 )); PLIVE="2 3 4 5" pt 4
+ok "лишняя ячейка: не чаще раза в час" '[[ ! -s $CALLS ]]'
+ptr; put_p() { mkdir -p "$P/st"; echo "$2" > "$P/st/$1"; }; put_p pool_surplus_since 1
+PLIVE="2 3 4 5 6 8" PU_2=6 PU_3=4 PU_4=3 pt 6
+ok "из ручных люди едут на самый новый (8 - подключён позже 5 и 6)" 'grep -qx "evac 4 -> 8" $CALLS'
+ptr; put_p pool_surplus_since 1; PLIVE="1 5 6 7 8" pt 5
+ok "лишние только ручные серверы (и ячейка 1) - ничего не трогает" '[[ ! -s $CALLS ]]'
+ptr; put_p pool_surplus_since 1; PLIVE="2 3 4" PU_2=6 PU_3=1 PU_4=3 pt 4
+ok "ручного нет (лишняя аренда) - люди самого пустого арендованного едут в самую свободную живую, сервер удалён" 'grep -qx "evac 3 -> авто" $CALLS && grep -qx "celldel 3 --yes" $CALLS'
+ptr; put_p pool_surplus_since 1; PLIVE="2 3 4 5" PU_2=6 PU_3=1 PU_4=3 PEVAC=1 pt 4
+ok "перенос не удался - сервер НЕ удаляется, сообщение с причиной" '! grep -q celldel $CALLS && grep -q "NOTIFY живых ячеек 4 при нужных 3, но людей арендованной ячейки 3 перенести не вышло (ячейка 3: перенести некуда) - её сервер не удаляю mail" $CALLS'
+ptr; put_p pool_surplus_since 1; PLIVE="2 3 5" pt 3
+ok "ровно 3 живые - ничего, отсчёт лишнего сброшен" '[[ ! -s $CALLS && ! -e $P/st/pool_surplus_since ]]'
+ptr; put_p pool_surplus_since 1; exec 8>"$P/spawn/lock"; flock -n 8; PLIVE="2 3 4 5" PU_3=1 pt 4; exec 8>&-
+ok "идёт аренда или подключение - лишнее не трогает" '[[ ! -s $CALLS ]]'
+# деньги: часы до конца денег в кабинетах Timeweb (MH_<кабинет>), OneDash пропускается
+mw() { ( STATE=$P/mst; mkdir -p "$STATE"; eval "$(sed -n '/^throttle() {/,/^}/p' "$FILE")"   # настоящий throttle (выше в тестах он на заглушке)
+  acct_names() { printf 'main\nspare\nod\n'; }; acct_provider() { [[ $1 == od ]] && echo onedash || echo timeweb; }; acct_token() { echo "tok-$1"; }
+  twa() { echo "twa $1 $3" >> "$CALLS"; local v="MH_${1#tok-}"; [[ -n ${!v:-} ]] && echo "{\"finances\":{\"balance\":11497.14,\"currency\":\"RUB\",\"hourly_cost\":56.48,\"hours_left\":${!v}}}" || echo '{"finances":{"balance":729.44,"hourly_cost":0,"hours_left":null}}'; }
+  notify() { echo "NOTIFY $1 ${2:-}" >> "$CALLS"; }; log() { echo "LOG $*" >> "$CALLS"; }
+  money_watch ); }
+rm -rf "$P/mst"; : > "$CALLS"; FAKE_NOW=4000000; MH_main=214 mw
+ok "деньги: 214 ч (8 дней) - только запись в журнал, без сообщений; OneDash не спрашивается" 'grep -q "LOG деньги: кабинет main (Timeweb) 11497.14 ₽, 56.48 ₽/ч - примерно на 8 дн." $CALLS && ! grep -q NOTIFY $CALLS && ! grep -q "twa tok-od" $CALLS'
+: > "$CALLS"; FAKE_NOW=$(( 4000000 + 3600 )); MH_main=100 mw
+ok "деньги: проверка не чаще раза в 6 часов" '! grep -q twa $CALLS'
+rm -rf "$P/mst"; : > "$CALLS"; MH_main=100 mw
+ok "деньги: 100 ч (4 дня) - сообщение «пополните заранее» (без письма)" 'grep -q "NOTIFY 💰 кабинет main (Timeweb): денег примерно на 4 дн. (11497.14 ₽ при 56.48 ₽/ч). Пополните заранее $" $CALLS'
+: > "$CALLS"; FAKE_NOW=$(( 4000000 + 6*3600 )); MH_main=94 mw
+ok "деньги: «заранее» - не чаще раза в сутки" '! grep -q NOTIFY $CALLS'
+rm -rf "$P/mst"; : > "$CALLS"; FAKE_NOW=4000000; MH_main=40 mw
+ok "деньги: 40 ч - тревога в Telegram и на почту" 'grep -q "NOTIFY 💰 кабинет main (Timeweb): денег примерно на 40 ч (11497.14 ₽ при 56.48 ₽/ч). Пополните, иначе серверы встанут mail" $CALLS'
+ok "деньги: кабинет без расходов (spare) - молчит" '! grep -q "кабинет spare" $CALLS'
+# аренда: адрес нового сервера Timeweb не доходит с homeserv - меняется адрес, а не сервер
+fx() { ( CELLS_DIR=$P/cells; tok=tok-main sid=777 ip=203.0.113.9 n=9; pc 9 CELL_NAME=vampn_9 CELL_IP=203.0.113.9 CELL_STATE=создаётся
+  twa() { echo "twa $2 $3 ${4:-}" >> "$CALLS"
+    case "$2 $3" in
+      "POST /servers/777/ips") local k; k=$(( $(cat "$P/fx.n" 2>/dev/null || echo 0) + 1 )); echo "$k" > "$P/fx.n"
+         local c; c=$(sed -n "${k}p" <<<"${FXC:-}"); [[ -n $c ]] && echo "{\"server_ip\":{\"ip\":\"$c\"}}" || echo '{"error_code":"daily_limit_exceeded","message":"Daily limit"}' ;;
+      *) echo '{}' ;;
+    esac; }
+  ip_routed() { [[ " ${FXR:-} " == *" $1 "* ]]; }
+  sp_step() { echo "STEP $1" >> "$CALLS"; }; sp_log() { echo "SPLOG $1" >> "$CALLS"; }
+  sp_fix_ip; echo "rc=$? ip=$ip" >> "$CALLS" ); }
+fxr() { : > "$CALLS"; rm -f "$P/fx.n"; }
+fxr; FXR="203.0.113.9" fx
+ok "аренда: адрес доходит - ничего не меняется, в API не ходит" 'grep -qx "rc=0 ip=203.0.113.9" $CALLS && ! grep -q "twa POST" $CALLS'
+fxr; FXC=$'198.51.100.1\n198.51.100.2' FXR="198.51.100.2" fx
+ok "аренда: адрес не доходит - новый адрес; первый кандидат тоже не доходит и убран, второй доходит" 'grep -qx "twa DELETE /servers/777/ips {\"ip\":\"198.51.100.1\"}" $CALLS && grep -qx "rc=0 ip=198.51.100.2" $CALLS'
+ok "аренда: прежний адрес удалён, сервер перезагружен, адрес ячейки записан" 'grep -qx "twa DELETE /servers/777/ips {\"ip\":\"203.0.113.9\"}" $CALLS && grep -q "twa POST /servers/777/action {\"action\":\"reboot\"}" $CALLS && grep -qx CELL_IP=198.51.100.2 $P/cells/9.env'
+fxr; FXC=$'198.51.100.1\n198.51.100.2\n198.51.100.3\n198.51.100.4' FXR="" fx
+ok "аренда: 3 новых адреса не доходят - сбой (сервер выбросит spawn_loop), четвёртый не просит" 'grep -qx "rc=1 ip=203.0.113.9" $CALLS && [[ $(grep -c "twa POST /servers/777/ips" $CALLS) == 3 && $(grep -c "twa DELETE" $CALLS) == 3 ]]'
+fxr; FXC="" FXR="" fx
+ok "аренда: Timeweb не даёт новый адрес (лимит) - сбой с причиной, без лишних запросов" 'grep -qx "rc=1 ip=203.0.113.9" $CALLS && [[ $(grep -c "twa POST /servers/777/ips" $CALLS) == 1 ]] && grep -q "SPLOG Timeweb не выдал новый адрес: Daily limit" $CALLS'
 
 echo; echo "итого: $pass прошло, $failn не прошло"
 rm -rf "$T"
