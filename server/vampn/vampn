@@ -2659,13 +2659,15 @@ od_rent() { # КАБИНЕТ - из spawn_run: арендовать сервер
   sp_log "ячейка $n, имя $name, сеть $net.0/22: OneDash $loc ($proc), тариф $tar, $per дн. за $price ₽ (на балансе ${bal%% *}), система $sys"
   sp_step "аренда сервера $name"
   resp=$(oda "$tok" POST /vps/create "$(jq -nc --argjson d "$per" --argjson t "$tar" --arg l "$loc" --arg p "$proc" --arg s "$sys" \
-        '{period:$d, tariff_id:$t, location:$l, processor:$p, system:$s, count:1, additional_options:{static_ip:false, nvme:false, backup:false}, confirm:true}')")
+        '{period:$d, tariff_id:$t, location:$l, processor:$p, system:$s, count:1, additional_options:{static_ip:true, nvme:false, backup:false}, confirm:true}')")
   oid=$(jq -r '.order_id // .data.order_id // empty' <<<"$resp")
   [[ -n $oid ]] && od_ok "$resp" || sp_fail "OneDash не создал сервер: $(od_err "$resp")$(grep -q 'whitelist\|403\|ip_not_allowed' <<<"$resp" && echo " (в белый список ключа API нужно вписать IP homeserv)")"
   SPAWN_CELL=$n
   ( umask 077; printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=%s\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=\nCELL_ORDER_ID=%s\nCELL_LOCATION=%s\nCELL_IP=\nCELL_STATE=создаётся\nCELL_CREATED=%s\nCELL_RENTED=1\n' \
       "$name" "$net" "$acct" "$oid" "$loc" "$(date -Iseconds)" > "$CELLS_DIR/$n.env" )
-  sp_log "заказ OneDash $oid оформлен: жду сервер"
+  # без выделенного IP OneDash даёт общий адрес с пробросом одного ssh (порт не 22): UDP туннеля и VPN до сервера не доходит
+  out=$(od_balance "$tok" 2>/dev/null) && sp_log "заказ OneDash $oid оформлен (с выделенным IP): списано $(awk -v a="${bal%% *}" -v b="${out%% *}" 'BEGIN { printf "%.2f", a - b }') ₽, на балансе ${out%% *}; жду сервер" \
+    || sp_log "заказ OneDash $oid оформлен (с выделенным IP): жду сервер"
   sp_step "ожидание сервера OneDash"
   t0=$SECONDS
   while :; do
@@ -3549,7 +3551,7 @@ cell_del() { # N --yes [--force]
   systemctl disable --now "vampncell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
   if [[ $(cell_field "$n" CELL_PROVIDER) == onedash ]]; then
     tok=""
-    if [[ -n $sid ]] && od_token "$acct" >/dev/null 2>&1; then od_delete "$(od_token "$acct")" "$sid" || true
+    if [[ -n $sid ]] && od_token "$acct" >/dev/null 2>&1; then od_delete "$(od_token "$acct")" "$sid" || true; sid=""
     else echo "OneDash: сервера по заказу $(cell_field "$n" CELL_ORDER_ID) ещё нет или нет кабинета $acct - проверьте заказ в кабинете OneDash"; fi
   fi
   if [[ -n $tok && -n $sid && $(cell_field "$n" CELL_LINKED) == 1 ]]; then
