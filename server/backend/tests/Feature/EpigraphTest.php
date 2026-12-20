@@ -25,6 +25,16 @@ class EpigraphTest extends TestCase
         $this->assertStringContainsString('#vp-intro .vp-epi', $this->get('/admin/login')->getContent());
     }
 
+    public function test_share_link_opens_cabinet_and_app_links_file(): void
+    {
+        $this->get('/share/ABCDEFGHIJKLMNOPQRSTUVWX')->assertOk()->assertSee('vampn/cabinet.js', false);
+        $this->get('/share/bad')->assertNotFound();
+        $j = $this->getJson('/.well-known/assetlinks.json')->assertOk()->json();
+        $this->assertSame('com.vampn', $j[0]['target']['package_name']);
+        $this->assertCount(1, $j[0]['target']['sha256_cert_fingerprints']);
+        $this->assertSame(95, strlen($j[0]['target']['sha256_cert_fingerprints'][0]));
+    }
+
     public function test_normalize_keeps_stanzas_and_trims(): void
     {
         $this->assertSame("Первая строка\nвторая строка\n\nтретья строка\nпоследняя", Epigraph::normalize("\n\n".$this->verse));

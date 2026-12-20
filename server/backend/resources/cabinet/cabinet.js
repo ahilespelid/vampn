@@ -38,8 +38,9 @@ function save(k, v) {
     // приватный режим: вход до закрытия вкладки
   }
 }
+// код передачи из адреса: /share/КОД (ссылка из приложения) или /#share/КОД
 function shareFromHash() {
-  const m = location.hash.match(/^#share\/([A-Za-z0-9_-]{16,64})$/);
+  const m = location.hash.match(/^#share\/([A-Za-z0-9_-]{16,64})$/) || location.pathname.match(/\/share\/([A-Za-z0-9_-]{16,64})\/?$/);
   return m ? SHARE_PREFIX + m[1] : '';
 }
 
@@ -324,7 +325,8 @@ function qrSvg(text) {
   }
   return '';
 }
-const webLink = code => location.origin + BASE.replace(location.origin, '') + '/#share/' + code.slice(SHARE_PREFIX.length);
+// ссылка для друга: с vampn на Android откроет приложение, без него - этот кабинет
+const webLink = code => BASE + '/share/' + code.slice(SHARE_PREFIX.length);
 
 function modalView(fresh) {
   const md = st.modal;
@@ -416,8 +418,8 @@ async function redeem(text) {
   await run('redeem', async () => {
     const r = await api('POST', '/v1/shares/redeem', {code: text.trim()});
     st.pendingCode = '';
-    if (location.hash.startsWith('#share/')) {
-      history.replaceState(null, '', location.pathname + location.search);
+    if (location.hash.startsWith('#share/') || location.pathname.includes('/share/')) {
+      history.replaceState(null, '', BASE.replace(location.origin, '') + '/');
     }
     await refresh();
     st.msg = {kind: 'ok', text: `Ключ «${r.profile || r.name || ''}» теперь у вас: включайте его в приложении vampn.`};
