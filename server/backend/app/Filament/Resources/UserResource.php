@@ -303,9 +303,9 @@ class UserResource extends Resource
 
     public static function emailAction(): Action
     {
-        return Action::make('email')->label('сменить почту')->icon(Heroicon::OutlinedAtSymbol)
+        return Action::make('email')->label('сменить почту: отдать ключ другому')->icon(Heroicon::OutlinedAtSymbol)
             ->modalHeading(fn (User $u) => 'Почта ключа '.$u->name)
-            ->modalDescription('Ключ перейдёт к этой почте: вход в приложение, письма и ключи человека - по ней.')
+            ->modalDescription('Ключ перейдёт к этой почте - другому человеку или тому же с новым адресом: вход в приложение, письма и ключи - по ней.')
             ->modalSubmitActionLabel('сохранить')
             ->fillForm(fn (User $u) => ['email' => $u->email])
             ->schema([TextInput::make('email')->label('почта')->email()->required()->maxLength(255)])
