@@ -1,0 +1,798 @@
+<?php
+
+namespace App\Services;
+
+use App\Support\ApiError;
+use App\Support\Cells;
+use App\Support\EmergencyParse;
+use App\Support\KeyNames;
+use App\Support\KeyPool;
+use App\Support\Requisites;
+use App\Support\Security;
+use App\Support\Subs;
+use App\Support\Time;
+use App\Support\VampnArgs;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Действия суперадмина - одни и те же правила для API приложений (/v1/admin/...) и веб-админки (/admin):
+ * люди и ключи, подписка, ячейки и серверы, кабинеты хостинга, аварийный сервер, рассылка.
+ * Команды vampn идут через журнал заданий; $by - почта суперадмина (видна в журнале).
+ * Подтверждения опасных действий («confirm») проверяет вызывающий: API - полем запроса, веб-админка - окном.
+ */
+class AdminOps
+{
+    public const MAIL_TEST_PAUSE = 60;
+    public const ALERT_TEST_TEXT = "Проверка тревоги из приложения vampn: если вы читаете это письмо, письма-тревоги доходят.\n";
+    public const EM_ADD_LIMIT = 5;
+    public const EM_ADD_WINDOW = 600;
+    public const EXTEND_MAX = 36;
+
+    /** сколько веб-админка ждёт долгую команду, дальше она идёт сама (0 - ждать до конца, как API) */
+    private int $waitMax = 0;
+
+    public function __construct(public Core $core) {}
+
+    /** Копия, которая не ждёт долгие команды дольше $seconds: дальше они идут сами (JobPending с номером задания). */
+    public function patient(int $seconds): static
+    {
+        $c = clone $this;
+        $c->waitMax = $seconds;
+        return $c;
+    }
+
+    /** vampn от имени суперадмина; $soft - можно не дожидаться конца (у команды нет шагов в базе после неё). */
+    public function vampn(string $by, bool $soft = true): Vampn
+    {
+        $meta = ['source' => 'admin', 'by' => $by];
+        if ($soft && $this->waitMax > 0) {
+            $meta['wait_max'] = $this->waitMax;
+        }
+        return $this->core->vampn->with($meta);
+    }
+
+    private function cmd(string $by, string $sub, string $arg = '', string $stdin = '', ?int $cell = null, int $timeout = 0): array
+    {
+        $r = $this->vampn($by)->runJob($sub, $arg, $stdin, $cell, $timeout);
+        return ['ok' => true, 'text' => $r->out, 'job' => $r->jobId];
+    }
+
+    public static function cellNo(int $n, int $lo = 1): int
+    {
+        if ($n < $lo || $n > VampnArgs::CELL_MAX) {
+            throw ApiError::badRequest('плохой номер ячейки');
+        }
+        return $n;
+    }
+
+    // =====================================================================================================================
+    // люди и ключи
+    // =====================================================================================================================
+
+    public function userRow(string $name): array
+    {
+        $u = Security::validName($name) ? $this->core->store->getUser($name) : null;
+        if (! $u) {
+            throw ApiError::notFound('нет такого пользователя');
+        }
+        return $u;
+    }
+
+    private function activeUser(string $name): array
+    {
+        $u = $this->userRow($name);
+        if (! $u['active']) {
+            throw ApiError::conflict('ключ отключён: сначала включите его');
+        }
+        return $u;
+    }
+
+    public function users(): array
+    {
+        $now = $this->core->now();
+        return array_map(fn ($u) => [
+            'id' => (int) $u['id'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'], 'active' => (bool) $u['active'],
+            'revoked_at' => Time::iso($u['revoked_at']), 'revoked_reason' => $u['revoked_reason'], 'created_at' => Time::iso($u['created_at']),
+            'subscription_exempt' => (bool) $u['subscription_exempt'], 'paid_until' => Time::iso($u['paid_until']),
+            'reminded_at' => Time::iso($u['reminded_at']), 'cell' => $u['cell'] !== null ? (int) $u['cell'] : null,
+            'subscription' => Subs::subscriptionView($u, $now),
+        ], $this->core->store->listUsers());
+    }
+
+    public function events(?string $name): array
+    {
+        $uid = $name ? (int) $this->userRow($name)['id'] : null;
+        return array_map(fn ($e) => ['id' => (int) $e['id'], 'name' => $e['name'], 'event' => $e['event'], 'old_value' => $e['old_value'],
+            'new_value' => $e['new_value'], 'source' => $e['source'], 'created_at' => Time::iso($e['created_at'])], $this->core->store->listEvents($uid));
+    }
+
+    /**
+     * Имя для нового ключа человека: есть ключи - следующий номер по правилу (admin → admin2, admin3),
+     * имя чужого ключа пропускается; новый человек - null (имя пишет суперадмин).
+     */
+    public function suggestName(string $email): ?string
+    {
+        $email = Security::normalizeEmail($email);
+        if (! Security::validEmail($email)) {
+            return null;
+        }
+        $store = $this->core->store;
+        $keys = $store->keysByEmail($email);
+        $base = KeyNames::base($keys);
+        if ($base === null) {
+            return null;
+        }
+        $live = array_column(array_filter($keys, fn ($k) => ! empty($k['active'])), 'name');
+        for ($n = 1; $n < 1000; $n++) {
+            $name = KeyNames::nth($base, $n);
+            $u = $store->getUser($name);
+            if (! $u || (! $u['active'] && strcasecmp((string) $u['email'], $email) === 0 && ! in_array($name, $live, true))) {
+                return $name;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Выдать ключ: новый человек или ещё один ключ человеку (сверх трёх - можно). С ячейкой (0 - самая свободная)
+     * vampn сразу заводит ключ и шлёт его на почту, без неё ключ заведёт синхронизация. Новый ключ получает подписку
+     * человека: «без подписки» и срок - как у остальных его ключей.
+     *
+     * @return array{id: int, note: string, placed: bool, name: string}
+     */
+    public function createUser(string $name, string $email, ?string $role, ?int $cell, string $by): array
+    {
+        $store = $this->core->store;
+        $name = trim($name);
+        $email = Security::normalizeEmail($email);
+        if (! Security::validName($name) || ! Security::validEmail($email)) {
+            throw ApiError::badRequest('плохое имя или почта');
+        }
+        if ($cell !== null && ($cell < 0 || $cell > VampnArgs::CELL_MAX)) {
+            throw ApiError::badRequest('плохой номер ячейки');
+        }
+        $existing = $store->getUser($name);
+        if ($existing && $existing['active']) {
+            throw ApiError::conflict('пользователь уже есть');
+        }
+        [$exempt, $paid] = KeyPool::inheritedSubscription($store->keysByEmail($email));
+        $placed = '';
+        if ($cell !== null) {
+            // vampn сам дописывает строку «ИМЯ ПОЧТА ЯЧЕЙКА» в users.conf (без номера - в самую свободную) и применяет её
+            $arg = implode(' ', array_filter([$name, $email, $cell ? (string) $cell : '']));
+            VampnArgs::build('add', $arg);
+            Log::warning("ADD user={$name} cell=".($cell ?: 'auto')." by {$by}");
+            $placed = trim($this->vampn($by, soft: false)->runOk('add', $arg, timeout: 180));
+        }
+        $uid = null;
+        if ($placed !== '') {
+            $now = $store->getUser($name);
+            if ($now && $now['active']) {
+                $uid = (int) $now['id'];
+            } else {
+                $existing = $now;
+            }
+        }
+        if ($uid === null) {
+            if ($existing) {
+                $store->restoreUser($name, $email);
+                $store->addEvent((int) $existing['id'], 'restored', $existing['email'], $email, 'app');
+                $uid = (int) $existing['id'];
+            } else {
+                $uid = $store->createUser($name, $email, $role ?? 'user');
+                $store->addEvent($uid, 'created', null, $email, 'app');
+            }
+        }
+        if ($role !== null && $role !== ($store->getUserById($uid)['role'] ?? 'user')) {
+            $store->setRole($name, $role);
+        }
+        if ($exempt || $paid) {   // подписка одна на человека
+            $store->setSubscription($uid, $exempt, $paid);
+        }
+        return ['id' => $uid, 'name' => $name, 'placed' => $placed !== '',
+            'note' => $placed !== '' ? $placed : 'ключ придёт на почту в течение минуты после синхронизации со списком vampn'];
+    }
+
+    /**
+     * Изменить человека и его ключ. Поля (любые, можно несколько):
+     *   email, role (admin|user), subscription_exempt (bool), active (bool);
+     *   срок подписки - одно из: extend_months (1..36, от конца оплаченного или от сейчас), paid_until (дата в будущем;
+     *   null - снять срок: «без срока», ключи работают), cancel_subscription (true - снять подписку: срок и «без подписки»
+     *   убираются, ключи человека отключаются, ему уходит письмо; войти и оплатить снова он может).
+     * Срок и «без подписки» - про человека (все его ключи). Продление включает ключи, отключённые за неоплату.
+     *
+     * @return array{ok: true, notes: list<string>, subscription: array}
+     */
+    public function patchUser(string $name, array $b, string $by): array
+    {
+        $store = $this->core->store;
+        $u = $this->userRow($name);
+        $now = $this->core->now();
+        $notes = [];
+        $has = fn (string $k) => array_key_exists($k, $b);
+        $periodOps = array_filter([$has('extend_months') && $b['extend_months'] !== null, $has('paid_until'),
+            ! empty($b['cancel_subscription'])]);
+        if (count($periodOps) > 1) {
+            throw ApiError::badRequest('срок подписки: что-то одно - продлить, до даты или снять');
+        }
+        $until = null;
+        if ($has('paid_until') && $b['paid_until'] !== null && $b['paid_until'] !== '') {
+            $until = self::parseUntil((string) $b['paid_until']);
+            if ($until <= $now) {
+                throw ApiError::badRequest('дата окончания подписки должна быть в будущем');
+            }
+        }
+        $months = ($has('extend_months') && $b['extend_months'] !== null) ? (int) $b['extend_months'] : null;
+        if ($months !== null && ($months < 1 || $months > self::EXTEND_MAX)) {
+            throw ApiError::badRequest('продлить можно на 1-'.self::EXTEND_MAX.' месяцев');
+        }
+        $admins = fn () => count(array_filter($store->listUsers(), fn ($x) => $x['role'] === 'admin' && $x['active']));
+        if (! empty($b['cancel_subscription']) && $u['role'] === 'admin') {
+            throw ApiError::conflict('у суперадмина подписки нет: сначала смените роль');
+        }
+
+        if (($b['email'] ?? null) !== null) {
+            $email = Security::normalizeEmail($b['email']);
+            if (! Security::validEmail($email)) {
+                throw ApiError::badRequest('плохая почта');
+            }
+            if ($email !== $u['email']) {
+                $store->setEmail($name, $email);
+                $store->addEvent((int) $u['id'], 'email_changed', $u['email'], $email, 'app');
+                $notes[] = 'почта изменена';
+                $u['email'] = $email;
+            }
+        }
+        if (($b['role'] ?? null) !== null && $b['role'] !== $u['role']) {
+            if (! in_array($b['role'], ['admin', 'user'], true)) {
+                throw ApiError::badRequest('роль: admin или user');
+            }
+            if ($u['role'] === 'admin' && $admins() <= 1) {
+                throw ApiError::conflict('нельзя снять роль с последнего суперадмина');
+            }
+            $store->setRole($name, $b['role']);
+            $store->addEvent((int) $u['id'], 'role_changed', $u['role'], $b['role'], 'app');
+            $notes[] = $b['role'] === 'admin' ? 'теперь суперадмин' : 'теперь обычный пользователь';
+            $u['role'] = $b['role'];
+        }
+        if (($b['subscription_exempt'] ?? null) !== null && (bool) $u['subscription_exempt'] !== (bool) $b['subscription_exempt']) {
+            $store->setExemptEmail($u['email'], (bool) $b['subscription_exempt']);   // отметка про человека: на все его ключи
+            $store->addEvent((int) $u['id'], 'exempt_changed', $u['subscription_exempt'] ? 'true' : 'false', $b['subscription_exempt'] ? 'true' : 'false', 'app');
+            $notes[] = $b['subscription_exempt'] ? 'без подписки' : 'отметка «без подписки» снята';
+        }
+
+        $pool = fn () => KeyPool::pool($store->keysByEmail($u['email']));
+        $was = self::untilText(self::paidOf($pool()));
+        if ($months !== null) {
+            $paid = self::paidOf($pool());
+            $until = Subs::addMonths(($paid && $paid > $now) ? $paid : $now, $months);
+        }
+        if ($until !== null) {
+            $store->setPaidUntilEmail($u['email'], $until);
+            $store->addEvent((int) $u['id'], 'subscription_changed', $was, self::untilText($until), 'app');
+            foreach ($pool() as $k) {   // ключи, отключённые за неоплату, включаются (как после оплаты)
+                if (! $k['active'] && in_array($k['revoked_reason'], KeyPool::PAY_REASONS, true)) {
+                    $this->core->subs->activate($store->getUserById((int) $k['id']), $now);
+                    $notes[] = "ключ {$k['name']} включён";
+                }
+            }
+            $notes[] = 'подписка до '.$until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y');
+            Log::warning("SUBSCRIPTION {$u['email']} until {$until} by {$by}");
+        } elseif ($has('paid_until')) {
+            $store->setPaidUntilEmail($u['email'], null);
+            $store->addEvent((int) $u['id'], 'subscription_changed', $was, 'без срока', 'app');
+            $notes[] = 'срок подписки снят: ключи работают, продлевать пока не нужно';
+            Log::warning("SUBSCRIPTION {$u['email']} cleared by {$by}");
+        } elseif (! empty($b['cancel_subscription'])) {
+            $notes = [...$notes, ...$this->cancelSubscription($u, $was, $now, $by)];
+        }
+
+        if (($b['active'] ?? null) !== null) {
+            $u = $store->getUser($name) ?? $u;
+            if ((bool) $u['active'] !== (bool) $b['active']) {
+                if (! $b['active']) {
+                    if ($u['role'] === 'admin' && $admins() <= 1) {
+                        throw ApiError::conflict('нельзя отозвать последнего суперадмина');
+                    }
+                    $store->revokeUser($name, 'revoked_in_app', $now);
+                    $store->revokeUserSessions([(int) $u['id']], $now);
+                    $store->addEvent((int) $u['id'], 'revoked', $u['email'], null, 'app');
+                    $notes[] = 'ключ отключён: сервер уберёт его в течение минуты';
+                } else {
+                    $email = ($b['email'] ?? null) ? Security::normalizeEmail($b['email']) : $u['email'];
+                    $store->restoreUser($name, $email);
+                    $store->addEvent((int) $u['id'], 'restored', null, $email, 'app');
+                    $notes[] = 'ключ включён: придёт на почту в течение минуты';
+                }
+            }
+        }
+        $fresh = $store->getUser($name) ?? $u;
+        return ['ok' => true, 'notes' => $notes, 'subscription' => Subs::subscriptionView($fresh, $now)];
+    }
+
+    /** Снять подписку: срок и «без подписки» убираются, работающие ключи человека отключаются, ему уходит письмо. */
+    private function cancelSubscription(array $u, string $was, CarbonImmutable $now, string $by): array
+    {
+        $store = $this->core->store;
+        $notes = [];
+        if ($u['subscription_exempt']) {
+            $store->setExemptEmail($u['email'], false);
+            $store->addEvent((int) $u['id'], 'exempt_changed', 'true', 'false', 'app');
+        }
+        $store->setPaidUntilEmail($u['email'], null);
+        $store->addEvent((int) $u['id'], 'subscription_changed', $was, 'снята', 'app');
+        $off = [];
+        foreach (KeyPool::pool($store->keysByEmail($u['email'])) as $k) {
+            if ($k['active'] && $k['role'] !== 'admin') {
+                $this->core->subs->suspend($k['name'], (int) $k['id'], 'subscription_expired', $now);
+                $off[] = $k['name'];
+            }
+        }
+        if ($off) {
+            $this->core->mailer->sendText($u['email'], 'vampn: подписка снята', Subs::cancelledText($off));
+            $notes[] = 'подписка снята, отключены: '.implode(', ', $off).'; письмо отправлено';
+        } else {
+            $notes[] = 'подписка снята';
+        }
+        Log::warning("SUBSCRIPTION {$u['email']} cancelled by {$by}: ".implode(',', $off));
+        return $notes;
+    }
+
+    /** Самый дальний срок среди ключей человека. */
+    private static function paidOf(array $keys): ?CarbonImmutable
+    {
+        $paid = null;
+        foreach ($keys as $k) {
+            if (! empty($k['paid_until']) && ($paid === null || $k['paid_until'] > $paid)) {
+                $paid = $k['paid_until'];
+            }
+        }
+        return $paid;
+    }
+
+    private static function untilText(?CarbonImmutable $t): string
+    {
+        return $t ? 'до '.$t->setTimezone(config('vampn.admin_tz'))->format('d.m.Y H:i') : 'без срока';
+    }
+
+    /** Дата окончания: «ГГГГ-ММ-ДД» - до конца этого дня по времени админки, иначе дата со временем (ISO 8601). */
+    public static function parseUntil(string $text): CarbonImmutable
+    {
+        $text = trim($text);
+        try {
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $text)) {
+                return CarbonImmutable::createFromFormat('!Y-m-d', $text, config('vampn.admin_tz'))->endOfDay()->utc();
+            }
+            return CarbonImmutable::parse($text)->utc();
+        } catch (\Throwable) {
+            throw ApiError::badRequest('плохая дата окончания подписки');
+        }
+    }
+
+    /** Ключ человека для суперадмина: ссылка vpn:// и .conf (для QR). Секреты - в базе не хранятся. */
+    public function keyLink(string $name, string $by): array
+    {
+        $u = $this->activeUser($name);
+        $v = $this->vampn($by, soft: false);
+        $link = VampnArgs::extractLink($v->runOk('link', $name));
+        try {
+            $conf = trim($v->runOk('keyconf', $name)) ?: null;
+        } catch (ApiError) {
+            $conf = null;
+        }
+        $friend = $this->core->heldByFriend((int) $u['id'], $this->core->now());
+        return ['name' => $name, 'profile' => KeyPool::profile($u), 'link' => $link, 'conf' => $conf, 'with_friend' => $friend['to_email'] ?? null];
+    }
+
+    /** Отправить ключ человеку на почту ещё раз (тот же ключ). */
+    public function resendKey(string $name, string $by): array
+    {
+        $this->activeUser($name);
+        return $this->cmd($by, 'resend', $name);
+    }
+
+    /** Перевыпустить ключ: новый ключ под тем же именем на почту и в приложение, старый перестаёт работать. */
+    public function reissueKey(string $name, string $by): array
+    {
+        $acc = $this->activeUser($name);
+        $now = $this->core->now();
+        $sh = $this->core->heldByFriend((int) $acc['id'], $now);
+        if ($sh) {   // копия у друга после перевыпуска не работает: передача закрывается
+            $this->core->store->endShare((int) $sh['id'], 'recalled', $now);
+            $this->core->notifyPerson($sh['to_email'], sprintf('Владелец забрал ключ VPN «%s»', $acc['name']));
+        }
+        [$keyId, $nid] = $this->core->reissueKey($acc, $by);
+        Log::warning("KEY REISSUE {$name} by {$by}");
+        return ['ok' => true, 'key_id' => $keyId, 'notification_id' => $nid];
+    }
+
+    /** Перенести людей в другую ячейку: им уходят новые ключи, старые перестают работать. */
+    public function move(array $names, int $cell, string $by): array
+    {
+        if (! $names || count($names) > VampnArgs::MOVE_MAX_NAMES) {
+            throw ApiError::badRequest('перенести можно от 1 до '.VampnArgs::MOVE_MAX_NAMES.' человек за раз');
+        }
+        foreach ($names as $n) {
+            if (! Security::validName($n) || str_starts_with($n, '-')) {
+                throw ApiError::badRequest('плохое имя пользователя');
+            }
+        }
+        $arg = implode(' ', [...$names, (string) self::cellNo($cell)]);
+        VampnArgs::build('move', $arg);
+        Log::warning('MOVE users='.implode(',', $names)." -> cell {$cell} by {$by}");
+        return $this->cmd($by, 'move', $arg, timeout: 300);
+    }
+
+    // =====================================================================================================================
+    // рассылка и проверка почты
+    // =====================================================================================================================
+
+    public function resendAll(string $by): array
+    {
+        $res = $this->vampn($by)->run('resendall', timeout: 600);   // неушедшим vampn повторяет сам, поэтому до 3-4 минут
+        $summary = '';
+        foreach (array_reverse(preg_split('/\R/', $res->out)) as $l) {
+            if (str_starts_with($l, 'ИТОГ')) {
+                $summary = trim($l);
+                break;
+            }
+        }
+        return ['ok' => $res->code === 0, 'summary' => $summary !== '' ? $summary : mb_substr(trim($res->err !== '' ? $res->err : $res->out), -300),
+            'job' => $res->jobId];
+    }
+
+    public function mailStatus(string $by): array
+    {
+        $res = $this->vampn($by)->run('mailstatus');   // код 1 = у кого-то отправка не удалась; это ответ, а не ошибка
+        return ['ok' => $res->code === 0, 'text' => $res->out, 'job' => $res->jobId];
+    }
+
+    /** Проверки почты - раз в минуту (письма уходят по-настоящему). */
+    private function mailGate(string $kind): void
+    {
+        $key = 'vampn:mail_gate:'.$kind;
+        $prev = Cache::get($key);
+        if ($prev && time() - $prev < self::MAIL_TEST_PAUSE) {
+            throw ApiError::locked('проверку можно запускать раз в минуту', ['retry_after' => self::MAIL_TEST_PAUSE - (time() - $prev)]);
+        }
+        Cache::put($key, time(), self::MAIL_TEST_PAUSE);
+    }
+
+    /** Тестовое письмо - только самому суперадмину. */
+    public function mailTest(string $by): array
+    {
+        $this->mailGate('test');
+        return ['to' => $by] + $this->cmd($by, 'mailtest', $by, timeout: 90);
+    }
+
+    public function mailAlert(string $by): array
+    {
+        $this->mailGate('alert');
+        $r = $this->cmd($by, 'alert', VampnArgs::ALERT_TEST_ARG, stdin: self::ALERT_TEST_TEXT, timeout: 90);
+        $r['text'] = trim($r['text']) !== '' ? trim($r['text']) : 'Письмо-тревога отправлено на адрес ALERT_EMAIL из настроек vampn.';
+        return $r;
+    }
+
+    // =====================================================================================================================
+    // ячейки и серверы
+    // =====================================================================================================================
+
+    public function cells(string $by): array
+    {
+        return Cells::parseCells($this->vampn($by, soft: false)->runOk('cells'));
+    }
+
+    /** Ячейки для списков выбора в веб-админке: минута в кэше (каждое окно не гоняет vampn cells). */
+    public function cellsCached(string $by, bool $fresh = false): array
+    {
+        if ($fresh) {
+            Cache::forget('vampn:cells');
+        }
+        return Cache::remember('vampn:cells', 60, fn () => $this->cells($by));
+    }
+
+    public function cellStatus(int $n, string $by): array
+    {
+        return $this->cmd($by, 'status', cell: self::cellNo($n));
+    }
+
+    public function cellRotate(int $n, bool $force, string $by): array
+    {
+        Log::warning("CELL ROTATE cell={$n} by {$by}");
+        return $this->cmd($by, 'rotate', $force ? '--force' : '', cell: self::cellNo($n));
+    }
+
+    public function cellReboot(int $n, bool $hard, string $by): array
+    {
+        Log::warning("CELL REBOOT cell={$n} by {$by}");
+        return $this->cmd($by, 'reboot', $hard ? 'hard' : '', cell: self::cellNo($n));
+    }
+
+    /** users, mirror, sync, resendall для одной ячейки; 0 - для всех (users и mirror). */
+    public function cellCommand(string $sub, int $n, string $by): array
+    {
+        $all = ['users' => 300, 'mirror' => 300];
+        $timeouts = $all + ['sync' => 0, 'resendall' => 600];
+        if (! array_key_exists($sub, $timeouts)) {
+            throw ApiError::badRequest('нет такой команды');
+        }
+        if ($n === 0 && isset($all[$sub])) {
+            return $this->cmd($by, $sub, timeout: $timeouts[$sub]);
+        }
+        return $this->cmd($by, $sub, cell: self::cellNo($n), timeout: $timeouts[$sub]);
+    }
+
+    /** Разослать ключ почты ячейки (ячейки 2 и дальше). */
+    public function cellMailkey(int $n, string $by): array
+    {
+        return $this->cmd($by, 'mailkey', (string) self::cellNo($n, VampnArgs::CELL_MIN), timeout: 120);
+    }
+
+    public function cellSwap(int $n, string $by): array
+    {
+        Log::warning("CELL SWAP cell={$n} by {$by}");
+        return $this->cmd($by, 'cellswap', (string) $n);
+    }
+
+    public function cellSwapAbort(int $n, string $by): array
+    {
+        Log::warning("CELL SWAP ABORT cell={$n} by {$by}");
+        return $this->cmd($by, 'cellswapabort', (string) self::cellNo($n), timeout: 120);
+    }
+
+    public function cellResume(int $n, string $by): array
+    {
+        return $this->cmd($by, 'spawnresume', (string) self::cellNo($n, VampnArgs::CELL_MIN));
+    }
+
+    public function cellDel(int $n, string $by): array
+    {
+        Log::warning("CELL DELETE cell={$n} by {$by}");
+        return $this->cmd($by, 'celldel', (string) $n);
+    }
+
+    public function bots(string $by): array
+    {
+        $r = $this->cmd($by, 'bots');
+        $r['text'] = trim($r['text']);
+        return $r;
+    }
+
+    public function botsSet(int $cell, string $by): array
+    {
+        Log::warning("BOTS cell={$cell} by {$by}");
+        $r = $this->cmd($by, 'bots', (string) $cell);
+        $r['text'] = trim($r['text']);
+        return $r;
+    }
+
+    public function spawn(?string $account, string $by): array
+    {
+        $acct = trim((string) $account);
+        if ($acct !== '' && ! preg_match(Cells::ACCT_NAME, $acct)) {
+            throw ApiError::badRequest('плохое имя кабинета');
+        }
+        Log::warning('SPAWN (аренда сервера) account='.($acct ?: 'по умолчанию')." by {$by}");
+        return $this->cmd($by, 'spawn', $acct);
+    }
+
+    public function spawnStatus(string $by): array
+    {
+        return Cells::parseSpawn($this->vampn($by)->runOk('spawnstatus'));
+    }
+
+    /** Люди по ячейкам: vampn list на homeserv опрашивает все ячейки. */
+    public function cellsUsers(string $by): array
+    {
+        $res = $this->vampn($by)->run('list', timeout: 150);
+        $users = Cells::parseUsers($res->out);
+        if ($res->code !== 0 && ! $users) {
+            throw ApiError::commandFailed(mb_substr(trim($res->err !== '' ? $res->err : ($res->out !== '' ? $res->out : 'vampn вернул ошибку')), 0, 500),
+                $res->jobId ? ['job' => $res->jobId] : []);
+        }
+        return ['users' => $users, 'text' => $res->out, 'job' => $res->jobId];
+    }
+
+    /** Спасти отвалившихся: по умолчанию только показать, кого перенесли бы ($dry). */
+    public function rescue(int $cell, ?int $hours, bool $dry, string $by): array
+    {
+        if ($hours !== null && ($hours < 1 || $hours > VampnArgs::HOURS_MAX)) {
+            throw ApiError::badRequest('часов: 1-'.VampnArgs::HOURS_MAX);
+        }
+        $arg = implode(' ', array_filter([(string) self::cellNo($cell), $hours ? '--hours '.$hours : '', $dry ? '--dry' : '']));
+        return ['dry' => $dry] + $this->cmd($by, 'rescue', $arg, timeout: 300);
+    }
+
+    /** Подключить сервер, на котором уже сделан vampn init: он становится ячейкой. */
+    public function adopt(string $ip, ?int $hours, bool $rescue, string $by): array
+    {
+        $arg = trim($ip);
+        if (! $rescue) {
+            $arg .= ' --no-rescue';
+        } elseif ($hours) {
+            $arg .= ' --hours '.$hours;
+        }
+        VampnArgs::build('adopt', $arg);
+        Log::warning("ADOPT ip={$ip} by {$by}");
+        return $this->cmd($by, 'adopt', $arg, timeout: 120);
+    }
+
+    /** Раздать текущий vampn на все серверы. */
+    public function deploy(string $by): array
+    {
+        Log::warning("DEPLOY by {$by}");
+        return $this->cmd($by, 'deploy', timeout: 240);
+    }
+
+    public function snapshot(string $by): array
+    {
+        return $this->cmd($by, 'snapshot', timeout: 60);
+    }
+
+    // =====================================================================================================================
+    // кабинеты хостинга
+    // =====================================================================================================================
+
+    public function accounts(string $by): array
+    {
+        $res = $this->vampn($by, soft: false)->run('account-list', timeout: 90);
+        if ($res->code !== 0) {
+            throw ApiError::commandFailed(mb_substr(trim($res->err !== '' ? $res->err : ($res->out !== '' ? $res->out : 'vampn вернул ошибку')), 0, 500));
+        }
+        return Cells::parseAccounts($res->out);
+    }
+
+    /** Ключ API кабинета уходит в vampn только через stdin (в базу и журнал не попадает). */
+    public function accountAdd(string $name, string $token, string $by): array
+    {
+        [$name, $token] = [trim($name), trim($token)];
+        if (! preg_match(Cells::ACCT_NAME, $name) || in_array($name, Cells::RESERVED, true)) {
+            throw ApiError::badRequest('имя кабинета: латиница в нижнем регистре, цифры, _ и -, до 24 знаков; main и spare заняты');
+        }
+        if (! preg_match(Cells::TOKEN_RE, $token)) {
+            throw ApiError::badRequest('это не похоже на ключ API хостинга (Timeweb или OneDash)');
+        }
+        Log::info("hosting account add name={$name} by {$by}");
+        return $this->cmd($by, 'account-add', $name, stdin: $token."\n");
+    }
+
+    public function accountDefault(string $name, string $by): array
+    {
+        if (! preg_match(Cells::ACCT_NAME, $name)) {
+            throw ApiError::badRequest('плохое имя кабинета');
+        }
+        return $this->cmd($by, 'account-default', $name);
+    }
+
+    public function accountDel(string $name, string $by): array
+    {
+        if (! preg_match(Cells::ACCT_NAME, $name) || in_array($name, Cells::RESERVED, true)) {
+            throw ApiError::badRequest('основной и запасной кабинеты удалить нельзя');
+        }
+        return $this->cmd($by, 'account-del', $name);
+    }
+
+    // =====================================================================================================================
+    // реквизиты для оплаты подписки
+    // =====================================================================================================================
+
+    /** Новые реквизиты: перевод (банк, карта и/или телефон СБП) или Alipay (счёт). */
+    public function createMethod(array $b, string $by): array
+    {
+        $store = $this->core->store;
+        $active = $b['active'] ?? true;
+        $holder = trim((string) ($b['holder_name'] ?? ''));
+        if ($holder === '') {
+            throw ApiError::badRequest('укажите получателя');
+        }
+        if (($b['kind'] ?? 'transfer') === 'alipay') {
+            $account = Requisites::cleanAlipay($b['alipay_account'] ?? null);
+            if (! $account) {
+                throw ApiError::badRequest('нужен счёт Alipay: телефон с кодом страны, почта или ID');
+            }
+            $mid = $store->createPaymentMethod(Requisites::ALIPAY_BANK, $holder, null, null, (bool) $active, 'alipay', $account);
+            Log::warning("PAYMENT METHOD #{$mid} (alipay) added by {$by}");
+            return $store->getPaymentMethod($mid);
+        }
+        if (trim((string) ($b['bank'] ?? '')) === '') {
+            throw ApiError::badRequest('укажите банк');
+        }
+        [$card, $phone] = [Requisites::cleanCard($b['card_number'] ?? null), Requisites::cleanPhone($b['sbp_phone'] ?? null)];
+        if (! $card && ! $phone) {
+            throw ApiError::badRequest('нужен номер карты или телефон для СБП');
+        }
+        $mid = $store->createPaymentMethod(trim($b['bank']), $holder, $card, $phone, (bool) $active);
+        Log::warning("PAYMENT METHOD #{$mid} added by {$by}");
+        return $store->getPaymentMethod($mid);
+    }
+
+    /** Изменить реквизиты: меняются только переданные поля (пустая карта или телефон - убрать, но что-то одно должно остаться). */
+    public function patchMethod(int $mid, array $sent, string $by): array
+    {
+        $store = $this->core->store;
+        $m = $store->getPaymentMethod($mid);
+        if (! $m) {
+            throw ApiError::notFound('нет таких реквизитов');
+        }
+        $f = [];
+        if (array_key_exists('bank', $sent) && trim((string) $sent['bank']) !== '') {
+            $f['bank'] = trim($sent['bank']);
+        }
+        if (array_key_exists('holder_name', $sent) && trim((string) $sent['holder_name']) !== '') {
+            $f['holder_name'] = trim($sent['holder_name']);
+        }
+        if (array_key_exists('card_number', $sent)) {
+            $f['card_number'] = Requisites::cleanCard($sent['card_number']);
+        }
+        if (array_key_exists('sbp_phone', $sent)) {
+            $f['sbp_phone'] = Requisites::cleanPhone($sent['sbp_phone']);
+        }
+        if (array_key_exists('alipay_account', $sent)) {
+            $f['alipay_account'] = Requisites::cleanAlipay($sent['alipay_account']);
+        }
+        if (array_key_exists('active', $sent) && $sent['active'] !== null) {
+            $f['active'] = $sent['active'] ? 1 : 0;
+        }
+        if (($m['kind'] ?: 'transfer') === 'alipay') {
+            unset($f['card_number'], $f['sbp_phone'], $f['bank']);
+            if (! (array_key_exists('alipay_account', $f) ? $f['alipay_account'] : $m['alipay_account'])) {
+                throw ApiError::badRequest('нужен счёт Alipay: телефон с кодом страны, почта или ID');
+            }
+        } else {
+            unset($f['alipay_account']);
+            $card = array_key_exists('card_number', $f) ? $f['card_number'] : $m['card_number'];
+            $phone = array_key_exists('sbp_phone', $f) ? $f['sbp_phone'] : $m['sbp_phone'];
+            if (! $card && ! $phone) {
+                throw ApiError::badRequest('нужен номер карты или телефон для СБП');
+            }
+        }
+        $store->updatePaymentMethod($mid, $f);
+        Log::warning("PAYMENT METHOD #{$mid} changed by {$by}");
+        return $store->getPaymentMethod($mid);
+    }
+
+    // =====================================================================================================================
+    // аварийный сервер
+    // =====================================================================================================================
+
+    public function emergency(string $by): array
+    {
+        return EmergencyParse::parseStatus($this->vampn($by, soft: false)->runOk('emergency-status'));
+    }
+
+    /** Пароль root или ключ ssh - только в stdin, не хранятся. Не больше 5 попыток за 10 минут. */
+    public function emergencyAdd(string $host, ?int $port, string $secret, string $by): array
+    {
+        $arg = trim($host).' '.($port ?? 22);
+        VampnArgs::build('emergency-add', $arg);               // адрес и порт проверяются до секрета
+        [$stdin, $kind] = EmergencyParse::prepareSecret($secret);
+        $now = time();
+        $times = array_values(array_filter((array) Cache::get('vampn:em_add', []), fn ($t) => $now - $t < self::EM_ADD_WINDOW));
+        if (count($times) >= self::EM_ADD_LIMIT) {
+            throw ApiError::locked('слишком много попыток подключения, повторите позже', ['retry_after' => self::EM_ADD_WINDOW - ($now - $times[0]) + 1]);
+        }
+        $times[] = $now;
+        Cache::put('vampn:em_add', $times, self::EM_ADD_WINDOW);
+        Log::warning("EMERGENCY ADD host={$host} port=".($port ?? 22)." auth={$kind} by {$by}");
+        $r = $this->cmd($by, 'emergency-add', $arg, stdin: $stdin, timeout: 60);
+        $r['text'] = trim($r['text']);
+        return $r;
+    }
+
+    public function emergencyTest(string $by): array
+    {
+        $r = $this->cmd($by, 'emergency-test');
+        $r['text'] = trim($r['text']);
+        return $r;
+    }
+
+    public function emergencyDel(string $by): array
+    {
+        Log::warning("EMERGENCY DEL by {$by}");
+        $r = $this->cmd($by, 'emergency-del');
+        $r['text'] = trim($r['text']);
+        return $r;
+    }
+}

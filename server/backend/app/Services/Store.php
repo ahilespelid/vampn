@@ -111,6 +111,12 @@ class Store
         $this->exec('UPDATE users SET subscription_exempt=? WHERE email=?', [$exempt ? 1 : 0, $email]);
     }
 
+    /** Подписка одной строки (новый ключ человека получает «без подписки» и срок, как у остальных его ключей). */
+    public function setSubscription(int $uid, bool $exempt, ?CarbonImmutable $paidUntil): void
+    {
+        $this->exec('UPDATE users SET subscription_exempt=?,paid_until=? WHERE id=?', [$exempt ? 1 : 0, $paidUntil, $uid]);
+    }
+
     public function setPaidUntilEmail(string $email, ?CarbonImmutable $paidUntil): void
     {
         $this->exec('UPDATE users SET paid_until=?,reminded_at=NULL WHERE email=? AND (active=1 OR revoked_reason IN ('

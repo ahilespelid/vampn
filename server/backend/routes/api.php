@@ -117,7 +117,11 @@ Route::prefix('v1')->group(function () {
 
         Route::get('users', [A::class, 'users']);
         Route::post('users', [A::class, 'userCreate']);
+        Route::get('users/suggest-name', [A::class, 'suggestName']);
         Route::patch('users/{name}', [A::class, 'userPatch']);
+        Route::get('users/{name}/key', [A::class, 'userKey']);
+        Route::post('users/{name}/resend', [A::class, 'userResend']);
+        Route::post('users/{name}/reissue', [A::class, 'userReissue']);
         Route::get('events', [A::class, 'events']);
 
         Route::get('orders', [O::class, 'adminList']);

@@ -185,6 +185,15 @@ final class Subs
             self::keysWord($names), $paidUntil->format('d.m.Y H:i'), count($names) === 1 ? 'ключ отключится' : 'ключи отключатся');
     }
 
+    /** Подписку снял суперадмин: ключи отключены, вход в приложение остаётся - можно оплатить снова. */
+    public static function cancelledText(array|string $names): string
+    {
+        $names = (array) $names;
+        return sprintf("Подписка vampn для %s снята администратором, %s.\n\n"
+            ."Оформить подписку снова можно в приложении vampn: после оплаты ключ заработает.\n",
+            self::keysWord($names), count($names) === 1 ? 'ключ отключён' : 'ключи отключены');
+    }
+
     public static function expiredText(array|string $names): string
     {
         $names = (array) $names;

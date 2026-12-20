@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\AdminOps;
 use App\Services\Orders;
 use App\Services\Principal;
 use App\Support\ApiError;
@@ -13,8 +14,6 @@ use Illuminate\Support\Facades\Log;
 /** Подписка: заказы, чеки, реквизиты; проверка чеков суперадмином. */
 class OrdersController extends Base
 {
-    public const ALIPAY_BANK = 'Alipay';
-
     private function orderAccount(Principal $p, ?string $name): array
     {
         $now = $this->core->now();
@@ -146,45 +145,6 @@ class OrdersController extends Base
         return $this->core->orderView(app(Orders::class)->reject($oid, $this->p($r)->email, $b['reason'] ?? null), true);
     }
 
-    public static function cleanAlipay(?string $v): ?string
-    {
-        if ($v === null || trim($v) === '') {
-            return null;
-        }
-        $v = implode(' ', preg_split('/\s+/', trim($v)));
-        if (! preg_match('/^[A-Za-z0-9+@._ -]{3,64}$/', $v)) {
-            throw ApiError::badRequest('счёт Alipay: телефон с кодом страны, почта или ID');
-        }
-        return $v;
-    }
-
-    public static function cleanCard(?string $v): ?string
-    {
-        if ($v === null || trim($v) === '') {
-            return null;
-        }
-        $digits = preg_replace('/\D/', '', $v);
-        if (strlen($digits) < 13 || strlen($digits) > 19 || preg_match('/[^0-9 -]/', trim($v))) {
-            throw ApiError::badRequest('номер карты: 13-19 цифр');
-        }
-        return $digits;
-    }
-
-    public static function cleanPhone(?string $v): ?string
-    {
-        if ($v === null || trim($v) === '') {
-            return null;
-        }
-        $d = preg_replace('/\D/', '', $v);
-        if (strlen($d) === 11 && in_array($d[0], ['7', '8'], true)) {
-            return '+7'.substr($d, 1);
-        }
-        if (strlen($d) === 10) {
-            return '+7'.$d;
-        }
-        throw ApiError::badRequest('телефон для СБП: +7 и 10 цифр');
-    }
-
     public function methods()
     {
         return ['methods' => array_map(fn ($m) => $this->core->methodView($m), $this->core->store->listPaymentMethods())];
@@ -195,75 +155,15 @@ class OrdersController extends Base
         $b = $this->body($r, ['kind' => 'nullable|in:transfer,alipay', 'bank' => 'nullable|string|max:64', 'holder_name' => 'required|string|min:1|max:128',
             'card_number' => 'nullable|string|max:32', 'sbp_phone' => 'nullable|string|max:32', 'alipay_account' => 'nullable|string|max:64',
             'active' => 'nullable|boolean']);
-        $store = $this->core->store;
-        $active = $b['active'] ?? true;
-        $by = $this->p($r)->email;
-        if (($b['kind'] ?? 'transfer') === 'alipay') {
-            $account = self::cleanAlipay($b['alipay_account']);
-            if (! $account) {
-                throw ApiError::badRequest('нужен счёт Alipay: телефон с кодом страны, почта или ID');
-            }
-            $mid = $store->createPaymentMethod(self::ALIPAY_BANK, trim($b['holder_name']), null, null, (bool) $active, 'alipay', $account);
-            Log::warning("PAYMENT METHOD #{$mid} (alipay) added by {$by}");
-            return $this->core->methodView($store->getPaymentMethod($mid));
-        }
-        if (trim((string) $b['bank']) === '') {
-            throw ApiError::badRequest('укажите банк');
-        }
-        [$card, $phone] = [self::cleanCard($b['card_number']), self::cleanPhone($b['sbp_phone'])];
-        if (! $card && ! $phone) {
-            throw ApiError::badRequest('нужен номер карты или телефон для СБП');
-        }
-        $mid = $store->createPaymentMethod(trim($b['bank']), trim($b['holder_name']), $card, $phone, (bool) $active);
-        Log::warning("PAYMENT METHOD #{$mid} added by {$by}");
-        return $this->core->methodView($store->getPaymentMethod($mid));
+        return $this->core->methodView(app(AdminOps::class)->createMethod($b, $this->p($r)->email));
     }
 
     public function methodPatch(Request $r, int $mid)
     {
-        $store = $this->core->store;
-        $m = $store->getPaymentMethod($mid);
-        if (! $m) {
-            throw ApiError::notFound('нет таких реквизитов');
-        }
-        $sent = $r->json()->all();
-        $b = $this->body($r, ['bank' => 'nullable|string|min:1|max:64', 'holder_name' => 'nullable|string|min:1|max:128',
+        $this->body($r, ['bank' => 'nullable|string|min:1|max:64', 'holder_name' => 'nullable|string|min:1|max:128',
             'card_number' => 'nullable|string|max:32', 'sbp_phone' => 'nullable|string|max:32', 'alipay_account' => 'nullable|string|max:64',
             'active' => 'nullable|boolean']);
-        $f = [];
-        if (array_key_exists('bank', $sent) && $b['bank']) {
-            $f['bank'] = trim($b['bank']);
-        }
-        if (array_key_exists('holder_name', $sent) && $b['holder_name']) {
-            $f['holder_name'] = trim($b['holder_name']);
-        }
-        if (array_key_exists('card_number', $sent)) {
-            $f['card_number'] = self::cleanCard($b['card_number']);
-        }
-        if (array_key_exists('sbp_phone', $sent)) {
-            $f['sbp_phone'] = self::cleanPhone($b['sbp_phone']);
-        }
-        if (array_key_exists('alipay_account', $sent)) {
-            $f['alipay_account'] = self::cleanAlipay($b['alipay_account']);
-        }
-        if (array_key_exists('active', $sent) && $b['active'] !== null) {
-            $f['active'] = $b['active'] ? 1 : 0;
-        }
-        if (($m['kind'] ?: 'transfer') === 'alipay') {
-            unset($f['card_number'], $f['sbp_phone'], $f['bank']);
-            if (! (array_key_exists('alipay_account', $f) ? $f['alipay_account'] : $m['alipay_account'])) {
-                throw ApiError::badRequest('нужен счёт Alipay: телефон с кодом страны, почта или ID');
-            }
-        } else {
-            unset($f['alipay_account']);
-            $card = array_key_exists('card_number', $f) ? $f['card_number'] : $m['card_number'];
-            $phone = array_key_exists('sbp_phone', $f) ? $f['sbp_phone'] : $m['sbp_phone'];
-            if (! $card && ! $phone) {
-                throw ApiError::badRequest('нужен номер карты или телефон для СБП');
-            }
-        }
-        $store->updatePaymentMethod($mid, $f);
-        Log::warning("PAYMENT METHOD #{$mid} changed by {$this->p($r)->email}");
-        return $this->core->methodView($store->getPaymentMethod($mid));
+        $sent = $r->json()->all();
+        return $this->core->methodView(app(AdminOps::class)->patchMethod($mid, is_array($sent) ? $sent : [], $this->p($r)->email));
     }
 }

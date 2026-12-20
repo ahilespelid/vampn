@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\ApiError;
+use App\Support\JobPending;
 use App\Support\Time;
 use App\Support\VampnArgs;
 use Illuminate\Support\Facades\DB;
@@ -68,11 +69,18 @@ class Vampn
 
     public function runOk(string $sub, string $arg = '', string $stdin = '', ?int $cell = null, int $timeout = 0): string
     {
+        return $this->runJob($sub, $arg, $stdin, $cell, $timeout)->out;
+    }
+
+    /** То же, что runOk, но с номером задания (веб-админка ссылается на вывод в журнале). Ошибка тоже несёт номер: extra.job. */
+    public function runJob(string $sub, string $arg = '', string $stdin = '', ?int $cell = null, int $timeout = 0): JobResult
+    {
         $r = $this->run($sub, $arg, $timeout, $stdin, $cell);
         if ($r->code !== 0) {
-            throw ApiError::commandFailed(mb_substr(trim($r->err !== '' ? $r->err : ($r->out !== '' ? $r->out : 'vampn вернул ошибку')), 0, 500));
+            throw ApiError::commandFailed(mb_substr(trim($r->err !== '' ? $r->err : ($r->out !== '' ? $r->out : 'vampn вернул ошибку')), 0, 500),
+                $r->jobId ? ['job' => $r->jobId] : []);
         }
-        return $r->out;
+        return $r;
     }
 
     /** Уведомление админу в Telegram (исполнитель отправит его через tg notify alerts, заголовок «[IP · vampn]» добавит tg). */
@@ -109,10 +117,15 @@ class Vampn
             $elapsed = microtime(true) - $start;
             if ($job && $job->status === 'queued' && $elapsed > $pickup) {
                 $this->expire($id, 'исполнитель заданий на homeserv не взял задание за '.$pickup.' с');
-                throw ApiError::commandFailed('исполнитель заданий vampn не отвечает (vampn jobs на homeserv)');
+                throw ApiError::commandFailed('исполнитель заданий vampn не отвечает (vampn jobs на homeserv)', ['job' => $id]);
             }
             if ($elapsed > $timeout + 15) {
-                throw ApiError::commandFailed("команда не завершилась за {$timeout} с");
+                throw ApiError::commandFailed("команда не завершилась за {$timeout} с", ['job' => $id]);
+            }
+            // веб-админка: исполнитель взял задание, но оно долгое - дальше оно идёт само, вывод будет в журнале
+            $soft = (int) ($this->meta['wait_max'] ?? 0);
+            if ($soft > 0 && $elapsed > $soft && $job && $job->status === 'running') {
+                throw new JobPending($id);
             }
             usleep($pollUs);
         }
