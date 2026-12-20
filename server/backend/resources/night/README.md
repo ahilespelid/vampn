@@ -1,8 +1,21 @@
-# Ночная сцена веб-админки
+# Ночная сцена и заставка vampn
 
-Исходники: `night.js` (сцена, вход, события) и `creature.js` (крылан-вампир). В браузер идёт собранный файл
-`public/vampn/night.js` (three.js внутри, лицензия MIT сохранена в конце файла). Пересобрать после правки:
+Исходники:
+- `night.js` (сцена, вход, события) и `creature.js` (крылан-вампир);
+- `intro.css` - стили заставки (сцена под страницей, эпиграф, надпись vampn), общие для сайта и приложений;
+- `intro.html` - заготовка заставки для приложений (сцена, стили и шрифт Cormorant Garamond из `fonts/` внутри одного файла);
+- `../cabinet/` - кабинет на сайте (`/`), работает через API `/v1`, как приложения.
 
-    npm i three@0.187.0 esbuild           # в любом временном каталоге
-    NODE_PATH=<тот каталог>/node_modules <тот каталог>/node_modules/.bin/esbuild resources/night/night.js \
-      --bundle --format=esm --minify --target=es2020 --legal-comments=eof --outfile=public/vampn/night.js
+Собранные файлы:
+- `public/vampn/night.js` - сцена сайта (админка и кабинет, three.js внутри, лицензия MIT в конце файла);
+- `public/vampn/intro.html` - заставка приложений: desktop берёт файл при сборке, мобильное - копию строкой
+  `mobile/src/intro/introHtml.js`;
+- `public/vampn/cabinet.js` - кабинет.
+
+Пересобрать всё после правки (нужен только node):
+
+    bash resources/night/build.sh
+
+Заставка в приложении: после надписи vampn страница шлёт приложению `vampn:intro-done` (мостом окна или переходом
+на `vampn-intro://done`); эпиграф приложение подставляет между метками `EPIGRAPH` или зовёт `window.vampnSetEpigraph(...)`
+до конца полёта крылана. Шрифт - Cormorant Garamond (SIL OFL 1.1, `fonts/OFL.txt`).

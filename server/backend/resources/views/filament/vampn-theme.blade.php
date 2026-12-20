@@ -95,8 +95,7 @@
   .vp-pre { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; line-height: 1.45;
     background: rgba(0,0,0,.45); border: 1px solid var(--vp-line); border-radius: .6rem; padding: .8rem 1rem; max-height: 32rem; overflow: auto; }
   /* ---------- ночная сцена (three.js) под страницей ---------- */
-  #vp-stage { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
-  #vp-stage canvas { display: block; width: 100% !important; height: 100% !important; }
+  {!! file_get_contents(resource_path('night/intro.css')) !!}
   html.vp-night-on, html.vp-night-on body.fi-body, html.vp-night-on .fi-simple-layout { background: #040205 !important; }
   html.vp-night-on body.fi-body { background: transparent !important; }
   .fi-layout, .fi-simple-layout { position: relative; z-index: 1; }
@@ -107,45 +106,6 @@
   html.vp-night-on .fi-section, html.vp-night-on .fi-ta-ctn, html.vp-night-on .fi-wi-stats-overview-stat, html.vp-night-on .fi-simple-main {
     background: rgba(16,4,9,.8) !important; backdrop-filter: blur(10px) saturate(1.2);
   }
-  /* вход: пока крылан летит, страницы не видно; потом она поднимается из тумана */
-  #vp-intro { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-    padding-bottom: 9vh; opacity: 0; pointer-events: none; transition: opacity 1.1s ease; cursor: pointer; }
-  html.vp-intro #vp-intro { opacity: 1; pointer-events: auto; }
-  #vp-intro .vp-intro-title { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: clamp(3.4rem, 11vw, 9rem); letter-spacing: .22em;
-    padding-left: .22em; line-height: 1.1; filter: drop-shadow(0 0 26px rgba(196,30,58,.6)); perspective: 600px; }
-  #vp-intro .vp-intro-title span { display: inline-block; opacity: 0; transform: translateY(40px) rotateX(70deg);
-    background: linear-gradient(180deg, #fff1c4 0%, #e2b14a 45%, #8a5a14 80%, #4a2c06); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  #vp-intro .vp-intro-sub { margin-top: 1.2rem; letter-spacing: .6em; text-transform: uppercase; font-size: .78rem; color: rgba(240,210,170,.75); opacity: 0; }
-  /* надпись vampn встаёт, когда крылан улетел и эпиграф дочитан (класс ставит сцена) */
-  html.vp-title-on #vp-intro .vp-intro-title span { animation: vp-letter 1.2s cubic-bezier(.2,.9,.2,1) var(--d) forwards; }
-  html.vp-title-on #vp-intro .vp-intro-sub { animation: vp-fade 1.4s .8s forwards; }
-  /* эпиграф: по центру над городом, строки проступают по одной; размер - чтобы всё стихотворение влезло в экран */
-  #vp-intro .vp-epi { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); width: min(720px, 88vw); text-align: center;
-    font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-weight: 500; color: #efe3cf; line-height: 1.38;
-    font-size: clamp(13px, calc(76vh / (var(--n) * 1.38 + var(--g) * .7 + var(--t) * 2.4 + 2.4)), 30px);
-    text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 22px rgba(4,2,5,.95); visibility: hidden; }
-  #vp-intro .vp-epi::before { content: ''; position: absolute; inset: -14% -22%; z-index: -1; border-radius: 50%; opacity: 0;
-    background: radial-gradient(ellipse at center, rgba(4,2,5,.62) 0%, rgba(4,2,5,.4) 42%, rgba(4,2,5,0) 70%); }
-  html.vp-epi-on #vp-intro .vp-epi { visibility: visible; }
-  html.vp-epi-on #vp-intro .vp-epi::before { animation: vp-fade 1.6s ease forwards; }
-  .vp-epi-title { font-style: normal; font-weight: 600; text-transform: uppercase; letter-spacing: .34em; font-size: .62em; color: #e2b14a;
-    display: flex; align-items: center; justify-content: center; gap: 1em; margin-bottom: 1.3em; opacity: 0; }
-  .vp-epi-title::before, .vp-epi-title::after { content: ''; height: 1px; flex: 0 1 4.5em; background: linear-gradient(90deg, rgba(226,177,74,0), rgba(226,177,74,.8)); }
-  .vp-epi-title::after { transform: scaleX(-1); }
-  .vp-epi-line, .vp-epi-author { opacity: 0; text-wrap: balance; }
-  .vp-epi-gap { height: .7em; }
-  .vp-epi-last { color: #ff4f61; font-size: 1.18em; font-weight: 600; letter-spacing: .06em; margin-top: .25em; }
-  .vp-epi-author { font-style: normal; font-weight: 600; font-size: .6em; letter-spacing: .38em; text-transform: uppercase; color: #e2b14a; margin-top: 1.6em; }
-  .vp-epi-author::before { content: '— '; }
-  html.vp-epi-on .vp-epi-title { animation: vp-fade 1.8s ease .1s forwards; }
-  html.vp-epi-on .vp-epi-line, html.vp-epi-on .vp-epi-author { animation: vp-ink 1.7s cubic-bezier(.2,.7,.2,1) calc(.9s + var(--i) * .34s) forwards; }
-  html.vp-epi-on .vp-epi-last { animation: vp-ink 1.7s cubic-bezier(.2,.7,.2,1) calc(.9s + var(--i) * .34s) forwards, vp-flare 2.4s ease calc(2.1s + var(--i) * .34s) 1 forwards; }
-  @keyframes vp-ink { 0% { opacity: 0; filter: blur(10px); transform: translateY(.55em); letter-spacing: .14em; color: #f3d98c; }
-    45% { opacity: 1; color: #f6e2a4; } 100% { opacity: 1; filter: none; transform: none; } }
-  @keyframes vp-flare { 0% { text-shadow: 0 1px 2px rgba(0,0,0,.9); } 30% { text-shadow: 0 0 18px rgba(255,40,70,.95), 0 0 46px rgba(255,40,70,.7); }
-    100% { text-shadow: 0 0 10px rgba(255,40,70,.6), 0 0 26px rgba(255,40,70,.35); } }
-  html.vp-epi-out #vp-intro .vp-epi { animation: vp-epi-out 1.6s ease forwards; }
-  @keyframes vp-epi-out { to { opacity: 0; filter: blur(8px); transform: translate(-50%, -54%) scale(.97); } }
   /* «ещё раз» на карточке входа: медальон с золотым треугольником, сложенные за ним крылья раскрываются при наведении */
   .vp-replay { position: absolute; top: 18px; left: 34px; z-index: 5; display: flex; align-items: center; height: 44px; padding: 0;
     background: none; border: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -176,13 +136,6 @@
   @keyframes vp-flap-l { 50% { transform: rotate(16deg) scaleX(.75); } }
   @keyframes vp-flap-r { 50% { transform: rotate(-16deg) scaleX(.75); } }
   @media (prefers-reduced-motion: reduce) { .vp-replay-disc { animation: none; } }
-  html.vp-epi-on:not(.vp-epi-out) #vp-stage::before { opacity: 1; }
-  #vp-stage::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 2s ease; background: rgba(2,1,3,.26); }
-  #vp-intro .vp-intro-skip { position: absolute; bottom: 2.2rem; font-size: .72rem; letter-spacing: .3em; text-transform: uppercase; color: rgba(240,220,205,.4);
-    animation: vp-blink 2.4s 1.5s infinite; }
-  @keyframes vp-letter { to { opacity: 1; transform: none; } }
-  @keyframes vp-fade { to { opacity: 1; } }
-  @keyframes vp-blink { 50% { opacity: .2; } }
   html.vp-intro .fi-layout, html.vp-intro .fi-topbar-ctn, html.vp-intro .fi-topbar, html.vp-intro .fi-simple-main, html.vp-intro .fi-simple-layout header { opacity: 0; transform: translateY(30px) scale(.985); filter: blur(14px); }
   .fi-layout, .fi-topbar-ctn, .fi-topbar, .fi-simple-main { transition: opacity 1.4s ease, transform 1.6s cubic-bezier(.2,.8,.2,1), filter 1.6s ease; }
   /* страница: всё входит волной */
@@ -199,10 +152,6 @@
   html.dark .fi-header-heading { background-image: linear-gradient(100deg, #b8892a 0%, #f6e0a0 25%, #b8892a 50%, #f6e0a0 75%, #b8892a 100%) !important; }
   .fi-wi-stats-overview-stat, .vp-card { transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s; }
   .fi-wi-stats-overview-stat:hover, .vp-card:hover { transform: translateY(-4px); box-shadow: 0 0 0 1px rgba(212,175,55,.35), 0 26px 60px -24px rgba(196,30,58,.7) !important; }
-  /* крыло рядом с камерой и критическая масса */
-  #vp-stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
-    background: radial-gradient(ellipse at center, transparent 35%, rgba(120,0,20,.55) 100%); }
-  html.vp-wingpass #vp-stage::after { opacity: 1; }
   html.vp-heartbeat body::after { content: ''; position: fixed; inset: 0; z-index: 30; pointer-events: none; box-shadow: inset 0 0 120px 20px rgba(220,20,50,.0);
     animation: vp-beat 1.1s ease-in-out infinite; }
   @keyframes vp-beat { 0%, 100% { box-shadow: inset 0 0 80px 0 rgba(220,20,50,.0); } 15% { box-shadow: inset 0 0 140px 30px rgba(220,20,50,.55); } 30% { box-shadow: inset 0 0 70px 0 rgba(220,20,50,.15); } 45% { box-shadow: inset 0 0 120px 20px rgba(220,20,50,.45); } }

@@ -13,6 +13,32 @@ import {Reflector} from 'three/addons/objects/Reflector.js';
 import {VampireDog} from './creature.js';
 
 const CFG = Object.assign({page: 'inner', pulse: null}, window.VAMPN_NIGHT || {});
+// page 'app' - заставка в приложении (public/vampn/intro.html): после надписи vampn страница говорит приложению «готово»
+const APP = CFG.page === 'app';
+const HOST_DONE = 'vampn:intro-done';
+function hostDone() {
+  if (!APP || hostDone.sent) {
+    return;
+  }
+  hostDone.sent = true;
+  const tries = [
+    () => window.ReactNativeWebView.postMessage(HOST_DONE),   // мобильное приложение
+    () => window.chrome.webview.postMessage(HOST_DONE),       // Windows (WebView2)
+    () => window.webkit.messageHandlers.vampn.postMessage(HOST_DONE),   // macOS (WKWebView)
+    () => window.invokeCSharpAction(HOST_DONE),
+  ];
+  for (const t of tries) {
+    try {
+      t();
+    } catch {
+      // этого моста нет в этом приложении
+    }
+  }
+  // запасной путь для любого окна: переход по адресу, который приложение перехватывает и отменяет
+  setTimeout(() => {
+    location.href = 'vampn-intro://done';
+  }, 60);
+}
 // #vp-manual: кадры по команде (для проверки сцены без живого цикла)
 const MANUAL = location.hash.includes('vp-manual');
 const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -140,6 +166,7 @@ function boot(stage) {
     renderer = new THREE.WebGLRenderer({antialias: !small, alpha: false, powerPreference: 'high-performance'});
   } catch {
     document.documentElement.classList.remove('vp-intro');
+    hostDone();   // без WebGL заставки нет: приложение открывается сразу
     return;
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.25 : 1.6));
@@ -658,6 +685,7 @@ function boot(stage) {
     clearTimeout(reveal.t);
     reveal.t = setTimeout(() => html.classList.remove('vp-reveal', 'vp-epi-on', 'vp-epi-out', 'vp-title-on'), 2600);
     countUp();
+    hostDone();
     try {
       sessionStorage.setItem('vp-intro-seen', '1');
     } catch {

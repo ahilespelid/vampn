@@ -2,7 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect('/admin'));
+// кабинет для всех: вход по коду на почту, ключи (через API /v1, как в приложениях); админка - /admin, только суперадмин
+Route::get('/', fn () => response()->view('cabinet')->header('Cache-Control', 'no-store'))->name('cabinet');
 
 // чек к заказу для веб-админки (только вошедшему суперадмину)
 Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class.':admin'])->get('/admin/receipt/{oid}', function (int $oid) {

@@ -12,6 +12,19 @@ class EpigraphTest extends TestCase
 {
     private string $verse = "Первая строка\r\nвторая строка   \n\n\n\nтретья строка\nпоследняя\n\n";
 
+    public function test_cabinet_page_for_everyone_with_intro_and_epigraph(): void
+    {
+        Epigraph::store(['title' => 'Название', 'body' => $this->verse, 'author' => 'Рама IIII', 'shown' => true], 'boss@example.com');
+        $html = $this->get('/')->assertOk()->assertHeader('Cache-Control')->getContent();
+        $this->assertStringContainsString('vampn/cabinet.js', $html);
+        $this->assertStringContainsString('vampn/night.js', $html);
+        $this->assertStringContainsString('id="vp-intro"', $html);
+        $this->assertStringContainsString('data-epi="4"', $html);
+        $this->assertStringContainsString('vp-epi-last', $html);
+        $this->assertStringContainsString('#vp-intro .vp-epi', $html);   // стили заставки - те же, что у админки
+        $this->assertStringContainsString('#vp-intro .vp-epi', $this->get('/admin/login')->getContent());
+    }
+
     public function test_normalize_keeps_stanzas_and_trims(): void
     {
         $this->assertSame("Первая строка\nвторая строка\n\nтретья строка\nпоследняя", Epigraph::normalize("\n\n".$this->verse));
@@ -22,7 +35,7 @@ class EpigraphTest extends TestCase
         $this->user('ivan', 'ivan@example.com');
         $ivan = $this->login('ivan@example.com');
         $this->as($ivan)->getJson('/v1/epigraph')->assertOk()->assertExactJson(['epigraph' => null]);
-        $this->withHeaders(['Authorization' => ''])->getJson('/v1/epigraph')->assertStatus(401);
+        $this->withHeaders(['Authorization' => ''])->getJson('/v1/epigraph')->assertOk();   // заставка до входа
 
         Epigraph::store(['title' => 'Название', 'body' => $this->verse, 'author' => 'Рама IIII', 'shown' => true], 'boss@example.com');
         $r = $this->as($ivan)->getJson('/v1/epigraph')->assertOk()->json('epigraph');

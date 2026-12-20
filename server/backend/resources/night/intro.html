@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru" class="vp-intro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>vampn</title>
+<!-- Заставка приложений vampn: та же сцена, что на сайте (крылан от луны, эпиграф, надпись vampn), без сети.
+     Собирается из resources/night (build.sh) в public/vampn/intro.html. Приложение подставляет эпиграф
+     между метками EPIGRAPH (JSON {title, author, lines}) или зовёт window.vampnSetEpigraph(...) до конца полёта;
+     в конце страница шлёт приложению vampn:intro-done (см. hostDone в night.js). -->
+<style>
+/*FONTS*/
+html, body { margin: 0; height: 100%; overflow: hidden; background: #040205; color: #efe3cf; -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+/*INTRO_CSS*/
+</style>
+<script>
+  window.VAMPN_NIGHT = {page: 'app', pulse: null};
+  window.VAMPN_EPIGRAPH = /*EPIGRAPH*/null/*EPIGRAPH*/;
+</script>
+</head>
+<body>
+<div id="vp-stage" aria-hidden="true"></div>
+<div id="vp-intro" aria-hidden="true" data-epi="0">
+  <div class="vp-intro-title"><span style="--d: 0s">v</span><span style="--d: .12s">a</span><span style="--d: .24s">m</span><span style="--d: .36s">p</span><span style="--d: .48s">n</span></div>
+  <div class="vp-intro-sub">your network.</div>
+  <div class="vp-intro-skip">нажмите, чтобы войти</div>
+</div>
+<script>
+  // эпиграф - той же разметкой, что на сайте (vampn-night.blade.php); можно сменить, пока он не начал проступать
+  window.vampnSetEpigraph = function (e) {
+    var html = document.documentElement;
+    var intro = document.getElementById('vp-intro');
+    if (!intro || html.classList.contains('vp-epi-on')) {
+      return false;
+    }
+    var old = intro.querySelector('.vp-epi');
+    if (old) {
+      old.parentNode.removeChild(old);
+    }
+    var lines = e && Array.isArray(e.lines) ? e.lines.map(function (l) { return String(l); }) : [];
+    var count = lines.filter(function (l) { return l !== ''; }).length;
+    intro.setAttribute('data-epi', String(count));
+    if (!count) {
+      return true;
+    }
+    var title = e.title ? String(e.title) : '';
+    var author = e.author ? String(e.author) : '';
+    var box = document.createElement('div');
+    box.className = 'vp-epi';
+    box.style.setProperty('--n', count);
+    box.style.setProperty('--g', lines.length - count);
+    box.style.setProperty('--t', title ? 1 : 0);
+    var el = function (cls, text, i) {
+      var d = document.createElement('div');
+      d.className = cls;
+      if (text !== null) {
+        if (cls === 'vp-epi-title') {
+          var s = document.createElement('span');
+          s.textContent = text;
+          d.appendChild(s);
+        } else {
+          d.textContent = text;
+        }
+      }
+      if (i !== undefined) {
+        d.style.setProperty('--i', i);
+      }
+      box.appendChild(d);
+    };
+    if (title) {
+      el('vp-epi-title', title);
+    }
+    var i = 0;
+    lines.forEach(function (line) {
+      if (line === '') {
+        el('vp-epi-gap', null);
+      } else {
+        el(i === count - 1 ? 'vp-epi-line vp-epi-last' : 'vp-epi-line', line, i++);
+      }
+    });
+    if (author) {
+      el('vp-epi-author', author, count + 1);
+    }
+    intro.insertBefore(box, intro.firstChild);
+    return true;
+  };
+  window.vampnSetEpigraph(window.VAMPN_EPIGRAPH);
+</script>
+<script>
+/*INTRO_JS*/
+</script>
+</body>
+</html>

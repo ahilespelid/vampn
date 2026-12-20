@@ -272,7 +272,7 @@ class KeysController extends Base
         return ['ok' => true];
     }
 
-    /** Настройки туннеля для чужого ключа: только встроенному туннелю, без ссылки и QR. */
+    /** Настройки принятого ключа: для встроенного туннеля (conf, confs) и для AmneziaVPN (link). */
     public function conf(Request $r, int $sid)
     {
         $p = $this->p($r);
@@ -335,8 +335,9 @@ class KeysController extends Base
             throw ApiError::notFound('нет такого ключа');
         }
         $cur = $this->core->store->keyPrefs($p->email)[$name] ?? ['pinned' => false, 'label' => null];
-        $pinned = array_key_exists('pinned', $b) && $b['pinned'] !== null ? (bool) $b['pinned'] : $cur['pinned'];
-        $label = array_key_exists('label', $b) ? KeyPool::cleanLabel($b['label']) : $cur['label'];
+        // поле не прислано - остаётся как было (закрепить, не трогая подпись, и наоборот)
+        $pinned = $b['pinned'] !== null ? (bool) $b['pinned'] : $cur['pinned'];
+        $label = $r->json()->has('label') ? KeyPool::cleanLabel($b['label']) : $cur['label'];
         $this->core->store->setKeyPrefs(Security::normalizeEmail($p->email), $name, $pinned, $label, $this->core->now());
         return ['name' => $name, 'pinned' => $pinned, 'label' => $label];
     }

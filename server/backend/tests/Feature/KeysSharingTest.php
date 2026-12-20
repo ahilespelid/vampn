@@ -250,6 +250,9 @@ class KeysSharingTest extends TestCase
             ->assertExactJson(['name' => 'owner', 'pinned' => true, 'label' => 'Домашний ноутбук']);
         $k = $this->as($ho)->getJson('/v1/keys/mine')->json('keys.0');
         $this->assertSame([true, 'Домашний ноутбук'], [$k['pinned'], $k['label']]);
+        // закрепление меняется отдельно, подпись остаётся
+        $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'pinned' => false])->assertOk()->assertJson(['pinned' => false, 'label' => 'Домашний ноутбук']);
+        $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'pinned' => true])->assertOk();
         // подпись меняется отдельно, закрепление остаётся; пустая подпись - убрать
         $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'label' => ''])->assertOk()->assertJson(['pinned' => true, 'label' => null]);
         $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'label' => str_repeat('я', 60)])->assertOk();
