@@ -95,6 +95,10 @@ class JobResource extends Resource
                 TextEntry::make('vote_id')->label('по голосам')->placeholder('-')
                     ->url(fn (VampnJob $r) => $r->vote_id ? VoteRoundResource::getUrl('view', ['record' => $r->vote_id]) : null),
             ]),
+            // задание ещё идёт (сюда ведут ссылки «вывод в журнале» из админки): страница обновляется сама, пока оно не закончится
+            TextEntry::make('poll')->hiddenLabel()->columnSpanFull()
+                ->visible(fn (VampnJob $r) => in_array($r->status, ['preparing', 'queued', 'running'], true))
+                ->state(fn () => new HtmlString('<span class="vp-muted" wire:poll.3s>команда выполняется, вывод появится здесь сам…</span>')),
             Section::make('Вывод')->columnSpanFull()->schema([TextEntry::make('output')->hiddenLabel()->formatStateUsing($pre)->placeholder($pre(null))]),
             Section::make('Ошибки')->columnSpanFull()->collapsed(fn (VampnJob $r) => ! $r->error)->schema([
                 TextEntry::make('error')->hiddenLabel()->formatStateUsing($pre)->placeholder($pre(null))]),

@@ -53,8 +53,16 @@
   html.dark .fi-section, html.dark .fi-ta-ctn, html.dark .fi-wi-stats-overview-stat, html.dark .fi-simple-main, html.dark .fi-modal-window, html.dark .fi-dropdown-panel {
     background: var(--vp-card) !important; border: 1px solid var(--vp-line) !important;
     box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 18px 50px -20px rgba(196,30,58,.35), inset 0 1px 0 rgba(255,220,150,.05) !important;
-    backdrop-filter: blur(6px);
   }
+  /* размытие фона - только у карточек без меню внутри: backdrop-filter делает элемент «рамкой» для fixed-меню,
+     и выпадающие меню таблиц и разделов обрезались бы его краем */
+  html.dark .fi-wi-stats-overview-stat, html.dark .fi-simple-main { backdrop-filter: blur(6px); }
+  html.dark .fi-section, html.dark .fi-ta-ctn { background: rgba(20,5,10,.9) !important; }
+  /* меню и окна читаются поверх таблицы: почти непрозрачные */
+  html.dark .fi-dropdown-panel { background: rgba(17,4,9,.97) !important; }
+  html.dark .fi-modal-window { background: linear-gradient(180deg, rgba(26,6,12,.98), rgba(12,3,7,.98)) !important; }
+  html.dark .fi-dropdown-list:not(:first-child) { border-top: 1px solid var(--vp-line); }
+  html.dark .fi-modal-heading { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 1.55rem !important; color: #f3d98c; }
   html.dark .fi-wi-stats-overview-stat-value { color: #f3d98c !important; font-size: 2.3rem !important; }
   html.dark .fi-wi-stats-overview-stat-label { color: rgba(240,220,200,.75) !important; text-transform: uppercase; letter-spacing: .12em; font-size: .7rem; }
   html.dark .fi-ta-header-cell { background: rgba(40,8,16,.55) !important; }
@@ -94,6 +102,26 @@
   .vp-muted { color: rgba(240,220,205,.62); }
   .vp-pre { white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; line-height: 1.45;
     background: rgba(0,0,0,.45); border: 1px solid var(--vp-line); border-radius: .6rem; padding: .8rem 1rem; max-height: 32rem; overflow: auto; }
+  /* управление: окно ключа, таблицы на странице человека, ячейки */
+  .vp-key-grid { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+  @media (max-width: 720px) { .vp-key-grid { grid-template-columns: 1fr; } }
+  .vp-key-qr { background: #fff; border-radius: .9rem; padding: .6rem; box-shadow: 0 0 0 1px var(--vp-gold-soft), 0 18px 40px -18px rgba(196,30,58,.7); }
+  .vp-key-qr img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .vp-key-link { width: 100%; resize: none; word-break: break-all; color: rgba(240,225,210,.9); }
+  .vp-key-note { margin-top: .5rem; font-size: .85rem; color: #ffb3bf; }
+  .vp-key-conf { margin-top: 1rem; }
+  .vp-key-conf summary { cursor: pointer; color: var(--vp-gold); font-size: .85rem; margin-bottom: .5rem; }
+  .vp-btn { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .9rem; border-radius: .6rem; font-size: .85rem; font-weight: 600; color: #fff;
+    background: linear-gradient(180deg, #d42645, #8e0f25); box-shadow: 0 6px 20px -8px rgba(196,30,58,.8), inset 0 1px 0 rgba(255,255,255,.18); }
+  .vp-btn:hover { filter: brightness(1.12); }
+  .vp-mini { width: 100%; border-collapse: collapse; font-size: .85rem; }
+  .vp-mini th { text-align: left; font-weight: 500; font-size: .68rem; text-transform: uppercase; letter-spacing: .12em; color: rgba(240,220,205,.55);
+    padding: .35rem .6rem; border-bottom: 1px solid var(--vp-line); }
+  .vp-mini td { padding: .45rem .6rem; border-bottom: 1px solid rgba(212,175,55,.08); color: rgba(240,225,210,.88); }
+  .vp-mini tr.vp-me td { background: rgba(196,30,58,.12); }
+  .vp-mini a { color: #f3d98c; text-decoration: underline; text-underline-offset: 3px; }
+  .vp-tag { font-size: .68rem; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--vp-gold-soft); color: #f3d98c; margin-left: .3rem; }
+  [x-cloak] { display: none !important; }
   /* ---------- ночная сцена (three.js) под страницей ---------- */
   {!! file_get_contents(resource_path('night/intro.css')) !!}
   html.vp-night-on, html.vp-night-on body.fi-body, html.vp-night-on .fi-simple-layout { background: #040205 !important; }
@@ -102,10 +130,11 @@
   html.vp-night-on .fi-simple-layout { background: transparent !important; }
   html.vp-night-on .fi-main-ctn, html.vp-night-on .fi-body > div { background: transparent !important; }
   html.vp-night-on .fi-sidebar { background: linear-gradient(180deg, rgba(14,3,8,.78), rgba(6,1,4,.86)) !important; backdrop-filter: blur(10px); }
-  html.vp-night-on .fi-topbar, html.vp-night-on .fi-topbar nav { background: rgba(10,2,6,.55) !important; backdrop-filter: blur(12px); }
-  html.vp-night-on .fi-section, html.vp-night-on .fi-ta-ctn, html.vp-night-on .fi-wi-stats-overview-stat, html.vp-night-on .fi-simple-main {
+  html.vp-night-on .fi-topbar, html.vp-night-on .fi-topbar nav { background: rgba(10,2,6,.84) !important; }
+  html.vp-night-on .fi-wi-stats-overview-stat, html.vp-night-on .fi-simple-main {
     background: rgba(16,4,9,.8) !important; backdrop-filter: blur(10px) saturate(1.2);
   }
+  html.vp-night-on .fi-section, html.vp-night-on .fi-ta-ctn { background: rgba(16,4,9,.9) !important; }
   /* «ещё раз» на карточке входа: медальон с золотым треугольником, сложенные за ним крылья раскрываются при наведении */
   .vp-replay { position: absolute; top: 18px; left: 34px; z-index: 5; display: flex; align-items: center; height: 44px; padding: 0;
     background: none; border: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -141,10 +170,10 @@
   /* страница: всё входит волной */
   @keyframes vp-rise { from { opacity: 0; transform: translateY(26px) scale(.98); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
   @keyframes vp-slide { from { opacity: 0; transform: translateX(-30px); } to { opacity: 1; transform: none; } }
-  .fi-main .fi-header, .fi-main .fi-wi-widget, .fi-main .fi-section, .fi-main .fi-ta-ctn, .fi-wi-stats-overview-stat { animation: vp-rise .9s cubic-bezier(.2,.8,.2,1) both; }
+  .fi-main .fi-header, .fi-main .fi-wi-widget, .fi-main .fi-section, .fi-main .fi-ta-ctn, .fi-wi-stats-overview-stat { animation: vp-rise .9s cubic-bezier(.2,.8,.2,1) backwards; }
   .fi-wi-stats-overview-stat:nth-child(2) { animation-delay: .08s; } .fi-wi-stats-overview-stat:nth-child(3) { animation-delay: .16s; } .fi-wi-stats-overview-stat:nth-child(4) { animation-delay: .24s; }
   .fi-main .fi-wi-widget:nth-child(2) { animation-delay: .18s; } .fi-main .fi-wi-widget:nth-child(3) { animation-delay: .3s; } .fi-main .fi-wi-widget:nth-child(4) { animation-delay: .42s; } .fi-main .fi-wi-widget:nth-child(5) { animation-delay: .54s; }
-  .fi-sidebar-item { animation: vp-slide .7s cubic-bezier(.2,.8,.2,1) both; }
+  .fi-sidebar-item { animation: vp-slide .7s cubic-bezier(.2,.8,.2,1) backwards; }
   .fi-sidebar-item:nth-child(2) { animation-delay: .06s; } .fi-sidebar-item:nth-child(3) { animation-delay: .12s; } .fi-sidebar-item:nth-child(4) { animation-delay: .18s; }
   html.vp-intro .fi-main .fi-wi-widget, html.vp-intro .fi-main .fi-section, html.vp-intro .fi-wi-stats-overview-stat, html.vp-intro .fi-sidebar-item { animation-play-state: paused; }
   .fi-header-heading { background-size: 200% 100% !important; animation: vp-shimmer 7s linear infinite; }
