@@ -6,6 +6,8 @@ name: Windows
 
 on:
   push:
+    # только ветки: тег desktop-vX.Y.Z собирает desktop-release.yml (он вызывает этот файл с версией из тега)
+    branches: ['**']
     paths:
       - 'desktop/**'
       - '.github/workflows/windows.yml'
@@ -14,6 +16,12 @@ on:
       - 'desktop/**'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Версия X.Y.Z (из тега выпуска); пусто - 0.1.НОМЕР_СБОРКИ
+        type: string
+        default: ''
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -52,7 +60,9 @@ jobs:
           cache: false
 
       - name: Version
-        run: echo "VAMPN_VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: echo "VAMPN_VERSION=${RELEASE_VERSION:-0.1.${{ github.run_number }}}" >> "$GITHUB_ENV"
 
       - name: Build core (amnezia-box)
         run: |

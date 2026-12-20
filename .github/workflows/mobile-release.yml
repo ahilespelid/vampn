@@ -1,0 +1,82 @@
+name: Mobile release
+
+# Выпуск мобильного vampn (Android): тег mobile-vX.Y.Z -> сборка android.yml с версией из тега -> выпуск на GitHub:
+# vampn-X.Y.Z.apk и SHA256SUMS. Установленные приложения находят его сами через свой сервер (/v1/app/latest): сервер берёт
+# APK с GitHub, проверяет сумму и раздаёт; приложение сверяет SHA-256, подпись и ставит поверх. Текст выпуска - сообщение
+# аннотированного тега (git tag -a mobile-v1.1.0 -m "что нового"), без него - сообщение коммита.
+# Версии выпусков начинаются с 1.1.0 (старые сборки - 1.0), сборки без тега - 0.0.N.
+
+on:
+  push:
+    tags:
+      - 'mobile-v*'
+
+concurrency:
+  group: mobile-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version from tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          v="${GITHUB_REF_NAME#mobile-v}"
+          if ! [[ "$v" =~ ^[0-9]{1,3}\.[0-9]{1,2}\.[0-9]{1,2}$ ]]; then
+            echo "::error::тег $GITHUB_REF_NAME: нужен mobile-vX.Y.Z (Y и Z до 99)"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: version
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  release:
+    name: GitHub release
+    needs: [version, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: vampn-apk
+          path: apk
+
+      - name: APK and SHA256SUMS
+        run: |
+          mkdir -p dist
+          src=$(find apk -path '*release*' -name '*.apk' | head -1)
+          test -s "$src" || { echo "::error::в сборке нет release APK"; find apk; exit 1; }
+          cp "$src" "dist/vampn-$VERSION.apk"
+          cd dist
+          sha256sum "vampn-$VERSION.apk" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Release notes
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/^-----BEGIN PGP SIGNATURE-----/,$d')
+          [ -n "${notes//[[:space:]]/}" ] || notes=$(git log -1 --format=%B "$GITHUB_SHA")
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "vampn для Android $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "dist/vampn-$VERSION.apk" dist/SHA256SUMS

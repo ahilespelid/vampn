@@ -66,6 +66,14 @@ return [
         ['id' => 'web', 'title' => 'Сайты (общая проверка)', 'hosts' => ['www.cloudflare.com', 'www.wikipedia.org', 'github.com'], 'url' => 'https://speed.cloudflare.com/__down?bytes=5000000'],
     ],
 
+    // выпуски приложений для автообновления: сервер берёт их с GitHub (выпуски mobile-vX.Y.Z и desktop-vX.Y.Z), проверяет
+    // SHA-256 по SHA256SUMS и раздаёт сам - так обновление доходит и туда, где GitHub не открывается (Китай)
+    'releases' => [
+        'repo' => env('RELEASES_REPO', 'ahilespelid/vampn'),
+        'dir' => env('RELEASES_DIR', storage_path('app/releases')),
+        'cache_seconds' => (int) env('RELEASES_CACHE_SECONDS', 600),
+    ],
+
     // push в приложение: expo - через Expo Push API (токены ExponentPushToken[...]), null - не отправлять
     'push' => [
         'driver' => env('PUSH_DRIVER', 'null'),

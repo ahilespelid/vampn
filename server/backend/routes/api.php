@@ -22,6 +22,10 @@ Route::prefix('v1')->group(function () {
     Route::get('plans', [Au::class, 'plans']);
     Route::post('buy/request', [Au::class, 'buyRequest']);
     Route::post('buy/verify', [Au::class, 'buyVerify']);
+    // автообновление приложений: последняя версия и сам файл (сервер берёт его с GitHub и сверяет SHA-256)
+    Route::get('app/latest', [\App\Http\Controllers\Api\AppReleaseController::class, 'latest']);
+    Route::get('app/download/{tag}/{file}', [\App\Http\Controllers\Api\AppReleaseController::class, 'download'])
+        ->where(['tag' => '(mobile|desktop)-v[0-9.]+', 'file' => '[A-Za-z0-9._-]+']);
     // эпиграф заставки: его видно и до входа (как на странице входа сайта)
     Route::get('epigraph', [\App\Http\Controllers\Api\EpigraphController::class, 'show']);
 

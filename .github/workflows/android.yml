@@ -2,8 +2,16 @@ name: Android
 
 on:
   push:
+    # только ветки: тег mobile-vX.Y.Z собирает mobile-release.yml (он вызывает этот файл с версией из тега)
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Версия X.Y.Z (из тега выпуска); пусто - 0.0.НОМЕР_СБОРКИ
+        type: string
+        default: ''
 
 concurrency:
   group: android-${{ github.ref }}
@@ -58,13 +66,25 @@ jobs:
         working-directory: mobile
         run: npm ci
 
+      - name: Version
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          v="${RELEASE_VERSION:-0.0.${{ github.run_number }}}"
+          IFS=. read -r a b c <<< "$v"
+          if [ -n "$RELEASE_VERSION" ]; then code=$((a * 1000000 + b * 10000 + c * 100)); else code=${{ github.run_number }}; fi
+          echo "VAMPN_VERSION=$v" >> "$GITHUB_ENV"
+          echo "VAMPN_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "::notice title=version::$v (код $code)"
+
       - name: Assemble debug and release APKs
         working-directory: mobile/android
         shell: bash
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease --no-daemon 2>&1 | tee gradle-build.log
+          ./gradlew assembleDebug assembleRelease --no-daemon -PvampnVersionName="$VAMPN_VERSION" -PvampnVersionCode="$VAMPN_VERSION_CODE" 2>&1 | tee gradle-build.log
 
       - name: Show build errors
         if: failure()

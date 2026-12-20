@@ -82,8 +82,10 @@ android {
         applicationId "com.vampn"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // версию ставит сборка: выпуск mobile-vX.Y.Z -> X.Y.Z и код X*1000000+Y*10000+Z*100, иначе 0.0.НОМЕР_СБОРКИ;
+        // обновлятель в приложении ставит только версию с большим кодом
+        versionCode((project.findProperty('vampnVersionCode') ?: '1') as Integer)
+        versionName((project.findProperty('vampnVersionName') ?: '1.0') as String)
     }
     signingConfigs {
         debug {
