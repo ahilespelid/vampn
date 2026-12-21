@@ -5,6 +5,7 @@ import {adminError} from './adminError';
 import type {Cell, CellTest, CellUser} from './api';
 import {useAuth} from './auth';
 import {CellList} from './CellList';
+import {OwnCellsTool} from './OwnCellsAdmin';
 import {
   adoptWarning,
   cellActive,
@@ -605,7 +606,7 @@ function SnapshotTool() {
   );
 }
 
-type Tool = 'menu' | 'move' | 'rescue' | 'adopt' | 'snapshot';
+type Tool = 'menu' | 'move' | 'rescue' | 'adopt' | 'snapshot' | 'own';
 
 const TOOL_TITLES: Record<Tool, string> = {
   menu: 'Управление серверами',
@@ -613,6 +614,7 @@ const TOOL_TITLES: Record<Tool, string> = {
   rescue: 'Спасение отвалившихся',
   adopt: 'Принять готовый сервер',
   snapshot: 'Настройки VPN-сервера',
+  own: 'Ячейки людей и закрепления',
 };
 
 /** Действия над всеми ячейками сразу: перенос и спасение людей, усыновление сервера, рассылка скрипта. */
@@ -647,6 +649,7 @@ export function ToolsSheet({visible, cells, onClose, onChanged}: {visible: boole
           <Btn testID="tool-rescue" kind="ghost" arrow title="спасти отвалившихся" onPress={() => open('rescue')} />
           <Btn testID="tool-adopt" kind="ghost" arrow title="принять готовый сервер" onPress={() => open('adopt')} />
           <Btn testID="tool-snapshot" kind="ghost" arrow title="настройки VPN-сервера" onPress={() => open('snapshot')} />
+          <Btn testID="tool-own" kind="ghost" arrow title="ячейки людей и закрепление ключей" onPress={() => open('own')} />
           <Label>везде сразу</Label>
           <Btn
             testID="tool-users-all"
@@ -682,6 +685,7 @@ export function ToolsSheet({visible, cells, onClose, onChanged}: {visible: boole
           {tool === 'rescue' ? <RescueTool cells={cells} onChanged={onChanged} /> : null}
           {tool === 'adopt' ? <AdoptTool onChanged={onChanged} /> : null}
           {tool === 'snapshot' ? <SnapshotTool /> : null}
+          {tool === 'own' ? <OwnCellsTool cells={cells} /> : null}
         </View>
       )}
     </Sheet>

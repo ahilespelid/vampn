@@ -6,6 +6,7 @@ import {useAuth} from '../auth';
 import {describeError, formatDate, formatTime, groupByDay, keyReasonLabel, notificationStatus} from '../format';
 import {KeyActions} from '../KeyActions';
 import {KeyCellButton} from '../KeyCellSheet';
+import {OwnCellsCard} from '../OwnCellsCard';
 import {canPickFiles, pickKeyFile} from '../files';
 import {isPaused, keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, retiredLabel, shareCodeFrom, usableByOwner} from '../keysModel';
 import {QrScanner} from '../QrScanner';
@@ -91,6 +92,7 @@ function KeyCard({
           </Body>
           <Body muted mono style={{fontSize: 12, lineHeight: 17}}>
             {sub ? `${sub} · ` : ''}
+            {item.own_cell ? `своя ячейка ${item.own_cell} · ` : ''}
             {formatTime(item.created_at)}
           </Body>
         </View>
@@ -532,6 +534,8 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         ))}
       </View>
 
+      {legacy ? null : <OwnCellsCard onChanged={changed} />}
+
       {incoming.length ? (
         <View style={{gap: 12}}>
           <Label>ключи друзей · {incoming.length}</Label>
@@ -632,7 +636,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         <Body muted>
           {`У вас уже ${limit ?? pool.length} ключа. Выберите, какой из них отозвать: он перестанет работать и останется в истории, вместо него будет выпущен новый.`}
         </Body>
-        {pool.map(k => (
+        {pool.filter(k => !k.own_cell).map(k => (
           <Btn key={k.name} kind="ghost" title={`${keyTitle(k)} · ${keyBadge(k).text}`} onPress={() => replaceKey(k.name)} testID={`replace-${k.name}`} />
         ))}
       </Sheet>

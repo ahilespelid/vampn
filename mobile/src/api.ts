@@ -128,7 +128,34 @@ export type MyKey = {
   /** Закреплён наверху списка и моя подпись (старый сервер не присылает). */
   pinned?: boolean;
   label?: string | null;
+  /** Ключ своей ячейки человека (её номер): в счёт трёх не идёт. Старый сервер не присылает. */
+  own_cell?: number | null;
 };
+/** Своя ячейка человека: его сервер в системе vampn (до 30 своих ключей, в общий пул - после суток без обрывов). */
+export type OwnCell = {
+  cell: number;
+  name: string | null;
+  ip: string | null;
+  owner: string | null;
+  pool: boolean;
+  /** почему ячейка не пойдёт в общий пул (например, выход в России); пусто - может пойти */
+  nopool: string | null;
+  state: string | null;
+  fails_min: number;
+  /** когда ячейка пойдёт в пул, если не будет обрывов (unix, с) */
+  pool_at: number | null;
+  /** когда ячейку уберут из системы, если связь не вернётся (unix, с) */
+  disqualify_at: number | null;
+  keys: number;
+  keys_max: number;
+  key_names?: string[];
+  hoster?: string | null;
+};
+/** Заявка на свою ячейку и ход разбора: queued (ждёт), running, ok, refused (не взят), failed. */
+export type OwnCellRequest = {ip: string; state: string; text: string; at: string | null; created_at: string | null};
+export type OwnCells = {cells: OwnCell[]; requests: OwnCellRequest[]; keys_max: number; terms: {version: string; text: string}};
+/** Ключ закреплён за ячейкой: ходит только через неё (лежит - временно через живую, ожила - обратно). */
+export type KeyPin = {name: string; pinned: number; current: number | null};
 /**
  * Файл ключа .vampn: кто откроет его в vampn (или на сайте), тот получит ключ - один раз, пока не истёк срок.
  * Внутри нет настроек туннеля: только одноразовый код передачи и адрес сервера.
@@ -869,6 +896,55 @@ export class ApiClient {
       body: replace ? {replace} : {},
       timeoutMs: 240000,
       command: replace ? `vampn add + vampn del ${replace}` : 'vampn add',
+    });
+  }
+
+  // ---------- своя ячейка: свой сервер в системе vampn, до 30 своих ключей ----------
+  /** Свои ячейки, заявки с ходом разбора и текст условия. Старый сервер - 404. */
+  ownCells() {
+    return this.request<OwnCells>('GET', '/v1/owncells', {timeoutMs: 120000});
+  }
+
+  /**
+   * Отдать свой сервер: адрес, порт и логин ssh, пароль или приватный ключ (уходит один раз, сервер его не хранит), принятое условие.
+   * Без command: тело с паролем не попадает в журнал запросов приложения.
+   */
+  ownCellRequest(server: {ip: string; port: number; login: string; password?: string; key?: string}, termsVersion: string) {
+    const secret = server.key ? {key: server.key} : {password: server.password ?? ''};
+    return this.request<{ok: boolean; ip: string; job: number; text: string}>('POST', '/v1/owncells', {
+      body: {ip: server.ip, port: server.port, login: server.login, ...secret, terms: true, terms_version: termsVersion},
+      timeoutMs: 60000,
+    });
+  }
+
+  /** Свой ключ ячейки n (до 30, в счёт трёх не идёт); суперадмин - в любую ячейку человека. */
+  ownCellKey(n: number) {
+    return this.request<{ok: boolean; name: string; cell: number; note: string}>('POST', `/v1/owncells/${n}/keys`, {
+      timeoutMs: 240000,
+      command: `vampn owncell key ${n}`,
+    });
+  }
+
+  /** Убрать свою ячейку: её ключи перестают работать, сам сервер не трогается. */
+  ownCellDelete(n: number) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/owncells/${n}/delete`, {
+      body: {confirm: true},
+      timeoutMs: 660000,
+      command: `vampn owncell del ${n}`,
+    });
+  }
+
+  /** Суперадмин: все ячейки людей и закрепления ключей. */
+  adminOwnCells() {
+    return this.request<{cells: OwnCell[]; pins: KeyPin[]; keys_max: number}>('GET', '/v1/admin/owncells', {timeoutMs: 120000});
+  }
+
+  /** Суперадмин: ключ name ходит только через ячейку cell; null - снять закрепление. */
+  adminPinKey(name: string, cell: number | null) {
+    return this.request<{ok: boolean; text: string}>('POST', `/v1/admin/keys/${encodeURIComponent(name)}/pin`, {
+      body: cell === null ? {} : {cell},
+      timeoutMs: 360000,
+      command: cell === null ? `vampn unpin ${name}` : `vampn pin ${name} ${cell}`,
     });
   }
 
