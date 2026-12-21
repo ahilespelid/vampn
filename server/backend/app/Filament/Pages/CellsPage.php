@@ -153,8 +153,7 @@ class CellsPage extends Page implements HasTable
                         ->helperText('латиница, цифры, _ . -, до 32 знаков; не занятое другой ячейкой')])
                     ->modalSubmitActionLabel('переименовать')
                     ->action(fn (array $record, array $data) => Admin::run('Ячейка '.$record['cell'].' переименована',
-                        fn (AdminOps $ops, string $by) => $ops->cellRename((int) $record['cell'], (string) $data['name'], $by)))
-                    ->visible(fn (array $record) => (int) $record['cell'] >= 2),
+                        fn (AdminOps $ops, string $by) => $ops->cellRename((int) $record['cell'], (string) $data['name'], $by))),
                 self::doCmd('users', 'применить список людей', Heroicon::OutlinedUserGroup, 'Список людей применён',
                     'users.conf применится на сервере ячейки сейчас (сам он применяется в течение минуты).', fn (AdminOps $o, string $by, int $n) => $o->cellCommand('users', $n, $by)),
                 self::doCmd('mirror', 'копия данных с сервера', Heroicon::OutlinedCloudArrowDown, 'Копия данных снята',
@@ -199,8 +198,7 @@ class CellsPage extends Page implements HasTable
                     'Люди ячейки сами переедут в самую свободную живую ячейку: ключ этой ячейки у них уже есть, он станет основным и уйдёт на почту, приложение получит новый список само. '
                     .'Боты Telegram, если ходят через неё, - туда же. Архив данных ячейки останется на homeserv, сервер у хостинга удалится (подключённый вручную - нет). '
                     .'Если переехать некуда, ячейка не уберётся.',
-                    fn (AdminOps $o, string $by, int $n) => $o->cellDel($n, $by), 'danger')
-                    ->visible(fn (array $record) => (int) $record['cell'] >= 2),
+                    fn (AdminOps $o, string $by, int $n) => $o->cellDel($n, $by), 'danger'),
             ],
         ];
     }

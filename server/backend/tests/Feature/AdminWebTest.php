@@ -128,6 +128,8 @@ class AdminWebTest extends TestCase
         $lw->callTableAction('reboot', '1', ['hard' => false]);
         $lw->callTableAction('resendall', '2');
         $lw->callTableAction('delete', '2');
+        $lw->callTableAction('delete', '1');   // ячейка 1 убирается так же, как остальные
+        $lw->callTableAction('rename', '1', ['name' => 'home'])->assertHasNoTableActionErrors();
         $lw->callTableAction('rename', '2', ['name' => 'ams-main'])->assertHasNoTableActionErrors();
         $this->assertContains(['cellname', '2 ams-main'], $this->vampn->calls);
         Livewire::test(CellsPage::class)->callTableAction('rename', '2', ['name' => 'a b'])->assertHasTableActionErrors(['name']);
@@ -138,6 +140,8 @@ class AdminWebTest extends TestCase
         $this->assertContains(['reboot', '', 1], $this->vampn->cellCalls);
         $this->assertContains(['resendall', '', 2], $this->vampn->cellCalls);
         $this->assertContains(['celldel', '2'], $this->vampn->calls);
+        $this->assertContains(['celldel', '1'], $this->vampn->calls);
+        $this->assertContains(['cellname', '1 home'], $this->vampn->calls);
         $lw->callAction('spawn', ['account' => 'od']);
         $lw->callAction('move', ['names' => ['ivan', 'petr'], 'cell' => 1]);
         $lw->callAction('rescue', ['cell' => 2, 'hours' => 3, 'real' => false]);

@@ -680,7 +680,7 @@ class AdminOps
         if (! Cells::validCellName($name)) {
             throw ApiError::badRequest(Cells::CELL_NAME_HINT);
         }
-        $r = $this->cmd($by, 'cellname', self::cellNo($n, VampnArgs::CELL_MIN).' '.$name, timeout: 60);
+        $r = $this->cmd($by, 'cellname', self::cellNo($n, VampnArgs::SWAP_MIN).' '.$name, timeout: 60);
         Cache::forget('vampn:cells');
         return $r + ['name' => $name];
     }

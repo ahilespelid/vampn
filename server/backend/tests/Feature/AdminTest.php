@@ -100,7 +100,9 @@ class AdminTest extends TestCase
             $this->as($this->ha)->postJson('/v1/admin/cells/2/name', ['name' => $bad])->assertStatus(400);
         }
         $this->as($this->ha)->postJson('/v1/admin/cells/2/name', ['name' => ''])->assertStatus(422);
-        $this->as($this->ha)->postJson('/v1/admin/cells/1/name', ['name' => 'home'])->assertStatus(400);   // имя ячейки 1 пока зашито в скрипт
+        $this->as($this->ha)->postJson('/v1/admin/cells/1/name', ['name' => 'home'])->assertOk();   // у ячейки 1 имя меняется так же
+        $this->assertContains(['cellname', '1 home'], $this->vampn->calls);
+        $this->as($this->ha)->postJson('/v1/admin/cells/0/name', ['name' => 'home'])->assertStatus(400);
         $this->as($this->ha)->postJson('/v1/admin/cells/31/name', ['name' => 'x'])->assertStatus(400);
         $this->as($this->hu)->postJson('/v1/admin/cells/2/name', ['name' => 'x'])->assertStatus(403);
         $t = $this->as($this->ha)->postJson('/v1/admin/cells/2/test')->assertOk()->json();

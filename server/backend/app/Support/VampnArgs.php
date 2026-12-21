@@ -11,9 +11,9 @@ final class VampnArgs
 {
     public const ROTATE_ARGS = ['', '--force', '1', '2', '--force 1', '--force 2'];
     public const ACCT_RE = '/^[a-z0-9][a-z0-9_-]{0,23}$/';
-    public const CELL_MIN = 2;      // ячейку 1 удалить нельзя
+    public const CELL_MIN = 2;      // ячейки 2 и выше: у них есть сторож vampncell@N и ключ почты (spawnresume, mailkey)
     public const CELL_MAX = 30;
-    public const SWAP_MIN = 1;
+    public const SWAP_MIN = 1;      // ячейка 1 - такая же ячейка: заменить сервер, переименовать, убрать насовсем можно и у неё
     public const MOVE_MAX_NAMES = 50;
     public const HOURS_MAX = 720;
     public const MAIL_ARG = '/^[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+$/';
@@ -132,7 +132,7 @@ final class VampnArgs
                 }
                 return ['account', substr($sub, 8), $arg];
             case 'celldel':
-                if (! self::isUint($arg) || (int) $arg < self::CELL_MIN || (int) $arg > self::CELL_MAX) {
+                if (! self::isUint($arg) || (int) $arg < self::SWAP_MIN || (int) $arg > self::CELL_MAX) {
                     throw ApiError::badRequest('плохой номер ячейки');
                 }
                 return [$sub, $arg, '--yes'];
@@ -145,7 +145,7 @@ final class VampnArgs
                 if (! Cells::validCellName($parts[1])) {
                     throw ApiError::badRequest(Cells::CELL_NAME_HINT);
                 }
-                return [$sub, self::cellNumber($parts[0], self::CELL_MIN), $parts[1]];
+                return [$sub, self::cellNumber($parts[0], self::SWAP_MIN), $parts[1]];
             case 'celltest':
                 // проверка ячейки целиком (сервер, туннель homeserv, сам VPN через временный ключ); итог - JSON
                 return [$sub, self::cellNumber($arg, self::SWAP_MIN), '--json'];
