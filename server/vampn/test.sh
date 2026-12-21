@@ -2387,6 +2387,151 @@ ok "ai run: предел исчерпан - в API не ходит" '[[ ! -e $A/
 o=$( aienv; ai_tool probe "{\"ip\":\"1.2.3.4; rm -rf /\"}" ); o2=$( aienv; tcp_probe() { return 2; }; ip_routed() { return 1; }; ai_tool probe "{\"ip\":\"203.0.113.5\",\"port\":22}" )
 ok "ai probe: мусор вместо адреса - отказ; адрес молчит и режется - так и пишет" '[[ $o == "плохой адрес или порт" && $o2 == *"молчит"* && $o2 == *"обрывается сразу за провайдером"* ]]'
 
+echo "== 27. свои ячейки людей (vampn owncell) и закрепление ключа за ячейкой (vampn pin), на заглушках"
+O=$T/own; rm -rf "${O:?}"; mkdir -p "$O/etc/cells" "$O/cst" "$O/run" "$O/emj" "$O/spawn" "$O/ownj" "$O/awg" "$O/uc"; : > "$O/awg/vampn.conf"
+ETC_DIR=$O/etc; CELLS_DIR=$O/etc/cells; VAMPN_CELLS_STATE=$O/cst; EM_RUN=$O/run; EMJ_DIR=$O/emj; SPAWN_DIR=$O/spawn; OWNJ_DIR=$O/ownj; AWG_DIR=$O/awg
+PINS_FILE=$O/etc/pins; export VAMPN_USERS=$O/users.conf
+echo "ssh-ed25519 AAAASPAWNPUB vampn-spawn" > "$ETC_DIR/spawn.key.pub"; echo priv > "$ETC_DIR/spawn.key"
+eval "$(sed -n '/^cell_ids() {/p;/^cell_one_exists() {/p;/^cell_slot_empty() {/p;/^cell_users() {/,/^}/p;/^cell_field() {/,/^}/p;/^cell_state() {/,/^}/p;/^cell_live() {/,/^}/p;/^cell_fails() {/,/^}/p;/^cell_down() {/,/^}/p;/^best_live_cell() {/,/^}/p;/^cell_user_names() {/,/^}/p;/^evacuate_cell() {/,/^}/p;/^orphan_names() {/,/^}/p;/^users_conf_file() {/,/^}/p;/^cell_of_user() {/,/^}/p;/^cells_active() {/,/^}/p;/^cell_ip() {/,/^}/p' "$FILE")"
+cell_hs_age() { cat "$O/hs.$1" 2>/dev/null || echo 999999; }
+notify() { echo "NOTIFY $1" >> "$CALLS"; }
+mailpy() { echo "mailpy $*" >> "$CALLS"; cat >> "$O/mail.txt"; }
+users_backup() { :; }
+bots_cell() { cat "$O/bots" 2>/dev/null; }
+SELF=$O/fakeself
+printf '#!/bin/bash\necho "self $* cell=${VAMPN_CELL:-} own=${SPAWN_OWN:-} res=${SPAWN_RESERVE:-} nopool=${SPAWN_OWN_NOPOOL:-} hoster=${SPAWN_OWN_HOSTER:-}" >> %s/self.log\nexit 0\n' "$O" > "$SELF"; chmod +x "$SELF"
+oc() { # N состояние [own ВЛАДЕЛЕЦ ПУЛ [БЕЗ_ПУЛА]]
+  printf 'CELL_NAME=vampn_%s\nCELL_NET=10.77.%s\nCELL_LIMIT=1000\nCELL_IP=203.0.113.%s\nCELL_STATE=%s\n' "$1" "$(( 4 * ($1 - 1) ))" "$1" "$2" > "$CELLS_DIR/$1.env"
+  [[ ${3:-} == own ]] && printf 'CELL_KIND=own\nCELL_OWNER=%s\nCELL_POOL=%s\nCELL_NOPOOL=%q\nCELL_TRIAL_SINCE=\n' "$4" "$5" "${6:-}" >> "$CELLS_DIR/$1.env"
+  mkdir -p "$O/cst/$1"; echo 0 > "$O/cst/$1/fails"; echo 10 > "$O/hs.$1"; return 0; }
+oreset() { reset; rm -rf "${CELLS_DIR:?}" "${O:?}/cst" "${OWNJ_DIR:?}"; rm -f "${O:?}/self.log" "${O:?}/mail.txt" "${PINS_FILE:?}" "${O:?}/bots" "${O:?}"/hs.*
+  mkdir -p "$CELLS_DIR" "$O/cst" "$OWNJ_DIR"
+  rm -f "${O:?}/awg/vampn.conf"
+  printf '%s\n' "alice a@x 2" "bob b@x 2" "own1 o@x.io 5" "own2 o@x.io 5" "pinned p@x 2" "adm s@x 5" "own6 q@x.io 6" > "$VAMPN_USERS"
+  oc 2 активна; oc 5 активна own o@x.io 0; oc 6 активна own q@x.io 1
+  printf '%s\n' own1 own2 > "$CELLS_DIR/5.own"; echo own6 > "$CELLS_DIR/6.own"; echo "pinned 5" > "$PINS_FILE"; return 0; }
+ucl() { local f; f=$(ROLE=home CELL=$1 STATE=$O/uc users_conf_file ${2:-}) && cut -d' ' -f1 "$f" | tr '\n' ' '; }
+
+echo "-- кому какие ключи"
+oreset
+ok "ячейка vampn: все, кроме своих ключей ячеек людей" '[[ $(ucl 2) == "alice bob pinned adm " ]]'
+ok "своя ячейка вне пула: только свои ключи, у кого она основная, и закреплённые на ней" '[[ $(ucl 5) == "own1 own2 pinned adm " ]]'
+ok "своя ячейка в пуле: все люди пула и её свои ключи, без чужих своих" '[[ $(ucl 6) == "alice bob pinned adm own6 " ]]'
+ok "на сервере ячейки (не homeserv) список прежний - всё как есть" '[[ $(f=$(CELL=2 STATE=$O/uc users_conf_file) && cut -d" " -f1 "$f" | tr "\n" " ") == "alice bob own1 own2 pinned adm own6 " ]]'
+eval "$(git -C "$(dirname "$FILE")" show HEAD:server/vampn/vampn 2>/dev/null | sed -n '/^users_conf_file() {/,/^}/p' | sed 's/^users_conf_file()/old_users_conf_file()/')"
+rm -f "${CELLS_DIR:?}"/*.own "${PINS_FILE:?}"; oc 5 активна; oc 6 активна
+if declare -F old_users_conf_file >/dev/null; then
+  ok "ячеек людей и закреплений нет - список ровно как у прежней версии (для каждой ячейки)" 'for c in 2 5 6; do a=$(ROLE=home CELL=$c STATE=$O/uc users_conf_file); a=$(cat "$a"); b=$(ROLE=home CELL=$c STATE=$O/uc old_users_conf_file); b=$(cat "$b"); [[ "$a" == "$b" ]] || exit 1; done'
+fi
+
+echo "-- пул: ячейки людей вне пула людей не принимают, запас и «отвалившиеся» их не касаются"
+oreset
+ok "best_live_cell: своя ячейка вне пула не годится, в пуле - годится" '[[ $(best_live_cell 2 1) == 6 ]] && [[ $( oc 6 активна own q@x.io 0; best_live_cell 2 1 ) == "" ]]'
+oreset
+ok "cell_pool / cell_own: ячейка vampn - в пуле, своя - по CELL_POOL" 'cell_pool 2 && ! cell_own 2 && cell_own 5 && ! cell_pool 5 && cell_pool 6'
+echo "ghost o@x.io 9" >> "$VAMPN_USERS"; echo ghost >> "$CELLS_DIR/5.own"; echo "lost l@x 9" >> "$VAMPN_USERS"
+ok "orphan_names: свой ключ ячейки людей не «отвалившийся», обычный - да" '[[ $(orphan_names | tr "\n" " ") == "lost " ]]'
+oreset; o=$(evacuate_cell 5 2)
+ok "evacuate_cell: из ячейки человека уезжают только не свои ключи (своих больше нигде нет)" 'grep -q "self move adm 2" $O/self.log && ! grep -q own1 $O/self.log'
+oreset; echo 5 > "$O/bots"; o=$(evacuate_cell 2 6)
+ok "evacuate_cell: боты на ячейку человека не переводятся" '! grep -q "self bots" $O/self.log'
+
+echo "-- разбор сервера правилами"
+inv() { printf '%s\n' "os=${OS:-debian 13}" "os_name=Debian" "virt=${VIRT:-kvm}" "mem_mb=${MEM:-1024}" "disk_mb=${DISK:-9000}" "docker=${DK:-0}" "pkgs=${PK:-}" "wg=${WG:-0}" "$@" > "$O/inv"; own_judge "$O/inv"; }
+ok "чистый сервер: годится" '[[ $(inv "listen=tcp 22 sshd" "listen=udp 68 dhclient") == $(printf "ok\tчистый сервер") ]]'
+ok "nginx на 80: нет, названа служба и порт" '[[ $(inv "listen=tcp 22 sshd" "listen=tcp 80 nginx") == no*"nginx (порт 80)"* ]]'
+ok "контейнеры docker: нет" '[[ $(DK=3 inv) == no*"docker (3)"* ]]'
+ok "LXC: нет (нужно своё ядро)" '[[ $(VIRT=lxc inv) == no*"контейнер (lxc)"* ]]'
+ok "Ubuntu 20.04: нет" '[[ $(OS="ubuntu 20.04" inv) == no*"Debian 12+"* ]]'
+ok "мало памяти и диска: нет" '[[ $(MEM=256 inv) == no*"памяти 256"* && $(DISK=900 inv) == no*"на диске 900"* ]]'
+ok "незнакомая служба на порту: непонятно (решает ИИ)" '[[ $(inv "listen=tcp 9000 myapp") == unclear*"myapp (порт 9000)"* ]]'
+ok "стоят пакеты служб, но ничего не слушает: непонятно" '[[ $(PK="nginx " inv) == unclear*"nginx"* ]]'
+
+echo "-- ИИ - только при «непонятно», коротко и в пределах трат"
+AI_DIR=$O/ai
+printf 'listen=tcp 9000 myapp\nusers=bob\n' > "$O/inv"
+rm -f "${ETC_DIR:?}/ai.env"
+ok "ИИ не настроен: сервер не взят" '[[ $(own_ai_judge "$O/inv" "myapp") == no*"ИИ не настроен"* ]]'
+echo "ANTHROPIC_API_KEY=k" > "$ETC_DIR/ai.env"
+ai_http() { cp "$1" "$O/ai.body"; echo "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"clean\\\": ${AI_CLEAN:-true}, \\\"reason\\\": \\\"служебная программа\\\"}\"}],\"usage\":{\"input_tokens\":400,\"output_tokens\":30}}"; }
+o=$(AI_CLEAN=true own_ai_judge "$O/inv" "myapp (порт 9000)")
+ok "ИИ: чистый - годится, причина от ИИ; траты учтены; в запрос не ушли имена пользователей" '[[ $o == ok*"ИИ: служебная программа"* ]] && (( $(ai_spent) > 0 )) && ! grep -q bob $O/ai.body && [[ $(jq -r .max_tokens $O/ai.body) == 100 ]]'
+ok "ИИ: не чистый - нет" '[[ $(AI_CLEAN=false own_ai_judge "$O/inv" x) == no*"ИИ:"* ]]'
+echo 99000000 > "$AI_DIR/spent.$(ai_day)"
+rm -f "${O:?}/ai.body"
+ok "траты ИИ на сегодня кончились: в API не ходит, сервер не взят" '[[ $(own_ai_judge "$O/inv" x) == no*"кончились"* && ! -e $O/ai.body ]]'
+rm -f "${AI_DIR:?}"/spent.*
+
+echo "-- vampn owncell add: вход, разбор, решение, установка в фоне"
+OWN_INV_OUT=$(printf '%s\n' "os=debian 13" "os_name=Debian GNU/Linux 13" "virt=kvm" "mem_mb=2048" "disk_mb=20000" "listen=tcp 22 sshd" "docker=0" "pkgs=" "wg=0")
+ssh() { local a="$*"; echo "SSH $a" >> "$O/ssh.log"
+  case $a in
+    *"bash -s"*) cat > /dev/null; printf '%s\n' "$OWN_INV_OUT" ${OWN_INV_EXTRA:+"$OWN_INV_EXTRA"}; return 0 ;;
+    *"grep -vF"*) echo unkey >> "$O/unkey"; return 0 ;;
+    *root@*" true") return 0 ;;
+  esac
+  echo "vampn-ok debian 13|Debian GNU/Linux 13 (trixie)"; }
+ssh-keygen() { :; }
+own_geo() { printf 'country=%s\norg=%s\n' "${GEO_C:-NL}" "${GEO_O:-AS210976 Timeweb, LLP}"; }
+addo() { ( VAMPN_NO_SYSTEMD=1 own_add_main "$@" ) 2>&1; }
+waitself2() { local i; for i in $(seq 50); do [[ -s $O/self.log ]] && return 0; command sleep 0.1; done; return 1; }
+oreset; o=$(printf 'pw\n' | addo 192.0.2.50 --owner o@x.io); rc=$?; waitself2
+ok "чистый сервер: годится, установка своей ячейки в фоне с владельцем" '[[ $rc == 0 && $o == *"годится"* ]] && grep -q "self spawnrun reserve cell= own=o@x.io res=192.0.2.50 nopool= hoster=AS210976 Timeweb, LLP, NL" $O/self.log'
+ok "ход подключения записан, пароль нигде не остался" '[[ $(cut -f2 $OWNJ_DIR/192.0.2.50/state) == running ]] && ! grep -rqx pw $OWNJ_DIR $EM_RUN 2>/dev/null'
+oreset; rm -f "${O:?}/unkey"; o=$(printf 'pw\n' | OWN_INV_EXTRA="listen=tcp 443 nginx" addo 192.0.2.51 --owner o@x.io); rc=$?
+ok "занятый сервер (nginx): не взят, код 3, ключ homeserv с сервера убран, установки нет" '[[ $rc == 3 && $o == *"не взят"*"nginx"* && -s $O/unkey && ! -e $O/self.log ]] && [[ $(cut -f2 $OWNJ_DIR/192.0.2.51/state) == refused ]]'
+oreset; o=$(printf 'pw\n' | GEO_C=RU addo 192.0.2.52 --owner o@x.io); waitself2
+ok "выход в России: годится, но в пул не пойдёт" 'grep -q "nopool=выход в России" $O/self.log && [[ $o == *"В общий пул не пойдёт"* ]]'
+oreset; o=$(printf 'pw\n' | addo 203.0.113.2 --owner o@x.io); rc=$?
+ok "адрес уже занят ячейкой - отказ до входа" '[[ $rc != 0 && $o == *"уже сервер ячейки 2"* ]]'
+o=$(printf 'pw\n' | addo 192.0.2.53 --owner плохо); rc=$?
+ok "нет почты владельца - отказ" '[[ $rc != 0 && $o == *"--owner"* ]]'
+
+echo "-- готовая своя ячейка, сутки до пула, обрыв, предупреждения, дисквалификация"
+oreset; FAKE_NOW=2000000
+own_after 5
+ok "готова: сутки проверки начались, владельцу письмо «готова»" '[[ $(cell_field 5 CELL_TRIAL_SINCE) == 2000000 ]] && grep -q "mailpy --to o@x.io vampn: ваша ячейка готова" $CALLS && grep -q "до 30 ключей" $O/mail.txt'
+FAKE_NOW=$(( 2000000 + 86400 )); own_watch
+ok "сутки без обрывов: в пул, владельцу письмо" '[[ $(cell_field 5 CELL_POOL) == 1 ]] && grep -q "в общем пуле" $CALLS'
+echo 30 > "$O/cst/5/fails"; : > "$CALLS"; own_watch
+ok "30 мин без связи: из пула, проверка суток сброшена, письмо с датой дисквалификации" '[[ $(cell_field 5 CELL_POOL) == 0 && -z $(cell_field 5 CELL_TRIAL_SINCE) && -f $O/cst/5/own_down ]] && grep -q "не отвечает" $CALLS && grep -q "Ячейка убрана из общего пула" $O/mail.txt'
+: > "$CALLS"; own_watch
+ok "письмо не повторяется каждую минуту" '! grep -q mailpy $CALLS'
+echo 0 > "$O/cst/5/fails"; own_watch
+ok "ожила: письмо «снова на связи», проверка суток заново" '[[ ! -f $O/cst/5/own_down && $(cell_field 5 CELL_TRIAL_SINCE) == $FAKE_NOW ]] && grep -q "снова на связи" $CALLS'
+echo 2880 > "$O/cst/5/fails"; : > "$CALLS"; own_watch; own_watch
+ok "48 ч: второе письмо - один раз" '[[ $(grep -c "будет дисквалифицирована" $CALLS) == 1 ]]'
+reserve_detach() { echo "detach $1" >> "$CALLS"; rm -f "${CELLS_DIR:?}/$1.env"; }
+cell_archive() { echo "archive $1" >> "$CALLS"; }
+export VAMPN_OWN_SQL="cat > $O/sql.txt"
+echo 4320 > "$O/cst/5/fails"; : > "$CALLS"; own_watch
+ok "72 ч: свои ключи убраны из users.conf и отозваны в базе, ячейка убрана, сервер не тронут, письмо владельцу" '! grep -qE "^(own1|own2) " $VAMPN_USERS && grep -q "^adm " $VAMPN_USERS && grep -q "revoked_reason=.cell_disqualified. WHERE name IN (.own1.,.own2.)" $O/sql.txt && grep -q "detach 5" $CALLS && grep -q "archive 5" $CALLS && grep -q "дисквалифицирована" $CALLS && [[ ! -e $CELLS_DIR/5.own ]]'
+unset VAMPN_OWN_SQL
+
+echo "-- свои ключи ячейки: только владелец, не больше 30"
+FAKE_NOW=2000000; oreset
+home_add() { echo "home_add $*" >> "$CALLS"; echo "$1 $2 $3" >> "$VAMPN_USERS"; }
+ok "чужой не выпускает свой ключ чужой ячейки" '! ( own_key_main 5 k1 x@x.io ) 2>/dev/null'
+( own_key_main 5 k1 O@X.IO ) >/dev/null 2>&1
+ok "владелец (почта без учёта регистра) выпускает: ключ в ячейке и в её списке своих" 'grep -q "home_add k1 O@X.IO 5" $CALLS && grep -qx k1 $CELLS_DIR/5.own'
+for i in $(seq 4 30); do echo "kk$i o@x.io 5" >> "$VAMPN_USERS"; echo "kk$i" >> "$CELLS_DIR/5.own"; done
+ok "31-й не выпускается" '[[ $(own_count 5) == 30 ]] && ! ( own_key_main 5 k31 o@x.io ) 2>/dev/null'
+
+echo "-- закрепление ключа за ячейкой"
+oreset; rm -f "${PINS_FILE:?}"
+o=$( pin_main alice 6 )
+ok "pin: живая ячейка - ключ заведён в ней и переведён" '[[ $(pin_of alice) == 6 ]] && grep -q "self users cell=6" $O/self.log && grep -q "self move alice 6" $O/self.log'
+ok "pin: нет такой ячейки - отказ" '! ( pin_main alice 9 ) 2>/dev/null'
+sed -i 's/^alice a@x 2/alice a@x 6/' "$VAMPN_USERS"; echo 5 > "$O/cst/6/fails"; rm -f "${O:?}/self.log"; pins_watch
+ok "pins_watch: закреплённая ячейка лежит - ключ временно в живой ячейке пула" 'grep -q "self move alice 2" $O/self.log && grep -q "временно в ячейке 2" $CALLS'
+sed -i 's/^alice a@x 6/alice a@x 2/' "$VAMPN_USERS"; echo 0 > "$O/cst/6/fails"; rm -f "${O:?}/self.log"; pins_watch
+ok "pins_watch: ожила - ключ вернулся" 'grep -q "self move alice 6" $O/self.log && grep -q "вернулся в закреплённую ячейку 6" $CALLS'
+rm -f "${CELLS_DIR:?}/6.env"; : > "$CALLS"; pins_watch
+ok "pins_watch: ячейки больше нет - закрепление снято с сообщением" '[[ -z $(pin_of alice) ]] && grep -q "закрепление ключа alice за ячейкой 6 снято" $CALLS'
+echo "alice 2" > "$PINS_FILE"; o=$(unpin_main alice)
+ok "unpin: закрепление снято, ключ остаётся где есть" '[[ -z $(pin_of alice) && $o == *"остаётся в ячейке 2"* ]]'
+
+
 echo; echo "итого: $pass прошло, $failn не прошло"
 rm -rf "$T"
 [[ $failn == 0 ]]

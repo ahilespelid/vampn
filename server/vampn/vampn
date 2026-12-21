@@ -560,6 +560,11 @@ def main(argv):
         m.set_content(f'Тестовое письмо с {os.uname().nodename}: почта настроена верно.')
         print(deliver(m), argv[1])
         return 0
+    if argv[0] == '--to':   # письмо на адрес: --to АДРЕС ТЕМА, текст на stdin (владельцу своей ячейки)
+        m = base_msg(argv[1], argv[2])
+        m.set_content(sys.stdin.read() or argv[2])
+        print(deliver(m), argv[1])
+        return 0
     if argv[0] == '--alert':
         to = S.get('ALERT_EMAIL') or S.get('SMTP_USER')
         if not to:
@@ -1324,11 +1329,19 @@ announce_ip() { # СТАРЫЙ НОВЫЙ - перед удалением ста
 # Строка не по формату уходит как есть: сервер её не примет и тогда никого не удалит.
 # own - только те, у кого эта ячейка основная ($STATE/users.own): им отсюда идут повторы писем и resendall.
 users_conf_file() { # [own]
-  local src=${VAMPN_USERS:-/etc/vampn/users.conf} o=$STATE/users.cell own=0
+  local src=${VAMPN_USERS:-/etc/vampn/users.conf} o=$STATE/users.cell own=0 ex="" mine="" priv=0 c
   [[ ${1:-} == own ]] && { own=1; o=$STATE/users.own; }
   [[ -f $src ]] || return 1
-  sed 's/\r$//' "$src" | awk -v c="$CELL" -v own="$own" '
+  # своя ячейка человека (только на homeserv): свои ключи другой такой ячейки сюда не идут; своя ячейка вне пула получает только свои
+  # ключи, тех, у кого она основная, и закреплённых на ней (vampn pin). Ячеек людей и закреплений нет - список такой же, как раньше
+  if [[ ${ROLE:-} == home && -d ${CELLS_DIR:-/nonexistent} ]]; then
+    for c in $(own_cells); do [[ $c == "$CELL" ]] || ex+=" $(own_names "$c" | tr '\n' ' ')"; done
+    if cell_own "$CELL" && ! cell_pool "$CELL"; then priv=1; mine=" $(own_names "$CELL" | tr '\n' ' ') $(pinned_to "$CELL" | tr '\n' ' ') "; fi
+  fi
+  sed 's/\r$//' "$src" | awk -v c="$CELL" -v own="$own" -v ex=" $ex " -v priv="$priv" -v mine="$mine" '
     /^[[:space:]]*#/ || NF == 0 { next }
+    index(ex, " " $1 " ") { next }
+    priv && !((NF == 3 && $3 ~ /^[0-9]+$/ && $3 + 0 == c + 0) || index(mine, " " $1 " ")) { next }
     NF == 3 && $3 ~ /^[0-9]+$/ { if (!own || $3 + 0 == c) print $1, $2; next }
     { if (!own || c == 1) print }' > "$o.new" && mv -f "$o.new" "$o"
   echo "$o"
@@ -1803,6 +1816,7 @@ best_live_cell() { # КРОМЕ МЕСТ - самая свободная жив�
   local c best="" bu=-1 us lim
   for c in $(cell_ids); do
     [[ $c == "$1" ]] && continue
+    cell_pool "$c" || continue      # своя ячейка человека вне пула людей не принимает
     cell_live "$c" || continue
     us=$(cell_users "$c"); lim=$(cell_field "$c" CELL_LIMIT)
     (( us + $2 <= ${lim:-1000} )) || continue
@@ -1816,7 +1830,7 @@ cell_user_names() { # N - имена пользователей ячейки N �
 evacuate_cell() { # ОТКУДА [КУДА] - у всех, чья основная ячейка ОТКУДА, сделать основной КУДА (без неё - самую свободную живую); печатает итог.
   # Ключ ячейки КУДА у них уже есть (каждый человек есть во всех ячейках): новый ключ не выпускается, тот же уходит на почту как основной
   local from=$1 to=${2:-} names cnt out
-  names=$(cell_user_names "$from" | tr '\n' ' '); names=${names% }
+  names=$(cell_user_names "$from" | grep -vxF -f <(own_names "$from") | tr '\n' ' '); names=${names% }   # свои ключи ячейки человека больше нигде не живут
   [[ -n $names ]] || { echo "ячейка $from: пользователей нет"; return 0; }
   cnt=$(wc -w <<<"$names")
   [[ -n $to ]] || to=$(best_live_cell "$from" "$cnt")
@@ -1825,7 +1839,7 @@ evacuate_cell() { # ОТКУДА [КУДА] - у всех, чья основна
   # shellcheck disable=SC2086
   if out=$(env -u VAMPN_CELL "$SELF" move $names "$to" 2>&1 </dev/null); then
     local bots=""
-    if [[ $(bots_cell) == "$from" ]]; then
+    if [[ $(bots_cell) == "$from" ]] && ! cell_own "$to"; then
       env -u VAMPN_CELL "$SELF" bots "$to" >/dev/null 2>&1 </dev/null && bots="; боты (Telegram) тоже переведены на ячейку $to" \
         || bots="; боты на ячейку $to не перешли (tg ходит напрямую)"
     fi
@@ -1858,8 +1872,10 @@ POOL_MIN=2 POOL_TARGET=3 POOL_ALERT_EVERY=$((6*3600))
 pool_watch() {
   local c n; local -a alive=()
   orphans_rescue
+  own_watch
+  pins_watch
   tw_link
-  for c in $(cell_ids); do cell_live "$c" && alive+=("$c"); done
+  for c in $(cell_ids); do cell_own "$c" && continue; cell_live "$c" && alive+=("$c"); done   # запас - только ячейки vampn
   n=${#alive[@]}
   pool_rent "$n"
   pool_trim "$n"
@@ -1982,6 +1998,7 @@ pool_trim() { # N_ЖИВЫХ - из pool_watch
   ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) 2>/dev/null || return 0                          # аренда или подключение ещё идёт
   for c in $(cell_ids); do
     [[ $c == 1 ]] && continue
+    cell_own "$c" && continue       # ячейки людей - сверху запаса: ни уступать им, ни переносить на них
     cell_live "$c" || continue
     if cell_rented "$c"; then
       us=$(cell_users "$c"); if (( fu < 0 || us < fu )); then from=$c; fu=$us; fi
@@ -2171,8 +2188,8 @@ gone_check() { # FAILS TW - из check(): ячейка лежит GONE_AT мин
   return 0
 }
 orphan_names() { # люди без сервера: их основной ячейки больше нет (убрана) или у ячейки 1 пустой слот
-  local ids e1=0; ids=" $(cell_ids | tr '\n' ' ') "; cell_slot_empty 1 && e1=1
-  awk -v ids="$ids" -v e1="$e1" '/^[[:space:]]*#/ || NF==0 {next}
+  local ids e1=0 ownn; ids=" $(cell_ids | tr '\n' ' ') "; cell_slot_empty 1 && e1=1; ownn=" $(own_names | tr '\n' ' ') "
+  awk -v ids="$ids" -v e1="$e1" -v ownn="$ownn" '/^[[:space:]]*#/ || NF==0 {next} index(ownn, " " $1 " ") {next}
     { cc=(NF==3 && $3 ~ /^[0-9]+$/) ? $3+0 : 1; if (index(ids, " " cc " ") == 0 || (cc == 1 && e1 == 1)) print $1 }' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null
 }
 orphans_rescue() { # из pool_watch: люди без сервера переезжают в самую свободную живую ячейку, как только она есть (ключи на почту)
@@ -2184,7 +2201,7 @@ orphans_rescue() { # из pool_watch: люди без сервера перее�
   # shellcheck disable=SC2086
   if out=$(env -u VAMPN_CELL "$SELF" move $names "$to" 2>&1 </dev/null); then
     bc=$(bots_cell)
-    if [[ -z $bc || " $(cell_ids | tr '\n' ' ') " != *" $bc "* ]] || cell_slot_empty "$bc"; then
+    if { [[ -z $bc || " $(cell_ids | tr '\n' ' ') " != *" $bc "* ]] || cell_slot_empty "$bc"; } && ! cell_own "$to"; then
       env -u VAMPN_CELL "$SELF" bots "$to" >/dev/null 2>&1 </dev/null && bots="; боты Telegram тоже переведены на ячейку $to"
     fi
     notify "🛟 люди без сервера ($cnt: $names) перенесены в живую ячейку $to, ключи ушли им на почту$bots" mail
@@ -2322,6 +2339,10 @@ check() {
   log "туннель мёртв (рукопожатие $(hs_age) с назад), минут без связи: $fails"
   (( fails < REBOOT_AT )) && return 0
   if gone_check "$fails" "$tw"; then (( CELL == 1 )) && return 0; exit 0; fi   # сервера у хостинга больше нет: ячейка убрана
+  if (( ! tw )) && [[ ${CELL_KIND:-} == own ]]; then   # своя ячейка человека: из пула, письма и дисквалификация - own_watch на homeserv
+    auto_rescue "$fails"
+    return 0
+  fi
   if (( ! tw )); then   # резервная ячейка: сервер не наш, перезагрузить и сменить IP нечем
     once em_offer "ячейка $CELL ($([[ ${CELL_PROVIDER:-} == onedash ]] && echo "OneDash: перезагружаю через API" || echo "без Timeweb")): сервер $(tun_endpoint) недоступен $fails мин. Через $RESCUE_AT мин без связи люди ячейки переедут в живую ячейку, через $RETIRE_AT мин $([[ ${CELL_PROVIDER:-} == onedash ]] && echo "сервер удалю, а" || echo "") ячейка уберётся из системы"
     auto_rescue "$fails"
@@ -2849,6 +2870,12 @@ sp_step() { SPAWN_STEP=$1; echo "running: $1" > "$SPAWN_DIR/job.state"; sp_log "
 sp_fail() { echo "failed: ${SPAWN_STEP:-?}: $*" > "$SPAWN_DIR/job.state"; sp_log "ОШИБКА на шаге «${SPAWN_STEP:-?}»: $*"
   if [[ -n ${SPAWN_RESERVE:-} ]]; then   # резервная ячейка: сервер чужой - не удаляем, только убираем её записи на homeserv
     [[ -n ${SPAWN_CELL:-} ]] && reserve_detach "$SPAWN_CELL" >/dev/null 2>&1
+    [[ -n ${SPAWN_CELL:-} ]] && rm -f "$CELLS_DIR/$SPAWN_CELL.own"
+    if [[ -n ${SPAWN_OWN:-} ]]; then
+      own_job "$SPAWN_RESERVE" failed "установка не удалась на шаге «${SPAWN_STEP:-?}»: $*"
+      sp_notify "своя ячейка на ${SPAWN_RESERVE} (владелец $SPAWN_OWN) не подключена: шаг «${SPAWN_STEP:-?}»: $*"
+      exit 1
+    fi
     em_job failed "${SPAWN_STEP:-?}: $*"
     sp_notify "аварийный сервер ${SPAWN_RESERVE} не подключён: шаг «${SPAWN_STEP:-?}»: $*. На сервере остались только пакеты и ключ homeserv; повторить: vampn emergency add ${SPAWN_RESERVE}"
     exit 1
@@ -2965,8 +2992,15 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     n=$(next_cell_no)
     (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
     name=vampn_$n; net=10.77.$(( 4 * (n - 1) )); SPAWN_CELL=$n
+    [[ -n ${SPAWN_OWN:-} ]] && name=own_$n
     ( umask 077; printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=\nCELL_SERVER_ID=\nCELL_IP=%s\nCELL_STATE=создаётся\nCELL_CREATED=%s\nCELL_RESERVE=1\nCELL_SSH_PORT=%s\nCELL_OS=%q\n' \
         "$name" "$net" "$ip" "$(date -Iseconds)" "${SPAWN_SSH_PORT:-22}" "${SPAWN_OS:-}" > "$CELLS_DIR/$n.env" )   # CELL_OS в кавычках %q: файл читается через source
+    if [[ -n ${SPAWN_OWN:-} ]]; then   # своя ячейка человека: не резервная (emergency on её не берёт), вне пула, пока не проработает сутки
+      sed -i '/^CELL_RESERVE=1$/d' "$CELLS_DIR/$n.env"
+      ( umask 077; printf 'CELL_KIND=own\nCELL_OWNER=%q\nCELL_POOL=0\nCELL_NOPOOL=%q\nCELL_CHECK=%q\nCELL_HOSTER=%q\nCELL_NOTE=%q\nCELL_TRIAL_SINCE=\n' \
+          "$SPAWN_OWN" "${SPAWN_OWN_NOPOOL:-}" "${SPAWN_OWN_CHECK:-}" "${SPAWN_OWN_HOSTER:-}" "${SPAWN_OWN_NOTE:-}" >> "$CELLS_DIR/$n.env" )
+      : > "$CELLS_DIR/$n.own"; chmod 600 "$CELLS_DIR/$n.own"
+    fi
     if [[ -s ${SPAWN_KH:-} ]]; then cp "$SPAWN_KH" "$CELLS_DIR/$n.known_hosts_public"; else : > "$CELLS_DIR/$n.known_hosts_public"; fi
     sp_log "ячейка $n (резервная), сервер $ip, ssh-порт ${SPAWN_SSH_PORT:-22}, сеть $net.0/22, без Timeweb"
   elif [[ -n ${SPAWN_ADOPT:-} ]]; then
@@ -3170,7 +3204,9 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   # Сначала люди лежащих ячеек (резервная) или отвалившиеся (adopt) получают эту ячейку основной: тогда её ключ уходит им сразу как основной,
   # а не сперва «запасным» и следом ещё раз. Остальным при заведении уходит запасной ключ этой ячейки (у каждого ключ в каждой ячейке).
   local moved=""
-  if [[ -n ${SPAWN_RESERVE:-} ]]; then
+  if [[ -n ${SPAWN_OWN:-} ]]; then
+    :   # своя ячейка человека: людей сюда не переносим, она вне пула
+  elif [[ -n ${SPAWN_RESERVE:-} ]]; then
     moved=$(reserve_after "$n")
   elif [[ -n ${SPAWN_OD:-} ]]; then
     moved=$(rescue_down "$n")
@@ -3184,6 +3220,10 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
   VAMPN_CELL=$n "$SELF" mirror >/dev/null 2>&1 || true
   echo "done: ячейка $n ($name) $ip" > "$SPAWN_DIR/job.state"
   sp_log "ГОТОВО: ячейка $n, сервер $name, IPv4 $ip. У каждого пользователя здесь запасной ключ; новые назначаются основными в ячейку с местом."
+  if [[ -n ${SPAWN_OWN:-} ]]; then
+    own_after "$n"
+    return 0
+  fi
   if [[ -n ${SPAWN_RESERVE:-} ]]; then
     em_job ok "резервная ячейка $n на $ip готова${moved:+. $moved}"
     sp_notify "🛟 аварийный сервер подключён: резервная ячейка $n на $ip (${SPAWN_OS:-?}). ${moved:-Лежащих ячеек с людьми нет - ячейка ждёт: упадёт любая ячейка, её люди переедут сюда через $RESCUE_AT мин}"
@@ -4456,6 +4496,7 @@ home_add() { # ИМЯ ПОЧТА [ЯЧЕЙКА] - без номера: сама�
     local pass
     for pass in live any; do
       for x in $(cells_active); do
+        cell_pool "$x" || continue    # своя ячейка человека вне пула новых людей не получает
         [[ $pass == any ]] || cell_live "$x" || continue
         u=$(cell_users "$x"); lim=$(cell_field "$x" CELL_LIMIT)
         (( u < ${lim:-1000} )) || continue
@@ -6224,7 +6265,7 @@ ai_say() { ai_log "telegram: $1"; log "ИИ: $1"; tg notify alerts "🧠 $1" >/d
 ai_exit_cell() { # живая ячейка для выхода к API: сначала та, где боты, потом остальные
   local c b; b=$(bots_cell 2>/dev/null)
   [[ -n $b && $b != 0 ]] && cell_live "$b" && { echo "$b"; return 0; }
-  for c in $(cell_ids); do cell_live "$c" && { echo "$c"; return 0; }; done
+  for c in $(cell_ids); do cell_own "$c" && continue; cell_live "$c" && { echo "$c"; return 0; }; done
   return 1
 }
 ai_http() { # ФАЙЛ_ТЕЛА|"" ПУТЬ - запрос к API Claude через туннель; ключ - заголовком через stdin
@@ -6439,6 +6480,454 @@ cell_one_gone_cmd() { # КОМАНДА - 0, если обработана зде
   esac
   return 0
 }
+# ---------- свои ячейки людей (vampn owncell) и закрепление ключа за ячейкой (vampn pin) ----------
+# Человек отдаёт системе свой сервер (адрес, порт ssh, логин и пароль или ключ), приняв условие, что сервер может использовать система.
+# Пароль и ключ нигде не хранятся: ими один раз кладётся ключ homeserv у root. Сервер разбирается только чтением: система, виртуализация,
+# память и диск, кто слушает порты снаружи, docker, пакеты служб; на homeserv - страна и хостинг. Правила дают «годится» / «нет: причина» /
+# «непонятно»; только «непонятно» - один короткий запрос к ИИ (vampn ai, в пределах его суточных трат). Берётся только чистый сервер:
+# свои службы на нём - отказ, и ключ homeserv с сервера убирается. Чистый ставится как резервная ячейка (--open-ssh: вход владельца снаружи
+# остаётся) с пометками CELL_KIND=own, CELL_OWNER=почта, CELL_POOL=0. Свои ключи ячейки (до OWN_KEYS_MAX, сверх обычных трёх) - в
+# cells/N.own: они только в ней. Своя ячейка вне пула получает только свои ключи, тех, у кого она основная, и закреплённых на ней.
+# Сутки без обрывов (OWN_TRIAL) - в общий пул (выход в России - никогда); OWN_OUT_AT мин без связи - из пула и письмо владельцу;
+# OWN_WARN2_AT - второе письмо; OWN_DISQ_AT - дисквалификация: свои ключи отзываются (в базе и в users.conf), ячейка убирается из системы,
+# на самом сервере ничего не удаляется. Запас «2 живые + 1 запасная», аренда, уступка арендованного ручному, перенос людей при падении,
+# выход ботов и выход к API ИИ - только ячейки vampn: на ячейки людей не надеемся.
+# Закрепление (vampn pin ИМЯ N, файл pins: «ИМЯ N»): основная ячейка ключа - N; лежит она - ключ временно в живой ячейке пула, ожила - обратно.
+OWN_KEYS_MAX=30 OWN_OUT_AT=30 OWN_WARN2_AT=$((48*60)) OWN_DISQ_AT=$((72*60)) OWN_TRIAL=$((24*3600)) OWN_MIN_MEM=450 OWN_MIN_DISK=2000
+PINS_FILE=${VAMPN_PINS:-${VAMPN_ETC:-/etc/vampn}/pins}
+OWNJ_DIR=${VAMPN_OWNJ_DIR:-/var/lib/vampn/owncell}
+OWN_SYS_PROCS=' sshd systemd-resolve systemd-network systemd-timesyn dhclient dhcpcd chronyd ntpd cloud-init qemu-ga rpcbind avahi-daemon '
+OWN_BUSY_PROCS=' nginx apache2 httpd caddy haproxy lighttpd mysqld mariadbd postgres redis-server mongod docker-proxy containerd php-fpm node nodejs python python3 java x-ui xray v2ray sing-box ss-server ssserver openvpn squid named exim4 master smtpd dovecot vsftpd proftpd pure-ftpd smbd asterisk grafana prometheus gitlab-workhorse amnezia-xray wg-easy '
+OWN_CONTAINER_VIRT=' lxc lxc-libvirt openvz docker podman wsl systemd-nspawn rkt proot pouch '
+
+cell_own() { [[ $(cell_field "$1" CELL_KIND) == own ]]; }                                   # N - ячейка человека
+cell_pool() { ! cell_own "$1" || [[ $(cell_field "$1" CELL_POOL) == 1 ]]; }                 # N - ячейка в общем пуле (все ячейки vampn - да)
+own_cells() { local c; for c in $(cell_ids); do cell_own "$c" && echo "$c"; done; return 0; }
+own_names() { # [N] - свои ключи ячейки N (без N - всех ячеек людей), по строке
+  if [[ -n ${1:-} ]]; then cat "$CELLS_DIR/$1.own" 2>/dev/null; else cat "$CELLS_DIR"/*.own 2>/dev/null; fi | grep -E '^[a-zA-Z0-9_.-]{1,32}$' || true
+}
+own_count() { # N - сколько своих ключей ячейки N сейчас есть в users.conf
+  local n c=0; for n in $(own_names "$1"); do [[ -n $(cell_of_user "$n") ]] && c=$(( c + 1 )); done; echo "$c"
+}
+pin_of() { awk -v n="$1" '$1 == n {print $2; exit}' "$PINS_FILE" 2>/dev/null; }
+pinned_to() { awk -v c="$1" '$2 == c {print $1}' "$PINS_FILE" 2>/dev/null; }
+cell_env_set() { # N ПОЛЕ ЗНАЧЕНИЕ - поле в cells/N.env (файл читается через source: значение в кавычках %q; права файла сохраняются)
+  local f=$CELLS_DIR/$1.env v; [[ -f $f ]] || return 1
+  printf -v v '%s=%q' "$2" "$3"
+  { grep -v "^$2=" "$f"; echo "$v"; } > "$f.new" && cat "$f.new" > "$f"; rm -f "$f.new"
+}
+own_mail() { # ПОЧТА ТЕМА - письмо владельцу своей ячейки, текст на stdin
+  mailpy --to "$1" "$2" >/dev/null 2>&1 || log "письмо владельцу $1 не ушло: $2"
+}
+own_sql() { # SQL на stdin -> база приложения (как vampn users sync); VAMPN_OWN_SQL - своя команда для проверок
+  if [[ -n ${VAMPN_OWN_SQL:-} ]]; then bash -c "$VAMPN_OWN_SQL"; return; fi
+  docker exec -i vampn_percona sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" --default-character-set=utf8mb4 -B -N'
+}
+own_drop_users() { # ИМЯ... - свои ключи ячейки: убрать из users.conf (копия прежнего - users_backup) и отозвать в базе
+  (( $# )) || return 0
+  local f=${VAMPN_USERS:-/etc/vampn/users.conf} q="" n
+  users_backup
+  if [[ -f $f ]]; then
+    awk -v names=" $* " '/^[[:space:]]*#/ || NF == 0 { print; next } !index(names, " " $1 " ")' "$f" > "$f.new" && cat "$f.new" > "$f"; rm -f "$f.new"
+  fi
+  for n in "$@"; do [[ $n =~ ^[a-zA-Z0-9_.-]{1,32}$ ]] && q+="${q:+,}'$n'"; done
+  [[ -n $q ]] || return 0
+  echo "UPDATE users SET active=0, revoked_at=IFNULL(revoked_at, NOW()), revoked_reason='cell_disqualified' WHERE name IN ($q) AND active=1;" \
+    | own_sql >/dev/null 2>&1 || log "база: свои ключи ($*) не отозваны сразу - их уже нет в users.conf, синхронизация отзовёт сама"
+}
+own_job() { # АДРЕС СОСТОЯНИЕ(running|ok|refused|failed) ТЕКСТ - ход подключения своей ячейки для vampn owncell status и приложений
+  local d=$OWNJ_DIR/$1; install -d -m 700 "$d"
+  printf '%s\t%s\t%s\n' "$(now)" "$2" "$3" > "$d/state"; echo "$(date '+%F %T') $2: $3" >> "$d/log"
+}
+own_ssh() { # ХОСТ ПОРТ KNOWN_HOSTS КОМАНДА... - root по ключу homeserv
+  local h=$1 p=$2 kh=$3; shift 3
+  ssh -T -o LogLevel=ERROR -o ConnectTimeout=15 -o BatchMode=yes -o IdentitiesOnly=yes -i "$ETC_DIR/spawn.key" -p "$p" \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$kh" "root@$h" "$@"
+}
+own_login_sudo() { # ВИД(key|password) ФАЙЛ_СЕКРЕТА ЛОГИН ХОСТ ПОРТ KNOWN_HOSTS - войти обычным пользователем и через sudo прописать ключ homeserv
+  # у root; печатает «vampn-ok ID VER|ИМЯ_СИСТЕМЫ». Пароль: и для ssh (помощник SSH_ASKPASS, как em_login), и для sudo (stdin)
+  local kind=$1 f=$2 user=$3 host=$4 port=$5 kh=$6 key d a="" rc cmd remote in=/dev/null
+  key=$(awk '{print $1, $2}' "$ETC_DIR/spawn.key.pub")
+  cmd="set -e; umask 077; mkdir -p /root/.ssh; touch /root/.ssh/authorized_keys
+grep -qF '$key' /root/.ssh/authorized_keys || echo '$key homeserv' >> /root/.ssh/authorized_keys
+. /etc/os-release; echo \"vampn-ok \${ID:-} \${VERSION_ID:-}|\${PRETTY_NAME:-?}\""
+  local -a o=(ssh -T -o LogLevel=ERROR -o ConnectTimeout=15 -o ConnectionAttempts=2 -p "$port" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$kh")
+  d=$(mktemp -d "$EM_RUN/l.XXXXXX") || return 1
+  if [[ $kind == key ]]; then
+    cp "$f" "$d/k"; chmod 600 "$d/k"
+    ssh-keygen -y -P '' -f "$d/k" >/dev/null 2>&1 || { rm -rf "${d:?}"; echo "приватный ключ не читается (нужен ключ без парольной фразы, формат OpenSSH или PEM)"; return 1; }
+    o+=(-o BatchMode=yes -o IdentitiesOnly=yes -i "$d/k"); remote="sudo -n bash -c $(printf %q "$cmd")"
+  else
+    install -d -m 700 "$EMJ_DIR"
+    a=$(mktemp -d "$EMJ_DIR/a.XXXXXX") || { rm -rf "${d:?}"; echo "ssh_askpass: не создать каталог в $EMJ_DIR"; return 1; }
+    printf '#!/bin/sh\nexec cat "$VAMPN_EM_SECRET"\n' > "$a/ap"; chmod 700 "$a/ap"
+    o+=(-o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1)
+    remote="sudo -S -p '' bash -c $(printf %q "$cmd")"; in=$f
+  fi
+  VAMPN_EM_SECRET=$f SSH_ASKPASS=${a:+$a/ap} SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-none} "${o[@]}" "$user@$host" "$remote" <"$in" 2>&1; rc=$?
+  rm -rf "${d:?}"; [[ -z $a ]] || rm -rf "${a:?}"; return $rc
+}
+own_unkey() { # ХОСТ ПОРТ KNOWN_HOSTS - сервер не берём: убрать с него ключ homeserv (больше ничего на нём не менялось)
+  local key; key=$(awk '{print $2}' "$ETC_DIR/spawn.key.pub")
+  own_ssh "$1" "$2" "$3" "f=/root/.ssh/authorized_keys; [ -f \$f ] && grep -vF '$key' \$f > \$f.vampn; cat \$f.vampn > \$f; rm -f \$f.vampn" </dev/null >/dev/null 2>&1 || true
+}
+own_inv_script() { # разбор сервера: только чтение, строки «поле=значение»
+  cat <<'EOS'
+export LC_ALL=C
+. /etc/os-release 2>/dev/null
+echo "os=${ID:-?} ${VERSION_ID:-?}"
+echo "os_name=${PRETTY_NAME:-?}"
+echo "virt=$(systemd-detect-virt 2>/dev/null || echo none)"
+echo "cpus=$(nproc 2>/dev/null || echo 0)"
+echo "mem_mb=$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null)"
+echo "disk_mb=$(df -Pm / 2>/dev/null | awk 'NR==2 {print $4}')"
+ss -Htlnup 2>/dev/null | while read -r proto _ _ _ local _ proc; do
+  addr=${local%:*}; port=${local##*:}
+  case $addr in 127.*|'[::1]'|::1|'[::ffff:127.'*) continue ;; esac
+  name=$(sed -n 's/.*(("\([^"]*\)".*/\1/p' <<<"$proc")
+  echo "listen=$proto $port ${name:-?}"
+done | sort -u
+if command -v docker >/dev/null 2>&1; then echo "docker=$(docker ps -q 2>/dev/null | wc -l)"; else echo "docker=0"; fi
+echo "pkgs=$(dpkg-query -W -f='${Status} ${Package}\n' 2>/dev/null | awk '$3 == "installed" {print $4}' | grep -E '^(nginx|apache2|caddy|haproxy|lighttpd|mysql-server|mariadb-server|postgresql-[0-9]+|redis-server|mongodb-org|docker-ce|docker.io|podman|php[0-9.]*-fpm|nodejs|openvpn|wireguard|strongswan|xray|v2ray|shadowsocks-libev|squid|bind9|postfix|exim4-daemon-heavy|dovecot-core|vsftpd|proftpd-basic|pure-ftpd|samba|gitlab-ce|jenkins|grafana|prometheus|asterisk)$' | tr '\n' ' ')"
+echo "users=$(awk -F: '$3 >= 1000 && $3 < 65534 && $7 !~ /(nologin|false)$/ {print $1}' /etc/passwd | tr '\n' ' ')"
+echo "cron=$(ls /var/spool/cron/crontabs 2>/dev/null | wc -l)"
+echo "wg=$(ip -o link show type wireguard 2>/dev/null | wc -l)"
+echo "uptime_days=$(awk '{print int($1/86400)}' /proc/uptime)"
+EOS
+}
+own_inv() { awk -F= -v k="$2" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$1"; }   # ФАЙЛ ПОЛЕ
+own_geo() { # АДРЕС -> «country=XX» и «org=...» (страна и хостинг по ipinfo; не ответил - пусто)
+  local j; j=$(curl -s -m 15 "https://ipinfo.io/$1/json" 2>/dev/null) || j=""
+  echo "country=$(jq -r '.country // empty' <<<"$j" 2>/dev/null)"
+  echo "org=$(jq -r '.org // empty' <<<"$j" 2>/dev/null | tr -d '\n' | cut -c1-80)"
+}
+own_api_note() { # ORG - что известно о смене IP у хостинга (для владельца и суперадмина)
+  local hoster=${1,,}
+  case $hoster in
+    *timeweb*|*hetzner*|*digitalocean*|*vultr*|*linode*|*akamai*|*ovh*|*scaleway*|*upcloud*|*aeza*|*hostkey*|*selectel*|*yandex*|*amazon*|*google*|*microsoft*|*oracle*)
+      echo "у хостинга есть API, но ключа API этого кабинета у vampn нет: смены IP нет" ;;
+    "") echo "хостинг не определён: смены IP нет" ;;
+    *) echo "смены IP нет: API хостинга vampn не знает" ;;
+  esac
+}
+own_judge() { # ФАЙЛ_РАЗБОРА -> «ok|no|unclear<TAB>причина» по правилам
+  local f=$1 v os mem disk dk l proc port busy="" other="" pk wg
+  v=$(own_inv "$f" virt); os=$(own_inv "$f" os); mem=$(own_inv "$f" mem_mb); disk=$(own_inv "$f" disk_mb); dk=$(own_inv "$f" docker)
+  [[ $OWN_CONTAINER_VIRT == *" ${v:-?} "* ]] && { printf 'no\tэто контейнер (%s), а не виртуальная машина: AmneziaWG нужно своё ядро\n' "$v"; return; }
+  # shellcheck disable=SC2086
+  os_supported $os || { printf 'no\tсистема %s: поддерживаются Debian 12+ и Ubuntu 22.04+\n' "$(own_inv "$f" os_name)"; return; }
+  (( ${mem:-0} >= OWN_MIN_MEM )) || { printf 'no\tпамяти %s МБ, нужно не меньше %s МБ\n' "${mem:-?}" "$OWN_MIN_MEM"; return; }
+  (( ${disk:-0} >= OWN_MIN_DISK )) || { printf 'no\tсвободно на диске %s МБ, нужно не меньше %s МБ\n' "${disk:-?}" "$OWN_MIN_DISK"; return; }
+  (( ${dk:-0} == 0 )) || { printf 'no\tна сервере работают контейнеры docker (%s): сервер занят своими службами\n' "$dk"; return; }
+  while IFS= read -r l; do
+    read -r _ port proc <<<"${l#listen=}"
+    [[ $OWN_SYS_PROCS == *" $proc "* ]] && continue
+    if [[ $OWN_BUSY_PROCS == *" $proc "* || $proc == php-fpm* || $proc == mysql* || $proc == postgres* ]]; then busy+="${busy:+, }$proc (порт $port)"
+    else other+="${other:+, }$proc (порт $port)"; fi
+  done < <(grep '^listen=' "$f")
+  [[ -z $busy ]] || { printf 'no\tна сервере работают свои службы: %s\n' "$busy"; return; }
+  pk=$(own_inv "$f" pkgs); pk=${pk% }; wg=$(own_inv "$f" wg)
+  if [[ -n $other || -n $pk || ${wg:-0} != 0 ]]; then
+    printf 'unclear\t%s\n' "${other:+слушают порты: $other; }${pk:+стоят пакеты: $pk; }$([[ ${wg:-0} != 0 ]] && echo "есть интерфейсы WireGuard: $wg")"; return
+  fi
+  printf 'ok\tчистый сервер\n'
+}
+own_ai_judge() { # ФАЙЛ_РАЗБОРА ЧТО_НЕПОНЯТНО -> «ok|no<TAB>причина»: один короткий запрос к ИИ (vampn ai), только если правила не решили
+  local f=$1 what=$2 b r txt="" clean="" reason="" u
+  [[ -n $(ai_conf ANTHROPIC_API_KEY) ]] || { printf 'no\tне решено правилами (%s), а ИИ не настроен: сервер не взят\n' "$what"; return; }
+  (( $(ai_spent) < $(ai_limit) )) || { printf 'no\tне решено правилами (%s), а траты ИИ на сегодня кончились: сервер не взят, повторите завтра\n' "$what"; return; }
+  b=$(mktemp); r=$(mktemp)
+  jq -n --arg m "$(ai_model)" --arg inv "$(grep -vE '^(users|os_name)=' "$f" | head -c 1500)" --arg what "$what" '{
+    model: $m, max_tokens: 100,
+    system: "Ты решаешь, чистый ли сервер, чтобы целиком отдать его под VPN-ячейку. Чистый: только система и служебные программы; нет сайтов, баз, VPN, прокси, почты и других служб владельца. Ответь одной строкой JSON: {\"clean\": true|false, \"reason\": \"до 15 слов по-русски\"}.",
+    messages: [{role: "user", content: ("Непонятно: " + $what + "\nРазбор:\n" + $inv)}]}' > "$b"
+  if ai_http "$b" /messages > "$r" 2>/dev/null; then
+    u=$(jq -r '"\(.usage.input_tokens // 0) \(.usage.output_tokens // 0)"' "$r" 2>/dev/null) && ai_charge "${u% *}" "${u#* }"
+    txt=$(jq -r '[.content[]? | select(.type == "text") | .text] | join("")' "$r" 2>/dev/null)
+    clean=$(sed -n 's/.*"clean"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p' <<<"$txt" | head -1)
+    reason=$(sed -n 's/.*"reason"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$txt" | head -1)
+  fi
+  rm -f "$b" "$r"
+  ai_log "owncell: непонятно ($what) -> ИИ: ${clean:-нет ответа} ${reason:-}"
+  case $clean in
+    true)  printf 'ok\tИИ: %s\n' "${reason:-чистый сервер}" ;;
+    false) printf 'no\tИИ: %s\n' "${reason:-на сервере свои службы}" ;;
+    *)     printf 'no\tне решено правилами (%s), а ИИ не ответил: сервер не взят, повторите позже\n' "$what" ;;
+  esac
+}
+
+own_add_main() { # АДРЕС --owner ПОЧТА [--port N] [--login ИМЯ]; пароль или приватный ключ ssh - на stdin (нигде не хранится)
+  (( CELL == 1 )) || die "vampn owncell add запускается без VAMPN_CELL"
+  local host=${1:-} sport=22 login=root owner="" data kind=password out rc kh secret osl inv verdict reason c country org nopool="" note
+  shift || true
+  while (( $# )); do
+    case $1 in
+      --port)  (( $# >= 2 )) || die "--port: нужен номер"; sport=$2; shift 2 ;;
+      --login) (( $# >= 2 )) || die "--login: нужно имя"; login=$2; shift 2 ;;
+      --owner) (( $# >= 2 )) || die "--owner: нужна почта"; owner=$2; shift 2 ;;
+      *) die "vampn owncell add АДРЕС --owner ПОЧТА [--port N] [--login ИМЯ] (пароль или ключ ssh - на stdin)" ;;
+    esac
+  done
+  em_valid_ip "$host" || die "vampn owncell add: нужен IPv4-адрес сервера"
+  [[ $sport =~ ^[0-9]{1,5}$ ]] && (( sport >= 1 && sport <= 65535 )) || die "--port: порт ssh сервера, 1-65535"
+  [[ $login =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "--login: имя пользователя на сервере (латиница, цифры, _ и -)"
+  [[ $owner =~ ^[^[:space:]@\']+@[^[:space:]@\']+\.[^[:space:]@\']+$ ]] || die "--owner: почта владельца"
+  for c in $(cell_ids); do [[ $host == "$(cell_ip "$c")" ]] && die "$host - это уже сервер ячейки $c"; done
+  [[ -f $ETC_DIR/spawn.key ]] || ssh-keygen -q -t ed25519 -N '' -C vampn-spawn -f "$ETC_DIR/spawn.key" || die "не удалось создать ключ ssh homeserv ($ETC_DIR/spawn.key)"
+  install -d -m 700 "$EMJ_DIR" "$EM_RUN" "$SPAWN_DIR" "$CELLS_DIR" "$OWNJ_DIR"
+  ( exec 7>"$SPAWN_DIR/lock"; flock -n 7 ) || die "сейчас идёт аренда, замена или подключение другого сервера - повторите через несколько минут"
+  data=$(head -c 20000 | tr -d '\r')
+  [[ -n ${data//[[:space:]]/} ]] || die "на stdin пусто: нужен пароль или приватный ключ ssh"
+  if grep -q -- '-----BEGIN ' <<<"$data"; then kind=key; else data=${data%%$'\n'*}; fi
+  kh=$EM_RUN/known_hosts.$host; : > "$kh"; secret=$EM_RUN/secret.$$
+  # shellcheck disable=SC2064
+  trap "rm -f '$secret'" EXIT
+  ( umask 077; printf '%s\n' "$data" > "$secret" ); data=""
+  rm -f "$OWNJ_DIR/$host/log"
+  own_job "$host" running "вход на сервер ($login@$host, порт $sport, $([[ $kind == key ]] && echo ключ || echo пароль))"
+  if [[ $login == root ]]; then out=$(em_login "$kind" "$secret" "$host" "$sport" "$kh"); rc=$?
+  else out=$(own_login_sudo "$kind" "$secret" "$login" "$host" "$sport" "$kh"); rc=$?; fi
+  rm -f "${secret:?}"
+  if (( rc != 0 )) || [[ $out != *vampn-ok* ]]; then
+    reason=$(em_ssh_error "$out" "$kind")
+    [[ $login != root && $out == *sudo* ]] && reason="у $login нет sudo без пароля или пароль sudo не подошёл: $(tail -c 120 <<<"$out" | tr '\n' ' ')"
+    own_job "$host" failed "$reason"; die "$reason"
+  fi
+  osl=$(sed -n 's/^vampn-ok //p' <<<"$out" | tail -1)
+  own_ssh "$host" "$sport" "$kh" true </dev/null >/dev/null 2>&1 \
+    || { own_job "$host" failed "вход root по ключу на сервере запрещён (PermitRootLogin no): ячейке он нужен"; die "вход root по ключу на сервере запрещён (PermitRootLogin no)"; }
+  own_job "$host" running "разбор сервера (только чтение): ${osl#*|}"
+  inv=$OWNJ_DIR/$host/inventory
+  if ! own_ssh "$host" "$sport" "$kh" 'bash -s' < <(own_inv_script) > "$inv" 2>/dev/null || ! grep -q '^os=' "$inv"; then
+    own_unkey "$host" "$sport" "$kh"; own_job "$host" failed "разбор сервера не удался (команды не выполнились)"; die "разбор сервера не удался"
+  fi
+  own_geo "$host" >> "$inv"
+  country=$(own_inv "$inv" country); org=$(own_inv "$inv" org)
+  verdict=$(own_judge "$inv")
+  if [[ ${verdict%%$'\t'*} == unclear ]]; then
+    own_job "$host" running "правила не решили (${verdict#*$'\t'}): спрашиваю ИИ"
+    verdict=$(own_ai_judge "$inv" "${verdict#*$'\t'}")
+  fi
+  reason=${verdict#*$'\t'}
+  if [[ ${verdict%%$'\t'*} != ok ]]; then
+    own_unkey "$host" "$sport" "$kh"
+    own_job "$host" refused "$reason"
+    notify "своя ячейка: сервер $host ($owner) не взят: $reason"
+    echo "сервер $host не взят: $reason. Ключ homeserv с сервера убран, больше на нём ничего не менялось"
+    return 3
+  fi
+  [[ $country == RU ]] && nopool="выход в России"
+  note=$(own_api_note "$org")
+  own_job "$host" running "сервер годится ($reason; ${org:-хостинг не определён}${country:+, $country}; $note). Установка ячейки (до 10 минут)"
+  echo own > "$SPAWN_DIR/kind"; echo "queued: своя ячейка на $host" > "$SPAWN_DIR/job.state"; : > "$SPAWN_DIR/job.log"
+  local -a envs=(SPAWN_RESERVE="$host" SPAWN_SSH_PORT="$sport" SPAWN_KH="$kh" SPAWN_OS="${osl#*|}" SPAWN_KEEPLOG=1 SPAWN_OWN="$owner"
+                 SPAWN_OWN_NOPOOL="$nopool" SPAWN_OWN_CHECK="$reason" SPAWN_OWN_HOSTER="${org:-?}${country:+, $country}" SPAWN_OWN_NOTE="$note")
+  if command -v systemd-run >/dev/null 2>&1 && [[ -z ${VAMPN_NO_SYSTEMD:-} ]]; then
+    local -a e=(); for c in "${envs[@]}"; do e+=(-E "$c"); done
+    systemd-run -q --collect --unit "vampnown-$(date +%s)" "${e[@]}" "$SELF" spawnrun reserve >/dev/null
+  else env "${envs[@]}" nohup setsid "$SELF" spawnrun reserve >/dev/null 2>&1 </dev/null & fi
+  echo "сервер $host годится ($reason; ${org:-хостинг не определён}${country:+, $country}). ${nopool:+В общий пул не пойдёт: $nopool. }Установка своей ячейки запущена в фоне (до 10 минут). Ход: vampn owncell status $host"
+}
+own_after() { # N - из spawn_run: своя ячейка N готова (вызывается вместо reserve_after)
+  local n=$1 owner nopool; owner=$(cell_field "$n" CELL_OWNER); nopool=$(cell_field "$n" CELL_NOPOOL)
+  [[ -n $nopool ]] || cell_env_set "$n" CELL_TRIAL_SINCE "$(now)"
+  own_job "$(cell_ip "$n")" ok "своя ячейка $n готова"
+  own_mail "$owner" "vampn: ваша ячейка готова" <<EOF
+Ваш сервер $(cell_ip "$n") подключён к vampn как своя ячейка $n.
+
+В ней можно выпустить до $OWN_KEYS_MAX ключей (в приложении: «Своя ячейка» -> «Новый ключ»).
+$(if [[ -n $nopool ]]; then echo "В общий пул ячейка не пойдёт ($nopool): она только для вас."
+  else echo "Если сутки она проработает без обрывов, система возьмёт её и в общий пул: через неё смогут ходить и другие люди vampn."; fi)
+Если сервер пропадёт со связи больше чем на $(( OWN_DISQ_AT / 60 / 24 )) суток, ячейка будет дисквалифицирована: убрана из системы, её ключи отозваны.
+EOF
+  sp_notify "🏠 своя ячейка $n подключена: $(cell_ip "$n"), владелец $owner ($(cell_field "$n" CELL_HOSTER))${nopool:+, в пул не пойдёт: $nopool}"
+}
+
+own_watch() { # из pool_watch: свои ячейки людей - в пул после суток без обрывов, из пула через OWN_OUT_AT мин без связи, письма, дисквалификация
+  local c f owner st t ip since dl was
+  t=$(now)
+  for c in $(own_cells); do
+    [[ $(cell_field "$c" CELL_STATE) == активна ]] || continue
+    f=$(cell_fails "$c"); owner=$(cell_field "$c" CELL_OWNER); st=$(cell_state "$c"); ip=$(cell_ip "$c")
+    install -d -m 700 "$st"
+    if (( f == 0 )); then
+      if [[ -f $st/own_down ]]; then
+        rm -f "$st/own_down" "$st/own_warn2"
+        [[ -n $(cell_field "$c" CELL_NOPOOL) ]] || cell_env_set "$c" CELL_TRIAL_SINCE "$t"
+        own_mail "$owner" "vampn: ваша ячейка снова на связи" <<<"Сервер $ip (своя ячейка $c) снова на связи, дисквалификации не будет."
+        notify "своя ячейка $c ($ip, $owner) снова на связи"
+      fi
+      if [[ $(cell_field "$c" CELL_POOL) != 1 && -z $(cell_field "$c" CELL_NOPOOL) ]]; then
+        since=$(cell_field "$c" CELL_TRIAL_SINCE)
+        if [[ $since =~ ^[0-9]+$ ]] && (( t - since >= OWN_TRIAL )); then
+          cell_env_set "$c" CELL_POOL 1
+          own_mail "$owner" "vampn: ваша ячейка в общем пуле" <<<"Сервер $ip (своя ячейка $c) сутки работал без обрывов и теперь в общем пуле vampn: через него ходят и другие люди. Ваши ключи в ней остаются вашими."
+          notify "🏠 своя ячейка $c ($ip, $owner) сутки без обрывов - теперь в общем пуле"
+        fi
+      fi
+      continue
+    fi
+    (( f >= OWN_OUT_AT )) || continue
+    if [[ ! -f $st/own_down ]]; then
+      echo "$t" > "$st/own_down"
+      was=$(cell_field "$c" CELL_POOL)
+      cell_env_set "$c" CELL_POOL 0; cell_env_set "$c" CELL_TRIAL_SINCE ""
+      dl=$(date -d "@$(( t + (OWN_DISQ_AT - f) * 60 ))" '+%d.%m.%Y %H:%M %Z')
+      own_mail "$owner" "vampn: ваша ячейка не отвечает" <<EOF
+Сервер $ip (своя ячейка $c) не отвечает $f мин.$([[ $was == 1 ]] && echo " Ячейка убрана из общего пула.")
+Если он не вернётся на связь до $dl, ячейка будет дисквалифицирована: убрана из системы vampn, её ключи отозваны (ваши обычные ключи останутся).
+Проверьте сервер у хостинга: включён ли он, не сменился ли адрес.
+EOF
+      notify "своя ячейка $c ($ip, $owner) не отвечает $f мин$([[ $was == 1 ]] && echo ", убрана из общего пула"); дисквалификация $dl"
+    fi
+    if (( f >= OWN_WARN2_AT )) && [[ ! -f $st/own_warn2 ]]; then
+      touch "$st/own_warn2"
+      dl=$(date -d "@$(( t + (OWN_DISQ_AT - f) * 60 ))" '+%d.%m.%Y %H:%M %Z')
+      own_mail "$owner" "vampn: ячейка будет дисквалифицирована" <<<"Сервер $ip (своя ячейка $c) не отвечает $(( f / 60 )) ч. Если он не вернётся до $dl, ячейка будет дисквалифицирована и её ключи отозваны."
+    fi
+    (( f >= OWN_DISQ_AT )) && own_disq "$c" "$f"
+  done
+  return 0
+}
+own_disq() { # N МИНУТ - дисквалификация своей ячейки: свои ключи отозвать, ячейку убрать из системы (сервер не трогаем)
+  local n=$1 f=${2:-0} owner ip names=()
+  owner=$(cell_field "$n" CELL_OWNER); ip=$(cell_ip "$n")
+  mapfile -t names < <(own_names "$n")
+  own_drop_users "${names[@]}"
+  cell_archive "$n" >/dev/null 2>&1 || true
+  reserve_detach "$n" >/dev/null 2>&1 || true
+  rm -f "$CELLS_DIR/$n.own"
+  install -d -m 700 "$OWNJ_DIR"; printf '%s\t%s\t%s\t%s\t%s\n' "$(now)" "$n" "$ip" "$owner" "${#names[@]}" >> "$OWNJ_DIR/disqualified"
+  own_mail "$owner" "vampn: ячейка дисквалифицирована" <<<"Сервер $ip (своя ячейка $n) не отвечал $(( f / 60 )) ч и дисквалифицирован: убран из системы vampn, его ключи (${#names[@]}) отозваны. Ваши обычные ключи работают. На самом сервере ничего не удалено; подключить снова - в приложении «Своя ячейка»."
+  notify "🏠 своя ячейка $n ($ip, $owner) не отвечала $(( f / 60 )) ч - дисквалифицирована: убрана из системы, её ключей отозвано ${#names[@]}" mail
+}
+own_list_main() { # [--json] - свои ячейки людей
+  local c st f dl ks json=0 rows="[]" down np
+  [[ ${1:-} == --json ]] && json=1
+  (( json )) || printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' ЯЧЕЙКА IP ВЛАДЕЛЕЦ ПУЛ КЛЮЧИ СОСТОЯНИЕ "БЕЗ СВЯЗИ, МИН" ДИСКВАЛИФИКАЦИЯ
+  for c in $(own_cells); do
+    st=$(cell_state "$c"); f=$(cell_fails "$c"); down=$(cat "$st/own_down" 2>/dev/null); dl=""; np=$(cell_field "$c" CELL_NOPOOL)
+    [[ $down =~ ^[0-9]+$ ]] && dl=$(( down + (OWN_DISQ_AT - OWN_OUT_AT) * 60 ))
+    ks=$(own_count "$c")
+    if (( json )); then
+      rows=$(jq -c --argjson n "$c" --arg name "$(cell_field "$c" CELL_NAME)" --arg ip "$(cell_ip "$c")" --arg owner "$(cell_field "$c" CELL_OWNER)" \
+        --arg pool "$(cell_field "$c" CELL_POOL)" --arg nopool "$np" --arg state "$(cell_field "$c" CELL_STATE)" \
+        --argjson fails "$f" --arg trial "$(cell_field "$c" CELL_TRIAL_SINCE)" --arg disq "$dl" --argjson keys "$ks" --argjson max "$OWN_KEYS_MAX" \
+        --arg check "$(cell_field "$c" CELL_CHECK)" --arg hoster "$(cell_field "$c" CELL_HOSTER)" --arg note "$(cell_field "$c" CELL_NOTE)" \
+        --argjson trial_s "$OWN_TRIAL" --arg names "$(own_names "$c" | tr '\n' ' ')" \
+        '. + [{cell: $n, name: $name, ip: $ip, owner: $owner, pool: ($pool == "1"), nopool: $nopool, state: $state, fails_min: $fails,
+               pool_at: (if $trial == "" or $pool == "1" or $nopool != "" then null else (($trial | tonumber) + $trial_s) end),
+               disqualify_at: (if $disq == "" then null else ($disq | tonumber) end), keys: $keys, keys_max: $max,
+               key_names: ($names | split(" ") | map(select(length > 0))), check: $check, hoster: $hoster, ip_change: $note}]' <<<"$rows")
+    else
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$c" "$(cell_ip "$c")" "$(cell_field "$c" CELL_OWNER)" \
+        "$([[ $(cell_field "$c" CELL_POOL) == 1 ]] && echo да || echo "нет${np:+ ($np)}")" \
+        "$ks/$OWN_KEYS_MAX" "$(cell_field "$c" CELL_STATE)" "$f" "$([[ -n $dl ]] && date -d "@$dl" '+%d.%m %H:%M' || echo -)"
+    fi
+  done
+  (( json )) && jq -n --argjson cells "$rows" --argjson max "$OWN_KEYS_MAX" '{cells: $cells, keys_max: $max}'
+  return 0
+}
+own_status_main() { # АДРЕС [--json] - ход подключения своей ячейки
+  local h=${1:-} d s t txt
+  em_valid_ip "$h" || die "vampn owncell status АДРЕС [--json]"
+  d=$OWNJ_DIR/$h; [[ -f $d/state ]] || die "подключения $h не было"
+  IFS=$'\t' read -r t s txt < "$d/state"
+  if [[ ${2:-} == --json ]]; then
+    jq -n --arg ip "$h" --argjson t "$t" --arg s "$s" --arg txt "$txt" --arg log "$(tail -n 30 "$d/log" 2>/dev/null)" '{ip: $ip, at: $t, state: $s, text: $txt, log: $log}'
+  else echo "$s: $txt"; tail -n 30 "$d/log" 2>/dev/null; fi
+}
+own_key_main() { # N ИМЯ ПОЧТА - новый свой ключ в своей ячейке N (только почта владельца; не больше OWN_KEYS_MAX)
+  local n=${1:-} name=${2:-} m=${3:-}
+  [[ $n =~ ^[0-9]+$ ]] && cell_own "$n" || die "vampn owncell key N ИМЯ ПОЧТА: ячейки людей - vampn owncell list"
+  valid_name "$name"
+  [[ ${m,,} == "$(cell_field "$n" CELL_OWNER | tr '[:upper:]' '[:lower:]')" ]] || die "свои ключи ячейки $n выпускает только её владелец"
+  (( $(own_count "$n") < OWN_KEYS_MAX )) || die "в ячейке $n уже $OWN_KEYS_MAX своих ключей"
+  [[ -z $(cell_of_user "$name") ]] || die "ключ $name уже есть"
+  echo "$name" >> "$CELLS_DIR/$n.own"
+  if ! home_add "$name" "$m" "$n"; then sed -i "/^$name\$/d" "$CELLS_DIR/$n.own"; return 1; fi
+}
+own_del_main() { # N --yes - владелец убирает свою ячейку: свои ключи отзываются, люди пула (если были) переезжают, сервер не трогаем
+  local n=${1:-} names=() ip owner out
+  [[ $n =~ ^[0-9]+$ ]] && cell_own "$n" || die "vampn owncell del N --yes: ячейки людей - vampn owncell list"
+  [[ ${2:-} == --yes ]] || die "vampn owncell del $n --yes: ячейка $n уберётся из системы, её свои ключи будут отозваны"
+  ip=$(cell_ip "$n"); owner=$(cell_field "$n" CELL_OWNER)
+  mapfile -t names < <(own_names "$n")
+  own_drop_users "${names[@]}"
+  out=$(evacuate_cell "$n" 2>&1) || true
+  reserve_detach "$n" >/dev/null 2>&1 || true
+  rm -f "$CELLS_DIR/$n.own"
+  notify "🏠 своя ячейка $n ($ip, $owner) убрана по просьбе владельца, своих ключей отозвано ${#names[@]}. $out"
+  echo "своя ячейка $n ($ip) убрана из системы, своих ключей отозвано ${#names[@]}; на сервере ничего не удалено. $out"
+}
+
+pin_main() { # ИМЯ N - основная ячейка ключа ИМЯ закрепляется: N (жива - сразу; лежит - ключ ждёт в живой ячейке пула)
+  (( CELL == 1 )) || die "vampn pin запускается без VAMPN_CELL"
+  local n=${1:-} c=${2:-} cur
+  valid_name "$n"; [[ $c =~ ^[0-9]+$ ]] || die "vampn pin ИМЯ N"
+  cur=$(cell_of_user "$n"); [[ -n $cur ]] || die "нет ключа $n в users.conf (vampn list)"
+  [[ " $(cells_active | tr '\n' ' ') " == *" $c "* ]] || die "ячейка $c не готова или её нет (vampn cells)"
+  install -d "$(dirname "$PINS_FILE")"
+  { grep -v "^$n " "$PINS_FILE" 2>/dev/null; echo "$n $c"; } > "$PINS_FILE.new" && mv -f "$PINS_FILE.new" "$PINS_FILE"
+  if [[ $cur == "$c" ]]; then echo "ключ $n закреплён за ячейкой $c (он уже в ней)"; return 0; fi
+  if cell_live "$c"; then
+    VAMPN_CELL=$c "$SELF" users >/dev/null 2>&1 </dev/null || true    # ячейка людей: ключа там ещё нет - заводится сейчас
+    if env -u VAMPN_CELL "$SELF" move "$n" "$c" </dev/null >/dev/null 2>&1; then echo "ключ $n закреплён за ячейкой $c и переведён в неё (ключ ячейки ушёл на почту)"
+    else echo "ключ $n закреплён за ячейкой $c; перевести сразу не вышло - сторож переведёт в течение минуты"; fi
+  else
+    echo "ключ $n закреплён за ячейкой $c; она сейчас не отвечает - ключ останется в ячейке $cur и перейдёт в $c, когда она оживёт"
+  fi
+}
+unpin_main() { # ИМЯ - снять закрепление (ключ остаётся там, где он сейчас)
+  local n=${1:-}; valid_name "$n"
+  [[ -n $(pin_of "$n") ]] || die "ключ $n не закреплён (vampn pins)"
+  grep -v "^$n " "$PINS_FILE" > "$PINS_FILE.new"; mv -f "$PINS_FILE.new" "$PINS_FILE"
+  echo "закрепление ключа $n снято; он остаётся в ячейке $(cell_of_user "$n")"
+}
+pins_main() { # [--json] - закреплённые ключи: ИМЯ ЗАКРЕПЛЁН СЕЙЧАС
+  local n c
+  if [[ ${1:-} == --json ]]; then
+    { while read -r n c; do [[ -n $n ]] && printf '%s\t%s\t%s\n' "$n" "$c" "$(cell_of_user "$n")"; done < <(cat "$PINS_FILE" 2>/dev/null); } \
+      | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {name: .[0], pinned: (.[1] | tonumber), current: (if .[2] == "" then null else (.[2] | tonumber) end)})'
+    return 0
+  fi
+  printf '%s\t%s\t%s\n' ИМЯ ЗАКРЕПЛЁН СЕЙЧАС
+  while read -r n c; do [[ -n $n ]] && printf '%s\t%s\t%s\n' "$n" "$c" "$(cell_of_user "$n")"; done < <(cat "$PINS_FILE" 2>/dev/null)
+  return 0
+}
+pins_watch() { # из pool_watch: закреплённый ключ - в своей ячейке, пока она жива; лежит - временно в живой ячейке пула; ожила - обратно
+  [[ -s $PINS_FILE ]] || return 0
+  local n c cur to
+  while read -r n c; do
+    [[ $n =~ ^[a-zA-Z0-9_.-]{1,32}$ && $c =~ ^[0-9]+$ ]] || continue
+    cur=$(cell_of_user "$n"); [[ -n $cur ]] || continue
+    if [[ " $(cell_ids | tr '\n' ' ') " != *" $c "* ]]; then
+      sed -i "/^$n $c\$/d" "$PINS_FILE"; notify "закрепление ключа $n за ячейкой $c снято: ячейки больше нет (ключ в ячейке $cur)" mail; continue
+    fi
+    if cell_live "$c"; then
+      [[ $cur == "$c" ]] && continue
+      VAMPN_CELL=$c "$SELF" users >/dev/null 2>&1 </dev/null || true
+      env -u VAMPN_CELL "$SELF" move "$n" "$c" </dev/null >/dev/null 2>&1 && notify "📌 ключ $n вернулся в закреплённую ячейку $c"
+    elif cell_down "$c" && [[ $cur == "$c" ]]; then
+      to=$(best_live_cell "$c" 1); [[ -n $to ]] || continue
+      env -u VAMPN_CELL "$SELF" move "$n" "$to" </dev/null >/dev/null 2>&1 \
+        && notify "📌 ячейка $c не отвечает: закреплённый ключ $n временно в ячейке $to, вернётся сам"
+    fi
+  done < <(cat "$PINS_FILE")
+  return 0
+}
+owncell_main() { # vampn owncell add|list|status|key|del
+  local sub=${1:-list}; shift || true
+  case $sub in
+    add)    own_add_main "$@" ;;
+    list)   own_list_main "$@" ;;
+    status) own_status_main "$@" ;;
+    key)    own_key_main "$@" ;;
+    del)    own_del_main "$@" ;;
+    *)      die "vampn owncell add АДРЕС --owner ПОЧТА [--port N] [--login ИМЯ] | list [--json] | status АДРЕС [--json] | key N ИМЯ ПОЧТА | del N --yes" ;;
+  esac
+}
+
 home_main() {
   local cmd=${1:-}
   case $cmd in
@@ -6494,6 +6983,12 @@ home_main() {
     sync)   cur=$(main_ipv4); [[ -n $cur ]] && tun_set_endpoint "$cur"; echo "сервер: $(tun_endpoint)" ;;
     mirror) pull_mirror && echo "ok: $(ls "$MIRROR"/clients/*.env | wc -l) пользователей" ;;
     users)  push_users force ;;
+    owncell)
+      (( CELL > 1 )) && die "vampn owncell запускается без VAMPN_CELL"
+      shift; owncell_main "$@"; return ;;
+    pin)   (( CELL > 1 )) && die "vampn pin запускается без VAMPN_CELL"; shift; pin_main "$@"; return ;;
+    unpin) shift; unpin_main "$@"; return ;;
+    pins)  shift; pins_main "$@"; return ;;
     emergency)
       (( CELL > 1 )) && die "vampn emergency запускается без VAMPN_CELL"
       case ${2:-status} in
