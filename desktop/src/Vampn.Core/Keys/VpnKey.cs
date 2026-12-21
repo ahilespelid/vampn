@@ -91,10 +91,18 @@ public sealed class VpnKey
 }
 
 /// <summary>Результат разбора текста: ключи и понятные ошибки по тем строкам, что не разобрались.</summary>
-public sealed record ParseResult(List<ParsedKey> Keys, List<string> Errors);
+public sealed record ParseResult(List<ParsedKey> Keys, List<string> Errors)
+{
+    /// <summary>Замечания по разобранным ключам (каждое один раз): ключ добавлен, но человеку стоит это знать.</summary>
+    public List<string> Warnings => Keys.SelectMany(k => k.Warnings).Distinct().ToList();
+}
 
 /// <summary>Разобранный ключ до сохранения: имя и серверы.</summary>
-public sealed record ParsedKey(string Name, List<KeyServer> Servers);
+public sealed record ParsedKey(string Name, List<KeyServer> Servers)
+{
+    /// <summary>Замечания для человека: например, в ключе есть параметры, которых приложение не знает.</summary>
+    public List<string> Warnings { get; init; } = new();
+}
 
 /// <summary>Ошибка разбора ключа с текстом для человека.</summary>
 public sealed class KeyParseException(string message) : Exception(message);

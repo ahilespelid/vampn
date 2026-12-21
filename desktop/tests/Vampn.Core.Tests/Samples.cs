@@ -41,6 +41,95 @@ internal static class Samples
         PersistentKeepalive = 25
         """;
 
+    /// <summary>Ключ шифрования заголовков (HeaderProtectionKey): 32 байта в base64, как PrivateKey.</summary>
+    public const string HeaderKey = "aGVhZGVycHJvdGVjdGlvbmtleXJlZGFjdGVkQUFBQUE=";
+
+    /// <summary>
+    /// .conf сервера AmneziaWG 3.1, каким его отдаёт AmneziaVPN 5 (client/server_scripts/awg/template.conf и значения из
+    /// awgInstaller.cpp): H1–H4 = 1..4, S1–S4 = 12, HeaderProtectionKey, сроки диапазонами, выключатели on, DNS - подстановками
+    /// (их AmneziaVPN заполняет при подключении), PersistentKeepalive диапазоном, MTU в файле нет.
+    /// </summary>
+    public static string Amnezia31Conf(string ip = "203.0.113.61", int port = 55424, string trailers = "on", string extra = "") => $"""
+        [Interface]
+        Address = 10.8.1.3/32
+        DNS = $PRIMARY_DNS, $SECONDARY_DNS
+        PrivateKey = {PrivKey}
+        Jc = 5
+        Jmin = 10
+        Jmax = 50
+        S1 = 12
+        S2 = 12
+        S3 = 12
+        S4 = 12
+        H1 = 1
+        H2 = 2
+        H3 = 3
+        H4 = 4
+        HeaderProtectionKey = {HeaderKey}
+        RekeyAfterTime = 100-120
+        RekeyTimeout = 3-7
+        RejectAfterTime = 150-180
+        KeepaliveTimeout = 5-15
+        MaxHandshakeAttempts = 15-20
+        RandomTrailers = {trailers}
+        DisableCookies = on
+        {extra}
+
+        [Peer]
+        PublicKey = {PubKey}
+        PresharedKey = {Psk}
+        AllowedIPs = 0.0.0.0/0, ::/0
+        Endpoint = {ip}:{port}
+        PersistentKeepalive = 25-35
+        """;
+
+    /// <summary>vpn:// из AmneziaVPN 5 для сервера AmneziaWG 3.1: «Поделиться» -> «Для приложения AmneziaVPN».</summary>
+    public static string Amnezia31Link(string? conf = null, bool withConf = true)
+    {
+        var last = new JsonObject
+        {
+            ["Jc"] = "5", ["Jmin"] = "10", ["Jmax"] = "50", ["S1"] = "12", ["S2"] = "12", ["S3"] = "12", ["S4"] = "12",
+            ["H1"] = "1", ["H2"] = "2", ["H3"] = "3", ["H4"] = "4",
+            ["HeaderProtectionKey"] = HeaderKey,
+            ["RekeyAfterTime"] = "100-120", ["RekeyTimeout"] = "3-7", ["RejectAfterTime"] = "150-180",
+            ["KeepaliveTimeout"] = "5-15", ["MaxHandshakeAttempts"] = "15-20",
+            ["RandomTrailers"] = "on", ["DisableCookies"] = "on",
+            ["client_ip"] = "10.8.1.3",
+            ["client_priv_key"] = PrivKey,
+            ["client_pub_key"] = PubKey,
+            ["clientId"] = PubKey,
+            ["hostName"] = "203.0.113.61",
+            ["port"] = 55424,
+            ["mtu"] = "1376",
+            ["psk_key"] = Psk,
+            ["server_pub_key"] = PubKey,
+            ["allowed_ips"] = new JsonArray("0.0.0.0/0", "::/0"),
+            ["persistent_keep_alive"] = "25-35",
+        };
+        if (withConf)
+        {
+            last["config"] = conf ?? Amnezia31Conf();
+        }
+        var awg = new JsonObject
+        {
+            ["port"] = "55424",
+            ["transport_proto"] = "udp",
+            ["protocol_version"] = "3.1",
+            ["HeaderProtectionKey"] = HeaderKey,
+            ["last_config"] = last.ToJsonString(),
+        };
+        var doc = new JsonObject
+        {
+            ["containers"] = new JsonArray(new JsonObject { ["container"] = "amnezia-awg2", ["awg"] = awg }),
+            ["defaultContainer"] = "amnezia-awg2",
+            ["description"] = "Сервер 1",
+            ["dns1"] = "1.1.1.1",
+            ["dns2"] = "1.0.0.1",
+            ["hostName"] = "203.0.113.61",
+        };
+        return Pack(doc);
+    }
+
     public const string PlainWg = $"""
         [Interface]
         PrivateKey = {PrivKey}
@@ -82,6 +171,12 @@ internal static class Samples
             ["dns2"] = "9.9.9.9",
             ["hostName"] = "77.233.213.217",
         };
+        return Pack(doc);
+    }
+
+    /// <summary>JSON -> qCompress(…, 8) -> base64url без «=»: так упаковывают ключ и vampn, и AmneziaVPN.</summary>
+    private static string Pack(JsonObject doc)
+    {
         var raw = Encoding.UTF8.GetBytes(doc.ToJsonString());
         using var ms = new MemoryStream();
         var len = new byte[4];

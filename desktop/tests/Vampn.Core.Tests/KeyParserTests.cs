@@ -72,6 +72,117 @@ public class KeyParserTests
     }
 
     [Fact]
+    public void Amnezia31Conf_EverythingTheServerNeedsGoesToEndpoint()
+    {
+        var wg = WgConf.Parse(Samples.Amnezia31Conf());
+        Assert.True(wg.IsAmnezia);
+        Assert.Empty(wg.Unknown);
+        Assert.Null(wg.UnknownNote());
+        Assert.Null(wg.FirstDns());
+
+        var ob = wg.ToOutbound();
+        // Без этого ключа сервер 3.1 не разбирает ни одного пакета: рукопожатия нет, «серверы ключа не отвечают».
+        Assert.Equal(Samples.HeaderKey, (string?)ob["header_protection_key"]);
+        Assert.Equal("100-120", (string?)ob["rekey_after_time"]);
+        Assert.Equal("3-7", (string?)ob["rekey_timeout"]);
+        Assert.Equal("150-180", (string?)ob["reject_after_time"]);
+        Assert.Equal("5-15", (string?)ob["keepalive_timeout"]);
+        Assert.Equal("15-20", (string?)ob["max_handshake_attempts"]);
+        Assert.True((bool)ob["random_trailers"]!);
+        Assert.True((bool)ob["disable_cookies"]!);
+        Assert.Null(ob["content_padding_addition"]);
+        Assert.Equal(12, (int)ob["s4"]!);
+        Assert.Equal("4", (string?)ob["h4"]);
+        // Ядро принимает одно число, а не диапазон «25-35»: нижняя граница.
+        Assert.Equal(25, (int)ob["peers"]![0]!["persistent_keepalive_interval"]!);
+    }
+
+    [Fact]
+    public void Amnezia31Conf_OffSwitchesAndPaddingRange()
+    {
+        var ob = WgConf.Parse(Samples.Amnezia31Conf(trailers: "off", extra: "ContentPaddingAddition = 10-100")).ToOutbound();
+        Assert.Null(ob["random_trailers"]);
+        Assert.True((bool)ob["disable_cookies"]!);
+        Assert.Equal("10-100", (string?)ob["content_padding_addition"]);
+    }
+
+    [Theory]
+    [InlineData("HeaderProtectionKey = AAAA", "HeaderProtectionKey")]
+    [InlineData("RekeyTimeout = 7-3", "RekeyTimeout")]
+    [InlineData("KeepaliveTimeout = скоро", "KeepaliveTimeout")]
+    [InlineData("RandomTrailers = иногда", "RandomTrailers")]
+    public void Amnezia31Conf_BrokenValue_ExplainsWhat(string line, string word)
+    {
+        var name = line.Split(' ')[0];
+        var text = System.Text.RegularExpressions.Regex.Replace(Samples.Amnezia31Conf(), $@"(?m)^(\s*){name} = .*$", "$1" + line);
+        Assert.Contains(line, text);
+        var e = Assert.Throws<KeyParseException>(() => WgConf.Parse(text));
+        Assert.Contains(word, e.Message);
+    }
+
+    [Fact]
+    public void HeaderProtectionKey_NeedsPaddingForItsNonce()
+    {
+        // С таким ключом ядро не поднимет туннель и не запустится весь VPN - не пускаем его дальше окна добавления.
+        var e = Assert.Throws<KeyParseException>(() => WgConf.Parse(Samples.Amnezia31Conf().Replace("S3 = 12", "S3 = 8")));
+        Assert.Contains("S3", e.Message);
+        Assert.Contains("12", e.Message);
+    }
+
+    [Fact]
+    public void UnknownLines_AreNamedNotSilentlyDropped()
+    {
+        var wg = WgConf.Parse(Samples.Amnezia31Conf(extra: "QuantumShield = 7\nTable = off\nPostUp = echo ok"));
+        Assert.Equal(new[] { "QuantumShield" }, wg.Unknown);
+        var r = KeyParser.Parse(Samples.Amnezia31Conf(extra: "QuantumShield = 7"), "мой");
+        Assert.Empty(r.Errors);
+        var note = Assert.Single(r.Warnings);
+        Assert.Contains("QuantumShield", note);
+        Assert.Empty(KeyParser.Parse(Samples.VampnConf()).Warnings);
+        Assert.Empty(KeyParser.Parse(Samples.PlainWg).Warnings);
+    }
+
+    [Fact]
+    public void Amnezia31Link_FromAmneziaVpn5()
+    {
+        var r = KeyParser.Parse(Samples.Amnezia31Link(), "moscaw");
+        Assert.Empty(r.Errors);
+        Assert.Empty(r.Warnings);
+        var key = Assert.Single(r.Keys);
+        Assert.Equal("moscaw", key.Name);
+        var s = Assert.Single(key.Servers);
+        Assert.Equal("Сервер 1", s.Label);
+        Assert.Equal("AmneziaWG", s.Protocol);
+        Assert.Equal("203.0.113.61", s.Host);
+        Assert.Null(s.Dns);
+        Assert.Equal(Samples.HeaderKey, (string?)s.Outbound["header_protection_key"]);
+        Assert.True((bool)s.Outbound["random_trailers"]!);
+        Assert.Equal("150-180", (string?)s.Outbound["reject_after_time"]);
+        // MTU у AmneziaVPN лежит рядом с .conf, в поле mtu.
+        Assert.Equal(1376, (int)s.Outbound["mtu"]!);
+    }
+
+    [Fact]
+    public void Amnezia31Link_WithoutReadyConf_BuiltFromFields()
+    {
+        var key = AmneziaLink.Parse(Samples.Amnezia31Link(withConf: false));
+        var ob = Assert.Single(key.Servers).Outbound;
+        Assert.Equal(Samples.HeaderKey, (string?)ob["header_protection_key"]);
+        Assert.Equal("100-120", (string?)ob["rekey_after_time"]);
+        Assert.True((bool)ob["disable_cookies"]!);
+        Assert.Equal(1376, (int)ob["mtu"]!);
+        Assert.Equal(25, (int)ob["peers"]![0]!["persistent_keepalive_interval"]!);
+        Assert.Equal(55424, (int)ob["peers"]![0]!["port"]!);
+    }
+
+    [Fact]
+    public void VpnLink_ConfWithItsOwnMtu_KeepsIt()
+    {
+        var s = Assert.Single(AmneziaLink.Parse(Samples.Amnezia31Link(Samples.Amnezia31Conf(extra: "MTU = 1300"))).Servers);
+        Assert.Equal(1300, (int)s.Outbound["mtu"]!);
+    }
+
+    [Fact]
     public void Parse_DetectsEachFormat()
     {
         var text = string.Join('\n', Samples.VlessReality, Samples.VlessWs, Samples.Vmess(), Samples.Trojan, Samples.SsSip002, Samples.SsLegacy,

@@ -6,20 +6,57 @@ namespace Vampn.Core.Keys;
 
 /// <summary>
 /// Файл .conf AmneziaWG или WireGuard (формат wg-quick). Параметры маскировки AmneziaWG 2.0: Jc, Jmin, Jmax, S1–S4,
-/// H1–H4 (число или диапазон «от-до»), I1–I5. Без них это обычный WireGuard: ядро работает с ним тем же endpoint-ом awg.
+/// H1–H4 (число или диапазон «от-до»), I1–I5. AmneziaWG 3.1 (так ставит серверы AmneziaVPN 5): ещё HeaderProtectionKey,
+/// ContentPaddingAddition, RekeyAfterTime, RekeyTimeout, RejectAfterTime, KeepaliveTimeout, MaxHandshakeAttempts (число или
+/// диапазон), RandomTrailers и DisableCookies (on/off), PersistentKeepalive диапазоном. Без HeaderProtectionKey сервер 3.1
+/// не разбирает ни одного пакета, поэтому всё это уходит ядру как есть. Без параметров маскировки это обычный WireGuard:
+/// ядро работает с ним тем же endpoint-ом awg.
 /// </summary>
 public sealed class WgConf
 {
     private static readonly string[] IntParams = ["Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4"];
     private static readonly string[] TextParams = ["H1", "H2", "H3", "H4", "I1", "I2", "I3", "I4", "I5"];
 
+    /// <summary>AmneziaWG 3.1: число или диапазон «от-до». Имя в файле и имя в настройках ядра.</summary>
+    internal static readonly (string Conf, string Core)[] RangeParams =
+    [
+        ("ContentPaddingAddition", "content_padding_addition"),
+        ("RekeyAfterTime", "rekey_after_time"),
+        ("RekeyTimeout", "rekey_timeout"),
+        ("RejectAfterTime", "reject_after_time"),
+        ("KeepaliveTimeout", "keepalive_timeout"),
+        ("MaxHandshakeAttempts", "max_handshake_attempts"),
+    ];
+
+    /// <summary>AmneziaWG 3.1: выключатели on/off.</summary>
+    internal static readonly (string Conf, string Core)[] FlagParams =
+    [
+        ("RandomTrailers", "random_trailers"),
+        ("DisableCookies", "disable_cookies"),
+    ];
+
+    /// <summary>AmneziaWG 3.1: ключ шифрования заголовков пакетов (32 байта в base64), общий с сервером.</summary>
+    internal const string HeaderKeyParam = "HeaderProtectionKey";
+
+    /// <summary>С HeaderProtectionKey каждое из S1–S4 не меньше этого: в этих байтах лежит одноразовое число шифра заголовка.</summary>
+    private const int HeaderKeyMinPadding = 12;
+
+    /// <summary>Строки wg-quick для самого компьютера (маршруты, скрипты): на туннель не влияют, приложению не нужны.</summary>
+    private static readonly string[] LocalOnly = ["Table", "PreUp", "PostUp", "PreDown", "PostDown", "SaveConfig", "ListenPort", "FwMark"];
+
     public string PrivateKey { get; private set; } = "";
     public List<string> Address { get; } = new();
     public List<string> Dns { get; } = new();
     public int? Mtu { get; private set; }
 
-    /// <summary>Параметры маскировки AmneziaWG как в файле (имя без учёта регистра -> значение).</summary>
+    /// <summary>Параметры AmneziaWG как в файле (имя без учёта регистра -> значение): маскировка 2.0 и настройки 3.1.</summary>
     public Dictionary<string, string> Obfuscation { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Строки файла, которых приложение не знает, и ядру они не ушли. Сервер может их требовать, тогда ключ не подключится,
+    /// поэтому при добавлении ключа о них говорится (<see cref="UnknownNote"/>).
+    /// </summary>
+    public List<string> Unknown { get; } = new();
 
     public string PublicKey { get; private set; } = "";
     public string? PresharedKey { get; private set; }
@@ -121,14 +158,33 @@ public sealed class WgConf
                 }
                 break;
             default:
-                if (IntParams.Contains(key, StringComparer.OrdinalIgnoreCase) || TextParams.Contains(key, StringComparer.OrdinalIgnoreCase))
+                if (IsProtocolParam(key))
                 {
                     if (value.Length > 0)
                     {
                         Obfuscation[key] = value;
                     }
                 }
+                else if (!LocalOnly.Contains(key, StringComparer.OrdinalIgnoreCase))
+                {
+                    NoteUnknown(key);
+                }
                 break;
+        }
+    }
+
+    private static bool IsProtocolParam(string key) =>
+        IntParams.Contains(key, StringComparer.OrdinalIgnoreCase)
+        || TextParams.Contains(key, StringComparer.OrdinalIgnoreCase)
+        || key.Equals(HeaderKeyParam, StringComparison.OrdinalIgnoreCase)
+        || RangeParams.Any(p => p.Conf.Equals(key, StringComparison.OrdinalIgnoreCase))
+        || FlagParams.Any(p => p.Conf.Equals(key, StringComparison.OrdinalIgnoreCase));
+
+    private void NoteUnknown(string key)
+    {
+        if (!Unknown.Contains(key, StringComparer.OrdinalIgnoreCase))
+        {
+            Unknown.Add(key);
         }
     }
 
@@ -146,11 +202,47 @@ public sealed class WgConf
                 (Host, Port) = SplitEndpoint(value);
                 break;
             case "persistentkeepalive":
-                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ka) && ka > 0)
+                // «25» или диапазон «25-35» (AmneziaWG 3.1). Ядро принимает одно число - берём нижнюю границу.
+                if (TryRange(value, out var ka, out _) && ka is > 0 and <= ushort.MaxValue)
                 {
-                    Keepalive = ka;
+                    Keepalive = (int)ka;
                 }
                 break;
+            case "allowedips":
+                break;
+            default:
+                NoteUnknown(key);
+                break;
+        }
+    }
+
+    /// <summary>Число или диапазон «от-до» так же, как их читает ядро (UintRange): целые без знака, «до» не меньше «от».</summary>
+    internal static bool TryRange(string value, out uint from, out uint to)
+    {
+        from = to = 0;
+        var parts = value.Split('-');
+        if (parts.Length is < 1 or > 2 || !uint.TryParse(parts[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out from))
+        {
+            return false;
+        }
+        to = from;
+        return parts.Length == 1 || (uint.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out to) && to >= from);
+    }
+
+    /// <summary>Выключатель AmneziaWG 3.1: on/off (так пишет AmneziaVPN), true/false, 1/0, yes/no.</summary>
+    internal static bool TryFlag(string value, out bool on)
+    {
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "on" or "true" or "1" or "yes":
+                on = true;
+                return true;
+            case "off" or "false" or "0" or "no":
+                on = false;
+                return true;
+            default:
+                on = false;
+                return false;
         }
     }
 
@@ -179,7 +271,49 @@ public sealed class WgConf
                 throw new KeyParseException($"В файле .conf параметр {name} должен быть числом, а там «{v}».");
             }
         }
+        foreach (var (name, _) in RangeParams)
+        {
+            if (Obfuscation.TryGetValue(name, out var v) && !TryRange(v, out _, out _))
+            {
+                throw new KeyParseException($"В файле .conf параметр {name} должен быть числом или диапазоном «от-до», а там «{v}».");
+            }
+        }
+        foreach (var (name, _) in FlagParams)
+        {
+            if (Obfuscation.TryGetValue(name, out var v) && !TryFlag(v, out _))
+            {
+                throw new KeyParseException($"В файле .conf параметр {name} должен быть on или off, а там «{v}».");
+            }
+        }
+        if (Obfuscation.TryGetValue(HeaderKeyParam, out var headerKey))
+        {
+            if (!IsKey32(headerKey))
+            {
+                throw new KeyParseException($"В файле .conf параметр {HeaderKeyParam} должен быть ключом: 32 байта в base64.");
+            }
+            // Иначе ядро откажется поднять туннель, а вместе с ним не запустится весь VPN.
+            foreach (var name in new[] { "S1", "S2", "S3", "S4" })
+            {
+                var padding = Obfuscation.TryGetValue(name, out var v) ? int.Parse(v, CultureInfo.InvariantCulture) : 0;
+                if (padding < HeaderKeyMinPadding)
+                {
+                    throw new KeyParseException(
+                        $"В файле .conf есть {HeaderKeyParam}, с ним {name} должен быть не меньше {HeaderKeyMinPadding}, а там {padding}.");
+                }
+            }
+        }
     }
+
+    private static bool IsKey32(string value)
+    {
+        var buffer = new byte[48];
+        return Convert.TryFromBase64String(value.Trim(), buffer, out var written) && written == 32;
+    }
+
+    /// <summary>Фраза для человека о строках ключа, которых приложение не знает; null - таких нет.</summary>
+    public string? UnknownNote() => Unknown.Count == 0
+        ? null
+        : $"В ключе есть параметры, которых приложение не знает: {string.Join(", ", Unknown)}. Если ключ не подключится, причина, скорее всего, в них.";
 
     internal static (string Host, int Port) SplitEndpoint(string value)
     {
@@ -249,6 +383,24 @@ public sealed class WgConf
             if (Obfuscation.TryGetValue(name, out var v))
             {
                 ep[name.ToLowerInvariant()] = v;
+            }
+        }
+        if (Obfuscation.TryGetValue(HeaderKeyParam, out var headerKey))
+        {
+            ep["header_protection_key"] = headerKey.Trim();
+        }
+        foreach (var (name, core) in RangeParams)
+        {
+            if (Obfuscation.TryGetValue(name, out var v))
+            {
+                ep[core] = v.Replace(" ", "");
+            }
+        }
+        foreach (var (name, core) in FlagParams)
+        {
+            if (Obfuscation.TryGetValue(name, out var v) && TryFlag(v, out var on) && on)
+            {
+                ep[core] = true;
             }
         }
         var peer = new JsonObject

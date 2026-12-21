@@ -39,7 +39,7 @@ public static class KeyParser
             {
                 var wg = WgConf.Parse(text);
                 var name = nameHint ?? (wg.Cell is { } cell ? $"ячейка {cell}" : wg.Host);
-                keys.Add(new ParsedKey(name, [wg.ToServer(name, true)]));
+                keys.Add(new ParsedKey(name, [wg.ToServer(name, true)]) { Warnings = wg.UnknownNote() is { } note ? [note] : [] });
             });
             return new ParseResult(keys, errors);
         }
@@ -101,7 +101,7 @@ public static class KeyParser
                 });
             }
         }
-        var keys = servers.Count > 0 ? new List<ParsedKey> { new(name, servers) } : new List<ParsedKey>();
+        var keys = servers.Count > 0 ? new List<ParsedKey> { new(name, servers) { Warnings = parsed.Warnings } } : new List<ParsedKey>();
         var errors = parsed.Errors;
         if (servers.Count == 0 && errors.Count == 0)
         {

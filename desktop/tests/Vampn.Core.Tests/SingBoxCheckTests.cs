@@ -21,7 +21,8 @@ public class SingBoxCheckTests
             return;
         }
         var parsed = KeyParser.Parse(string.Join('\n', Samples.VlessReality, Samples.VlessWs, Samples.Vmess(), Samples.Trojan, Samples.SsSip002,
-            Samples.Hy2, Samples.Tuic, Samples.AnyTls, Samples.Socks, Samples.WgUri, Samples.VpnLink(Samples.VampnConf())));
+            Samples.Hy2, Samples.Tuic, Samples.AnyTls, Samples.Socks, Samples.WgUri, Samples.VpnLink(Samples.VampnConf()),
+            Samples.Amnezia31Link(Samples.Amnezia31Conf(extra: "ContentPaddingAddition = 10-100"))));
         Assert.Empty(parsed.Errors);
         var keys = parsed.Keys.Select((k, i) => new VpnKey { Id = "imp:" + i, Name = k.Name, Source = KeySource.Imported, Servers = k.Servers }).ToList();
         keys.Insert(0, new VpnKey

@@ -179,6 +179,10 @@ public sealed partial class AddKeyViewModel(AppController c) : ObservableObject
                 {
                     c.LastError = $"Часть серверов подписки не подошла ({sub.Errors.Count}): {sub.Errors[0]}";
                 }
+                else if (sub.Warnings.Count > 0)
+                {
+                    c.LastError = sub.Warnings[0];
+                }
                 Done?.Invoke();
                 return;
             }
@@ -195,6 +199,10 @@ public sealed partial class AddKeyViewModel(AppController c) : ObservableObject
             if (r.Errors.Count > 0)
             {
                 c.LastError = $"Добавлено ключей: {r.Keys.Count}. Не разобралось: {string.Join("; ", r.Errors.Take(3))}";
+            }
+            else if (r.Warnings.Count > 0)
+            {
+                c.LastError = r.Warnings[0];
             }
             Done?.Invoke();
         }
