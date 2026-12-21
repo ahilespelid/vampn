@@ -495,7 +495,7 @@ public sealed partial class AppController : ObservableObject
         try
         {
             var r = await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Version }, TimeSpan.FromSeconds(10));
-            return (r["service"]?.ToString(), r["core"]?.ToString());
+            return (r["build"]?.ToString() ?? r["service"]?.ToString(), r["core"]?.ToString());
         }
         catch (Exception e) when (e is IpcException or OperationCanceledException or IOException)
         {

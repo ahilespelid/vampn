@@ -246,7 +246,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var (service, core) = await _c.VersionAsync();
         ServiceText = service is null
             ? _c.ServiceError ?? "Служба vampn не отвечает."
-            : $"Служба {service}, ядро amnezia-box {core ?? "?"}. Приложение {typeof(App).Assembly.GetName().Version?.ToString(3)}.";
+            : $"Служба {service}, ядро amnezia-box {core ?? "?"}. Приложение {Vampn.Core.Update.AppVersion.Display(typeof(App).Assembly.GetName().Version)}.";
         foreach (var line in await _c.LogsAsync(_logSeq))
         {
             _logSeq = line.Seq;

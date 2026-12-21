@@ -1,5 +1,5 @@
 ; Установщик vampn для Windows (Inno Setup 6). Собирается в GitHub Actions (.github/workflows/windows.yml):
-;   ISCC /DAppVersion=0.1.N desktop\installer\windows\vampn.iss
+;   ISCC /DAppVersion=0.2.3 desktop\installer\windows\vampn.iss
 ; Кладёт приложение в Program Files\vampn (ядро amnezia-box и wintun.dll - в подпапке core),
 ; ставит и запускает службу vampn (vampn.exe --service), при удалении убирает службу.
 ; Обновление: служба сама качает установщик нового выпуска (desktop-vX.Y.Z) и запускает его тихо, см. Service/Updater.cs.

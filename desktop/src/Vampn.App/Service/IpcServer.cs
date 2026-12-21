@@ -155,6 +155,7 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
                 return Ok(new JsonObject
                 {
                     ["service"] = typeof(IpcServer).Assembly.GetName().Version?.ToString(3),
+                    ["build"] = Vampn.Core.Update.AppVersion.Display(typeof(IpcServer).Assembly.GetName().Version),
                     ["core"] = await runner.CoreVersionAsync(ct),
                 });
             case IpcOps.Select:

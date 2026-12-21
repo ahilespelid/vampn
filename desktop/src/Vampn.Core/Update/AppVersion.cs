@@ -1,6 +1,10 @@
 namespace Vampn.Core.Update;
 
-/// <summary>Версия приложения X.Y.Z: как в тегах выпусков desktop-vX.Y.Z и в сборках 0.1.N.</summary>
+/// <summary>
+/// Версия приложения X.Y.Z, как в тегах выпусков desktop-vX.Y.Z. У сборки без тега четыре числа: последний выпуск и номер
+/// сборки (0.2.2.137). Сравниваются три первых, поэтому такая сборка не «обновляется» назад до выпуска, на котором основана,
+/// а следующий выпуск ставится на неё сам.
+/// </summary>
 public readonly record struct AppVersion(int Major, int Minor, int Patch) : IComparable<AppVersion>
 {
     /// <summary>Ровно три числа через точку, без «v» и хвостов: «0.2.1».</summary>
@@ -40,4 +44,7 @@ public readonly record struct AppVersion(int Major, int Minor, int Patch) : ICom
     public static bool operator >=(AppVersion a, AppVersion b) => a.CompareTo(b) >= 0;
 
     public override string ToString() => $"{Major}.{Minor}.{Patch}";
+
+    /// <summary>Версия для человека: у выпуска «0.2.3», у сборки без тега - с номером сборки, «0.2.2.137».</summary>
+    public static string Display(Version? v) => v is null ? "?" : v.Revision > 0 ? v.ToString(4) : v.ToString(3);
 }

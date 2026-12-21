@@ -97,8 +97,8 @@ desktop/
 
 GitHub Actions на каждый push в ветку с изменениями в `desktop/`:
 
-- `.github/workflows/windows.yml`: артефакт **vampn-windows** — `vampn-setup-0.1.N.exe` и архив без установки;
-- `.github/workflows/macos.yml`: артефакты **vampn-macos-osx-arm64** (Apple Silicon) и **vampn-macos-osx-x64** (Intel) — `vampn-0.1.N-*.pkg`.
+- `.github/workflows/windows.yml`: артефакт **vampn-windows** — `vampn-setup-ВЕРСИЯ.exe` и архив без установки;
+- `.github/workflows/macos.yml`: артефакты **vampn-macos-osx-arm64** (Apple Silicon) и **vampn-macos-osx-x64** (Intel) — `vampn-ВЕРСИЯ-*.pkg`.
 
 Выпуск — тег `desktop-vX.Y.Z` (`.github/workflows/desktop-release.yml`): те же сборки с версией из тега, затем выпуск на GitHub
 с `vampn-setup-X.Y.Z.exe`, `vampn-X.Y.Z-osx-arm64.pkg`, `vampn-X.Y.Z-osx-x64.pkg`, архивом без установки и `SHA256SUMS`.
@@ -109,7 +109,7 @@ git tag -a desktop-v0.2.0 -m "Что нового в 0.2.0"
 git push origin desktop-v0.2.0
 ```
 
-Сборки без тега — 0.1.N, поэтому выпуски начинаются с 0.2.0 (иначе старая сборка 0.1.57 окажется «новее» выпуска 0.1.3).
+Сборка без тега (push в ветку) получает версию «последний выпуск.номер сборки», например 0.2.2.137. vampn сравнивает три первых числа, поэтому пробная сборка не «обновляется» назад до выпуска, на котором основана, а следующий выпуск (0.2.3) ставится на неё сам. Полную версию видно в «Настройках». Так проверяют исправление перед выпуском: поставить сборку из ветки, убедиться, что работает, и только потом ставить тег.
 
 Локально:
 

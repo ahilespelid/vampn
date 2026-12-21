@@ -22,6 +22,21 @@ public class UpdateTests
     private static string Feed(params string[] releases) => "[" + string.Join(",", releases) + "]";
 
     [Fact]
+    public void BranchBuild_IsNotOlderThanItsRelease_AndShowsBuildNumber()
+    {
+        // сборка без тега: последний выпуск и номер сборки; три первых числа - как у выпуска
+        var build = AppVersion.FromAssembly(new Version(0, 2, 2, 137));
+        Assert.True(AppVersion.TryParse("0.2.2", out var release));
+        Assert.True(AppVersion.TryParse("0.2.3", out var next));
+        Assert.Equal(release, build);          // выпуск 0.2.2 для неё не «новее»: назад она не обновится
+        Assert.True(next > build);             // а следующий выпуск - новее
+        Assert.Equal("0.2.2.137", AppVersion.Display(new Version(0, 2, 2, 137)));
+        Assert.Equal("0.2.3", AppVersion.Display(new Version(0, 2, 3, 0)));
+        Assert.Equal("0.2.3", AppVersion.Display(new Version(0, 2, 3)));
+        Assert.Equal("?", AppVersion.Display(null));
+    }
+
+    [Fact]
     public void VersionsParseAndCompare()
     {
         Assert.True(AppVersion.TryParse("0.2.10", out var v));
