@@ -30,7 +30,7 @@ class OwnCellTest extends TestCase
         ], 'keys_max' => 30]);
         $this->vampn->outputs['owncell-status'] = json_encode(['ip' => '93.184.216.5', 'at' => 1765000000, 'state' => 'inventory',
             'text' => 'разбираю сервер', 'log' => 'внутренние строки']);
-        $this->vampn->outputs['pins'] = json_encode(['pins' => [['name' => 'boss', 'cell' => 4]]]);
+        $this->vampn->outputs['pins'] = json_encode([['name' => 'boss', 'pinned' => 4, 'current' => 4]]);
     }
 
     private function terms(): array
@@ -142,7 +142,7 @@ class OwnCellTest extends TestCase
         $this->as($this->hu)->postJson('/v1/admin/keys/ivan/pin', ['cell' => 7])->assertStatus(403);
         $j = $this->as($this->ha)->getJson('/v1/admin/owncells')->assertOk()->json();
         $this->assertSame([7, 8], array_column($j['cells'], 'cell'));
-        $this->assertSame('boss', $j['pins']['pins'][0]['name']);
+        $this->assertSame(['name' => 'boss', 'pinned' => 4, 'current' => 4], $j['pins'][0]);
         $this->as($this->ha)->postJson('/v1/admin/keys/ivan/pin', ['cell' => 7])->assertOk();
         $this->as($this->ha)->postJson('/v1/admin/keys/ivan/pin', [])->assertOk();
         $this->as($this->ha)->postJson('/v1/admin/keys/ivan%3Bid/pin', ['cell' => 7])->assertStatus(400);
