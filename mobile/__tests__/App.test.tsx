@@ -817,14 +817,17 @@ test('сбой аренды показан как ошибка с причино
   await act(async () => renderer.unmount());
 });
 
-test('убрать ячейку: только вторая и дальше, с подтверждением; люди переезжают сами; ячейка 1 не убирается', async () => {
+test('убрать ячейку: любая, и первая тоже, с подтверждением; люди переезжают сами', async () => {
   mockServer('admin');
-  const {sent} = withServers({'POST /v1/admin/cells/2/delete': {ok: true, text: 'ячейка 2 -> 1: основная ячейка у 3 теперь 1\nячейка 2 убрана из системы'}});
+  const {sent} = withServers({
+    'POST /v1/admin/cells/2/delete': {ok: true, text: 'ячейка 2 -> 1: основная ячейка у 3 теперь 1\nячейка 2 убрана из системы'},
+    'POST /v1/admin/cells/1/delete': {ok: true, text: 'ячейка 1 убрана из системы'},
+  });
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
 
-  expect(hasTestId(renderer, 'del-1')).toBe(false); // ячейку 1 убрать нельзя
+  expect(hasTestId(renderer, 'del-1')).toBe(true); // первая - обычная ячейка, её тоже можно убрать
   expect(hasTestId(renderer, 'cell-1')).toBe(true);
   expect(propOf(renderer, 'del-2', 'title')).toBe('убрать');
   await act(async () => {
@@ -840,6 +843,19 @@ test('убрать ячейку: только вторая и дальше, с �
   await flush();
   expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/2/delete', body: JSON.stringify({confirm: true})}]);
   expect(textOf(renderer.toJSON())).toContain('ячейка 2 убрана из системы');
+
+  alert.mockClear();
+  sent.length = 0;
+  await act(async () => {
+    byTestId(renderer, 'del-1', 'onPress').props.onPress();
+  });
+  expect(alert.mock.calls[0][0]).toBe('Убрать ячейку «vampn» насовсем?');
+  expect(sent).toEqual([]);
+  await act(async () => {
+    alert.mock.calls[0][2]?.find(button => button.text === 'Убрать')?.onPress?.();
+  });
+  await flush();
+  expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/1/delete', body: JSON.stringify({confirm: true})}]);
   alert.mockRestore();
   await act(async () => renderer.unmount());
 });
@@ -1147,7 +1163,7 @@ const CELL_TEST = {
   users: {total: 3, online: 1, day: 2},
 };
 
-test('ячейка: проверка целиком - итог и по строке на проверку; переименовать - имя уходит на сервер, у ячейки 1 имени не меняют', async () => {
+test('ячейка: проверка целиком - итог и по строке на проверку; переименовать - имя уходит на сервер, у ячейки 1 так же', async () => {
   mockServer('admin');
   withServers();
   const sent = withTools();
@@ -1174,8 +1190,12 @@ test('ячейка: проверка целиком - итог и по стро�
   expect(sent[1]).toEqual({method: 'POST', path: '/v1/admin/cells/2/name', body: JSON.stringify({name: 'ams-main'})});
 
   await press(renderer, 'manage-1');
-  expect(hasTestId(renderer, 'cell-name')).toBe(false);
+  expect(hasTestId(renderer, 'cell-name')).toBe(true); // у первой имя меняется так же
   expect(hasTestId(renderer, 'cell-test')).toBe(true);
+  await typeInto(renderer, 'cell-name', 'home-main');
+  await press(renderer, 'cell-rename');
+  await flush();
+  expect(sent[sent.length - 1]).toEqual({method: 'POST', path: '/v1/admin/cells/1/name', body: JSON.stringify({name: 'home-main'})});
   await act(async () => renderer.unmount());
 });
 

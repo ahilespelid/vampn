@@ -40,8 +40,8 @@ public sealed partial class CellRow : ObservableObject
 
     public bool CanResume => Cell.Cell >= 2;
 
-    /// <summary>Переименовать и убрать насовсем - со второй ячейки (имя ячейки 1 пока зашито в скрипт, убрать её нельзя).</summary>
-    public bool CanRename => Cell.Cell >= 2;
+    /// <summary>Переименовать и убрать насовсем можно любую ячейку, и первую тоже: она обычная.</summary>
+    public bool CanRename => Cell.Cell >= 1;
 
     [RelayCommand] private Task Status() => _owner.StatusAsync(this);
     [RelayCommand] private Task Test() => _owner.TestAsync(this);
@@ -256,7 +256,7 @@ public sealed partial class AdminCellsViewModel : ObservableObject
         var v = await Form.AskAsync($"Убрать ячейку {row.Cell.Cell} насовсем?",
             "Её люди сами переедут в самую свободную живую ячейку: ключ этой ячейки у них уже есть, он станет основным и уйдёт на почту, "
             + "приложение получит новый список само. Боты Telegram, если ходят через неё, - туда же. Архив данных останется на homeserv, "
-            + "сервер у хостинга удалится. Если переехать некуда, ячейка не уберётся.",
+            + "сервер у хостинга (если он ещё есть) удалится. Если переехать некуда, ячейка не уберётся.",
             [
                 new NoteField(row.Cell.Users > 0 ? $"В ячейке сейчас людей: {row.Cell.Users} - они переедут." : "Ячейка пустая.", Warning: row.Cell.Users > 0),
                 new TextField("confirm", $"Для подтверждения введите номер ячейки ({row.Cell.Cell})"),

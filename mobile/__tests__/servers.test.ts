@@ -27,14 +27,14 @@ import {
   validTimewebToken,
 } from '../src/servers';
 
-test('имя ячейки: латиница, цифры, _ . -, до 32 знаков, не с дефиса; переименовать и убрать - со второй ячейки', () => {
+test('имя ячейки: латиница, цифры, _ . -, до 32 знаков, не с дефиса; переименовать и убрать можно любую, и первую тоже', () => {
   for (const ok of ['vampn-ams', 'vampn_2', 'a.b', 'A'.repeat(32)]) {
     expect(validCellName(ok)).toBe(true);
   }
   for (const bad of ['', '-x', 'a b', 'Амстердам', 'a/b', 'a'.repeat(33)]) {
     expect(validCellName(bad)).toBe(false);
   }
-  expect(cellCanRename({cell: 1})).toBe(false);
+  expect(cellCanRename({cell: 1})).toBe(true);
   expect(cellCanRename({cell: 2})).toBe(true);
 });
 
@@ -44,6 +44,8 @@ test('убрать ячейку: люди переезжают сами, сер�
   expect(full).toContain('Сервер 203.0.113.9 у хостинга удалится');
   expect(full).toContain('Если переехать некуда, ячейка не уберётся');
   expect(removeWarning({ip: null, users: 0})).toContain('Людей в ней нет.');
+  expect(removeWarning({ip: null, users: 0})).toContain('Сервера у хостинга у неё уже нет');
+  expect(removeWarning({ip: null, users: 0})).not.toContain('Сервер  у хостинга');
 });
 
 test('имя кабинета: как проверяет сервер', () => {
