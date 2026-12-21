@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\ApiError;
+use App\Support\JobPending;
 use App\Support\KeyNames;
 use App\Support\KeyPool;
 use App\Support\Time;
@@ -30,7 +31,22 @@ final class OwnCells
     /** заявок на человека за сутки (сервер разбирается на homeserv, ИИ стоит денег) */
     public const REQUESTS_PER_DAY = 5;
 
+    /** сколько ждать долгую команду, прежде чем отпустить страницу (веб-админка); 0 - до конца */
+    private int $waitMax = 0;
+
     public function __construct(private Core $core) {}
+
+    public function patient(int $seconds): static
+    {
+        $c = clone $this;
+        $c->waitMax = $seconds;
+        return $c;
+    }
+
+    private function v(string $by): Vampn
+    {
+        return $this->core->vampn->with(['by' => $by] + ($this->waitMax > 0 ? ['wait_max' => $this->waitMax] : []));
+    }
 
     /** Все ячейки людей (vampn owncell list --json). */
     public function all(string $by): array
@@ -129,7 +145,11 @@ final class OwnCells
         $uid = (int) $store->createKeyUser($name, $owner, $now, $exempt, $paid);
         DB::update('UPDATE users SET own_cell = ? WHERE id = ?', [$cell, $uid]);
         $store->addEvent($uid, 'created', null, $owner, 'app');
-        $out = trim($this->core->vampn->with(['by' => $email])->runOk('owncell-key', "{$cell} {$name} {$owner}", timeout: 180));
+        try {
+            $out = trim($this->v($email)->runOk('owncell-key', "{$cell} {$name} {$owner}", timeout: 180));
+        } catch (JobPending $e) {
+            $out = "заводится в ячейке (задание #{$e->jobId}), придёт на почту";
+        }
         $store->restoreUser($name, $owner);
         Log::warning("OWNCELL key {$name} in cell {$cell} for {$owner} by {$email}");
         return ['ok' => true, 'name' => $name, 'cell' => $cell, 'note' => $out !== '' ? $out : 'ключ придёт на почту в течение минуты'];
@@ -139,7 +159,11 @@ final class OwnCells
     public function remove(string $email, bool $admin, int $cell): array
     {
         $this->cellFor($email, $admin, $cell);
-        $out = trim($this->core->vampn->with(['by' => $email])->runOk('owncell-del', (string) $cell, timeout: 600));
+        try {
+            $out = trim($this->v($email)->runOk('owncell-del', (string) $cell, timeout: 600));
+        } catch (JobPending $e) {
+            $out = "ячейка убирается (задание #{$e->jobId})";
+        }
         DB::update("UPDATE users SET active = 0, revoked_at = IFNULL(revoked_at, ?), revoked_reason = IFNULL(revoked_reason, 'cell_removed') WHERE own_cell = ? AND active = 1",
             [Time::db($this->core->now()), $cell]);
         return ['ok' => true, 'text' => $out];
@@ -154,8 +178,12 @@ final class OwnCells
 
     public function pin(string $by, string $name, ?int $cell): array
     {
-        $v = $this->core->vampn->with(['by' => $by]);
-        $out = $cell === null ? $v->runOk('unpin', $name, timeout: 60) : $v->runOk('pin', "{$name} {$cell}", timeout: 300);
+        $v = $this->v($by);
+        try {
+            $out = $cell === null ? $v->runOk('unpin', $name, timeout: 60) : $v->runOk('pin', "{$name} {$cell}", timeout: 300);
+        } catch (JobPending $e) {
+            $out = "выполняется (задание #{$e->jobId})";
+        }
         Log::warning('PIN '.$name.' -> '.($cell ?? 'снято')." by {$by}");
         return ['ok' => true, 'text' => trim($out)];
     }

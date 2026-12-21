@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Pages\CellsPage;
 use App\Filament\Pages\EmergencyPage;
 use App\Filament\Pages\HostingPage;
+use App\Filament\Pages\OwnCellsPage;
 use App\Filament\Resources\PaymentMethodResource\Pages\ListPaymentMethods;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Resources\UserResource\Pages\ViewUser;
@@ -119,6 +120,27 @@ class AdminWebTest extends TestCase
     {
         Livewire::test(ViewUser::class, ['record' => $this->ivan->id])->callAction('makeAdmin')->assertSee('суперадмин');
         $this->assertSame('admin', $this->row('ivan')->role);
+    }
+
+    public function test_own_cells_page(): void
+    {
+        $this->vampn->outputs['owncell-list'] = json_encode(['cells' => [
+            ['cell' => 7, 'name' => 'vampn_7', 'ip' => '93.184.216.7', 'owner' => 'ivan@example.com', 'pool' => false, 'nopool' => '', 'state' => 'активна',
+                'fails_min' => 40, 'pool_at' => null, 'disqualify_at' => 1765259200, 'keys' => 1, 'keys_max' => 30, 'hoster' => 'Hetzner, DE'],
+        ], 'keys_max' => 30]);
+        $this->vampn->outputs['pins'] = json_encode([['name' => 'boss', 'pinned' => 7, 'current' => 2]]);
+        $this->get('/admin/owncells')->assertOk()->assertSee('93.184.216.7')->assertSee('Hetzner, DE');
+        $lw = Livewire::test(OwnCellsPage::class)->assertSee('ivan@example.com');
+        $lw->callTableAction('key', '7');
+        $this->assertContains('owncell-key', $this->vampn->subs());
+        $this->assertSame(7, (int) DB::table('users')->where('own_cell', 7)->value('own_cell'));
+        $lw->callAction('pin', ['name' => 'boss', 'cell' => 2])->assertHasNoActionErrors();
+        $this->assertContains(['pin', 'boss 2'], $this->vampn->calls);
+        $lw->callAction('pin', ['name' => 'boss', 'cell' => null]);
+        $this->assertContains(['unpin', 'boss'], $this->vampn->calls);
+        Livewire::test(OwnCellsPage::class)->callAction('pin', ['name' => 'bo ss', 'cell' => 2])->assertHasActionErrors(['name']);
+        $lw->callTableAction('delete', '7');
+        $this->assertContains(['owncell-del', '7'], $this->vampn->calls);
     }
 
     public function test_cells_page_commands(): void
