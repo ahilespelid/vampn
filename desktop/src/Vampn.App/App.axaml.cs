@@ -9,6 +9,7 @@ using Vampn.App.Controller;
 using Vampn.App.Platform;
 using Vampn.App.ViewModels;
 using Vampn.App.Views;
+using Vampn.Core.Platform;
 
 namespace Vampn.App;
 
@@ -34,6 +35,7 @@ public partial class App : Application
             _vm = new MainWindowViewModel(controller);
             _window = new MainWindow { DataContext = _vm };
             SetupTray(controller);
+            Dispatcher.UIThread.UnhandledException += OnUiThreadException;
             SingleInstance.ListenShow(() => Dispatcher.UIThread.Post(ShowMain));
             controller.StatusChanged += UpdateTray;
             controller.UpdateExitRequested += Quit;
@@ -50,7 +52,7 @@ public partial class App : Application
     private void ShowIntroThenMain()
     {
         var c = AppController.Instance;
-        var html = c.State.Intro ? IntroWindow.Page() : null;
+        var html = c.State.Intro && IntroWindow.CanRun() ? IntroWindow.Page() : null;
         if (html is null || _window is null)
         {
             ShowMain();
@@ -60,10 +62,25 @@ public partial class App : Application
         ShowIntro(html, onDone: ShowMain);
     }
 
+    /// <summary>
+    /// Браузер системы для заставки не поднялся или упал (WebView2 сообщает об этом исключением из async void): гасим только его,
+    /// заставка закрывается, окно приложения открывается как обычно. Остальные ошибки идут своим чередом.
+    /// </summary>
+    private static void OnUiThreadException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        if (!WebViewGuard.IsWebViewFailure(e.Exception))
+        {
+            return;
+        }
+        e.Handled = true;
+        System.Diagnostics.Trace.WriteLine("vampn: браузер системы для заставки не поднялся: " + e.Exception.Message);
+        IntroWindow.Current?.Abort();
+    }
+
     /// <summary>Заставка ещё раз (кнопка в настройках): поверх окна, окно остаётся.</summary>
     public static void ReplayIntro()
     {
-        if (Current is App app && IntroWindow.Page() is { } html)
+        if (Current is App app && IntroWindow.CanRun() && IntroWindow.Page() is { } html)
         {
             app.ShowIntro(html, onDone: null);
         }

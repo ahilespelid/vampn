@@ -4,8 +4,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Vampn.Core.Api;
+using Vampn.Core.Platform;
 
 namespace Vampn.App.Views;
 
@@ -25,6 +27,15 @@ public sealed class IntroWindow : Window
     private bool _loaded;
 
     public event Action? Finished;
+
+    /// <summary>Открытая сейчас заставка: сбой браузера системы закрывает её, не роняя приложение.</summary>
+    public static IntroWindow? Current { get; private set; }
+
+    /// <summary>
+    /// Можно ли вообще показывать заставку. На Windows WebView2 нужна своя папка данных в профиле (рядом с программой, в Program Files,
+    /// писать нельзя); нет такой папки - заставка пропускается.
+    /// </summary>
+    public static bool CanRun() => !OperatingSystem.IsWindows() || WebViewGuard.DataFolder() is not null;
 
     /// <summary>HTML заставки из сборки; null - нет (сборка без файла).</summary>
     public static string? Page()
@@ -53,6 +64,13 @@ public sealed class IntroWindow : Window
         CanResize = false;
         Background = new SolidColorBrush(Color.Parse("#040205"));
         Content = _web;
+        _web.EnvironmentRequested += (_, e) =>
+        {
+            if (e is WindowsWebView2EnvironmentRequestedEventArgs windows)
+            {
+                windows.UserDataFolder = WebViewGuard.DataFolder();
+            }
+        };
         _web.AdapterCreated += (_, _) =>
         {
             _noBrowser.Stop();
@@ -88,6 +106,7 @@ public sealed class IntroWindow : Window
         _noBrowser.Tick += (_, _) => Finish();   // браузер системы так и не поднялся (нет WebView2 или WebKit)
         Opened += (_, _) =>
         {
+            Current = this;
             _limit.Start();
             _noBrowser.Start();
         };
@@ -103,6 +122,9 @@ public sealed class IntroWindow : Window
         }
     }
 
+    /// <summary>Браузер системы не поднялся (или упал): заставка закрывается, приложение открывается как обычно.</summary>
+    public void Abort() => Finish();
+
     private void Finish()
     {
         if (_finished)
@@ -110,6 +132,10 @@ public sealed class IntroWindow : Window
             return;
         }
         _finished = true;
+        if (ReferenceEquals(Current, this))
+        {
+            Current = null;
+        }
         _limit.Stop();
         _noBrowser.Stop();
         Finished?.Invoke();
