@@ -104,6 +104,7 @@ public sealed partial class AdminCellsViewModel : ObservableObject
         Summary = $"ячеек: {cells.Count} · живых: {alive} · людей: {cells.Sum(c => c.Users)}"
             + (alive == 0 ? " · VPN сейчас не работает ни у кого" : alive == 1 ? " · живая одна: запасной нет" : "");
         await SpawnStatusAsync();
+        await LoadOwnAsync();
     }
 
     [RelayCommand]

@@ -155,6 +155,7 @@ public sealed partial class KeysViewModel : ObservableObject
         };
         Reload();
         ReloadServer();
+        InitOwnCells();
     }
 
     public ObservableCollection<KeyRow> AccountKeys { get; } = new();
@@ -236,7 +237,7 @@ public sealed partial class KeysViewModel : ObservableObject
     [RelayCommand]
     private async Task ReplaceKey()
     {
-        var pool = _c.Mine?.Keys.Where(k => k.InPool).ToList() ?? [];
+        var pool = _c.Mine?.Keys.Where(k => k.InPool && k.OwnCell is null).ToList() ?? [];   // ключ своей ячейки заменяется в ячейке
         if (pool.Count == 0)
         {
             return;

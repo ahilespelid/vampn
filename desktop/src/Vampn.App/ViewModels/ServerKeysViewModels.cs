@@ -74,6 +74,10 @@ public sealed partial class ServerKeyRow : ObservableObject
                 _ => "работает",
             },
         };
+        if (k.OwnCell is { } own)
+        {
+            StateText = $"ключ своей ячейки {own} · " + StateText;
+        }
         Shared = share is not null;
         CanShare = k.InPool && k.Active && share is null;
         // отозвать сам: свой работающий ключ, не у друга (отданный - «отозвать у друга»); новый сервер присылает pinned

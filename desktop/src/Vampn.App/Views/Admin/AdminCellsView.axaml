@@ -52,6 +52,28 @@
         </Grid>
       </Border>
     </DataTemplate>
+    <DataTemplate DataType="vm:OwnCellAdminRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <SelectableTextBlock FontWeight="SemiBold" Text="{Binding Title}" />
+            <TextBlock Classes="muted small" Text="{Binding Details}" TextWrapping="Wrap" IsVisible="{Binding !Warning}" />
+            <TextBlock Classes="signal small" Text="{Binding Details}" TextWrapping="Wrap" IsVisible="{Binding Warning}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="ghost mini" Content="Ключ владельцу" Command="{Binding NewKeyCommand}"
+                    ToolTip.Tip="Свой ключ ячейки её владельцу (до 30). Свой ключ в любую ячейку - «Люди» → новый ключ с выбором ячейки" />
+            <Button Classes="ghost mini danger" Content="Убрать" Command="{Binding RemoveCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <DataTemplate DataType="vm:PinRow">
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+        <SelectableTextBlock Classes="mono" Text="{Binding Text}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Grid.Column="1" Classes="ghost mini" Content="Снять" Command="{Binding UnpinCommand}" />
+      </Grid>
+    </DataTemplate>
   </UserControl.DataTemplates>
 
   <ScrollViewer>
@@ -65,6 +87,18 @@
       </Grid>
 
       <ItemsControl ItemsSource="{Binding Cells}" />
+
+      <Border Classes="card" IsVisible="{Binding OwnSupported}">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="label" Text="ЯЧЕЙКИ ЛЮДЕЙ И ЗАКРЕПЛЕНИЯ" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="ghost mini" Content="Закрепить ключ за ячейкой…" Command="{Binding PinKeyCommand}" />
+          </Grid>
+          <TextBlock Classes="muted small" Text="{Binding OwnSummary}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding OwnCells}" />
+          <ItemsControl ItemsSource="{Binding Pins}" />
+        </StackPanel>
+      </Border>
 
       <Border Classes="card">
         <StackPanel Spacing="10">

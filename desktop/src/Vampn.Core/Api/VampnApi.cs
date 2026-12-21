@@ -71,7 +71,9 @@ public sealed record MyKey(
     // закреплён и своя подпись (старый сервер не присылает - null)
     [property: JsonPropertyName("pinned")] bool? Pinned = null,
     [property: JsonPropertyName("label")] string? Label = null,
-    [property: JsonPropertyName("revoked_reason")] string? RevokedReason = null)
+    [property: JsonPropertyName("revoked_reason")] string? RevokedReason = null,
+    // ключ своей ячейки человека (номер ячейки): в счёт трёх не идёт
+    [property: JsonPropertyName("own_cell")] int? OwnCell = null)
 {
     /// <summary>Как называть ключ: своя подпись, иначе «ячейка-пользователь», иначе имя.</summary>
     public string Title => Label ?? Profile ?? Name;

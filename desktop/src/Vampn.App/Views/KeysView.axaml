@@ -79,6 +79,36 @@
         </Grid>
       </Border>
     </DataTemplate>
+    <!-- своя ячейка: свой сервер в системе vampn, до 30 своих ключей -->
+    <DataTemplate DataType="vm:OwnCellRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <WrapPanel>
+              <TextBlock Classes="keytitle" Text="{Binding Title}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Classes="muted small" Text="{Binding Sub}" VerticalAlignment="Center" />
+            </WrapPanel>
+            <TextBlock Classes="muted small" Text="{Binding StateText}" TextWrapping="Wrap" IsVisible="{Binding !Warning}" />
+            <TextBlock Classes="signal small" Text="{Binding StateText}" TextWrapping="Wrap" IsVisible="{Binding Warning}" />
+            <TextBlock Classes="muted small" Text="{Binding KeysText}" />
+          </StackPanel>
+          <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="430" HorizontalAlignment="Right">
+            <Button Classes="primary mini" Content="Свой ключ" Command="{Binding NewKeyCommand}" IsVisible="{Binding CanAddKey}" Margin="0,0,6,6"
+                    ToolTip.Tip="Ключ этой ячейки: в счёт трёх обычных не идёт" />
+            <Button Classes="ghost mini danger" Content="Убрать" Command="{Binding RemoveCommand}" Margin="0,0,6,6" />
+          </WrapPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <DataTemplate DataType="vm:OwnRequestRow">
+      <Border Classes="row" Margin="0,0,0,8">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="keytitle" Text="{Binding Title}" />
+          <TextBlock Classes="muted small" Text="{Binding StateText}" TextWrapping="Wrap" IsVisible="{Binding !Failed}" />
+          <TextBlock Classes="signal small" Text="{Binding StateText}" TextWrapping="Wrap" IsVisible="{Binding Failed}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </UserControl.DataTemplates>
 
   <ScrollViewer>
@@ -114,6 +144,24 @@
             <TextBlock Classes="label" Text="В МАРШРУТАХ" IsVisible="{Binding HasAccountKeys}" Margin="0,6,0,0" />
           </StackPanel>
           <ItemsControl ItemsSource="{Binding AccountKeys}" IsVisible="{Binding HasAccountKeys}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card" IsVisible="{Binding OwnSupported}">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="label" Text="СВОИ ЯЧЕЙКИ" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Classes="ghost" Content="Обновить" Command="{Binding RefreshOwnCommand}" IsEnabled="{Binding !OwnLoading}" />
+              <Button Classes="primary" Content="Добавить свою ячейку" Command="{Binding AddOwnCellCommand}" IsEnabled="{Binding !Busy}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Свой сервер в системе vampn: в нём можно выпустить до 30 своих ключей сверх трёх обычных. Сутки без обрывов - и система может взять его в общий пул. Пропадёт со связи больше чем на 3 суток - ячейка будет убрана." />
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding OwnLoading}" />
+          <ItemsControl ItemsSource="{Binding OwnCells}" IsVisible="{Binding HasOwnCells}" />
+          <TextBlock Classes="label" Text="ЗАЯВКИ" IsVisible="{Binding HasOwnRequests}" Margin="0,6,0,0" />
+          <ItemsControl ItemsSource="{Binding OwnRequests}" IsVisible="{Binding HasOwnRequests}" />
         </StackPanel>
       </Border>
 
