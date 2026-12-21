@@ -10,8 +10,11 @@ public sealed record BuildOptions
     /// <summary>Адрес API vampn: он всегда идёт напрямую, чтобы управление работало, даже когда VPN не пропускает трафик.</summary>
     public string ApiHost { get; init; } = "vamp.new.litewms.ru";
 
-    /// <summary>DNS для того, что идёт напрямую (и для адресов самих VPN-серверов).</summary>
-    public string DirectDns { get; init; } = "77.88.8.8";
+    /// <summary>
+    /// Свой DNS (IP-адрес) для того, что идёт напрямую, и для адресов самих VPN-серверов. Пусто - DNS той сети, в которой
+    /// сейчас компьютер (как без VPN): он есть в любой стране и сети и меняется сам при переезде в другую сеть.
+    /// </summary>
+    public string? DirectDns { get; init; }
 
     /// <summary>Под какую систему правила программ: пути Windows (без учёта регистра) или .app macOS.</summary>
     public bool Windows { get; init; } = OperatingSystem.IsWindows();
@@ -23,7 +26,11 @@ public sealed record BuildOptions
 /// Группа ключа в ядре: selector с серверами ключа по порядку (основной первым). Служба держит первый живой и,
 /// если он перестал отвечать, переключает на следующий (при выключенном kill switch последним идёт «напрямую»).
 /// </summary>
-public sealed record CoreGroup(string Tag, string KeyId, string KeyName, List<string> Members, List<string> Labels, bool DirectFallback);
+/// <remarks>
+/// DnsMask - бит ключа в режиме DNS ядра (0 - ключ в режимах не участвует). Когда ключ уходит «напрямую», служба включает
+/// режим с этим битом, и имена ключа начинает разрешать DNS сети, а не DNS за туннелем.
+/// </remarks>
+public sealed record CoreGroup(string Tag, string KeyId, string KeyName, List<string> Members, List<string> Labels, bool DirectFallback, int DnsMask = 0);
 
 public sealed record BuildResult(JsonObject Config, List<CoreGroup> Groups, List<string> Warnings);
 
@@ -37,6 +44,32 @@ public static class ConfigBuilder
     public const string TunName = "vampn";
     public const string DirectTag = "direct";
     public const string DnsDirectTag = "dns-direct";
+
+    /// <summary>
+    /// Поколение конфига. Растёт, когда меняется то, как он собирается: окно по нему видит, что включённый VPN работает
+    /// на конфиге прежней сборки (например, после обновления), и собирает его заново.
+    /// </summary>
+    public const int Revision = 2;
+
+    /// <summary>Сколько ключей могут участвовать в режимах DNS (режимов - два в этой степени). Остальным DNS не переключается.</summary>
+    public const int MaxDnsBits = 6;
+
+    /// <summary>
+    /// Режим DNS ядра (clash_mode): «vpn» - все ключи идут через свои серверы; «dN» - ключи с битами числа N сейчас идут
+    /// «напрямую», и их имена разрешает DNS сети.
+    /// </summary>
+    public static string ModeName(int mask) => mask == 0 ? "vpn" : "d" + mask;
+
+    /// <summary>Имена локальной сети: их знает только DNS самой сети (роутер, принтер, корпоративные адреса).</summary>
+    private static readonly string[] LanNames =
+    [
+        "lan", "home", "internal", "intranet", "corp", "private", "localdomain", "local", "home.arpa",
+        "10.in-addr.arpa", "168.192.in-addr.arpa", "254.169.in-addr.arpa",
+        "16.172.in-addr.arpa", "17.172.in-addr.arpa", "18.172.in-addr.arpa", "19.172.in-addr.arpa", "20.172.in-addr.arpa",
+        "21.172.in-addr.arpa", "22.172.in-addr.arpa", "23.172.in-addr.arpa", "24.172.in-addr.arpa", "25.172.in-addr.arpa",
+        "26.172.in-addr.arpa", "27.172.in-addr.arpa", "28.172.in-addr.arpa", "29.172.in-addr.arpa", "30.172.in-addr.arpa",
+        "31.172.in-addr.arpa",
+    ];
 
     private enum TargetKind
     {
@@ -123,6 +156,7 @@ public static class ConfigBuilder
         var endpoints = new JsonArray();
         var outbounds = new JsonArray { new JsonObject { ["type"] = "direct", ["tag"] = DirectTag } };
         var groups = new List<CoreGroup>();
+        var serversOf = new Dictionary<string, List<KeyServer>>();
         var n = 0;
         foreach (var key in usable.Where(k => used.Contains(k.Id)))
         {
@@ -144,6 +178,7 @@ public static class ConfigBuilder
                     warnings.Add($"У ключа «{key.Name}» выбрана ячейка {pinnedCell}, но её сейчас нет (сервер не отвечает или её убрали) - ключ идёт автоматически.");
                 }
             }
+            serversOf[key.Id] = ordered;
             for (var i = 0; i < ordered.Count; i++)
             {
                 var server = ordered[i];
@@ -182,7 +217,28 @@ public static class ConfigBuilder
         };
 
         // ---------- DNS ----------
-        var dnsServers = new JsonArray { new JsonObject { ["type"] = "udp", ["tag"] = DnsDirectTag, ["server"] = options.DirectDns } };
+        // Напрямую - DNS той сети, в которой сейчас компьютер (type local), как без VPN: он есть в любой стране и сети,
+        // знает имена этой сети и страницу входа в гостевой Wi-Fi и сам меняется при переезде. Задан свой адрес - запросы идут на него.
+        var dnsServers = new JsonArray
+        {
+            System.Net.IPAddress.TryParse(options.DirectDns?.Trim(), out var ownDns)
+                ? new JsonObject { ["type"] = "udp", ["tag"] = DnsDirectTag, ["server"] = ownDns.ToString() }
+                : new JsonObject { ["type"] = "local", ["tag"] = DnsDirectTag },
+        };
+
+        // Имена для прямых соединений: и IPv4, и IPv6 - что умеет сеть. Имена для ключа, в туннеле которого IPv6 нет, - только IPv4:
+        // иначе программы получают IPv6-адрес, идут на него через ключ и упираются в стену.
+        const string bothFamilies = "prefer_ipv4";
+        string StrategyOf(string keyId)
+        {
+            var servers = serversOf[keyId];
+            if (!servers.All(HasIpv6))
+            {
+                return "ipv4_only";
+            }
+            return servers.All(HasIpv4) ? bothFamilies : "ipv6_only";
+        }
+
         var dnsTagOf = new Dictionary<string, string>();
         string DnsFor(Target t)
         {
@@ -196,27 +252,99 @@ public static class ConfigBuilder
             {
                 dtag = "dns-" + tag;
                 dnsTagOf[tag] = dtag;
-                var server = key.Servers.FirstOrDefault(s => s.Primary)?.Dns ?? key.Servers[0].Dns ?? "1.1.1.1";
+                var server = serversOf[key.Id].FirstOrDefault(s => s.Primary)?.Dns ?? serversOf[key.Id][0].Dns ?? "1.1.1.1";
                 dnsServers.Add(new JsonObject { ["type"] = "tcp", ["tag"] = dtag, ["server"] = server, ["detour"] = tag });
             }
             return dtag;
         }
 
+        var siteRules = rules.Where(x => x.Rule.Kind == RuleKind.Site).ToList();
+        var siteTargets = GroupByTarget(siteRules.Where(x => x.Target.Kind != TargetKind.Block)).ToList();
+
+        // Ключ ушёл «напрямую» (kill switch выключен, серверы не отвечают) - его имена должен разрешать DNS сети, а не DNS
+        // за туннелем: запрос к нему пошёл бы мимо туннеля на чужой адрес, а там, где такие запросы режут, имена перестали бы
+        // определяться совсем. Какие ключи сейчас идут напрямую, служба сообщает ядру режимом (см. ModeName).
+        var maskOf = new Dictionary<string, int>();
+        if (!profile.KillSwitch)
+        {
+            var dnsKeys = new List<string>();
+            if (other.Kind == TargetKind.Key)
+            {
+                dnsKeys.Add(tagOf[other.KeyId!]);
+            }
+            dnsKeys.AddRange(siteTargets.Where(x => x.Target.Kind == TargetKind.Key).Select(x => tagOf[x.Target.KeyId!]));
+            foreach (var tag in dnsKeys.Distinct().Take(MaxDnsBits))
+            {
+                maskOf[tag] = 1 << maskOf.Count;
+            }
+        }
+
+        // Условие «ключ с этим битом сейчас идёт напрямую»: любой режим, в числе которого есть бит.
+        JsonObject WhenDirect(int bit)
+        {
+            var names = Enumerable.Range(1, (1 << maskOf.Count) - 1).Where(m => (m & bit) != 0).Select(ModeName).ToList();
+            if (names.Count == 1)
+            {
+                return new JsonObject { ["clash_mode"] = names[0] };
+            }
+            var any = new JsonArray();
+            foreach (var name in names)
+            {
+                any.Add(new JsonObject { ["clash_mode"] = name });
+            }
+            return new JsonObject { ["type"] = "logical", ["mode"] = "or", ["rules"] = any };
+        }
+
         var dnsRules = new JsonArray
         {
-            new JsonObject { ["domain"] = new JsonArray(options.ApiHost), ["server"] = DnsDirectTag },
+            new JsonObject { ["domain"] = new JsonArray(options.ApiHost), ["server"] = DnsDirectTag, ["strategy"] = bothFamilies },
         };
-        var siteRules = rules.Where(x => x.Rule.Kind == RuleKind.Site).ToList();
         var blockedSites = Distinct(siteRules.Where(x => x.Target.Kind == TargetKind.Block).Select(x => x.Value));
         if (blockedSites.Count > 0)
         {
             dnsRules.Add(new JsonObject { ["domain_suffix"] = Arr(blockedSites), ["action"] = "reject" });
         }
-        foreach (var (target, values) in GroupByTarget(siteRules.Where(x => x.Target.Kind != TargetKind.Block)))
+        foreach (var (target, values) in siteTargets)
         {
-            dnsRules.Add(new JsonObject { ["domain_suffix"] = Arr(values), ["server"] = DnsFor(target) });
+            if (target.Kind != TargetKind.Key)
+            {
+                dnsRules.Add(new JsonObject { ["domain_suffix"] = Arr(values), ["server"] = DnsDirectTag, ["strategy"] = bothFamilies });
+                continue;
+            }
+            if (maskOf.TryGetValue(tagOf[target.KeyId!], out var bit))
+            {
+                dnsRules.Add(new JsonObject
+                {
+                    ["type"] = "logical",
+                    ["mode"] = "and",
+                    ["rules"] = new JsonArray(WhenDirect(bit), new JsonObject { ["domain_suffix"] = Arr(values) }),
+                    ["server"] = DnsDirectTag,
+                    ["strategy"] = bothFamilies,
+                });
+            }
+            dnsRules.Add(new JsonObject { ["domain_suffix"] = Arr(values), ["server"] = DnsFor(target), ["strategy"] = StrategyOf(target.KeyId!) });
+        }
+        // Имена локальной сети (роутер, принтер, адреса без точки) знает только DNS самой сети.
+        if (profile.LanDirect)
+        {
+            dnsRules.Add(new JsonObject
+            {
+                ["domain_suffix"] = Arr(LanNames),
+                ["domain_regex"] = new JsonArray(@"^[^.]+$"),
+                ["server"] = DnsDirectTag,
+                ["strategy"] = bothFamilies,
+            });
         }
         var dnsFinal = DnsFor(other);
+        var dnsStrategy = other.Kind == TargetKind.Key ? StrategyOf(other.KeyId!) : bothFamilies;
+        if (other.Kind == TargetKind.Key && maskOf.TryGetValue(tagOf[other.KeyId!], out var otherBit))
+        {
+            var whenDirect = WhenDirect(otherBit);
+            whenDirect["server"] = DnsDirectTag;
+            whenDirect["strategy"] = bothFamilies;
+            dnsRules.Add(whenDirect);
+        }
+        groups = groups.Select(g => g with { DnsMask = maskOf.GetValueOrDefault(g.Tag) }).ToList();
 
         // ---------- маршруты ----------
         var routeRules = new JsonArray
@@ -269,7 +397,7 @@ public static class ConfigBuilder
                 ["servers"] = dnsServers,
                 ["rules"] = dnsRules,
                 ["final"] = dnsFinal,
-                ["strategy"] = "prefer_ipv4",
+                ["strategy"] = dnsStrategy,
             },
             ["inbounds"] = new JsonArray(new JsonObject
             {
@@ -288,7 +416,7 @@ public static class ConfigBuilder
                 ["rules"] = routeRules,
                 ["final"] = other.Kind == TargetKind.Key ? TagFor(other) : DirectTag,
                 ["auto_detect_interface"] = true,
-                ["default_domain_resolver"] = DnsDirectTag,
+                ["default_domain_resolver"] = new JsonObject { ["server"] = DnsDirectTag, ["strategy"] = bothFamilies },
             },
         };
         if (endpoints.Count > 0)
@@ -297,6 +425,17 @@ public static class ConfigBuilder
         }
         return new BuildResult(config, groups, warnings.Distinct().ToList());
     }
+
+    /// <summary>
+    /// В туннеле сервера есть IPv6: у WireGuard и AmneziaWG - если ключу выдан IPv6-адрес. У остальных протоколов это зависит
+    /// от сервера и заранее неизвестно, поэтому считаем, что нет: IPv4 работает через любой сервер.
+    /// </summary>
+    private static bool HasIpv6(KeyServer server) =>
+        server.IsEndpoint && server.Outbound["address"] is JsonArray addresses && addresses.Any(a => a?.ToString().Contains(':') == true);
+
+    /// <summary>В туннеле сервера есть IPv4: у WireGuard и AmneziaWG - если ключу выдан IPv4-адрес; у остальных протоколов - да.</summary>
+    private static bool HasIpv4(KeyServer server) =>
+        !server.IsEndpoint || server.Outbound["address"] is not JsonArray addresses || addresses.Any(a => a?.ToString().Contains(':') == false);
 
     private static IEnumerable<(Target Target, List<string> Values)> GroupByTarget(IEnumerable<(RouteRule Rule, string Value, Target Target)> items)
     {

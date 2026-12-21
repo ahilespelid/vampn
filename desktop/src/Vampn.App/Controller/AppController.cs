@@ -94,20 +94,28 @@ public sealed partial class AppController : ObservableObject
         {
             _ = RefreshAccountAsync(quiet: true);
         }
-        if (State.ConnectOnStart || State.WasConnected)
+        _ = Task.Run(async () =>
         {
-            _ = Task.Run(async () =>
+            await Task.Delay(1500);
+            await Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                await Task.Delay(1500);
-                await Dispatcher.UIThread.InvokeAsync(async () =>
+                if (!Status.Running)
                 {
-                    if (!Status.Running)
+                    if (State.ConnectOnStart || State.WasConnected)
                     {
                         await ConnectAsync();
                     }
-                });
+                }
+                else if (Status.ConfigRev != ConfigBuilder.Revision
+                    && Status.ServiceVersion == typeof(AppController).Assembly.GetName().Version?.ToString(3))
+                {
+                    // VPN включён на конфиге прежней сборки (служба подняла его после обновления или при включении компьютера):
+                    // собираем заново, чтобы исправления в правилах дошли без «выключить и включить». Служба другой версии
+                    // поколений может не знать - её не трогаем.
+                    await ConnectAsync();
+                }
             });
-        }
+        });
     }
 
     public void Save() => StateStore.Save(State);
@@ -407,6 +415,7 @@ public sealed partial class AppController : ObservableObject
                 ["config"] = build.Config,
                 ["groups"] = JsonSerializer.SerializeToNode(build.Groups, IpcJson.Options),
                 ["boot"] = State.ConnectAtBoot,
+                ["rev"] = ConfigBuilder.Revision,
             };
             await _ipc.SendAsync(request, TimeSpan.FromSeconds(60));
             State.WasConnected = true;

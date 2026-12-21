@@ -82,6 +82,9 @@ public sealed class CoreStatus
     [JsonPropertyName("core_version")] public string? CoreVersion { get; set; }
     [JsonPropertyName("service_version")] public string? ServiceVersion { get; set; }
     [JsonPropertyName("autostart")] public bool Autostart { get; set; }
+
+    /// <summary>Поколение конфига, на котором работает ядро (ConfigBuilder.Revision окна, которое его собрало); 0 - собран до появления поколений.</summary>
+    [JsonPropertyName("config_rev")] public int ConfigRev { get; set; }
     [JsonPropertyName("update")] public UpdateStatus? Update { get; set; }
 
     [JsonIgnore] public bool Running => State == "running";

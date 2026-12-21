@@ -42,7 +42,11 @@ public sealed class AppState
     public List<StoredKey> Keys { get; set; } = new();
     public RoutingProfile Routing { get; set; } = new();
     public string Theme { get; set; } = "auto";
-    public string DirectDns { get; set; } = "77.88.8.8";
+    /// <summary>Свой DNS для прямых соединений (IP-адрес). Пусто - DNS той сети, в которой сейчас компьютер.</summary>
+    public string DirectDns { get; set; } = "";
+
+    /// <summary>Поколение файла настроек: по нему при загрузке видно, какие прежние значения по умолчанию надо заменить.</summary>
+    public int StateRev { get; set; }
     public bool ConnectOnStart { get; set; }
     public bool ConnectAtBoot { get; set; }
     public bool WasConnected { get; set; }
@@ -116,7 +120,7 @@ public static class StateStore
         {
             if (System.IO.File.Exists(File))
             {
-                return JsonSerializer.Deserialize<AppState>(System.IO.File.ReadAllText(File), Json) ?? new AppState();
+                return Migrate(JsonSerializer.Deserialize<AppState>(System.IO.File.ReadAllText(File), Json) ?? new AppState());
             }
         }
         catch (Exception e) when (e is JsonException or IOException)
@@ -130,7 +134,23 @@ public static class StateStore
             {
             }
         }
-        return new AppState();
+        return Migrate(new AppState());
+    }
+
+    public const int CurrentRev = 1;
+
+    /// <summary>
+    /// Поколение 1: DNS для прямых соединений по умолчанию - DNS самой сети. Раньше по умолчанию стоял адрес 77.88.8.8:
+    /// в файле он лежит не потому, что человек его выбрал, поэтому заменяется. Адрес, вписанный после этого, остаётся.
+    /// </summary>
+    public static AppState Migrate(AppState state)
+    {
+        if (state.StateRev < 1 && state.DirectDns.Trim() == "77.88.8.8")
+        {
+            state.DirectDns = "";
+        }
+        state.StateRev = CurrentRev;
+        return state;
     }
 
     public static void Save(AppState state)

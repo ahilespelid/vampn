@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -16,12 +17,11 @@ namespace Vampn.App.Service;
 /// <summary>
 /// Ядро amnezia-box в службе: запуск с конфигом от окна, перезапуск при падении, журнал, счётчики
 /// и переход между серверами ключа (основной первым; не отвечает дважды подряд - следующий; основной ожил - обратно на него).
+/// Сервер жив, если через него идут данные; когда данных нет - если отвечает проверочный запрос через него (HealthProbe).
 /// </summary>
 internal sealed class CoreRunner : IAsyncDisposable
 {
-    private const int CheckEverySec = 15;
     private const int PrimaryRecheckSec = 180;
-    private const int ProbeTimeoutMs = 6000;
 
     private readonly ILogger<CoreRunner> _log;
     private readonly SemaphoreSlim _op = new(1, 1);
@@ -29,6 +29,21 @@ internal sealed class CoreRunner : IAsyncDisposable
     private readonly LogRing _lines = new(3000);
     private readonly Dictionary<string, int> _fails = new();
     private readonly Dictionary<string, DateTime> _primaryChecked = new();
+    private readonly Dictionary<string, DateTime> _probed = new();
+    private readonly TrafficWatch _traffic = new();
+
+    /// <summary>Ключи, про которые уже сказано в журнале «не отвечает ни один сервер, трафик заблокирован»: не повторять каждую проверку.</summary>
+    private readonly HashSet<string> _blocked = new();
+
+    /// <summary>Режим DNS, который сейчас стоит в ядре (см. ConfigBuilder.ModeName).</summary>
+    private string _dnsMode = ConfigBuilder.ModeName(0);
+    private volatile bool _networkChanged;
+
+    /// <summary>В журнале ядра появилась строка о неполадке со связью (см. HealthPolicy.IsTroubleLine).</summary>
+    private volatile bool _trouble;
+    private DateTime _troubleAt;
+    private DateTime _launchedAt;
+    private DateTime _networkRecheckAt;
 
     private Process? _proc;
     private ClashApi? _api;
@@ -47,6 +62,15 @@ internal sealed class CoreRunner : IAsyncDisposable
         _log = log;
         _status.ServiceVersion = typeof(CoreRunner).Assembly.GetName().Version?.ToString(3);
         _status.Autostart = File.Exists(ServicePaths.BootFile);
+        try
+        {
+            // Компьютер перешёл в другую сеть (другой Wi-Fi, другая страна): серверы ключей проверяются сразу, а не по расписанию.
+            NetworkChange.NetworkAddressChanged += (_, _) => _networkChanged = true;
+        }
+        catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException)
+        {
+            _log.LogWarning(e, "network change events are unavailable");
+        }
     }
 
     public CoreStatus Status
@@ -63,14 +87,20 @@ internal sealed class CoreRunner : IAsyncDisposable
     public IReadOnlyList<LogLine> LogsAfter(long seq) => _lines.After(seq);
 
     /// <summary>Запустить ядро с конфигом от окна (прежнее ядро останавливается). boot - помнить и запускать при включении компьютера.</summary>
-    public async Task StartAsync(JsonObject config, List<CoreGroup> groups, bool boot, CancellationToken ct)
+    /// <remarks>rev - поколение конфига (ConfigBuilder.Revision у окна, которое его собрало); 0 - собран до того, как поколения появились.</remarks>
+    public async Task StartAsync(JsonObject config, List<CoreGroup> groups, bool boot, CancellationToken ct, int rev = 0)
     {
         await _op.WaitAsync(ct);
         try
         {
             await StopCoreAsync();
             EnsureDataDir();
-            var bootDoc = new JsonObject { ["config"] = config.DeepClone(), ["groups"] = JsonSerializer.SerializeToNode(groups, IpcJson.Options) };
+            var bootDoc = new JsonObject
+            {
+                ["config"] = config.DeepClone(),
+                ["groups"] = JsonSerializer.SerializeToNode(groups, IpcJson.Options),
+                ["rev"] = rev,
+            };
             lock (_gate)
             {
                 _lastStart = (JsonObject)bootDoc.DeepClone();
@@ -89,7 +119,12 @@ internal sealed class CoreRunner : IAsyncDisposable
             var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             config["experimental"] = new JsonObject
             {
-                ["clash_api"] = new JsonObject { ["external_controller"] = $"127.0.0.1:{port}", ["secret"] = secret },
+                ["clash_api"] = new JsonObject
+                {
+                    ["external_controller"] = $"127.0.0.1:{port}",
+                    ["secret"] = secret,
+                    ["default_mode"] = ConfigBuilder.ModeName(0),
+                },
             };
             WriteSecret(ServicePaths.ConfigFile, config.ToJsonString());
             var check = await CheckFileAsync(ServicePaths.ConfigFile, ct);
@@ -103,7 +138,10 @@ internal sealed class CoreRunner : IAsyncDisposable
                 _groups = groups;
                 _fails.Clear();
                 _primaryChecked.Clear();
+                _probed.Clear();
+                _blocked.Clear();
                 _status.Autostart = boot;
+                _status.ConfigRev = rev;
                 _status.Groups = groups.Select(g => new GroupStatus
                 {
                     Tag = g.Tag,
@@ -194,7 +232,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             var config = doc["config"]!.AsObject();
             var groups = doc["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
             Line("подключение при включении компьютера");
-            await StartAsync((JsonObject)config.DeepClone(), groups, boot: true, ct);
+            await StartAsync((JsonObject)config.DeepClone(), groups, boot: true, ct, doc["rev"]?.GetValue<int>() ?? 0);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -221,7 +259,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             var config = doc["config"]!.AsObject();
             var groups = doc["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
             Line("подключение после обновления vampn");
-            await StartAsync((JsonObject)config.DeepClone(), groups, boot: doc["boot"]?.GetValue<bool>() ?? false, ct);
+            await StartAsync((JsonObject)config.DeepClone(), groups, boot: doc["boot"]?.GetValue<bool>() ?? false, ct, doc["rev"]?.GetValue<int>() ?? 0);
             return true;
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -245,6 +283,7 @@ internal sealed class CoreRunner : IAsyncDisposable
         {
             UpdateGroup(group, member, null, null);
             Line($"{group}: выбран вручную {member}");
+            await SyncDnsModeAsync(ct);
         }
         return ok;
     }
@@ -306,8 +345,8 @@ internal sealed class CoreRunner : IAsyncDisposable
             WorkingDirectory = ServicePaths.DataDir,
         };
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        p.OutputDataReceived += (_, e) => Line(e.Data);
-        p.ErrorDataReceived += (_, e) => Line(e.Data);
+        p.OutputDataReceived += (_, e) => CoreLine(e.Data);
+        p.ErrorDataReceived += (_, e) => CoreLine(e.Data);
         p.Start();
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
@@ -328,6 +367,13 @@ internal sealed class CoreRunner : IAsyncDisposable
                     _status.Since = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     _status.CoreVersion = _coreVersion;
                 }
+                // Новое ядро: соединений ещё нет, режим DNS - начальный, серверы ключей - первые в списке.
+                _traffic.Reset();
+                _dnsMode = ConfigBuilder.ModeName(0);
+                _launchedAt = DateTime.UtcNow;
+                _networkChanged = false;
+                _trouble = false;
+                _troubleAt = default;
                 return;
             }
             await Task.Delay(300, ct);
@@ -391,7 +437,6 @@ internal sealed class CoreRunner : IAsyncDisposable
 
     private async Task LoopAsync(CancellationToken ct)
     {
-        var lastCheck = DateTime.MinValue;
         while (!ct.IsCancellationRequested)
         {
             try
@@ -407,23 +452,38 @@ internal sealed class CoreRunner : IAsyncDisposable
                 {
                     continue;
                 }
+                var now = DateTime.UtcNow;
                 if (await _api.TrafficAsync(ct) is { } t)
                 {
                     lock (_gate)
                     {
                         _status.Up = t.Up;
                         _status.Down = t.Down;
-                        _status.Connections = t.Connections;
+                        _status.Connections = t.Count;
                     }
+                    _traffic.Feed(t.Connections, now);
                 }
-                if ((DateTime.UtcNow - lastCheck).TotalSeconds >= CheckEverySec)
+                // Сеть сменилась (первые секунды после запуска не в счёт: это появляется адаптер самого ядра).
+                if (_networkChanged && (now - _launchedAt).TotalSeconds > 5 && (now - _networkRecheckAt).TotalSeconds >= 10)
                 {
-                    lastCheck = DateTime.UtcNow;
-                    foreach (var g in _groups.ToList())
-                    {
-                        await CheckGroupAsync(g, ct);
-                    }
+                    // Прежние отметки «через сервер идут данные» относятся к прежней сети: серверы проверяются запросом заново.
+                    _networkChanged = false;
+                    _networkRecheckAt = now;
+                    _probed.Clear();
+                    _traffic.Reset();
+                    Line("сеть изменилась: проверяю серверы ключей");
                 }
+                if (_trouble)
+                {
+                    _trouble = false;
+                    _troubleAt = now;
+                }
+                // Каждый раз смотрим на все ключи; слать ли проверочный запрос, решает HealthPolicy.
+                foreach (var g in _groups.ToList())
+                {
+                    await CheckGroupAsync(g, ct);
+                }
+                await SyncDnsModeAsync(ct);
             }
             catch (OperationCanceledException)
             {
@@ -459,7 +519,26 @@ internal sealed class CoreRunner : IAsyncDisposable
         }
     }
 
-    /// <summary>Сервер группы ключа: жив ли; не отвечает дважды подряд - следующий; основной ожил - назад на основной.</summary>
+    /// <summary>Проверочный запрос через сервер (см. HealthProbe): задержка ответа или null.</summary>
+    private async Task<int?> ProbeAsync(string member, CancellationToken ct)
+    {
+        try
+        {
+            return await _api!.DelayAsync(member, ct);
+        }
+        finally
+        {
+            _probed[member] = DateTime.UtcNow;   // сроки между проверками считаются от конца прошлой
+        }
+    }
+
+    /// <summary>Сколько прошло с конца прошлой проверки сервера (null - не проверяли).</summary>
+    private TimeSpan? SinceProbe(string member) => _probed.TryGetValue(member, out var at) ? DateTime.UtcNow - at : null;
+
+    /// <summary>
+    /// Сервер группы ключа: жив ли; не отвечает дважды подряд - следующий; основной ожил - назад на основной.
+    /// Жив - значит, через него только что приходили данные или ответил проверочный запрос.
+    /// </summary>
     private async Task CheckGroupAsync(CoreGroup g, CancellationToken ct)
     {
         var api = _api!;
@@ -467,30 +546,54 @@ internal sealed class CoreRunner : IAsyncDisposable
         if (current == ConfigBuilder.DirectTag)
         {
             // Все серверы ключа не отвечали (kill switch выключен): пробуем вернуться на сервер.
+            UpdateGroup(g.Tag, current, null, true);
             foreach (var m in g.Members.Where(m => m != ConfigBuilder.DirectTag))
             {
-                if (await api.DelayAsync(m, ProbeTimeoutMs, ct) is { } d && await api.SelectAsync(g.Tag, m, ct))
+                if (SinceProbe(m) is { } since && since < HealthPolicy.DirectProbeEvery)
+                {
+                    continue;
+                }
+                if (await ProbeAsync(m, ct) is { } d && await api.SelectAsync(g.Tag, m, ct))
                 {
                     Line($"{g.KeyName}: сервер {Label(g, m)} снова отвечает, ушла с «напрямую»");
+                    _fails[m] = 0;
                     UpdateGroup(g.Tag, m, d, true);
                     return;
                 }
             }
-            UpdateGroup(g.Tag, current, null, true);
             return;
         }
-        var delay = await api.DelayAsync(current, ProbeTimeoutMs, ct);
+        var now = DateTime.UtcNow;
+        if (_traffic.Received(current, now, HealthPolicy.Fresh))
+        {
+            // Через сервер только что приходили данные: он жив, запрос не нужен.
+            _fails[current] = 0;
+            _blocked.Remove(g.Tag);
+            UpdateGroup(g.Tag, current, null, true, keepDelay: true);
+            await MaybeBackToPrimaryAsync(g, current, ct);
+            return;
+        }
+        var fails = _fails.GetValueOrDefault(current);
+        var tried = _traffic.Tried(current, now, HealthPolicy.Recent) || now - _troubleAt <= HealthPolicy.Recent;
+        if (!HealthPolicy.ShouldProbe(received: false, tried, fails, SinceProbe(current)))
+        {
+            // Проверяли недавно, новых поводов нет: не тратим трафик.
+            UpdateGroup(g.Tag, current, null, null, keepDelay: true);
+            return;
+        }
+        var delay = await ProbeAsync(current, ct);
         if (delay is not null)
         {
             _fails[current] = 0;
+            _blocked.Remove(g.Tag);
             UpdateGroup(g.Tag, current, delay, true);
             await MaybeBackToPrimaryAsync(g, current, ct);
             return;
         }
-        var fails = _fails.GetValueOrDefault(current) + 1;
+        fails++;
         _fails[current] = fails;
         UpdateGroup(g.Tag, current, null, false);
-        if (fails < 2 || g.Members.Count < 2)
+        if (fails < HealthPolicy.FailsToSwitch || g.Members.Count < 2)
         {
             return;
         }
@@ -499,10 +602,11 @@ internal sealed class CoreRunner : IAsyncDisposable
         var order = Enumerable.Range(1, g.Members.Count - 1).Select(i => g.Members[(start + i) % g.Members.Count]).ToList();
         foreach (var m in order.Where(m => m != ConfigBuilder.DirectTag))
         {
-            if (await api.DelayAsync(m, ProbeTimeoutMs, ct) is { } d && await api.SelectAsync(g.Tag, m, ct))
+            if (await ProbeAsync(m, ct) is { } d && await api.SelectAsync(g.Tag, m, ct))
             {
                 Line($"{g.KeyName}: {Label(g, current)} не отвечает, переход на {Label(g, m)}");
                 _fails[m] = 0;
+                _blocked.Remove(g.Tag);
                 UpdateGroup(g.Tag, m, d, true);
                 return;
             }
@@ -512,7 +616,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             Line($"{g.KeyName}: не отвечает ни один сервер, трафик ключа идёт напрямую (kill switch выключен)");
             UpdateGroup(g.Tag, ConfigBuilder.DirectTag, null, true);
         }
-        else
+        else if (_blocked.Add(g.Tag))
         {
             Line($"{g.KeyName}: не отвечает ни один сервер, трафик ключа заблокирован (kill switch)");
         }
@@ -530,12 +634,50 @@ internal sealed class CoreRunner : IAsyncDisposable
             return;
         }
         _primaryChecked[g.Tag] = DateTime.UtcNow;
-        if (await _api!.DelayAsync(primary, ProbeTimeoutMs, ct) is { } d && await _api.SelectAsync(g.Tag, primary, ct))
+        if (await ProbeAsync(primary, ct) is { } d && await _api!.SelectAsync(g.Tag, primary, ct))
         {
             Line($"{g.KeyName}: основной сервер {Label(g, primary)} снова отвечает, вернулась на него");
             _fails[primary] = 0;
             UpdateGroup(g.Tag, primary, d, true);
         }
+    }
+
+    /// <summary>
+    /// Режим DNS ядра по тому, какие ключи сейчас идут «напрямую»: их имена разрешает DNS сети, а не DNS за туннелем.
+    /// Вызывается после каждой проверки серверов и после ручного выбора: расхождение, если оно возникло, исправляется само.
+    /// </summary>
+    private async Task SyncDnsModeAsync(CancellationToken ct)
+    {
+        if (_api is null)
+        {
+            return;
+        }
+        var mask = 0;
+        var names = new List<string>();
+        lock (_gate)
+        {
+            if (_groups.All(g => g.DnsMask == 0))
+            {
+                return;
+            }
+            foreach (var g in _groups.Where(g => g.DnsMask != 0))
+            {
+                if (_status.Groups.FirstOrDefault(s => s.Tag == g.Tag)?.Current == ConfigBuilder.DirectTag)
+                {
+                    mask |= g.DnsMask;
+                    names.Add(g.KeyName);
+                }
+            }
+        }
+        var mode = ConfigBuilder.ModeName(mask);
+        if (mode == _dnsMode || !await _api.SetModeAsync(mode, ct))
+        {
+            return;
+        }
+        _dnsMode = mode;
+        Line(mask == 0
+            ? "DNS: имена ключей снова разрешаются через их серверы"
+            : $"DNS: пока {string.Join(", ", names)} идёт напрямую, имена разрешает DNS этой сети");
     }
 
     private static string Label(CoreGroup g, string member)
@@ -544,7 +686,8 @@ internal sealed class CoreRunner : IAsyncDisposable
         return i >= 0 && i < g.Labels.Count ? g.Labels[i] : member;
     }
 
-    private void UpdateGroup(string tag, string current, int? delay, bool? alive)
+    /// <remarks>keepDelay - задержку и (при alive = null) отметку «жив» не трогать: сервер в этот раз запросом не проверяли.</remarks>
+    private void UpdateGroup(string tag, string current, int? delay, bool? alive, bool keepDelay = false)
     {
         lock (_gate)
         {
@@ -554,11 +697,18 @@ internal sealed class CoreRunner : IAsyncDisposable
             {
                 return;
             }
+            var same = s.Current == current;
             s.Current = current;
             s.CurrentLabel = Label(g, current);
-            s.DelayMs = delay;
-            s.Alive = alive;
-            s.CheckedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (!keepDelay || !same)
+            {
+                s.DelayMs = delay;
+            }
+            if (alive is not null || !keepDelay || !same)
+            {
+                s.Alive = alive;
+                s.CheckedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            }
         }
     }
 
@@ -597,6 +747,16 @@ internal sealed class CoreRunner : IAsyncDisposable
         var stderr = p.StandardError.ReadToEndAsync(ct);
         await p.WaitForExitAsync(ct);
         return (p.ExitCode, (await stdout) + (await stderr));
+    }
+
+    /// <summary>Строка из вывода ядра: в журнал, а если она о неполадке со связью - серверы ключей проверяются вне очереди.</summary>
+    private void CoreLine(string? text)
+    {
+        if (HealthPolicy.IsTroubleLine(text))
+        {
+            _trouble = true;
+        }
+        Line(text);
     }
 
     private void Line(string? text)

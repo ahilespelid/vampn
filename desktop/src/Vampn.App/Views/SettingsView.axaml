@@ -65,7 +65,8 @@
           </StackPanel>
           <StackPanel Spacing="6">
             <TextBlock Classes="label" Text="DNS ДЛЯ ПРЯМЫХ СОЕДИНЕНИЙ" />
-            <TextBox Text="{Binding DirectDns}" />
+            <TextBox Text="{Binding DirectDns}" Watermark="как в этой сети (сам меняется при переезде)" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Пустое поле - DNS той сети, к которой сейчас подключён компьютер, как без VPN. Свой IP-адрес нужен редко." />
           </StackPanel>
           <Button Classes="primary" Content="Сохранить" Command="{Binding SaveServerCommand}" HorizontalAlignment="Left" />
         </StackPanel>

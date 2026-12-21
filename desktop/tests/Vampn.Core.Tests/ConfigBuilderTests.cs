@@ -144,6 +144,172 @@ public class ConfigBuilderTests
         Assert.True(g.DirectFallback);
     }
 
+    private static List<JsonObject> DnsRules(BuildResult r) => r.Config["dns"]!["rules"]!.AsArray().OfType<JsonObject>().ToList();
+
+    private static JsonObject DnsServer(BuildResult r, string tag) =>
+        r.Config["dns"]!["servers"]!.AsArray().OfType<JsonObject>().Single(x => (string?)x["tag"] == tag);
+
+    /// <summary>Все режимы, которые упоминает правило (простое или составное).</summary>
+    private static List<string> Modes(JsonNode? rule)
+    {
+        var list = new List<string>();
+        if (rule is JsonObject o)
+        {
+            if ((string?)o["clash_mode"] is { } mode)
+            {
+                list.Add(mode);
+            }
+            if (o["rules"] is JsonArray inner)
+            {
+                foreach (var x in inner)
+                {
+                    list.AddRange(Modes(x));
+                }
+            }
+        }
+        return list;
+    }
+
+    [Fact]
+    public void DirectDns_IsTheNetworksOwn_UnlessAddressIsSet()
+    {
+        var auto = ConfigBuilder.Build([Account()], new RoutingProfile { MainKeyId = "acc:anna" });
+        var local = DnsServer(auto, "dns-direct");
+        Assert.Equal("local", (string?)local["type"]);
+        Assert.Null(local["server"]);   // ни одного зашитого адреса: DNS берётся у сети, в которой сейчас компьютер
+        Assert.Equal("dns-direct", (string?)auto.Config["route"]!["default_domain_resolver"]!["server"]);
+
+        foreach (var empty in new[] { "", "  ", "не адрес" })
+        {
+            Assert.Equal("local", (string?)DnsServer(ConfigBuilder.Build([Account()], new RoutingProfile(), new BuildOptions { DirectDns = empty }), "dns-direct")["type"]);
+        }
+
+        var own = DnsServer(ConfigBuilder.Build([Account()], new RoutingProfile(), new BuildOptions { DirectDns = " 9.9.9.9 " }), "dns-direct");
+        Assert.Equal("udp", (string?)own["type"]);
+        Assert.Equal("9.9.9.9", (string?)own["server"]);
+    }
+
+    [Fact]
+    public void KeyGoneDirect_ItsNamesGoToNetworkDns_ByMode()
+    {
+        // один ключ, kill switch выключен: режим d1 - ключ идёт напрямую, остальные имена разрешает DNS сети
+        var one = ConfigBuilder.Build([Account()], new RoutingProfile { MainKeyId = "acc:anna", KillSwitch = false });
+        Assert.Equal(1, Assert.Single(one.Groups).DnsMask);
+        var last = DnsRules(one)[^1];
+        Assert.Equal("d1", (string?)last["clash_mode"]);
+        Assert.Equal("dns-direct", (string?)last["server"]);
+        Assert.Equal("dns-k0", (string?)one.Config["dns"]!["final"]);
+
+        // kill switch включён: «напрямую» не бывает - режимов нет
+        var kill = ConfigBuilder.Build([Account()], new RoutingProfile { MainKeyId = "acc:anna", KillSwitch = true });
+        Assert.Equal(0, Assert.Single(kill.Groups).DnsMask);
+        Assert.DoesNotContain(DnsRules(kill), x => Modes(x).Count > 0);
+
+        // два ключа: основной (бит 1) и ключ сайта (бит 2); у каждого - свои режимы
+        var profile = new RoutingProfile
+        {
+            MainKeyId = "acc:anna",
+            KillSwitch = false,
+            Rules = [new RouteRule { Kind = RuleKind.Site, Value = "youtube.com", KeyId = "imp:fi" }],
+        };
+        var two = ConfigBuilder.Build([Account(), Vless()], profile);
+        Assert.Equal(1, two.Groups.Single(g => g.Tag == "k0").DnsMask);
+        Assert.Equal(2, two.Groups.Single(g => g.Tag == "k1").DnsMask);
+        var rules = DnsRules(two);
+        var siteDirect = rules.Single(x => (string?)x["server"] == "dns-direct" && (string?)x["mode"] == "and");
+        Assert.Equal(new[] { "d2", "d3" }, Modes(siteDirect));
+        Assert.Contains(siteDirect["rules"]!.AsArray().OfType<JsonObject>(), x => x["domain_suffix"] is JsonArray a && (string?)a[0] == "youtube.com");
+        var siteIndex = rules.IndexOf(siteDirect);
+        Assert.Equal("dns-k1", (string?)rules[siteIndex + 1]["server"]);   // сразу за ним - обычное правило сайта: через ключ
+        Assert.Equal(new[] { "d1", "d3" }, Modes(rules[^1]));
+        Assert.Equal("dns-direct", (string?)rules[^1]["server"]);
+
+        // остальное идёт напрямую: у основного ключа нет своих имён - бит достаётся только ключу сайта
+        profile.OtherViaVpn = false;
+        var direct = ConfigBuilder.Build([Account(), Vless()], profile);
+        Assert.Equal(1, direct.Groups.Single().DnsMask);
+        Assert.Equal("dns-direct", (string?)direct.Config["dns"]!["final"]);
+    }
+
+    [Fact]
+    public void ModeNames() =>
+        Assert.Equal(new[] { "vpn", "d1", "d5" }, new[] { ConfigBuilder.ModeName(0), ConfigBuilder.ModeName(1), ConfigBuilder.ModeName(5) });
+
+    [Fact]
+    public void ManyKeysWithSites_ModesAreCapped()
+    {
+        var keys = Enumerable.Range(0, 9).Select(i => new VpnKey
+        {
+            Id = "imp:" + i,
+            Name = "k" + i,
+            Source = KeySource.Imported,
+            Servers = [WgConf.Parse(Samples.VampnConf()).ToServer("сервер", true)],
+        }).ToList();
+        var profile = new RoutingProfile
+        {
+            MainKeyId = "imp:0",
+            KillSwitch = false,
+            Rules = keys.Skip(1).Select((k, i) => new RouteRule { Kind = RuleKind.Site, Value = $"site{i}.example", KeyId = k.Id }).ToList(),
+        };
+        var r = ConfigBuilder.Build(keys, profile);
+        Assert.Equal(new[] { 1, 2, 4, 8, 16, 32, 0, 0, 0 }, r.Groups.Select(g => g.DnsMask));
+        var used = DnsRules(r).SelectMany(Modes).Distinct().ToList();
+        Assert.Equal(63, used.Count);   // d1..d63, без «vpn»
+        Assert.DoesNotContain("vpn", used);
+    }
+
+    [Fact]
+    public void NoIpv6InTunnel_NoIpv6Addresses_ForThatKey()
+    {
+        // ключ vampn: в туннеле только IPv4 - имена через него разрешаются только в IPv4
+        var v4 = ConfigBuilder.Build([Account()], new RoutingProfile { MainKeyId = "acc:anna" });
+        Assert.Equal("ipv4_only", (string?)v4.Config["dns"]!["strategy"]);
+        // прямые соединения (адрес vampn, локальные имена) - как умеет сеть
+        Assert.All(DnsRules(v4).Where(x => (string?)x["server"] == "dns-direct"), x => Assert.Equal("prefer_ipv4", (string?)x["strategy"]));
+        Assert.Equal("prefer_ipv4", (string?)v4.Config["route"]!["default_domain_resolver"]!["strategy"]);
+
+        // WireGuard с IPv6-адресом в туннеле - оба семейства
+        var dual = new VpnKey { Id = "imp:wg", Name = "wg", Source = KeySource.Imported, Servers = [WgConf.Parse(Samples.PlainWg).ToServer("wg", true)] };
+        var v6 = ConfigBuilder.Build([dual], new RoutingProfile { MainKeyId = "imp:wg" });
+        Assert.Equal("prefer_ipv4", (string?)v6.Config["dns"]!["strategy"]);
+
+        // ключ, которому выдан только IPv6-адрес, - наоборот, только IPv6
+        var onlyV6 = WgConf.Parse(Samples.PlainWg.Replace("Address = 10.0.0.2/32, fd00::2/128", "Address = fd00::2/128")).ToServer("wg6", true);
+        var six = ConfigBuilder.Build([new VpnKey { Id = "imp:wg6", Name = "wg6", Source = KeySource.Imported, Servers = [onlyV6] }], new RoutingProfile { MainKeyId = "imp:wg6" });
+        Assert.Equal("ipv6_only", (string?)six.Config["dns"]!["strategy"]);
+
+        // сайт через ключ без IPv6 при остальном напрямую: только у правила этого сайта
+        var profile = new RoutingProfile
+        {
+            MainKeyId = "acc:anna",
+            OtherViaVpn = false,
+            Rules = [new RouteRule { Kind = RuleKind.Site, Value = "example.org" }],
+        };
+        var site = ConfigBuilder.Build([Account()], profile);
+        Assert.Equal("prefer_ipv4", (string?)site.Config["dns"]!["strategy"]);
+        Assert.Equal("ipv4_only", (string?)DnsRules(site).Single(x => (string?)x["server"] == "dns-k0")["strategy"]);
+
+        // после ухода ключа «напрямую» его имена снова разрешаются в оба семейства
+        profile.KillSwitch = false;
+        var fallback = DnsRules(ConfigBuilder.Build([Account()], profile)).Single(x => Modes(x).Count > 0);
+        Assert.Equal("prefer_ipv4", (string?)fallback["strategy"]);
+    }
+
+    [Fact]
+    public void LanNames_GoToNetworkDns_WhenLanIsDirect()
+    {
+        var on = DnsRules(ConfigBuilder.Build([Account()], new RoutingProfile { MainKeyId = "acc:anna", LanDirect = true }));
+        var lan = on.Single(x => x["domain_regex"] is not null);
+        Assert.Equal("dns-direct", (string?)lan["server"]);
+        Assert.Contains(lan["domain_suffix"]!.AsArray(), v => (string?)v == "lan");
+        Assert.Contains(lan["domain_suffix"]!.AsArray(), v => (string?)v == "168.192.in-addr.arpa");
+        Assert.Matches((string)lan["domain_regex"]![0]!, "printer");
+        Assert.DoesNotMatch((string)lan["domain_regex"]![0]!, "example.com");
+
+        var off = DnsRules(ConfigBuilder.Build([Account()], new RoutingProfile { MainKeyId = "acc:anna", LanDirect = false }));
+        Assert.DoesNotContain(off, x => x["domain_regex"] is not null);
+    }
+
     [Fact]
     public void NoKeys_KillSwitchBlocks_OtherwiseDirect()
     {

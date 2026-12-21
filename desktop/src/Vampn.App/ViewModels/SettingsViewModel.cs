@@ -209,17 +209,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         _c.SetApiUrl(ApiUrl);
         ApiUrl = _c.State.ApiUrl;
-        var dns = DirectDns.Trim();
-        if (System.Net.IPAddress.TryParse(dns, out _))
+        var dns = (DirectDns ?? "").Trim();
+        if (dns.Length == 0 || System.Net.IPAddress.TryParse(dns, out _))
         {
             _c.State.DirectDns = dns;
+            DirectDns = dns;
             _c.Save();
             _c.ScheduleApply();
             Message = "Сохранено.";
         }
         else
         {
-            Message = "DNS для прямых соединений - это IP-адрес, например 77.88.8.8.";
+            Message = "DNS для прямых соединений - это IP-адрес, например 9.9.9.9. Пустое поле - DNS той сети, в которой сейчас компьютер.";
         }
     }
 

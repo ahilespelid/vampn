@@ -139,7 +139,7 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
                 var config = request["config"] as JsonObject ?? throw new InvalidDataException("нет config");
                 var groups = request["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
                 var boot = request["boot"]?.GetValue<bool>() ?? false;
-                await runner.StartAsync((JsonObject)config.DeepClone(), groups, boot, ct);
+                await runner.StartAsync((JsonObject)config.DeepClone(), groups, boot, ct, request["rev"]?.GetValue<int>() ?? 0);
                 return Ok();
             case IpcOps.Stop:
                 await runner.StopAsync(forgetBoot: request["forget_boot"]?.GetValue<bool>() ?? true);
