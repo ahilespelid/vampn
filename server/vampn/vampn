@@ -3666,7 +3666,7 @@ ct_vpn_clean() { # N КЛЮЧ КАТАЛОГ - убрать временный �
   rm -rf "${3:?}"
 }
 ct_vpn() { # N КОНФИГ_ТУННЕЛЯ_HOMESERV IP_СЕРВЕРА - итог в CT_VPN_TXT, CT_EXIT (адрес выхода), CT_HS (с до рукопожатия), CT_MS (мс до ответа страницы)
-  local n=$1 conf=$2 ip=$3 sk pk psk tip tmp mtu h=0 t0 i trace out code
+  local n=$1 conf=$2 ip=$3 sk pk psk tip tmp mtu h=0 t0 i trace tcode out code ptime
   CT_VPN_TXT="" CT_EXIT="" CT_HS="" CT_MS=""
   exec 6>"$STATE/celltest.lock"
   flock -w 90 6 || { CT_VPN_TXT="идёт другая проверка - повторите через минуту"; return 1; }
@@ -3705,16 +3705,36 @@ ct_vpn() { # N КОНФИГ_ТУННЕЛЯ_HOMESERV IP_СЕРВЕРА - итог
     ct_vpn_clean "$n" "$pk" "$tmp"; return 1
   fi
   CT_HS=$(( h > t0 ? h - t0 : 0 ))
-  trace=$(ip netns exec "$CT_NS" curl -4 -sS -m 12 http://1.1.1.1/cdn-cgi/trace 2>&1)
+  # адрес выхода - страница Cloudflare по https (по http 1.1.1.1 отвечает переадресацией 301 без адреса); итог VPN - по странице
+  trace=$(ip netns exec "$CT_NS" curl -4 -sS -m 12 -w '\nvampn_http=%{http_code}\n' https://1.1.1.1/cdn-cgi/trace 2>&1)
   CT_EXIT=$(sed -n 's/^ip=\([0-9.]*\)$/\1/p' <<<"$trace" | head -1)
-  out=$(ip netns exec "$CT_NS" curl -4 -sS -m 15 -o /dev/null -w '%{http_code} %{time_total}' --doh-url https://1.1.1.1/dns-query https://www.gstatic.com/generate_204 2>&1)
-  code=${out%% *}
+  tcode=$(sed -n 's/^vampn_http=\([0-9]\{3\}\)$/\1/p' <<<"$trace" | tail -1)
+  out=$(ip netns exec "$CT_NS" curl -4 -sS -m 15 -o /dev/null -w '\nvampn_http=%{http_code} %{time_total}\n' \
+        --doh-url https://1.1.1.1/dns-query https://www.gstatic.com/generate_204 2>&1)
+  code=$(sed -n 's/^vampn_http=\([0-9]\{3\}\) .*/\1/p' <<<"$out" | tail -1)
+  ptime=$(sed -n 's/^vampn_http=[0-9]\{3\} \([0-9.]*\)$/\1/p' <<<"$out" | tail -1)
   ct_vpn_clean "$n" "$pk" "$tmp"
-  if [[ -z $CT_EXIT ]]; then CT_VPN_TXT="рукопожатие есть, но через туннель в интернет не выйти: $(tail -c 160 <<<"$trace" | tr '\n' ' ')"; return 1; fi
-  if [[ $code != 204 ]]; then CT_VPN_TXT="выход в интернет через $CT_EXIT есть, но страница не открылась: $(tail -c 160 <<<"$out" | tr '\n' ' ')"; return 1; fi
-  CT_MS=$(awk -v t="${out##* }" 'BEGIN { printf "%d", t * 1000 }')
-  CT_VPN_TXT="рукопожатие за $CT_HS с, выход в интернет через $CT_EXIT$([[ $CT_EXIT != "$ip" ]] && echo " (не адрес сервера $ip)"), страница открылась за $CT_MS мс"
-  return 0
+  if [[ $code == 204 ]]; then
+    CT_MS=$(awk -v t="${ptime:-0}" 'BEGIN { printf "%d", t * 1000 }')
+    if [[ -n $CT_EXIT ]]; then
+      CT_VPN_TXT="рукопожатие за $CT_HS с, выход в интернет через $CT_EXIT$([[ $CT_EXIT != "$ip" ]] && echo " (не адрес сервера $ip)"), страница открылась за $CT_MS мс"
+    else
+      CT_VPN_TXT="рукопожатие за $CT_HS с, страница открылась за $CT_MS мс (адрес выхода узнать не удалось: $(ct_curl_err "$trace" "$tcode"))"
+    fi
+    return 0
+  fi
+  if [[ -n $CT_EXIT || ( -n $tcode && $tcode != 000 ) ]]; then
+    CT_VPN_TXT="выход в интернет${CT_EXIT:+ через $CT_EXIT} есть, но страница не открылась: $(ct_curl_err "$out" "$code")"; return 1
+  fi
+  CT_VPN_TXT="рукопожатие есть, но через туннель в интернет не выйти: $(ct_curl_err "$trace" "$tcode")"; return 1
+}
+
+ct_curl_err() { # ВЫВОД_CURL КОД_ОТВЕТА - коротко, почему не вышло: сообщение curl или код ответа (тело страницы не показываем)
+  local e
+  e=$(grep -m1 '^curl: ' <<<"$1" | cut -c1-160)
+  if [[ -n $e ]]; then echo "$e"
+  elif [[ -n ${2:-} && $2 != 000 ]]; then echo "ответ $2"
+  else echo "нет ответа"; fi
 }
 
 cell_test_main() { # N [--json]

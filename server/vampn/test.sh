@@ -1168,9 +1168,12 @@ ct_run() { : > "$CT_LOG"; rm -f "$CTD/conf"
       echo "ip $*" >> "$CT_LOG"
       if [[ -n ${STUB_IPFAIL:-} && "$*" == *"$STUB_IPFAIL"* ]]; then echo "RTNETLINK answers: Operation not supported" >&2; return 2; fi
       return 0; }
-    curl() { case "$*" in
-      *cdn-cgi/trace*) if [[ -n ${STUB_EXIT-203.0.113.9} ]]; then printf 'fl=1\nip=%s\nts=1\n' "${STUB_EXIT-203.0.113.9}"; else echo "curl: (28) Connection timed out" >&2; return 28; fi ;;
-      *generate_204*) echo "${STUB_CODE:-204} 0.412" ;;
+    curl() { echo "curl $*" >> "$CT_LOG"; case "$*" in
+      *cdn-cgi/trace*) if [[ ${STUB_TRACE:-} == 301 ]]; then printf '<html>\n<head><title>301 Moved Permanently</title></head>\n</html>\n\nvampn_http=301\n'
+                       elif [[ -n ${STUB_EXIT-203.0.113.9} ]]; then printf 'fl=1\nip=%s\nts=1\nhttp=http/2\n\nvampn_http=200\n' "${STUB_EXIT-203.0.113.9}"
+                       else echo "curl: (28) Connection timed out after 12001 milliseconds" >&2; printf '\nvampn_http=000\n'; return 28; fi ;;
+      *generate_204*) if [[ ${STUB_CODE:-204} == 000 ]]; then echo "curl: (28) Operation timed out after 15001 milliseconds" >&2; fi
+                      printf '\nvampn_http=%s 0.412\n' "${STUB_CODE:-204}" ;;
       esac; }
     tcp_probe() { return "${STUB_ADDR:-0}"; }
     ip_routed() { [[ ${STUB_ROUTED:-1} == 1 ]]; }
@@ -1192,10 +1195,20 @@ STUB_TK=old ct_run 2
 ok "celltest: на сервере ещё старый vampn (testkey не разрешён) - так и сказано, туннель на homeserv не поднимался" '[[ $CT_RC == 1 && $CT_OUT == *"сервер ячейки не принял временный ключ"* && $CT_OUT == *"ещё старый vampn"* ]] && ! grep -q "^ip netns add" $CT_LOG'
 STUB_TK=junk ct_run 2
 ok "celltest: сервер ответил не адресом - временный ключ не принят" '[[ $CT_RC == 1 && $CT_OUT == *"не принял временный ключ: мусор"* ]] && ! grep -q "^ip netns add" $CT_LOG'
+ct_run 2
+ok "celltest: адрес выхода - страница Cloudflare по https (по http 1.1.1.1 отвечает 301 без адреса), страница - через DoH" 'grep -q "^curl .*https://1.1.1.1/cdn-cgi/trace" $CT_LOG && ! grep -q "http://1.1.1.1" $CT_LOG && grep -q "^curl .*--doh-url https://1.1.1.1/dns-query https://www.gstatic.com/generate_204" $CT_LOG'
+STUB_EXIT= STUB_CODE=000 ct_run 2
+ok "celltest: рукопожатие есть, а в интернет через туннель не выйти - VPN НЕТ, причина - сообщение curl" '[[ $CT_RC == 1 && $CT_OUT == *"VPN: НЕТ - рукопожатие есть, но через туннель в интернет не выйти: curl: (28) Connection timed out after 12001 milliseconds"* ]]'
 STUB_EXIT= ct_run 2
-ok "celltest: рукопожатие есть, а в интернет через туннель не выйти - VPN НЕТ" '[[ $CT_RC == 1 && $CT_OUT == *"рукопожатие есть, но через туннель в интернет не выйти"* ]]'
+ok "celltest: адрес выхода не узнать, но страница открылась - VPN работает, так и сказано" '[[ $CT_RC == 0 && $CT_OUT == *"VPN: ок - рукопожатие за 1 с, страница открылась за 412 мс (адрес выхода узнать не удалось: curl: (28) Connection timed out after 12001 milliseconds)"* ]]'
+STUB_TRACE=301 ct_run 2
+ok "celltest: вместо адреса выхода переадресация - VPN работает, в тексте код ответа, а не тело страницы" '[[ $CT_RC == 0 && $CT_OUT == *"(адрес выхода узнать не удалось: ответ 301)"* && $CT_OUT != *"<"* ]]'
+STUB_TRACE=301 STUB_CODE=000 ct_run 2
+ok "celltest: ответ из интернета пришёл, но страница не открылась - выход есть, VPN НЕТ" '[[ $CT_RC == 1 && $CT_OUT == *"VPN: НЕТ - выход в интернет есть, но страница не открылась: curl: (28) Operation timed out after 15001 milliseconds"* && $CT_OUT != *"<"* ]]'
 STUB_CODE=000 ct_run 2
-ok "celltest: выход есть, страница не открылась - VPN НЕТ" '[[ $CT_RC == 1 && $CT_OUT == *"выход в интернет через 203.0.113.9 есть, но страница не открылась: 000"* ]]'
+ok "celltest: выход есть, страница не открылась - VPN НЕТ" '[[ $CT_RC == 1 && $CT_OUT == *"выход в интернет через 203.0.113.9 есть, но страница не открылась: curl: (28) Operation timed out after 15001 milliseconds"* ]]'
+STUB_CODE=503 ct_run 2
+ok "celltest: страница ответила не 204 - VPN НЕТ, в тексте код ответа" '[[ $CT_RC == 1 && $CT_OUT == *"страница не открылась: ответ 503"* ]]'
 STUB_EXIT=198.51.100.7 ct_run 2
 ok "celltest: выход не через адрес сервера - работает, но отмечено" '[[ $CT_RC == 0 && $CT_OUT == *"выход в интернет через 198.51.100.7 (не адрес сервера 203.0.113.9)"* ]]'
 STUB_ADDR=2 STUB_ROUTED=0 ct_run 2
