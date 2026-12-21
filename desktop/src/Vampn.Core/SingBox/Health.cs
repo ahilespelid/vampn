@@ -166,12 +166,21 @@ public sealed class TrafficWatch
     /// <summary>Сервером пользовались (открывали соединение или отправляли) не раньше, чем within назад.</summary>
     public bool Tried(string tag, DateTime now, TimeSpan within) => _tried.TryGetValue(tag, out var at) && now - at <= within;
 
+    /// <summary>
+    /// Сеть сменилась: отметки «через сервер шли данные» относятся к прежней сети. Счётчики соединений остаются,
+    /// иначе соединения, пережившие смену сети, сошли бы за новые и вернули отметки.
+    /// </summary>
+    public void Forget()
+    {
+        _received.Clear();
+        _tried.Clear();
+    }
+
     /// <summary>Ядро перезапущено: прежние соединения и отметки больше ничего не значат.</summary>
     public void Reset()
     {
         _seen = new();
-        _received.Clear();
-        _tried.Clear();
+        Forget();
     }
 
     private static long Number(JsonNode? node)

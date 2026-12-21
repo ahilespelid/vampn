@@ -470,7 +470,7 @@ internal sealed class CoreRunner : IAsyncDisposable
                     _networkChanged = false;
                     _networkRecheckAt = now;
                     _probed.Clear();
-                    _traffic.Reset();
+                    _traffic.Forget();
                     Line("сеть изменилась: проверяю серверы ключей");
                 }
                 if (_trouble)

@@ -126,6 +126,26 @@ public class HealthTests
     }
 
     [Fact]
+    public void TrafficWatch_NetworkChanged_OldConnectionsDoNotCountAsFresh()
+    {
+        var w = new TrafficWatch();
+        var t = new DateTime(2026, 12, 21, 7, 0, 0, DateTimeKind.Utc);
+        w.Feed(Connections(("a", ["k0-0", "k0"], 500, 9000)), t);
+        Assert.True(w.Received("k0-0", t, HealthPolicy.Fresh));
+
+        // сеть сменилась: отметки забыты; то же соединение с теми же счётчиками (оно могло и умереть) их не возвращает
+        w.Forget();
+        Assert.False(w.Received("k0-0", t, HealthPolicy.Fresh));
+        w.Feed(Connections(("a", ["k0-0", "k0"], 500, 9000)), t.AddSeconds(3));
+        Assert.False(w.Received("k0-0", t.AddSeconds(3), HealthPolicy.Fresh));
+        Assert.False(w.Tried("k0-0", t.AddSeconds(3), HealthPolicy.Recent));
+
+        // а новые данные по нему - возвращают
+        w.Feed(Connections(("a", ["k0-0", "k0"], 500, 9100)), t.AddSeconds(6));
+        Assert.True(w.Received("k0-0", t.AddSeconds(6), HealthPolicy.Fresh));
+    }
+
+    [Fact]
     public void TrafficWatch_ToleratesBrokenAnswers()
     {
         var w = new TrafficWatch();
