@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\JobsController as J;
 use App\Http\Controllers\Api\KeysController as K;
 use App\Http\Controllers\Api\NotificationsController as N;
 use App\Http\Controllers\Api\OrdersController as O;
+use App\Http\Controllers\Api\OwnCellController as Own;
 use App\Http\Controllers\Api\StatsController as S;
 use App\Http\Controllers\Api\TestsController as T;
 use Illuminate\Support\Facades\Route;
@@ -68,6 +69,12 @@ Route::prefix('v1')->group(function () {
         Route::post('shares/{sid}/accept', [K::class, 'accept'])->whereNumber('sid');
         Route::post('shares/{sid}/decline', [K::class, 'decline'])->whereNumber('sid');
         Route::post('shares/{sid}/return', [K::class, 'giveBack'])->whereNumber('sid');
+
+        // своя ячейка человека: заявка с принятым условием, ход разбора, свои ключи (до 30), убрать
+        Route::get('owncells', [Own::class, 'index']);
+        Route::post('owncells', [Own::class, 'store']);
+        Route::post('owncells/{n}/keys', [Own::class, 'key'])->whereNumber('n');
+        Route::post('owncells/{n}/delete', [Own::class, 'destroy'])->whereNumber('n');
         Route::post('shares/{sid}/conf', [K::class, 'conf'])->whereNumber('sid');
 
         Route::get('notifications', [N::class, 'index']);
@@ -84,6 +91,8 @@ Route::prefix('v1')->group(function () {
         Route::post('keys/resendall', [A::class, 'resendAll']);
         Route::get('mail-status', [A::class, 'mailStatus']);
         Route::get('cells', [A::class, 'cells']);
+        Route::get('owncells', [Own::class, 'adminIndex']);
+        Route::post('keys/{name}/pin', [Own::class, 'pin']);
         Route::get('hosting/accounts', [A::class, 'accounts']);
         Route::post('hosting/accounts', [A::class, 'accountAdd']);
         Route::post('hosting/accounts/{name}/default', [A::class, 'accountDefault']);

@@ -18,6 +18,8 @@ final class VampnArgs
     public const HOURS_MAX = 720;
     public const MAIL_ARG = '/^[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+$/';
     public const ALERT_TEST_ARG = 'test';
+    /** логин на сервере своей ячейки (не root - через sudo) */
+    public const LOGIN_RE = '/^[a-z_][a-z0-9_-]{0,31}$/';
     /** команды, которые vampn выполняет для одной ячейки (VAMPN_CELL=N) */
     public const CELL_SUBS = ['status', 'rotate', 'reboot', 'users', 'mirror', 'sync', 'resendall'];
 
@@ -112,6 +114,57 @@ final class VampnArgs
                     array_push($out, '--port', self::smallInt($parts[1], 1, 65535, 'порт ssh: от 1 до 65535'));
                 }
                 return $out;
+            // свои ячейки людей и закрепление ключа за ячейкой (кому что можно - проверяет контроллер: владелец - своё, суперадмин - всё)
+            case 'owncell-add':
+                // «IP ПОЧТА [ПОРТ [ЛОГИН]]»: пароль или ключ ssh vampn читает со стандартного ввода (в argv их нет)
+                $parts = self::split($arg);
+                if (count($parts) < 2 || count($parts) > 4) {
+                    throw ApiError::badRequest('нужны IP сервера, почта владельца и, если нужно, порт ssh и логин');
+                }
+                if (! Security::validEmail($parts[1]) || ! preg_match(self::MAIL_ARG, $parts[1])) {
+                    throw ApiError::badRequest('плохая почта');
+                }
+                $out = ['owncell', 'add', self::publicIpv4($parts[0]), '--owner', $parts[1]];
+                if (count($parts) >= 3) {
+                    array_push($out, '--port', self::smallInt($parts[2], 1, 65535, 'порт ssh: от 1 до 65535'));
+                }
+                if (count($parts) === 4) {
+                    if (! preg_match(self::LOGIN_RE, $parts[3])) {
+                        throw ApiError::badRequest('плохой логин: латиница в нижнем регистре, цифры, _ и -');
+                    }
+                    array_push($out, '--login', $parts[3]);
+                }
+                return $out;
+            case 'owncell-list': case 'pins':
+                self::noArg($arg);
+                return $sub === 'pins' ? ['pins', '--json'] : ['owncell', 'list', '--json'];
+            case 'owncell-status':
+                return ['owncell', 'status', self::publicIpv4($arg), '--json'];
+            case 'owncell-key':
+                $parts = self::split($arg);
+                if (count($parts) !== 3) {
+                    throw ApiError::badRequest('нужны номер ячейки, имя ключа и почта владельца');
+                }
+                if (! Security::validName($parts[1]) || str_starts_with($parts[1], '-')) {
+                    throw ApiError::badRequest('плохое имя пользователя');
+                }
+                if (! Security::validEmail($parts[2]) || ! preg_match(self::MAIL_ARG, $parts[2])) {
+                    throw ApiError::badRequest('плохая почта');
+                }
+                return ['owncell', 'key', self::cellNumber($parts[0], self::CELL_MIN), $parts[1], $parts[2]];
+            case 'owncell-del':
+                return ['owncell', 'del', self::cellNumber($arg, self::CELL_MIN), '--yes'];
+            case 'pin':
+                $parts = self::split($arg);
+                if (count($parts) !== 2 || ! Security::validName($parts[0]) || str_starts_with($parts[0], '-')) {
+                    throw ApiError::badRequest('нужны имя ключа и номер ячейки');
+                }
+                return ['pin', $parts[0], self::cellNumber($parts[1], self::SWAP_MIN)];
+            case 'unpin':
+                if (! Security::validName($arg) || str_starts_with($arg, '-')) {
+                    throw ApiError::badRequest('плохое имя пользователя');
+                }
+                return ['unpin', $arg];
             case 'cells':
                 self::noArg($arg);
                 return [$sub];

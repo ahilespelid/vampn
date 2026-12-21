@@ -50,6 +50,18 @@ final class KeyPool
         return array_values(array_filter($keys, fn ($k) => self::inPool($k)));
     }
 
+    /** Свой ключ своей ячейки человека (до OwnCells::KEYS_MAX): в счёт трёх не идёт. */
+    public static function isOwnCell(?array $user): bool
+    {
+        return (bool) $user && ! empty($user['own_cell']);
+    }
+
+    /** Ключи человека в счёте трёх: без своих ключей его своих ячеек. */
+    public static function counted(array $keys): array
+    {
+        return array_values(array_filter(self::pool($keys), fn ($k) => ! self::isOwnCell($k)));
+    }
+
     public static function limitFor(bool $isAdmin): ?int
     {
         return $isAdmin ? null : self::KEY_LIMIT;

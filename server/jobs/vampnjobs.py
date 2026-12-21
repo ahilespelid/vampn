@@ -64,6 +64,7 @@ SWAP_MIN = 1                                  # ячейка 1 - такая же
 MOVE_MAX_NAMES = 50                           # сколько пользователей переносить за один раз
 HOURS_MAX = 720                               # порог «отвалившегося» в rescue и adopt, часов (до 30 суток)
 _MAIL_ARG = re.compile(r"^[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+$")   # почта в аргументе команды: ни пробелов, ни ведущего дефиса
+LOGIN_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")          # логин на сервере своей ячейки (не root - через sudo)
 ALERT_TEST_ARG = "test"                                        # единственное, с чем API вызывает vampn alert
 # Команды, которые vampn умеет выполнять для одной ячейки (VAMPN_CELL=N); остальные работают сразу со всем homeserv.
 CELL_SUBS = ("status", "rotate", "reboot", "users", "mirror", "sync", "resendall")
@@ -130,6 +131,48 @@ def build_argv(sub: str, arg: str = "") -> list:
         if len(parts) == 2:
             out += ["--port", _small_int(parts[1], 1, 65535, "порт ssh: от 1 до 65535")]
         return out
+    # ---- свои ячейки людей и закрепление ключа за ячейкой (кому что можно - проверяет API: владелец - своё, суперадмин - всё) ----
+    if sub == "owncell-add":
+        # «IP ПОЧТА [ПОРТ [ЛОГИН]]»: пароль или ключ ssh vampn читает со стандартного ввода (в argv их нет)
+        parts = arg.split()
+        if not 2 <= len(parts) <= 4:
+            raise Refused("нужны IP сервера, почта владельца и, если нужно, порт ssh и логин")
+        if not _MAIL_ARG.match(parts[1]):
+            raise Refused("плохая почта")
+        out = ["owncell", "add", _public_ipv4(parts[0]), "--owner", parts[1]]
+        if len(parts) >= 3:
+            out += ["--port", _small_int(parts[2], 1, 65535, "порт ssh: от 1 до 65535")]
+        if len(parts) == 4:
+            if not LOGIN_RE.match(parts[3]):
+                raise Refused("плохой логин")
+            out += ["--login", parts[3]]
+        return out
+    if sub in ("owncell-list", "pins"):
+        if arg:
+            raise Refused("команда без аргументов")
+        return ["owncell", "list", "--json"] if sub == "owncell-list" else ["pins", "--json"]
+    if sub == "owncell-status":
+        return ["owncell", "status", _public_ipv4(arg), "--json"]
+    if sub == "owncell-key":
+        parts = arg.split()
+        if len(parts) != 3:
+            raise Refused("нужны номер ячейки, имя ключа и почта владельца")
+        if not valid_name(parts[1]) or parts[1].startswith("-"):
+            raise Refused("плохое имя пользователя")
+        if not _MAIL_ARG.match(parts[2]):
+            raise Refused("плохая почта")
+        return ["owncell", "key", _cell_number(parts[0], CELL_MIN), parts[1], parts[2]]
+    if sub == "owncell-del":
+        return ["owncell", "del", _cell_number(arg, CELL_MIN), "--yes"]
+    if sub == "pin":
+        parts = arg.split()
+        if len(parts) != 2 or not valid_name(parts[0]) or parts[0].startswith("-"):
+            raise Refused("нужны имя ключа и номер ячейки")
+        return ["pin", parts[0], _cell_number(parts[1], SWAP_MIN)]
+    if sub == "unpin":
+        if not valid_name(arg) or arg.startswith("-"):
+            raise Refused("плохое имя пользователя")
+        return ["unpin", arg]
     # ---- ячейки и аренда серверов (только суперадмин; доступ проверяет main.py) ----
     if sub == "cells":
         if arg:
@@ -479,6 +522,21 @@ def selftest():
     assert job_argv("celldel", "1", None)[0] == [VAMPN, "celldel", "1", "--yes"]
     assert job_argv("celltest", "2", None)[0] == [VAMPN, "celltest", "2", "--json"]
     assert job_argv("notify", "a\x07b", None)[0][3] == "a b"
+    assert job_argv("owncell-add", "8.8.8.8 o@x.io", None)[0] == [VAMPN, "owncell", "add", "8.8.8.8", "--owner", "o@x.io"]
+    assert job_argv("owncell-add", "8.8.8.8 o@x.io 2222 deploy", None)[0][5:] == ["o@x.io", "--port", "2222", "--login", "deploy"]
+    assert job_argv("owncell-list", "", None)[0] == [VAMPN, "owncell", "list", "--json"]
+    assert job_argv("owncell-key", "5 k1 o@x.io", None)[0] == [VAMPN, "owncell", "key", "5", "k1", "o@x.io"]
+    assert job_argv("owncell-del", "5", None)[0] == [VAMPN, "owncell", "del", "5", "--yes"]
+    assert job_argv("pin", "ivan 5", None)[0] == [VAMPN, "pin", "ivan", "5"]
+    assert job_argv("pins", "", None)[0] == [VAMPN, "pins", "--json"]
+    for sub, arg in (("owncell-add", "10.0.0.1 o@x.io"), ("owncell-add", "8.8.8.8 -o@x"), ("owncell-add", "8.8.8.8 o@x.io 22 Root"),
+                     ("owncell-add", "8.8.8.8 o@x.io 99999"), ("owncell-add", "8.8.8.8"), ("owncell-key", "1 k o@x.io"), ("owncell-key", "5 -k o@x.io"),
+                     ("owncell-del", "5 --force"), ("pin", "ivan"), ("pin", "$(id) 5"), ("unpin", "-x"), ("pins", "x"), ("owncell-status", "1.1.1.1 x")):
+        try:
+            job_argv(sub, arg, None)
+        except Refused:
+            continue
+        raise AssertionError("пропущено: %s %r" % (sub, arg))
     print("selftest: ok")
     return 0
 

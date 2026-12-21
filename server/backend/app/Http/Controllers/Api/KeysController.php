@@ -95,9 +95,10 @@ class KeysController extends Base
                 'state' => Subs::accountState($k, $now), 'created_at' => Time::iso($k['created_at']),
                 'revoked_at' => ! $k['active'] ? Time::iso($k['revoked_at']) : null,
                 'revoked_reason' => ! $k['active'] ? $k['revoked_reason'] : null,
+                'own_cell' => KeyPool::isOwnCell($k) ? (int) $k['own_cell'] : null,
                 'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) : ['pinned' => false, 'label' => null]);
         }
-        return ['limit' => KeyPool::limitFor($p->isAdmin()), 'count' => count(KeyPool::pool($keys)), 'keys' => $out,
+        return ['limit' => KeyPool::limitFor($p->isAdmin()), 'count' => count(KeyPool::counted($keys)), 'keys' => $out,
             'incoming' => array_map(function ($sh) use ($pref) {
                 $v = $this->core->incomingView($sh);
                 return $v + $pref($v['name']);
@@ -132,9 +133,12 @@ class KeysController extends Base
             if (! $old) {
                 throw ApiError::notFound('нет такого ключа');
             }
+            if (KeyPool::isOwnCell($old)) {
+                throw ApiError::conflict('это ключ вашей ячейки: удалите его и выпустите новый в ячейке');
+            }
         } else {
             $lim = KeyPool::limitFor($p->isAdmin());
-            if ($lim !== null && count($live) >= $lim) {
+            if ($lim !== null && count(KeyPool::counted($keys)) >= $lim) {
                 throw ApiError::conflict("у вас уже {$lim} ключа: выберите, какой из них заменить новым", ['limit' => $lim]);
             }
         }

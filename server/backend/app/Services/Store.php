@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 class Store
 {
     public const NOTIF_FIELDS = ['email_sent_at', 'push_sent_at', 'delivered_at', 'read_at'];
-    public const USER_SUB_FIELDS = 'subscription_exempt,paid_until,reminded_at,cell';
+    public const USER_SUB_FIELDS = 'subscription_exempt,paid_until,reminded_at,cell,own_cell';
     public const ORDER_FIELDS = 'id,user_id,email,months,amount,status,method_id,pay_kind,pay_bank,pay_holder,pay_card,pay_phone,pay_alipay,'
         .'receipt_file,receipt_mime,receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at';
     public const METHOD_FIELDS = 'id,kind,bank,holder_name,card_number,sbp_phone,alipay_account,active,last_used_at,created_at';

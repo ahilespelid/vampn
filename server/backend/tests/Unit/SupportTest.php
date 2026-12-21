@@ -24,6 +24,11 @@ class SupportTest extends TestCase
             ['bots', '', ['bots']], ['move', 'a b 3', ['move', 'a', 'b', '3']], ['add', 'ivan i@example.com 2', ['add', 'ivan', 'i@example.com', '2']],
             ['rescue', '2 --hours 48 --dry', ['rescue', '2', '--hours', '48', '--dry']], ['adopt', '8.8.4.4 --no-rescue', ['adopt', '8.8.4.4', '--no-rescue']],
             ['alert', 'test', ['alert', 'test']], ['spawnstatus', '', ['spawnstatus', '40']],
+            ['owncell-add', '8.8.8.8 o@example.com', ['owncell', 'add', '8.8.8.8', '--owner', 'o@example.com']],
+            ['owncell-add', '8.8.8.8 o@example.com 2222 deploy', ['owncell', 'add', '8.8.8.8', '--owner', 'o@example.com', '--port', '2222', '--login', 'deploy']],
+            ['owncell-list', '', ['owncell', 'list', '--json']], ['owncell-status', '8.8.8.8', ['owncell', 'status', '8.8.8.8', '--json']],
+            ['owncell-key', '5 k1 o@example.com', ['owncell', 'key', '5', 'k1', 'o@example.com']], ['owncell-del', '5', ['owncell', 'del', '5', '--yes']],
+            ['pin', 'ivan 5', ['pin', 'ivan', '5']], ['pin', 'ivan 1', ['pin', 'ivan', '1']], ['unpin', 'ivan', ['unpin', 'ivan']], ['pins', '', ['pins', '--json']],
         ];
     }
 
@@ -43,6 +48,10 @@ class SupportTest extends TestCase
             ['add', '-ivan i@example.com'], ['adopt', '10.0.0.1'], ['adopt', '192.168.1.1'], ['emergency-add', '127.0.0.1'],
             ['emergency-add', '8.8.8.8 70000'], ['rescue', '2 --hours 9999'], ['spawn', 'Bad'], ['account-add', ''], ['emergency-add', '01.2.3.4'],
             ['adopt', '100.64.0.1'], ['adopt', '224.0.0.1'],
+            ['owncell-add', '10.0.0.1 o@example.com'], ['owncell-add', '8.8.8.8'], ['owncell-add', '8.8.8.8 bad'], ['owncell-add', '8.8.8.8 o@example.com 0'],
+            ['owncell-add', '8.8.8.8 o@example.com 22 Root'], ['owncell-add', '8.8.8.8 o@example.com 22 a b'], ['owncell-key', '1 k o@example.com'],
+            ['owncell-key', '5 -k o@example.com'], ['owncell-key', '5 k'], ['owncell-del', '5 --force'], ['owncell-list', 'x'], ['owncell-status', 'x'],
+            ['pin', 'ivan'], ['pin', '$(id) 5'], ['pin', 'ivan 31'], ['unpin', '-x'], ['pins', 'x'],
         ]);
     }
 
