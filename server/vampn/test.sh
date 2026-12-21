@@ -322,7 +322,7 @@ c6 '' 3; echo "1000 77 1.2.3.4" > "$STATE/server_deleted"; : > "$CALLS"; check >
 ok "check молчит: ни Timeweb, ни перезагрузок, счётчик не растёт" "[[ ! -s $CALLS ]] && [[ \$(get fails) == 3 ]]"
 o=$(status 2>&1)
 ok "status: сервер удалён, слот пустой, подсказка cellswap" "[[ \$o == *'сервер 1.2.3.4 (Timeweb id 77) удалён сторожем'* && \$o == *'vampn cellswap 1 --yes'* ]]"
-eval "$(sed -n '/^cell_live() {/,/^}/p;/^cell_ids() {/p;/^evacuate_cell() {/,/^}/p;/^retire_server() {/,/^}/p' "$FILE")"
+eval "$(sed -n '/^cell_live() {/,/^}/p;/^cell_ids() {/p;/^cell_one_exists() {/p;/^evacuate_cell() {/,/^}/p;/^retire_server() {/,/^}/p' "$FILE")"
 unset VAMPN_USERS
 echo
 
@@ -802,6 +802,11 @@ ok "ячейка 1: прежние интерфейс, адреса и сост�
 ok "ячейка 2: свой интерфейс, адреса туннеля 10.77.4.x и своё состояние" '[[ $(hdr 2) == "2 vampn2 10.77.4.1 10.77.4.3 '$cd_'/st/2 home vampn_2" ]]'
 ok "несуществующая ячейка 3 - отказ" '! hdr 3 >/dev/null 2>&1'
 ok "плохой номер ячейки - отказ" '! hdr 0 >/dev/null 2>&1 && ! hdr x >/dev/null 2>&1'
+rm -f "$cd_/awg/vampn.conf"
+ok "ячейка 1 убрана (туннеля vampn нет), ячейка 2 есть - это по-прежнему homeserv" '[[ $(hdr 1) == "1 vampn 10.77.0.1 10.77.0.3 '$cd_'/st1 home vampn" ]]'
+rm -f "$cd_/awg/vampn2.conf"; mv "$cd_/etc/cells" "$cd_/etc/cells.off"
+ok "ни туннелей, ни каталога ячеек - не homeserv, как и раньше: «не понял, где запущен»" '! hdr 1 >/dev/null 2>&1'
+mv "$cd_/etc/cells.off" "$cd_/etc/cells"; : > "$cd_/awg/vampn2.conf"; : > "$cd_/awg/vampn.conf"
 printf '# список\nanna a@x.ru\nboris b@x.ru 2\nclara c@x.ru 1\ndima d@x.ru 3\n\nbad line here extra\n' > "$T/users_cells.conf"
 VAMPN_USERS=$T/users_cells.conf; mkdir -p "$T/uc"
 uc() { local f; f=$(CELL=$1 STATE=$T/uc users_conf_file ${2:-}) && tr "\n" "|" < "$f"; }
@@ -910,7 +915,7 @@ ok "vampn users sync --selftest проходит из встроенного к�
 ok "vampn users sync без параметров печатает использование под новым именем" 'out=$(usersync_main 2>&1); grep -q "usage: vampn users sync" <<<"$out"'
 ok "в справке vampn есть users sync и metrics" 'grep -q "^#   vampn users sync" "$FILE" && grep -q "^#   vampn metrics" "$FILE"'
 ok "homeserv: users sync и metrics разобраны диспетчером (users sync не рассылает по ячейкам)" 'grep -q "if \[\[ \${2:-} == sync \]\]; then shift 2; usersync_main" "$FILE" && grep -q "metrics)    shift; metrics_main" "$FILE"'
-S=$T/sp; rm -rf "$S"; mkdir -p "$S/etc" "$S/awg" "$S/units" "$S/spawn"
+S=$T/sp; rm -rf "$S"; mkdir -p "$S/etc" "$S/awg" "$S/units" "$S/spawn"; : > "$S/awg/vampn.conf"   # туннель ячейки 1 есть: ячейка 1 существует
 routed_list 203.0.113.9   # адрес нового сервера доходит с homeserv (смена недоходящего адреса - раздел 25)
 ETC_DIR=$S/etc CELLS_DIR=$S/etc/cells ACCT_DIR=$S/etc/accounts SPAWN_DIR=$S/spawn AWG_DIR=$S/awg HOME_AK=$S/ak VAMPN_KEYRING=$S/gpg VAMPN_UNITS=$S/units VAMPN_USERS=$S/users.conf
 : > "$S/ak"; echo gpgdata > "$S/gpg"; echo "ssh-ed25519 AAAAUSERS users" > "$S/etc/users.key.pub"; echo "ssh-ed25519 AAAAMIRROR mirror" > "$S/etc/mirror.key.pub"
@@ -1076,7 +1081,7 @@ rm -f "$CELLS_DIR"/3.* "$AWG_DIR"/vampn3.conf; sed -i "/vampn-mailrelay-3/d" "$H
 printf 'a a@x.ru 2\n' > "$S/users.conf"; cp "$S/keep/2.env" "$CELLS_DIR/2.env"
 ok "celldel: без --yes отказ" '! (cell_del 2) >/dev/null 2>&1 && [[ -f $CELLS_DIR/2.env ]]'
 ok "celldel: люди есть, а перенести их не вышло - ячейка не убирается, в ответе причина и как убрать без переезда" 'o=$( (cell_del 2 --yes) 2>&1 ); [[ $? != 0 && -f $CELLS_DIR/2.env && $o == *"перенос не удался"* && $o == *"Ячейку 2 не убираю"* && $o == *"--force"* ]]'
-ok "celldel: ячейку 1 удалить нельзя" '! (cell_del 1 --yes) >/dev/null 2>&1'
+ok "celldel 1: без --yes отказ, ничего не тронуто (с --yes она убирается как любая - раздел ниже)" '! (cell_del 1) >/dev/null 2>&1 && [[ -f $AWG_DIR/vampn.conf && -f $ETC_DIR/timeweb.env ]]'
 printf 'a a@x.ru\n' > "$S/users.conf"; : > "$TWLOG"
 ok "celldel: пустую ячейку убирает и просит Timeweb удалить сервер" 'cell_del 2 --yes >/dev/null 2>&1 && [[ ! -f $CELLS_DIR/2.env && ! -f $AWG_DIR/vampn2.conf ]] && grep -q "^DELETE /servers/777" "$TWLOG"'
 cp "$S/keep/2.env" "$CELLS_DIR/2.env"; echo CELL_LINKED=1 >> "$CELLS_DIR/2.env"; : > "$TWLOG"
@@ -1106,12 +1111,70 @@ o=$( VAMPN_CELLS_STATE=$S/cst; ARCHIVE_DIR=$S/arch; CELLDEL_NO_ARCHIVE=1; cell_d
 ok "celldel из сторожа (архив уже снят) - второй архив не делается" '[[ ! -d $S/arch && $o != *"архив данных"* && ! -f $CELLS_DIR/2.env ]]'
 ok "сторож убирает ячейку без второго архива (CELLDEL_NO_ARCHIVE)" 'grep -q "( CELLDEL_NO_ARCHIVE=1; cell_del \"\$CELL\" --yes --force )" "$FILE"'
 
+# -- ячейка 1 убирается как любая: общее состояние /var/lib/vampn, кабинет main и сторож vampn.timer остаются
+c1env() { # ячейка 1 в отдельном каталоге: туннель, доступ к серверу, её файлы состояния и общие
+  C1=$T/c1; rm -rf "$C1"; mkdir -p "$C1/etc/cells" "$C1/awg" "$C1/st/mirror" "$C1/st/cells" "$C1/arch"
+  printf '[Interface]\nPrivateKey = K\n\n[Peer]\nEndpoint = 198.51.100.1:41234\n' > "$C1/awg/vampn.conf"
+  printf '# ID сервера: 1\nTIMEWEB_TOKEN=tok-main-0000000000000000\nTIMEWEB_SERVER_ID=1\n' > "$C1/etc/timeweb.env"
+  echo "10.77.0.1 ssh-ed25519 AAAAOLD1" > "$C1/etc/known_hosts_1"; printf 'CELL_NAME=moya\n' > "$C1/etc/cells/1.env"
+  for f in att_total down_since fails deployed_srv_1 users.own once_x thr_att_fail rotations; do echo 1 > "$C1/st/$f"; done
+  for f in rent_log money_last vampn.log mail-status.tsv once_rescue tw_link_last thr_rent_none pool_low; do echo g > "$C1/st/$f"; done
+  echo m > "$C1/st/mirror/a.env"; echo 2 > "$C1/st/cells/2.keep"; : > "$C1/ak"; : > "$C1/calls"; : > "$TWLOG"
+  printf 'a a@x.ru 2\n' > "$C1/users.conf"
+}
+c1run() { ( ETC_DIR=$C1/etc CELLS_DIR=$C1/etc/cells AWG_DIR=$C1/awg STATE=$C1/st CELL=1 ARCHIVE_DIR=$C1/arch HOME_AK=$C1/ak VAMPN_USERS=$C1/users.conf TW_ENV1=$C1/etc/timeweb.env
+  systemctl() { echo "systemctl $*" >> "$C1/calls"; return 0; }; "$@" ); }
+c1tw() { ( eval "$(sed -n '/^tw_has() {/p;/^tw_use() {/,/^}/p' "$FILE")"; c1run "$@" ); }   # настоящие tw_has и tw_use (в тестах выше они подменены)
+c1env
+ok "до удаления: у ячейки 1 есть сервер - tw_has истинно, ячейка 1 существует" 'c1tw tw_has && c1run cell_one_exists && [[ $(c1run cell_ids | tr "\n" " ") == "1 " ]]'
+o=$(c1run cell_del 1 --yes 2>&1); rc=$?
+ok "celldel 1: убрана (код 0), архив данных снят, Timeweb просят удалить сервер 1" '[[ $rc == 0 && $o == *"ячейка 1 убрана из системы"* && $o == *"архив данных ячейки: $C1/arch/cell1-"* ]] && grep -q "^DELETE /servers/1 " "$TWLOG" && tar -tzf $C1/arch/cell1-*.tar.gz | grep -q "mirror/a.env"'
+ok "celldel 1: туннель, отпечаток сервера и файл ячейки убраны" '[[ ! -e $C1/awg/vampn.conf && ! -e $C1/etc/known_hosts_1 && ! -e $C1/etc/cells/1.env ]]'
+ok "celldel 1: в timeweb.env остался кабинет main (токен), номера сервера нет" 'grep -q "^TIMEWEB_TOKEN=tok-main-0000000000000000$" $C1/etc/timeweb.env && ! grep -q "TIMEWEB_SERVER_ID" $C1/etc/timeweb.env && ! grep -q "ID сервера" $C1/etc/timeweb.env'
+ok "celldel 1: файлы состояния самой ячейки убраны (счётчики, смена IP, копия данных сервера)" '[[ ! -e $C1/st/att_total && ! -e $C1/st/down_since && ! -e $C1/st/fails && ! -e $C1/st/deployed_srv_1 && ! -e $C1/st/users.own && ! -e $C1/st/once_x && ! -e $C1/st/thr_att_fail && ! -e $C1/st/rotations && ! -d $C1/st/mirror ]]'
+ok "celldel 1: общее не тронуто - аренда, деньги, журнал, письма, спасение людей, ячейки 2+" '[[ -e $C1/st/rent_log && -e $C1/st/money_last && -e $C1/st/vampn.log && -e $C1/st/mail-status.tsv && -e $C1/st/once_rescue && -e $C1/st/tw_link_last && -e $C1/st/thr_rent_none && -e $C1/st/pool_low && -e $C1/st/cells/2.keep ]]'
+ok "celldel 1: туннель vampn остановлен, а сторож vampn.timer не тронут (он ведёт общее)" 'grep -q "disable --now awg-quick@vampn" $C1/calls && ! grep -q "vampn.timer" $C1/calls && ! grep -q "vampncell@1" $C1/calls'
+ok "celldel 1: ячейки 1 больше нет (cell_one_exists, cell_ids), кабинет main читается" '! c1run cell_one_exists && [[ -z $(c1run cell_ids) ]] && [[ $(c1run acct_token main) == tok-main-0000000000000000 ]]'
+ok "celldel 1: у ячейки 1 нет сервера - tw_use и tw_has отказывают (токен main в файле остался), пока номера сервера нет" '! c1tw tw_use && ! c1tw tw_has && grep -q "^TIMEWEB_TOKEN=" $C1/etc/timeweb.env'
+ok "celldel 1: в списке ячеек её нет, а после неё новая ячейка получает номер 2, не 1" '[[ $(c1run cells_main | tail -n +2 | wc -l) == 0 && $(c1run next_cell_no) == 2 ]]'
+echo 3 > /dev/null; printf 'CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_STATE=активна\n' > "$C1/etc/cells/3.env"
+ok "новая ячейка при убранной ячейке 1: следующий за наибольшим номер (3 есть - будет 4), 1 не занимается" '[[ $(c1run next_cell_no) == 4 && $(c1run cell_ids | tr "\n" " ") == "3 " ]]'
+ok "ячейка 1 вернулась (есть туннель): она снова в списке, нумерация идёт дальше (1 и 3 есть - 4)" ': > $C1/awg/vampn.conf; [[ $(c1run cell_ids | tr "\n" " ") == "1 3 " && $(c1run next_cell_no) == 4 ]]; r=$?; rm -f $C1/awg/vampn.conf; [[ $r == 0 ]]'
+
+# слот ячейки 1 пуст (сервер удалён сторожем): сервер у хостинга не удаляется второй раз, метка убирается
+c1env; echo "1000 77 1.2.3.4" > "$C1/st/server_deleted"; o=$(c1run cell_del 1 --yes 2>&1); rc=$?
+ok "celldel 1 при пустом слоте: убрана, Timeweb не трогается, метка «сервер удалён» убрана" '[[ $rc == 0 && $o == *"ячейка 1 убрана из системы" ]] && ! grep -q "^DELETE" "$TWLOG" && [[ ! -e $C1/st/server_deleted ]] && ! c1run cell_one_exists'
+
+# у ячейки 1 есть люди: переезжают, как у остальных; переезд не вышел - ничего не убирается
+c1env; printf 'a a@x.ru\nb b@x.ru\n' > "$C1/users.conf"
+o=$( evacuate_cell() { echo "evac $*" >> "$C1/calls"; echo "ячейка $1 -> 3: основная ячейка у 2 (a b) теперь 3"; }; c1run cell_del 1 --yes 2>&1 ); rc=$?
+ok "celldel 1: люди ячейки 1 (строки без номера) переезжают в живую, потом ячейка убирается" '[[ $rc == 0 && $o == *"основная ячейка у 2 (a b) теперь 3"* && ! -e $C1/awg/vampn.conf ]] && grep -qx "evac 1" $C1/calls'
+c1env; printf 'a a@x.ru\n' > "$C1/users.conf"
+o=$( evacuate_cell() { echo "ячейка $1: перенести 1 польз. некуда"; return 1; }; c1run cell_del 1 --yes 2>&1 ); rc=$?
+ok "celldel 1: переехать некуда - ячейка 1 цела (туннель, timeweb.env с номером сервера, файл ячейки), сервер не удалён" '[[ $rc != 0 && $o == *"--force"* && -e $C1/awg/vampn.conf && -e $C1/etc/cells/1.env ]] && grep -q "^TIMEWEB_SERVER_ID=1$" $C1/etc/timeweb.env && ! grep -q "^DELETE" "$TWLOG" && [[ -e $C1/st/att_total ]]'
+
+# vampn cellname 1: имя ячейки 1 - в 1.env (в нём ничего больше нет)
+c1env; rm -f "$C1/etc/cells/1.env"
+ok "cellname 1: в списке имя по умолчанию vampn; новое имя - файл 1.env только с именем, права 600" '[[ $(c1run cell_field 1 CELL_NAME) == vampn ]] && o=$(c1run cell_name_main 1 main-ams 2>/dev/null) && [[ $o == "ячейка 1: имя vampn -> main-ams" && $(c1run cell_field 1 CELL_NAME) == main-ams && $(cat $C1/etc/cells/1.env) == "CELL_NAME=main-ams" && $(stat -c %a $C1/etc/cells/1.env) == 600 ]]'
+ok "cellname 1: ещё раз другое имя - строка заменяется; имя другой ячейки - отказ" 'printf "CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_STATE=активна\n" > $C1/etc/cells/3.env; c1run cell_name_main 1 prg >/dev/null 2>&1 && [[ $(cat $C1/etc/cells/1.env) == "CELL_NAME=prg" ]] && ! c1run cell_name_main 1 VAMPN_3 >/dev/null 2>&1'
+ok "ячейка 1: настройки по умолчанию (лимит 1000, сеть 10.77.0, состояние активна без 1.env), имя из 1.env" 'rm -f $C1/etc/cells/1.env; [[ $(c1run cell_field 1 CELL_LIMIT) == 1000 && $(c1run cell_field 1 CELL_NET) == 10.77.0 && $(c1run cell_field 1 CELL_NAME) == vampn && -z $(c1run cell_field 1 CELL_STATE) ]]'
+
+# команды без VAMPN_CELL, когда ячейки 1 нет
+c1env; printf '# x\n' > "$C1/users.conf"; c1run cell_del 1 --yes >/dev/null 2>&1
+c1stub() { ( pool_watch() { echo "pool_watch" >> "$C1/calls"; }; cells_main() { echo "cells_main" >> "$C1/calls"; }; c1run "$@" ); }
+: > "$C1/calls"
+ok "ячейки 1 нет: check - только общее (pool_watch), status - список ячеек, peers - пусто" 'c1stub cell_one_gone_cmd check && c1stub cell_one_gone_cmd status && [[ -z $(c1stub cell_one_gone_cmd peers) ]] && c1stub cell_one_gone_cmd peers && [[ $(tr "\n" " " < $C1/calls) == "pool_watch cells_main " ]]'
+ok "ячейки 1 нет: deploy, rotate, reboot, sync - отказ с подсказкой, остальные команды идут обычным путём" '! c1stub cell_one_gone_cmd deploy >/dev/null 2>&1 && ! c1stub cell_one_gone_cmd rotate >/dev/null 2>&1 && ! c1stub cell_one_gone_cmd reboot >/dev/null 2>&1 && ! c1stub cell_one_gone_cmd sync >/dev/null 2>&1 && o=$(c1stub cell_one_gone_cmd deploy 2>&1); [[ $o == *"ячейки 1 нет"* && $o == *"VAMPN_CELL=N vampn deploy"* ]]; ! c1stub cell_one_gone_cmd cells >/dev/null 2>&1; ! c1stub cell_one_gone_cmd list >/dev/null 2>&1'
+c1env; : > "$C1/calls"
+ok "ячейка 1 есть: cell_one_gone_cmd ничего не берёт на себя (check, status идут обычным путём)" '! c1stub cell_one_gone_cmd check && ! c1stub cell_one_gone_cmd status && [[ ! -s $C1/calls ]]'
+ok "ячейка N (не 1): cell_one_gone_cmd ничего не делает, даже когда ячейки 1 нет" 'rm -f $C1/awg/vampn.conf $C1/etc/cells/1.env; rm -f $C1/st/server_deleted; ! ( ETC_DIR=$C1/etc CELLS_DIR=$C1/etc/cells AWG_DIR=$C1/awg STATE=$C1/st CELL=2; cell_one_gone_cmd check )'
+
 # -- имя ячейки (vampn cellname)
 cp "$S/keep/2.env" "$CELLS_DIR/2.env"; printf 'CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_STATE=активна\n' > "$CELLS_DIR/3.env"
 ok "cellname: новое имя записано в настройки ячейки, в списке ячеек - новое" 'o=$(cell_name_main 2 ams-main 2>/dev/null); [[ $o == "ячейка 2: имя vampn_2 -> ams-main" ]] && ( . "$CELLS_DIR/2.env"; [[ $CELL_NAME == ams-main && $CELL_NET == 10.77.4 ]] ) && [[ $(cell_field 2 CELL_NAME) == ams-main ]]'
 ok "cellname: то же имя ещё раз - ничего не меняет" '[[ $(cell_name_main 2 ams-main 2>/dev/null) == "у ячейки 2 уже имя ams-main" ]]'
 ok "cellname: имя другой ячейки (без учёта регистра) - отказ" '! (cell_name_main 2 VAMPN_3) >/dev/null 2>&1 && [[ $(cell_field 2 CELL_NAME) == ams-main ]]'
-ok "cellname: плохое имя, дефис в начале, кириллица, пробел, нет ячейки, ячейка 1, лишний параметр - отказ" '! (cell_name_main 2 "a b") >/dev/null 2>&1 && ! (cell_name_main 2 -x) >/dev/null 2>&1 && ! (cell_name_main 2 Амстердам) >/dev/null 2>&1 && ! (cell_name_main 9 x) >/dev/null 2>&1 && ! (cell_name_main 1 x) >/dev/null 2>&1 && ! (cell_name_main 2 x y) >/dev/null 2>&1 && ! (cell_name_main 2 "x/y") >/dev/null 2>&1'
+ok "cellname: плохое имя, дефис в начале, кириллица, пробел, нет ячейки, лишний параметр - отказ" '! (cell_name_main 2 "a b") >/dev/null 2>&1 && ! (cell_name_main 2 -x) >/dev/null 2>&1 && ! (cell_name_main 2 Амстердам) >/dev/null 2>&1 && ! (cell_name_main 9 x) >/dev/null 2>&1 && ! (cell_name_main 2 x y) >/dev/null 2>&1 && ! (cell_name_main 2 "x/y") >/dev/null 2>&1'
 sed -i '/^CELL_NAME=/d' "$CELLS_DIR/3.env"
 ok "cellname: в настройках не было имени - строка дописывается" 'cell_name_main 3 prg >/dev/null 2>&1 && grep -qx "CELL_NAME=prg" "$CELLS_DIR/3.env"'
 sed -i 's/^CELL_STATE=.*/CELL_STATE=создаётся/' "$CELLS_DIR/3.env"
@@ -1718,9 +1781,17 @@ ok "cellswap 1: готово, сервер vampn_1 в сети 10.77.0 (имя v
 ok "cellswap 1: прежние файлы ячейки 1 обновлены (timeweb.env на сервер 777, токен тот же, отпечаток known_hosts_1, туннель vampn)" 'grep -q "^TIMEWEB_SERVER_ID=777$" $ETC_DIR/timeweb.env && grep -q "^TIMEWEB_TOKEN=tok-main-0000000000000000$" $ETC_DIR/timeweb.env && grep -q AAAAHOSTKEY $ETC_DIR/known_hosts_1 && ! grep -q AAAAOLD1 $ETC_DIR/known_hosts_1 && grep -q "^Endpoint = 203.0.113.9:41234$" $AWG_DIR/vampn.conf'
 ok "cellswap 1: служебных файлов ячейки 2+ (1.env, 1.timeweb.env, vampncell@1) не осталось, сторож vampn.timer запущен, туннель vampn" '[[ ! -e $CELLS_DIR/1.env && ! -e $CELLS_DIR/1.timeweb.env && ! -e $CELLS_DIR/1.known_hosts ]] && ! grep -q "vampncell@1" $CALLS && grep -q "start vampn.timer" $CALLS && grep -q "stop vampn.timer" $CALLS && grep -q "stop awg-quick@vampn$" $CALLS'
 ok "cellswap 1: прежний сервер 1 удалён, новый цел" 'grep -q "^DELETE /servers/1 " "$TWLOG" && ! grep -q "^DELETE /servers/777" "$TWLOG"'
+swap_prep1; printf 'CELL_NAME=moya\n' > "$CELLS_DIR/1.env"
+( SELF=$T/fakeself2 swap_run 1 main ) >/dev/null 2>&1
+ok "cellswap 1: ячейка 1 с именем (vampn cellname 1) после замены сервера имя не теряет, в 1.env только оно, служебных файлов нет" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == done && $(cat $CELLS_DIR/1.env) == "CELL_NAME=moya" && $(stat -c %a $CELLS_DIR/1.env) == 600 && ! -e $CELLS_DIR/1.timeweb.env && ! -e $CELLS_DIR/1.known_hosts ]] && grep -q "^TIMEWEB_SERVER_ID=777$" $ETC_DIR/timeweb.env'
 swap_prep1; INSTALL_FAIL=1; SPAWN_TRIES=2
 ( SELF=$T/fakeself2 swap_run 1 main ) >/dev/null 2>&1; unset INSTALL_FAIL SPAWN_TRIES
 ok "cellswap 1, неудача: timeweb.env (сервер 1), known_hosts_1 и туннель vampn как были, ячейка 1 не превратилась в «1.env»" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed ]] && grep -q "^TIMEWEB_SERVER_ID=1$" $ETC_DIR/timeweb.env && grep -q AAAAOLD1 $ETC_DIR/known_hosts_1 && grep -q "^Endpoint = 198.51.100.1:41234$" $AWG_DIR/vampn.conf && [[ ! -e $CELLS_DIR/1.env && ! -e $CELLS_DIR/1.timeweb.env ]] && ! grep -q "^DELETE /servers/1 " "$TWLOG" && grep -q "start vampn.timer" $CALLS && [[ $(grep -c "^DELETE /servers/777" "$TWLOG") == 2 ]]'
+
+swap_prep1; printf 'CELL_NAME=moya\n' > "$CELLS_DIR/1.env"; INSTALL_FAIL=1; SPAWN_TRIES=2
+( SELF=$T/fakeself2 swap_run 1 main ) >/dev/null 2>&1; unset INSTALL_FAIL SPAWN_TRIES
+ok "cellswap 1, неудача: имя ячейки 1 (1.env) на месте, служебных файлов замены нет" '[[ $(cut -d: -f1 "$SPAWN_DIR/job.state") == failed && $(cat $CELLS_DIR/1.env) == "CELL_NAME=moya" && ! -e $CELLS_DIR/1.timeweb.env && ! -e $CELLS_DIR/1.known_hosts ]] && grep -q "^TIMEWEB_SERVER_ID=1$" $ETC_DIR/timeweb.env'
+rm -f "$CELLS_DIR"/1.*
 
 # -- запуск: подтверждение, проверки, пользователи, не заведённые в users.conf
 swap_prep2; printf '#!/bin/bash\necho "$*" >> %s/swapcalls\n' "$SW" > "$SW/fs"; chmod +x "$SW/fs"; : > "$SW/swapcalls"
@@ -1853,14 +1924,14 @@ ok "обычная ячейка: ssh снаружи закрыт (только �
 ok "install.sh: -h печатает справку про Debian и Ubuntu и режим --open-ssh; режима --emergency больше нет" 'bash "$INS" -h | grep -q "Ubuntu" && bash "$INS" -h | grep -q -- "--open-ssh" && [[ $(bash "$INS" --emergency 2>&1) == *"неизвестный параметр --emergency"* ]]'
 
 echo "== 23. аварийный сервер = резервная ячейка: подключение, перенос, удаление сервера, статус (homeserv, на заглушках)"
-E=$T/em; rm -rf "$E"; mkdir -p "$E/etc/cells" "$E/run" "$E/emj" "$E/spawn" "$E/cst" "$E/awg"
+E=$T/em; rm -rf "$E"; mkdir -p "$E/etc/cells" "$E/run" "$E/emj" "$E/spawn" "$E/cst" "$E/awg"; : > "$E/awg/vampn.conf"
 tg() { echo "tg $*" >> "$CALLS"; }
 notify() { echo "NOTIFY $1" >> "$CALLS"; }
 ETC_DIR=$E/etc; CELLS_DIR=$E/etc/cells; EMJ_DIR=$E/emj; EM_RUN=$E/run; SPAWN_DIR=$E/spawn; VAMPN_CELLS_STATE=$E/cst; AWG_DIR=$E/awg; HOME_AK=$E/ak
 export VAMPN_USERS=$E/users.conf
 echo "ssh-ed25519 AAAASPAWNPUB vampn-spawn" > "$ETC_DIR/spawn.key.pub"; echo priv > "$ETC_DIR/spawn.key"
 # настоящие функции ячеек (выше в тестах некоторые подменялись)
-eval "$(sed -n '/^cell_ids() {/p;/^cell_slot_empty() {/p;/^cell_users() {/,/^}/p;/^cell_field() {/,/^}/p;/^cell_state() {/,/^}/p;/^cell_live() {/,/^}/p;/^cell_fails() {/,/^}/p;/^cell_down() {/,/^}/p;/^best_live_cell() {/,/^}/p;/^cell_user_names() {/,/^}/p;/^evacuate_cell() {/,/^}/p;/^reserve_cell() {/,/^}/p;/^cell_ip() {/,/^}/p;/^cells_active() {/,/^}/p' "$FILE")"
+eval "$(sed -n '/^cell_ids() {/p;/^cell_one_exists() {/p;/^cell_slot_empty() {/p;/^cell_users() {/,/^}/p;/^cell_field() {/,/^}/p;/^cell_state() {/,/^}/p;/^cell_live() {/,/^}/p;/^cell_fails() {/,/^}/p;/^cell_down() {/,/^}/p;/^best_live_cell() {/,/^}/p;/^cell_user_names() {/,/^}/p;/^evacuate_cell() {/,/^}/p;/^reserve_cell() {/,/^}/p;/^cell_ip() {/,/^}/p;/^cells_active() {/,/^}/p' "$FILE")"
 cell_hs_age() { cat "$E/hs.$1" 2>/dev/null || echo 999999; }
 systemctl() { echo "systemctl $*" >> "$CALLS"; return 0; }
 bots_cell() { cat "$E/bots" 2>/dev/null; }

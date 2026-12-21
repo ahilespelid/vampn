@@ -59,8 +59,8 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MAX_OUTPUT = 20000
 ROTATE_ARGS = ("", "--force")
 ACCT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")   # имя кабинета хостинга (как в vampn account)
-CELL_MIN, CELL_MAX = 2, 30                    # ячейку 1 удалить нельзя; верхняя граница совпадает со строками sudoers
-SWAP_MIN = 1                                  # заменить сервер можно и у ячейки 1 (удалить её нельзя)
+CELL_MIN, CELL_MAX = 2, 30                    # ячейки 2 и выше: у них есть сторож vampncell@N и ключ почты (spawnresume, mailkey); верхняя граница - как в vampn
+SWAP_MIN = 1                                  # ячейка 1 - такая же ячейка: заменить сервер, переименовать, убрать насовсем можно и у неё
 MOVE_MAX_NAMES = 50                           # сколько пользователей переносить за один раз
 HOURS_MAX = 720                               # порог «отвалившегося» в rescue и adopt, часов (до 30 суток)
 _MAIL_ARG = re.compile(r"^[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+$")   # почта в аргументе команды: ни пробелов, ни ведущего дефиса
@@ -154,7 +154,7 @@ def build_argv(sub: str, arg: str = "") -> list:
         return ["account", sub.split("-", 1)[1], arg]
     if sub == "celldel":
         # люди ячейки переезжают сами в самую свободную живую; без --force: если переехать некуда, vampn ячейку не уберёт
-        if not arg.isdigit() or not (CELL_MIN <= int(arg) <= CELL_MAX) or str(int(arg)) != arg:
+        if not arg.isascii() or not arg.isdigit() or not (SWAP_MIN <= int(arg) <= CELL_MAX) or str(int(arg)) != arg:
             raise Refused("плохой номер ячейки")
         return [sub, arg, "--yes"]
     if sub == "cellname":
@@ -164,7 +164,7 @@ def build_argv(sub: str, arg: str = "") -> list:
             raise Refused("нужны номер ячейки и имя")
         if not valid_name(parts[1]) or parts[1].startswith("-"):
             raise Refused("плохое имя ячейки")
-        return [sub, _cell_number(parts[0], CELL_MIN), parts[1]]
+        return [sub, _cell_number(parts[0], SWAP_MIN), parts[1]]
     if sub == "celltest":
         # проверить ячейку: сервер, туннель homeserv, сам VPN через временный ключ; итог - JSON
         return [sub, _cell_number(arg, SWAP_MIN), "--json"]
@@ -457,10 +457,11 @@ def status():
 def selftest():
     ok = [("status", "", None), ("link", "ivan", None), ("rotate", "--force", 2), ("reboot", "hard", 3), ("emergency", "on", None),
           ("account-add", "third", None), ("emergency-add", "8.8.8.8 2222", None), ("notify", "🗳 тест", None),
-          ("cellname", "3 vampn-ams", None), ("celltest", "1", None)]
+          ("cellname", "3 vampn-ams", None), ("celltest", "1", None), ("celldel", "1", None), ("celldel", "30", None), ("cellname", "1 main-ams", None)]
     bad = [("link", "$(id)", None), ("rotate", "3", None), ("bash", "-c id", None), ("link", "ivan", 2), ("status", "", 31),
-           ("celldel", "1", None), ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None),
-           ("cellname", "1 x", None), ("cellname", "2 a b", None), ("cellname", "2 -x", None), ("cellname", "2 Ам", None),
+           ("celldel", "0", None), ("celldel", "31", None), ("celldel", "01", None), ("celldel", "1 2", None), ("celldel", "", None),
+           ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None),
+           ("cellname", "0 x", None), ("cellname", "1 a b", None), ("cellname", "2 a b", None), ("cellname", "2 -x", None), ("cellname", "2 Ам", None),
            ("celltest", "0", None), ("celltest", "2 --x", None), ("celltest", "2", 2)]
     for sub, arg, cell in ok:
         cmd, env = job_argv(sub, arg, cell)
@@ -474,6 +475,8 @@ def selftest():
         raise AssertionError("пропущено: %s %r %s" % (sub, arg, cell))
     assert job_argv("account-add", "third", None)[0] == [VAMPN, "account", "add", "third"]
     assert job_argv("cellname", "3 vampn-ams", None)[0] == [VAMPN, "cellname", "3", "vampn-ams"]
+    assert job_argv("cellname", "1 main-ams", None)[0] == [VAMPN, "cellname", "1", "main-ams"]
+    assert job_argv("celldel", "1", None)[0] == [VAMPN, "celldel", "1", "--yes"]
     assert job_argv("celltest", "2", None)[0] == [VAMPN, "celltest", "2", "--json"]
     assert job_argv("notify", "a\x07b", None)[0][3] == "a b"
     print("selftest: ok")

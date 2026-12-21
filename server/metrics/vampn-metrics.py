@@ -9,14 +9,17 @@
   mirror_age     возраст копии данных VPN-сервера, секунд  (раз в 5 минут, из status)
 Режимы: --selftest, --dry-run (показать, что записалось бы), без аргументов - записать.
 
-Статистика по ключам (читает `vampn peers`, тоже только чтение; прошлые значения лежат в /var/lib/vampnmetrics/peers.json):
-  key_stats    по ключу: сколько байт всего скачано и отдано, число подключений, когда замечен впервые и в последний раз,
-               последний IP клиента, на каком сервере и с каким IP сервера
+Статистика по ключам (читает `vampn peers` каждой готовой ячейки (VAMPN_CELL=N), тоже только чтение; прошлые значения лежат в
+/var/lib/vampnmetrics/peers.json):
+  key_stats    по ключу: сколько байт всего скачано и отдано (по всем ячейкам), число подключений, когда замечен впервые и в последний
+               раз, последний IP клиента, в какой ячейке и с каким IP сервера
   key_traffic  байты по ключу по часам (хранится 90 дней)
-  key_events   подключения, смена IP клиента, смена IP сервера и переключение основной/запасной/аварийный (хранится 90 дней)
-Счётчики awg принадлежат конкретному серверу и сбрасываются при его перезапуске, поэтому прошлые значения держатся отдельно по
-серверу, а уменьшение счётчика считается сбросом. История до первого запуска не восстанавливается: учёт идёт с этого момента.
-Если таблиц ещё нет (схема не применена) или vampn peers не отвечает, общие метрики всё равно пишутся.
+  key_events   подключения, смена IP клиента, смена IP сервера ячейки (хранится 90 дней)
+У каждого человека в каждой ячейке свой ключ, а счётчики awg принадлежат конкретной ячейке и сбрасываются при её перезапуске, поэтому
+прошлые значения (и последний IP клиента) держатся отдельно по ячейке, а уменьшение счётчика считается сбросом. Ячейка, которую
+видят впервые, только запоминается (её накопленные раньше байты не вываливаются в один час). История до первого запуска не
+восстанавливается: учёт идёт с этого момента. Если таблиц ещё нет (схема не применена) или vampn peers не отвечает, общие метрики
+всё равно пишутся.
 
 Тревога о массовом выпадении людей: если за последние 5 минут онлайн был не меньше 4, а теперь упал до 30% и ниже
 две минуты подряд, при этом vampn list ответил (значит, туннель homeserv - VPS жив), в Telegram уходит сообщение
@@ -140,10 +143,11 @@ def send_alert(text):
         pass
 
 
-def run_vampn(arg, timeout=60):
-    r = subprocess.run([VAMPN, arg], capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+def run_vampn(arg, timeout=60, cell=None):
+    env = dict(os.environ, VAMPN_CELL=str(cell)) if cell else None   # cell - номер ячейки: VAMPN_CELL=N vampn ...
+    r = subprocess.run([VAMPN, arg], capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=env)
     if r.returncode != 0:
-        raise RuntimeError("vampn %s: код %d" % (arg, r.returncode))
+        raise RuntimeError("vampn %s%s: код %d" % (arg, " (ячейка %s)" % cell if cell else "", r.returncode))
     return r.stdout
 
 
@@ -184,9 +188,26 @@ def norm_ip(text):
         return "-"
 
 
-def parse_peers(text):
+def cell_label(n):
+    """Подпись ячейки в статистике: ячейка 1 по-прежнему «основной» (так её счётчики уже лежат в состоянии), остальные - «ячейка N»."""
+    return "основной" if int(n) == 1 else "ячейка %d" % int(n)
+
+
+def parse_cells(text):
+    """Вывод `vampn cells` -> номера ячеек, у которых есть работающий сервер (состояние «активна»; «создаётся», «ошибка» и «сервер удалён» нет).
+    Поля через табуляцию: номер, имя, IP, пользователей, лимит, рукопожатие, состояние, боты. Первая строка - заголовок."""
+    out = []
+    for line in text.splitlines():
+        f = line.split("\t")
+        if len(f) >= 7 and f[0].isdigit() and f[6] == "активна":
+            out.append(int(f[0]))
+    return out
+
+
+def parse_peers(text, as_label=None):
     """Вывод `vampn peers` -> ((сервер, IP сервера) или None, [ключи]). Строки не по формату пропускаются, homeserv не считается.
-    Поля через табуляцию: сервер, IP сервера, имя, IP клиента, рукопожатие (unix), принято, отправлено (байт)."""
+    Поля через табуляцию: сервер, IP сервера, имя, IP клиента, рукопожатие (unix), принято, отправлено (байт).
+    as_label - подпись ячейки (cell_label): она заменяет прежнюю подпись сервера из первого столбца."""
     server, rows = None, []
     for line in text.splitlines():
         f = line.split("\t")
@@ -197,7 +218,7 @@ def parse_peers(text):
                 or not all(NUM_RE.fullmatch(v) for v in (hs, rx, tx))):
             continue
         if server is None:
-            server = (label, norm_ip(sip))
+            server = (as_label or label, norm_ip(sip))
         # rx - принято от клиента (его отдача), tx - отправлено клиенту (его загрузка)
         rows.append({"name": name, "ip": norm_ip(cip), "hs": int(hs), "rx": int(rx), "tx": int(tx)})
     return server, rows
@@ -207,23 +228,36 @@ def _event(ts, key, kind, old, new, label, server_ip):
     return {"ts": int(ts), "key": key, "kind": kind, "old": old, "new": new, "server": label, "server_ip": server_ip}
 
 
-def diff_peers(state, server, rows, ts):
-    """Сравнивает счётчики с прошлой минутой. state - прошлое состояние (peers.json), server - (сервер, его IP), ts - epoch.
-    -> (новое состояние, изменения). Прошлые счётчики держатся отдельно по серверу: их ведёт его awg, и у основного, запасного
-    и аварийного они разные. Уменьшение счётчика - сброс (перезапуск awg), тогда прибавка равна текущему значению.
-    Самый первый запуск только запоминает счётчики: что было раньше, неизвестно."""
-    label, sip = server
-    first = "peers" not in state
+def _state_parts(state, label):
+    """Из прежнего состояния (peers.json) -> (счётчики по ячейкам, IP клиентов по ячейкам, IP серверов по ячейкам).
+    Старое состояние (одна подпись «server», плоский словарь IP клиентов) переносится на ту подпись, под которой оно велось."""
     base = state.get("peers", {})
-    prev_srv = state.get("server") or {}
     ips = state.get("ips", {})
+    servers = state.get("servers")
+    if servers is None:
+        old = state.get("server") or {}
+        servers = {old["label"]: old.get("ip", "-")} if old.get("label") else {}
+    if ips and not all(isinstance(v, dict) for v in ips.values()):   # прежний вид: {ключ: IP} - он относился к одному серверу
+        ips = {(state.get("server") or {}).get("label") or next(iter(base), label): ips}
+    return base, ips, servers
+
+
+def diff_peers(state, server, rows, ts):
+    """Сравнивает счётчики с прошлой минутой. state - прошлое состояние (peers.json), server - (подпись ячейки, IP её сервера), ts - epoch.
+    -> (новое состояние, изменения). Прошлые счётчики, IP клиентов и IP сервера держатся отдельно по ячейке: у каждого человека в каждой
+    ячейке свой ключ, их считает awg этой ячейки, и в разных ячейках они разные (иначе IP клиента скакал бы между ячейками каждую минуту).
+    Уменьшение счётчика - сброс (перезапуск awg), тогда прибавка равна текущему значению. Ячейку, которую видят впервые (и самый
+    первый запуск), только запоминают: что было раньше, неизвестно, а накопленные байты не должны лечь в один час."""
+    label, sip = server
+    base, ips_all, servers = _state_parts(state, label)
+    first = label not in base
+    prev_ip = servers.get(label)
+    ips = ips_all.get(label, {})
     known = set(state.get("keys", []))
     events = []
-    if prev_srv and prev_srv.get("label") != label:
-        events.append(_event(ts, None, "server_switch", prev_srv.get("label"), label, label, sip))
-    elif prev_srv and sip != "-" and prev_srv.get("ip") not in (None, "-", sip):
-        events.append(_event(ts, None, "server_ip", prev_srv.get("ip"), sip, label, sip))
-    srv_ip = sip if sip != "-" else prev_srv.get("ip", "-")
+    if prev_ip not in (None, "-") and sip != "-" and prev_ip != sip:
+        events.append(_event(ts, None, "server_ip", prev_ip, sip, label, sip))
+    srv_ip = sip if sip != "-" else (prev_ip or "-")
     cur = base.get(label, {})
     new_cur, new_ips, keys = {}, {}, []
     for r in rows:
@@ -231,7 +265,7 @@ def diff_peers(state, server, rows, ts):
         prev = cur.get(name)
         if first:
             up = down = 0
-        elif prev is None:   # новый ключ или сервер, которого раньше не видели: его счётчики начались с нуля
+        elif prev is None:   # новый ключ в этой ячейке: его счётчики начались с нуля
             up, down = r["rx"], r["tx"]
         else:
             up = r["rx"] - prev["rx"] if r["rx"] >= prev["rx"] else r["rx"]
@@ -249,7 +283,7 @@ def diff_peers(state, server, rows, ts):
         new_ips[name] = ip
         if up or down or connect or ip_changed or r["hs"] > prev_hs or name not in known:
             keys.append({"name": name, "up": up, "down": down, "connect": connect, "hs": r["hs"], "ip": ip})
-    state2 = {"peers": dict(base, **{label: new_cur}), "server": {"label": label, "ip": srv_ip}, "ips": new_ips,
+    state2 = {"peers": dict(base, **{label: new_cur}), "servers": dict(servers, **{label: srv_ip}), "ips": dict(ips_all, **{label: new_ips}),
               "keys": sorted(known | {r["name"] for r in rows})}
     return state2, {"server": (label, srv_ip), "keys": keys, "events": events}
 
@@ -306,33 +340,48 @@ def mb(n):
     return "%.1f МБ" % (n / 1048576.0)
 
 
+def read_cells():
+    """Ячейки, у которых читаем `vampn peers`: [(подпись, номер или None)]. Список ячеек - `vampn cells`; старый vampn без него
+    (или он не ответил) - одна ячейка, как раньше: `vampn peers` без номера."""
+    try:
+        cells = parse_cells(run_vampn("cells"))
+    except Exception:  # noqa: BLE001
+        return [(None, None)]
+    return [(cell_label(n), n) for n in cells]
+
+
 def collect_peers(now, cleanup, dry):
-    """Статистика по ключам. Любой сбой только печатается: общие метрики от него не страдают."""
-    try:
-        server, rows = parse_peers(run_vampn("peers"))
-    except Exception as exc:  # noqa: BLE001 - старый vampn без peers, нет связи с VPN-сервером и т.п.
-        print("ключи: не удалось прочитать vampn peers: %s" % exc)
-        return
-    if server is None:
-        print("ключи: vampn peers ничего не вернул")
-        return
-    new_state, changes = diff_peers(load_state(PEERS_FILE), server, rows, int(now.timestamp()))
-    if dry:
-        print("ключи (сервер %s, %s), записалось бы:" % server)
-        for k in changes["keys"]:
-            print("  %-16s +%s вниз, +%s вверх, подключение: %s, рукопожатие: %s, IP клиента: %s"
-                  % (k["name"], mb(k["down"]), mb(k["up"]), "да" if k["connect"] else "нет", k["hs"] or "-", k["ip"]))
-        for e in changes["events"]:
-            print("  событие %-13s %s: %s -> %s" % (e["kind"], e["key"] or "сервер", e["old"], e["new"]))
-        return
-    try:
-        if changes["keys"] or changes["events"] or cleanup:
-            sql(build_peers_sql(changes, cleanup))
-        save_state(new_state, PEERS_FILE)   # только после записи: если база не ответила, разница посчитается в следующую минуту
-    except Exception as exc:  # noqa: BLE001
-        print("ключи: не удалось записать: %s" % exc)
-        return
-    print("ключи: %d с изменениями, событий %d" % (len(changes["keys"]), len(changes["events"])))
+    """Статистика по ключам, по каждой готовой ячейке отдельно. Любой сбой только печатается: общие метрики от него не страдают,
+    а не ответившая ячейка не мешает остальным."""
+    ts = int(now.timestamp())
+    done = 0
+    for label, cell in read_cells():
+        try:
+            server, rows = parse_peers(run_vampn("peers", cell=cell), label)
+        except Exception as exc:  # noqa: BLE001 - старый vampn без peers, нет связи с VPN-сервером и т.п.
+            print("ключи%s: не удалось прочитать vampn peers: %s" % (" (%s)" % label if label else "", exc))
+            continue
+        if server is None:
+            print("ключи%s: vampn peers ничего не вернул" % (" (%s)" % label if label else ""))
+            continue
+        new_state, changes = diff_peers(load_state(PEERS_FILE), server, rows, ts)
+        if dry:
+            print("ключи (сервер %s, %s), записалось бы:" % server)
+            for k in changes["keys"]:
+                print("  %-16s +%s вниз, +%s вверх, подключение: %s, рукопожатие: %s, IP клиента: %s"
+                      % (k["name"], mb(k["down"]), mb(k["up"]), "да" if k["connect"] else "нет", k["hs"] or "-", k["ip"]))
+            for e in changes["events"]:
+                print("  событие %-13s %s: %s -> %s" % (e["kind"], e["key"] or "сервер", e["old"], e["new"]))
+            continue
+        try:
+            if changes["keys"] or changes["events"] or (cleanup and not done):
+                sql(build_peers_sql(changes, cleanup and not done))
+            save_state(new_state, PEERS_FILE)   # только после записи: если база не ответила, разница посчитается в следующую минуту
+        except Exception as exc:  # noqa: BLE001
+            print("ключи (%s): не удалось записать: %s" % (server[0], exc))
+            continue
+        done += 1
+        print("ключи (%s): %d с изменениями, событий %d" % (server[0], len(changes["keys"]), len(changes["events"])))
 
 
 def selftest():
@@ -447,21 +496,48 @@ def selftest():
     check("смена IP клиента записывается", (ev["client_ip"]["old"], ev["client_ip"]["new"]) == ("203.0.113.5", "198.51.100.50"))
     st3, ch = step(st2, [("anna", "-", 0, 10, 20), ("bob", "-", 0, 0, 0)], t0 + 780)
     check("сброс счётчика (перезапуск): прибавка равна текущему значению", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (10, 20))
-    check("IP '-' не затирает последний известный", st3["ips"]["anna"] == "198.51.100.50")
+    check("IP '-' не затирает последний известный", st3["ips"]["основной"]["anna"] == "198.51.100.50")
     st4, ch = step(st3, [("anna", "198.51.100.50", t0 + 800, 20, 30), ("bob", "-", 0, 0, 0)], t0 + 840)
     check("первое рукопожатие после перезапуска - подключение", key(ch, "anna")["connect"] and not any(e["kind"] == "client_ip" for e in ch["events"]))
     st5, ch = step(st4, [("anna", "198.51.100.50", t0 + 860, 20, 30), ("carol", "192.0.2.7", t0 + 850, 300, 400)], t0 + 900)
     check("новый ключ: счётчики с нуля, первое подключение", (key(ch, "carol")["up"], key(ch, "carol")["down"], key(ch, "carol")["connect"]) == (300, 400, True))
-    check("исчезнувший ключ уходит из состояния", "bob" not in st5["peers"]["основной"] and "bob" not in st5["ips"])
+    check("исчезнувший ключ уходит из состояния", "bob" not in st5["peers"]["основной"] and "bob" not in st5["ips"]["основной"])
     st6, ch = step(st5, [("anna", "198.51.100.50", t0 + 980, 25, 35)], t0 + 1000, ("основной", "203.0.113.77"))
     e = [x for x in ch["events"] if x["kind"] == "server_ip"]
     check("смена IP сервера - событие для всех ключей", len(e) == 1 and e[0]["key"] is None and (e[0]["old"], e[0]["new"]) == ("198.51.100.7", "203.0.113.77"))
-    st7, ch = step(st6, [("anna", "198.51.100.50", t0 + 1100, 40, 60)], t0 + 1120, ("аварийный", "192.0.2.9"))
-    check("переключение на аварийный - событие, его счётчики с нуля", [x["kind"] for x in ch["events"]].count("server_switch") == 1
-          and key(ch, "anna")["up"] == 40)
-    st8, ch = step(st7, [("anna", "198.51.100.50", t0 + 2000, 30, 45)], t0 + 2020, ("основной", "203.0.113.77"))
-    check("возврат на основной: разница от его прошлых счётчиков", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (5, 10))
+    C2 = ("ячейка 2", "192.0.2.9")
+    st7, ch = step(st6, [("anna", "192.0.2.50", t0 + 1100, 4000, 6000)], t0 + 1120, C2)
+    check("ячейка, которую видят впервые, только запоминается: ни байт, ни событий (в один час накопленное не ложится)",
+          key(ch, "anna")["up"] == 0 and key(ch, "anna")["down"] == 0 and not ch["events"] and not key(ch, "anna")["connect"])
+    st7b, ch = step(st7, [("anna", "192.0.2.50", t0 + 1130, 4300, 6500)], t0 + 1180, C2)
+    check("потом в ячейке 2 считается прибавка, а счётчики ячейки 1 не трогаются", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (300, 500)
+          and st7b["peers"]["основной"]["anna"]["rx"] == 25)
+    st7c, ch = step(st7b, [("anna", "198.51.100.51", t0 + 1190, 40, 60)], t0 + 1240, ("основной", "203.0.113.77"))
+    check("у каждой ячейки свой IP клиента: в ячейке 1 он новый - событие смены, в ячейке 2 остаётся прежним",
+          [(e["kind"], e["old"], e["new"], e["server"]) for e in ch["events"] if e["kind"] == "client_ip"] == [("client_ip", "198.51.100.50", "198.51.100.51", "основной")]
+          and st7c["ips"]["ячейка 2"]["anna"] == "192.0.2.50")
+    st7d, ch = step(st7c, [("anna", "192.0.2.50", t0 + 1130, 4300, 6500)], t0 + 1300, C2)
+    check("ячейка 2 без изменений, а в ячейке 1 IP клиента другой: событий смены IP нет (IP не скачет между ячейками)",
+          not [e for e in ch["events"] if e["kind"] == "client_ip"] and not ch["keys"])
+    st8, ch = step(st7d, [("anna", "198.51.100.51", t0 + 2000, 55, 75)], t0 + 2020, ("основной", "203.0.113.77"))
+    check("ячейка 1 после ячейки 2: разница от её прошлых счётчиков", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (15, 15))
     check("состояние переживает запись в JSON", json.loads(json.dumps(st8)) == st8)
+    old_state = {"peers": {"основной": {"anna": {"hs": t0, "rx": 100, "tx": 200}}}, "server": {"label": "основной", "ip": "198.51.100.7"},
+                 "ips": {"anna": "203.0.113.5"}, "keys": ["anna"]}
+    stm, ch = step(old_state, [("anna", "203.0.113.5", t0 + 10, 150, 260)], t0 + 60)
+    check("состояние прежнего вида (один сервер, плоские IP) читается: счётчики и IP клиента на месте, лишних событий нет",
+          (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (50, 60) and not ch["events"] and stm["ips"]["основной"]["anna"] == "203.0.113.5"
+          and stm["servers"] == {"основной": "198.51.100.7"})
+    stm, ch = step(old_state, [("anna", "203.0.113.5", t0 + 10, 150, 260)], t0 + 60, ("основной", "203.0.113.99"))
+    check("состояние прежнего вида: смена IP сервера по-прежнему событие", [e["kind"] for e in ch["events"]] == ["server_ip"])
+    cells_text = ("ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\tБОТЫ\n"
+                  "2\tvampn_2\t1.1.1.2\t5\t1000\t12s\tактивна\t0\n3\tvampn_3\t1.1.1.3\t0\t1000\t-\tсоздаётся\t0\n"
+                  "4\tvampn_4\t-\t0\t1000\t-\tошибка\t0\n5\tvampn_5\t1.1.1.5\t2\t1000\t3s\tактивна\t1\n1\tvampn\t1.1.1.1\t0\t1000\t-\tсервер удалён\t0\nмусор\n")
+    check("ячейки для статистики: только «активна» (не создаётся, не ошибка, не удалён), номера целые", parse_cells(cells_text) == [2, 5] and parse_cells("") == [])
+    check("подпись ячейки: 1 - прежняя «основной», остальные «ячейка N», влезает в 16 знаков", cell_label(1) == "основной" and cell_label(12) == "ячейка 12"
+          and all(LABEL_RE.fullmatch(cell_label(n)) for n in (1, 2, 30)))
+    srv, rows = parse_peers(peers_text([("anna", "-", 1, 2, 3)], "основной", "1.2.3.4"), "ячейка 4")
+    check("peers: подпись ячейки заменяет подпись из первого столбца", srv == ("ячейка 4", "1.2.3.4") and rows[0]["name"] == "anna")
     sq = build_peers_sql(chC, True)
     check("SQL ключей: пояс UTC, транзакция, upsert, очистка", sq.startswith("SET time_zone='+00:00';\nSTART TRANSACTION;")
           and "ON DUPLICATE KEY UPDATE" in sq and "DELETE FROM key_events" in sq and sq.rstrip().endswith("COMMIT;"))

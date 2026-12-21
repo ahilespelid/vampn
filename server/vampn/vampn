@@ -112,6 +112,7 @@ mkdir -p "$STATE"; chmod 700 "$STATE"
 AWG_DIR=${VAMPN_AWG_DIR:-/etc/amnezia/amneziawg}
 if   [[ -f $AWG_DIR/awg0.conf ]];                then ROLE=server
 elif [[ -f $AWG_DIR/$TUN_IFACE.conf ]];          then ROLE=home
+elif (( CELL == 1 )) && { compgen -G "$AWG_DIR/vampn[0-9]*.conf" >/dev/null || [[ -d ${VAMPN_ETC:-/etc/vampn}/cells ]]; }; then ROLE=home   # ячейка 1 убрана (туннеля vampn нет), но это homeserv: у него другие ячейки
 elif [[ ${1:-} == init ]];                      then ROLE=new   # чистый сервер: init ставит пакеты ещё до настройки
 elif [[ ${1:-} == cellswapabort ]];              then ROLE=home  # замена убирает конфиг туннеля на время: остановка должна работать и без него, она его и вернёт
 else echo "vampn: не понял, где запущен (нет конфига AmneziaWG)" >&2; exit 1; fi
@@ -1203,12 +1204,13 @@ ip_budget_ok() { # свои же счётчики: автосмена не бе�
 TW_ENV1=/etc/vampn/timeweb.env
 (( CELL > 1 )) && TW_ENV1=${VAMPN_ETC:-/etc/vampn}/cells/$CELL.timeweb.env
 TARGET=1 TSUF=""
-tw_has() { [[ -f $TW_ENV1 ]]; }
+tw_has() { [[ -f $TW_ENV1 ]] && { (( CELL > 1 )) || grep -q '^TIMEWEB_SERVER_ID=.' "$TW_ENV1"; }; }   # у ячейки 1 тот же файл ещё и кабинет main: сервер есть, если в нём прописан его номер
 tw_label() { echo "основной"; }   # прежняя подпись: её разбирают метрики (столбец СЕРВЕР в vampn peers)
 tw_use() { # доступ к серверу Timeweb этой ячейки; 1, если его нет
   [[ -f $TW_ENV1 ]] || return 1
   TIMEWEB_TOKEN="" TIMEWEB_SERVER_ID=""
   set -a; . "$TW_ENV1"; set +a
+  (( CELL == 1 )) && [[ -z $TIMEWEB_SERVER_ID ]] && return 1   # ячейка 1 убрана: в timeweb.env остался только кабинет main
   : "${TIMEWEB_TOKEN:?нет TIMEWEB_TOKEN в $TW_ENV1}" "${TIMEWEB_SERVER_ID:?нет TIMEWEB_SERVER_ID в $TW_ENV1}"
   TARGET=1; TSUF=""
   srv_ssh_init
@@ -2695,7 +2697,7 @@ od_rent() { # КАБИНЕТ - из spawn_run: арендовать сервер
   read -r loc proc sys tar price per <<<"$pick"
   awk -v b="${bal%% *}" -v p="$price" 'BEGIN { exit !(b + 0 >= p + 0) }' \
     || sp_fail "на балансе OneDash ${bal%% *} ₽, а сервер в $loc на $per дн. стоит $price ₽: пополните баланс (недостаточно денег)"
-  n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
+  n=$(next_cell_no)
   (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
   name=vampn_$n; net=10.77.$(( 4 * (n - 1) ))
   sp_log "ячейка $n, имя $name, сеть $net.0/22: OneDash $loc ($proc), тариф $tar, $per дн. за $price ₽ (на балансе ${bal%% *}), система $sys"
@@ -2814,13 +2816,16 @@ od_cell_check() { # FAILS - из check() ячейки на сервере OneDas
   reserve_detach "$CELL" >/dev/null 2>&1 || true
 }
 
-cell_ids() { { echo 1; for f in "$CELLS_DIR"/*.env; do [[ -f $f ]] && basename "$f" .env; done; } | grep -E '^[0-9]+$' | sort -n | uniq; }
+cell_one_exists() { [[ -f $AWG_DIR/vampn.conf || -f $CELLS_DIR/1.env || -f $(cell_state 1)/server_deleted ]]; }   # ячейка 1 есть: её туннель, слот с удалённым сервером или её файл (имя; на время замены сервера)
+next_cell_no() { local i n=2; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done; echo "$n"; }   # номер новой ячейки: следующий за наибольшим, но не меньше 2 (1 - только прежняя ячейка 1; убрав её, номер 1 заново не занимают)
+cell_ids() { { cell_one_exists && echo 1; for f in "$CELLS_DIR"/*.env; do [[ -f $f ]] && basename "$f" .env; done; } | grep -E '^[0-9]+$' | sort -n | uniq; }
 cell_users() { # номер -> сколько пользователей в users.conf относится к ячейке
   awk -v c="$1" '/^[[:space:]]*#/ || NF==0 {next} { cc=(NF==3 && $3 ~ /^[0-9]+$/) ? $3+0 : 1; if (cc==c) n++ } END{print n+0}' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null || echo 0
 }
-cell_field() { # номер поле -> значение из cells/N.env (для ячейки 1 - из настроек по умолчанию)
+cell_field() { # номер поле -> значение из cells/N.env (для ячейки 1 - из настроек по умолчанию, имя - из 1.env, если ей его дали: vampn cellname 1 ИМЯ)
   local n=$1 k=$2
-  if [[ $n == 1 ]]; then case $k in CELL_NAME) echo vampn ;; CELL_LIMIT) echo 1000 ;; CELL_NET) echo 10.77.0 ;; esac; return; fi
+  if [[ $n == 1 ]]; then case $k in CELL_NAME) ( . "$CELLS_DIR/1.env" 2>/dev/null; echo "${CELL_NAME:-vampn}" ) ;; CELL_LIMIT) echo 1000 ;; CELL_NET) echo 10.77.0 ;;
+    CELL_STATE) ( . "$CELLS_DIR/1.env" 2>/dev/null; echo "${CELL_STATE:-}" ) ;; esac; return; fi   # состояние у 1.env только на время замены сервера (создаётся)
   ( . "$CELLS_DIR/$n.env" 2>/dev/null; eval "echo \"\${$k:-}\"" )
 }
 cells_main() { # таблица для людей и для API: поля через табуляцию
@@ -2957,7 +2962,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     # резервная ячейка (vampn emergency add): чужой сервер без Timeweb, вход по ключу homeserv emergency add уже прописал
     ip=$SPAWN_RESERVE; acct=""; sid=""; tok=""
     sp_step "резервная ячейка на $ip"
-    n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
+    n=$(next_cell_no)
     (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
     name=vampn_$n; net=10.77.$(( 4 * (n - 1) )); SPAWN_CELL=$n
     ( umask 077; printf 'CELL_NAME=%s\nCELL_NET=%s\nCELL_LIMIT=1000\nCELL_ACCOUNT=\nCELL_SERVER_ID=\nCELL_IP=%s\nCELL_STATE=создаётся\nCELL_CREATED=%s\nCELL_RESERVE=1\nCELL_SSH_PORT=%s\nCELL_OS=%q\n' \
@@ -3015,7 +3020,7 @@ spawn_run() { # КАБИНЕТ - сама аренда и развёртыван
     # подпись ячейки (vampn cellname) остаётся прежней: меняется только сервер
     title=$(sed -n 's/^CELL_NAME=//p' "$CELLS_DIR/$n.env" 2>/dev/null | head -1); [[ $title =~ ^[a-zA-Z0-9_.-]{1,32}$ ]] || title=""
   else
-    n=1; for i in $(cell_ids); do (( i >= n )) && n=$(( i + 1 )); done
+    n=$(next_cell_no)
     while grep -qx "vampn_$n" <<<"$names"; do n=$(( n + 1 )); done
     (( n <= 64 )) || sp_fail "слишком много ячеек (сети 10.77.x.0/22 кончаются на 64-й)"
     name=vampn_$n
@@ -3570,8 +3575,11 @@ swap_run() { # N КАБИНЕТ - сама замена
   new_ip=$(awk -F'[ =:]+' '/^Endpoint/{print $2}' "$AWG_DIR/$ifc.conf" 2>/dev/null)
   sd=$(cell_state "$n"); rm -f "$sd/down_since" "$sd/keys_pending" "$sd/rotated_in_outage" "$sd"/once_* "$sd/server_deleted" "$sd/rot_blind" "$sd/rot_paused_until" "$sd/fails"
   if (( n == 1 )); then
+    local keep_name
+    keep_name=$(sed -n 's/^CELL_NAME=//p' "$SWAP_DIR/1/$(tr / % <<<"$CELLS_DIR/1.env")" 2>/dev/null | head -1)   # имя, которое ячейке 1 дали (vampn cellname 1): в тайнике прежнего 1.env
     systemctl start vampn.timer >/dev/null 2>&1 || true
     rm -f "$CELLS_DIR"/1.env "$CELLS_DIR"/1.timeweb.env "$CELLS_DIR"/1.known_hosts "$CELLS_DIR"/1.known_hosts_public   # служебные файлы замены: у ячейки 1 всё прежнее
+    [[ $keep_name =~ ^[a-zA-Z0-9_.-]{1,32}$ ]] && ( umask 077; echo "CELL_NAME=$keep_name" > "$CELLS_DIR/1.env" )
   fi
   if [[ $old_sid != "$new_sid" ]]; then   # у ячейки 1 с пустым слотом прежний сервер уже удалён сторожем: Timeweb ответит «не найден»
     r=$(twa "$old_tok" DELETE "/servers/$old_sid" 2>&1)
@@ -3583,12 +3591,28 @@ swap_run() { # N КАБИНЕТ - сама замена
   echo "done: ячейка $n: сервер заменён" > "$SPAWN_DIR/job.state"
 }
 
+# Состояние ячейки 1 лежит в общем каталоге /var/lib/vampn вперемешку с общим (аренда, пул, журнал, письма о смене IP, аварийный сервер): при
+# «убрать насовсем» стирается только это - файлы её сторожа, туннеля, смены IP и копия данных её сервера (архив остаётся на homeserv).
+CELL1_STATE_FILES="att_next att_total deploy_try_srv deployed_srv_1 deployed_srv_2 down_since expect_ip expect_pushed fails gone_next ip_creations
+  keys_pending last_attempt last_mirror last_reboot last_start net_fails reboots retire_try rot_blind rot_blocked_until rot_paused_until
+  rotated_in_outage rotations server_deleted thr_att_fail thr_att_max thr_limit thr_retire_api thr_retire_mail thr_retire_wait thr_rot_day
+  users.cell users.own users_pushed mail_alerted active_target last_rotation rot_fails rot_limit_notified"
+cell1_forget() { # ячейка 1 убрана: её файлы на homeserv. Каталог состояния общий - стираются только файлы ячейки 1 (список выше), ключ кабинета main остаётся
+  local sd f; sd=$(cell_state 1)
+  for f in $CELL1_STATE_FILES; do rm -f "${sd:?}/$f"; done
+  for f in "${sd:?}"/once_* "${sd:?}"/mail_retry_* "${sd:?}"/mail_gaveup_*; do [[ -e $f && $f != */once_rescue ]] && rm -f "$f"; done   # once_rescue - общее (спасение людей из брошенных ячеек)
+  rm -rf "${sd:?}/mirror"
+  rm -f "$AWG_DIR/vampn.conf" "$ETC_DIR/known_hosts_1" "$CELLS_DIR"/1.env "$CELLS_DIR"/1.timeweb.env "$CELLS_DIR"/1.known_hosts "$CELLS_DIR"/1.known_hosts_public
+  [[ -f $ETC_DIR/timeweb.env ]] && sed -i '/^# ID сервера:/d; /^TIMEWEB_SERVER_ID=/d' "$ETC_DIR/timeweb.env"
+  return 0
+}
+
 cell_del() { # N --yes [--force] - убрать ячейку насовсем: люди переезжают сами, боты тоже, архив данных, сервер у хостинга удаляется
   local n=${1:-} yes=0 force=0 a tok sid acct us out to sd arch=""
   shift || true
   for a in "$@"; do case $a in --yes) yes=1 ;; --force) force=1 ;; *) die "лишний параметр $a" ;; esac; done
-  [[ $n =~ ^[0-9]+$ ]] && (( n >= 2 )) || die "vampn celldel N --yes [--force]  (N от 2: ячейку 1 удалить нельзя)"
-  [[ -f $CELLS_DIR/$n.env ]] || die "нет ячейки $n"
+  [[ $n =~ ^[0-9]+$ ]] && (( n >= 1 )) || die "vampn celldel N --yes [--force]  (N - номер ячейки, vampn cells)"
+  [[ " $(cell_ids | tr '\n' ' ') " == *" $n "* ]] || die "нет ячейки $n"
   (( yes )) || die "это перенесёт людей ячейки $n в самую свободную живую ячейку (ключи уйдут им на почту), удалит её сервер у хостинга и саму ячейку. Повторите с --yes"
   us=$(cell_users "$n")
   if (( us > 0 )); then   # каждый человек есть во всех ячейках: в новой ячейке его ключ уже есть, он становится основным и уходит на почту
@@ -3605,22 +3629,32 @@ cell_del() { # N --yes [--force] - убрать ячейку насовсем: �
   if [[ -z ${CELLDEL_NO_ARCHIVE:-} && -d $sd ]]; then   # копия данных сервера с ключами и журнал сторожа - до того, как ячейка уберётся
     arch=$( STATE=$sd; CELL=$n; cell_archive 2>/dev/null ) || arch=""
   fi
-  sid=$(cell_field "$n" CELL_SERVER_ID); acct=$(cell_field "$n" CELL_ACCOUNT); tok=$(acct_token "$acct" 2>/dev/null)
-  systemctl disable --now "vampncell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
-  if [[ $(cell_field "$n" CELL_PROVIDER) == onedash ]]; then
+  if (( n == 1 )); then   # ячейка 1: сервер Timeweb в кабинете main (номер - в timeweb.env), если слот не пустой; сторож vampn.timer остаётся - он ведёт и общее
+    acct=main; tok=$(acct_token main 2>/dev/null); sid=""
+    cell_slot_empty 1 || sid=$(sed -n 's/^TIMEWEB_SERVER_ID=//p' "$ETC_DIR/timeweb.env" 2>/dev/null | head -1)
+    systemctl disable --now "awg-quick@vampn" >/dev/null 2>&1 || true
+  else
+    sid=$(cell_field "$n" CELL_SERVER_ID); acct=$(cell_field "$n" CELL_ACCOUNT); tok=$(acct_token "$acct" 2>/dev/null)
+    systemctl disable --now "vampncell@$n.timer" "awg-quick@vampn$n" >/dev/null 2>&1 || true
+  fi
+  if (( n > 1 )) && [[ $(cell_field "$n" CELL_PROVIDER) == onedash ]]; then
     tok=""
     if [[ -n $sid ]] && od_token "$acct" >/dev/null 2>&1; then od_delete "$(od_token "$acct")" "$sid" || true; sid=""
     else echo "OneDash: сервера по заказу $(cell_field "$n" CELL_ORDER_ID) ещё нет или нет кабинета $acct - проверьте заказ в кабинете OneDash"; fi
   fi
-  if [[ -n $tok && -n $sid && $(cell_field "$n" CELL_LINKED) == 1 ]]; then
+  if [[ -n $tok && -n $sid ]] && (( n > 1 )) && [[ $(cell_field "$n" CELL_LINKED) == 1 ]]; then
     echo "Timeweb: сервер $sid (кабинет $acct) подключён к ячейке вручную - его не удаляю; если он не нужен, удалите его в панели сами"; sid=""
   elif [[ -n $tok && -n $sid ]]; then
     local r; r=$(twa "$tok" DELETE "/servers/$sid")
     echo "Timeweb: $(jq -r '.message // .error_code // "запрос принят"' <<<"$r" 2>/dev/null)"
   fi
   sed -i "/ vampn-mailrelay-$n\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true   # ключ почты её сервера больше не нужен
-  rm -f "$CELLS_DIR/$n.env" "$CELLS_DIR/$n.timeweb.env" "$CELLS_DIR/$n.known_hosts" "$CELLS_DIR/$n.known_hosts_public" "$AWG_DIR/vampn$n.conf"
-  rm -rf "${VAMPN_CELLS_STATE:-/var/lib/vampn/cells}/${n:?}"
+  if (( n == 1 )); then cell1_forget
+  else
+    rm -f "$CELLS_DIR/$n.env" "$CELLS_DIR/$n.timeweb.env" "$CELLS_DIR/$n.known_hosts" "$CELLS_DIR/$n.known_hosts_public" "$AWG_DIR/vampn$n.conf"
+    rm -rf "${VAMPN_CELLS_STATE:-/var/lib/vampn/cells}/${n:?}"
+  fi
+  log "ячейка $n убрана из системы (vampn celldel)"
   [[ -n $arch ]] && echo "архив данных ячейки: $arch"
   if [[ -n $sid ]]; then echo "ячейка $n убрана из системы. Сервер $sid в Timeweb: если токен без права удаления без подтверждения, удалите его в панели вручную"
   else echo "ячейка $n убрана из системы"; fi
@@ -3633,7 +3667,6 @@ cell_name_main() { # N ИМЯ - новая подпись ячейки (в сп�
   [[ $n =~ ^[0-9]+$ ]] || die "vampn cellname N ИМЯ  (N - номер ячейки, vampn cells)"
   [[ $name =~ ^[a-zA-Z0-9_.-]{1,32}$ && $name != -* ]] || die "плохое имя «$name»: латиница, цифры, _ . -, до 32 знаков, не с дефиса"
   [[ " $(cell_ids | tr '\n' ' ') " == *" $n "* ]] || die "нет ячейки $n (vampn cells)"
-  (( n >= 2 )) || die "имя ячейки 1 пока не меняется (оно зашито в скрипт)"
   [[ $(cell_field "$n" CELL_STATE) != создаётся ]] || die "ячейка $n ещё создаётся - переименуйте её, когда станет активной"
   for c in $(cell_ids); do
     [[ $c == "$n" ]] && continue
@@ -3643,8 +3676,8 @@ cell_name_main() { # N ИМЯ - новая подпись ячейки (в сп�
   done
   old=$(cell_field "$n" CELL_NAME)
   [[ $old == "$name" ]] && { echo "у ячейки $n уже имя $name"; return 0; }
-  if grep -q '^CELL_NAME=' "$CELLS_DIR/$n.env"; then sed -i "s/^CELL_NAME=.*/CELL_NAME=$name/" "$CELLS_DIR/$n.env"
-  else echo "CELL_NAME=$name" >> "$CELLS_DIR/$n.env"; fi
+  if grep -q '^CELL_NAME=' "$CELLS_DIR/$n.env" 2>/dev/null; then sed -i "s/^CELL_NAME=.*/CELL_NAME=$name/" "$CELLS_DIR/$n.env"
+  else mkdir -p "$CELLS_DIR"; ( umask 077; echo "CELL_NAME=$name" >> "$CELLS_DIR/$n.env" ); fi   # у ячейки 1 файла может не быть: он появляется с именем (в нём больше ничего нет)
   log "ячейка $n переименована: ${old:-vampn_$n} -> $name"
   echo "ячейка $n: имя ${old:-vampn_$n} -> $name"
 }
@@ -4488,14 +4521,17 @@ metrics_py() { cat <<'METRICS_EOF'
   mirror_age     возраст копии данных VPN-сервера, секунд  (раз в 5 минут, из status)
 Режимы: --selftest, --dry-run (показать, что записалось бы), без аргументов - записать.
 
-Статистика по ключам (читает `vampn peers`, тоже только чтение; прошлые значения лежат в /var/lib/vampnmetrics/peers.json):
-  key_stats    по ключу: сколько байт всего скачано и отдано, число подключений, когда замечен впервые и в последний раз,
-               последний IP клиента, на каком сервере и с каким IP сервера
+Статистика по ключам (читает `vampn peers` каждой готовой ячейки (VAMPN_CELL=N), тоже только чтение; прошлые значения лежат в
+/var/lib/vampnmetrics/peers.json):
+  key_stats    по ключу: сколько байт всего скачано и отдано (по всем ячейкам), число подключений, когда замечен впервые и в последний
+               раз, последний IP клиента, в какой ячейке и с каким IP сервера
   key_traffic  байты по ключу по часам (хранится 90 дней)
-  key_events   подключения, смена IP клиента, смена IP сервера и переключение основной/запасной/аварийный (хранится 90 дней)
-Счётчики awg принадлежат конкретному серверу и сбрасываются при его перезапуске, поэтому прошлые значения держатся отдельно по
-серверу, а уменьшение счётчика считается сбросом. История до первого запуска не восстанавливается: учёт идёт с этого момента.
-Если таблиц ещё нет (схема не применена) или vampn peers не отвечает, общие метрики всё равно пишутся.
+  key_events   подключения, смена IP клиента, смена IP сервера ячейки (хранится 90 дней)
+У каждого человека в каждой ячейке свой ключ, а счётчики awg принадлежат конкретной ячейке и сбрасываются при её перезапуске, поэтому
+прошлые значения (и последний IP клиента) держатся отдельно по ячейке, а уменьшение счётчика считается сбросом. Ячейка, которую
+видят впервые, только запоминается (её накопленные раньше байты не вываливаются в один час). История до первого запуска не
+восстанавливается: учёт идёт с этого момента. Если таблиц ещё нет (схема не применена) или vampn peers не отвечает, общие метрики
+всё равно пишутся.
 
 Тревога о массовом выпадении людей: если за последние 5 минут онлайн был не меньше 4, а теперь упал до 30% и ниже
 две минуты подряд, при этом vampn list ответил (значит, туннель homeserv - VPS жив), в Telegram уходит сообщение
@@ -4619,10 +4655,11 @@ def send_alert(text):
         pass
 
 
-def run_vampn(arg, timeout=60):
-    r = subprocess.run([VAMPN, arg], capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+def run_vampn(arg, timeout=60, cell=None):
+    env = dict(os.environ, VAMPN_CELL=str(cell)) if cell else None   # cell - номер ячейки: VAMPN_CELL=N vampn ...
+    r = subprocess.run([VAMPN, arg], capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=env)
     if r.returncode != 0:
-        raise RuntimeError("vampn %s: код %d" % (arg, r.returncode))
+        raise RuntimeError("vampn %s%s: код %d" % (arg, " (ячейка %s)" % cell if cell else "", r.returncode))
     return r.stdout
 
 
@@ -4663,9 +4700,26 @@ def norm_ip(text):
         return "-"
 
 
-def parse_peers(text):
+def cell_label(n):
+    """Подпись ячейки в статистике: ячейка 1 по-прежнему «основной» (так её счётчики уже лежат в состоянии), остальные - «ячейка N»."""
+    return "основной" if int(n) == 1 else "ячейка %d" % int(n)
+
+
+def parse_cells(text):
+    """Вывод `vampn cells` -> номера ячеек, у которых есть работающий сервер (состояние «активна»; «создаётся», «ошибка» и «сервер удалён» нет).
+    Поля через табуляцию: номер, имя, IP, пользователей, лимит, рукопожатие, состояние, боты. Первая строка - заголовок."""
+    out = []
+    for line in text.splitlines():
+        f = line.split("\t")
+        if len(f) >= 7 and f[0].isdigit() and f[6] == "активна":
+            out.append(int(f[0]))
+    return out
+
+
+def parse_peers(text, as_label=None):
     """Вывод `vampn peers` -> ((сервер, IP сервера) или None, [ключи]). Строки не по формату пропускаются, homeserv не считается.
-    Поля через табуляцию: сервер, IP сервера, имя, IP клиента, рукопожатие (unix), принято, отправлено (байт)."""
+    Поля через табуляцию: сервер, IP сервера, имя, IP клиента, рукопожатие (unix), принято, отправлено (байт).
+    as_label - подпись ячейки (cell_label): она заменяет прежнюю подпись сервера из первого столбца."""
     server, rows = None, []
     for line in text.splitlines():
         f = line.split("\t")
@@ -4676,7 +4730,7 @@ def parse_peers(text):
                 or not all(NUM_RE.fullmatch(v) for v in (hs, rx, tx))):
             continue
         if server is None:
-            server = (label, norm_ip(sip))
+            server = (as_label or label, norm_ip(sip))
         # rx - принято от клиента (его отдача), tx - отправлено клиенту (его загрузка)
         rows.append({"name": name, "ip": norm_ip(cip), "hs": int(hs), "rx": int(rx), "tx": int(tx)})
     return server, rows
@@ -4686,23 +4740,36 @@ def _event(ts, key, kind, old, new, label, server_ip):
     return {"ts": int(ts), "key": key, "kind": kind, "old": old, "new": new, "server": label, "server_ip": server_ip}
 
 
-def diff_peers(state, server, rows, ts):
-    """Сравнивает счётчики с прошлой минутой. state - прошлое состояние (peers.json), server - (сервер, его IP), ts - epoch.
-    -> (новое состояние, изменения). Прошлые счётчики держатся отдельно по серверу: их ведёт его awg, и у основного, запасного
-    и аварийного они разные. Уменьшение счётчика - сброс (перезапуск awg), тогда прибавка равна текущему значению.
-    Самый первый запуск только запоминает счётчики: что было раньше, неизвестно."""
-    label, sip = server
-    first = "peers" not in state
+def _state_parts(state, label):
+    """Из прежнего состояния (peers.json) -> (счётчики по ячейкам, IP клиентов по ячейкам, IP серверов по ячейкам).
+    Старое состояние (одна подпись «server», плоский словарь IP клиентов) переносится на ту подпись, под которой оно велось."""
     base = state.get("peers", {})
-    prev_srv = state.get("server") or {}
     ips = state.get("ips", {})
+    servers = state.get("servers")
+    if servers is None:
+        old = state.get("server") or {}
+        servers = {old["label"]: old.get("ip", "-")} if old.get("label") else {}
+    if ips and not all(isinstance(v, dict) for v in ips.values()):   # прежний вид: {ключ: IP} - он относился к одному серверу
+        ips = {(state.get("server") or {}).get("label") or next(iter(base), label): ips}
+    return base, ips, servers
+
+
+def diff_peers(state, server, rows, ts):
+    """Сравнивает счётчики с прошлой минутой. state - прошлое состояние (peers.json), server - (подпись ячейки, IP её сервера), ts - epoch.
+    -> (новое состояние, изменения). Прошлые счётчики, IP клиентов и IP сервера держатся отдельно по ячейке: у каждого человека в каждой
+    ячейке свой ключ, их считает awg этой ячейки, и в разных ячейках они разные (иначе IP клиента скакал бы между ячейками каждую минуту).
+    Уменьшение счётчика - сброс (перезапуск awg), тогда прибавка равна текущему значению. Ячейку, которую видят впервые (и самый
+    первый запуск), только запоминают: что было раньше, неизвестно, а накопленные байты не должны лечь в один час."""
+    label, sip = server
+    base, ips_all, servers = _state_parts(state, label)
+    first = label not in base
+    prev_ip = servers.get(label)
+    ips = ips_all.get(label, {})
     known = set(state.get("keys", []))
     events = []
-    if prev_srv and prev_srv.get("label") != label:
-        events.append(_event(ts, None, "server_switch", prev_srv.get("label"), label, label, sip))
-    elif prev_srv and sip != "-" and prev_srv.get("ip") not in (None, "-", sip):
-        events.append(_event(ts, None, "server_ip", prev_srv.get("ip"), sip, label, sip))
-    srv_ip = sip if sip != "-" else prev_srv.get("ip", "-")
+    if prev_ip not in (None, "-") and sip != "-" and prev_ip != sip:
+        events.append(_event(ts, None, "server_ip", prev_ip, sip, label, sip))
+    srv_ip = sip if sip != "-" else (prev_ip or "-")
     cur = base.get(label, {})
     new_cur, new_ips, keys = {}, {}, []
     for r in rows:
@@ -4710,7 +4777,7 @@ def diff_peers(state, server, rows, ts):
         prev = cur.get(name)
         if first:
             up = down = 0
-        elif prev is None:   # новый ключ или сервер, которого раньше не видели: его счётчики начались с нуля
+        elif prev is None:   # новый ключ в этой ячейке: его счётчики начались с нуля
             up, down = r["rx"], r["tx"]
         else:
             up = r["rx"] - prev["rx"] if r["rx"] >= prev["rx"] else r["rx"]
@@ -4728,7 +4795,7 @@ def diff_peers(state, server, rows, ts):
         new_ips[name] = ip
         if up or down or connect or ip_changed or r["hs"] > prev_hs or name not in known:
             keys.append({"name": name, "up": up, "down": down, "connect": connect, "hs": r["hs"], "ip": ip})
-    state2 = {"peers": dict(base, **{label: new_cur}), "server": {"label": label, "ip": srv_ip}, "ips": new_ips,
+    state2 = {"peers": dict(base, **{label: new_cur}), "servers": dict(servers, **{label: srv_ip}), "ips": dict(ips_all, **{label: new_ips}),
               "keys": sorted(known | {r["name"] for r in rows})}
     return state2, {"server": (label, srv_ip), "keys": keys, "events": events}
 
@@ -4785,33 +4852,48 @@ def mb(n):
     return "%.1f МБ" % (n / 1048576.0)
 
 
+def read_cells():
+    """Ячейки, у которых читаем `vampn peers`: [(подпись, номер или None)]. Список ячеек - `vampn cells`; старый vampn без него
+    (или он не ответил) - одна ячейка, как раньше: `vampn peers` без номера."""
+    try:
+        cells = parse_cells(run_vampn("cells"))
+    except Exception:  # noqa: BLE001
+        return [(None, None)]
+    return [(cell_label(n), n) for n in cells]
+
+
 def collect_peers(now, cleanup, dry):
-    """Статистика по ключам. Любой сбой только печатается: общие метрики от него не страдают."""
-    try:
-        server, rows = parse_peers(run_vampn("peers"))
-    except Exception as exc:  # noqa: BLE001 - старый vampn без peers, нет связи с VPN-сервером и т.п.
-        print("ключи: не удалось прочитать vampn peers: %s" % exc)
-        return
-    if server is None:
-        print("ключи: vampn peers ничего не вернул")
-        return
-    new_state, changes = diff_peers(load_state(PEERS_FILE), server, rows, int(now.timestamp()))
-    if dry:
-        print("ключи (сервер %s, %s), записалось бы:" % server)
-        for k in changes["keys"]:
-            print("  %-16s +%s вниз, +%s вверх, подключение: %s, рукопожатие: %s, IP клиента: %s"
-                  % (k["name"], mb(k["down"]), mb(k["up"]), "да" if k["connect"] else "нет", k["hs"] or "-", k["ip"]))
-        for e in changes["events"]:
-            print("  событие %-13s %s: %s -> %s" % (e["kind"], e["key"] or "сервер", e["old"], e["new"]))
-        return
-    try:
-        if changes["keys"] or changes["events"] or cleanup:
-            sql(build_peers_sql(changes, cleanup))
-        save_state(new_state, PEERS_FILE)   # только после записи: если база не ответила, разница посчитается в следующую минуту
-    except Exception as exc:  # noqa: BLE001
-        print("ключи: не удалось записать: %s" % exc)
-        return
-    print("ключи: %d с изменениями, событий %d" % (len(changes["keys"]), len(changes["events"])))
+    """Статистика по ключам, по каждой готовой ячейке отдельно. Любой сбой только печатается: общие метрики от него не страдают,
+    а не ответившая ячейка не мешает остальным."""
+    ts = int(now.timestamp())
+    done = 0
+    for label, cell in read_cells():
+        try:
+            server, rows = parse_peers(run_vampn("peers", cell=cell), label)
+        except Exception as exc:  # noqa: BLE001 - старый vampn без peers, нет связи с VPN-сервером и т.п.
+            print("ключи%s: не удалось прочитать vampn peers: %s" % (" (%s)" % label if label else "", exc))
+            continue
+        if server is None:
+            print("ключи%s: vampn peers ничего не вернул" % (" (%s)" % label if label else ""))
+            continue
+        new_state, changes = diff_peers(load_state(PEERS_FILE), server, rows, ts)
+        if dry:
+            print("ключи (сервер %s, %s), записалось бы:" % server)
+            for k in changes["keys"]:
+                print("  %-16s +%s вниз, +%s вверх, подключение: %s, рукопожатие: %s, IP клиента: %s"
+                      % (k["name"], mb(k["down"]), mb(k["up"]), "да" if k["connect"] else "нет", k["hs"] or "-", k["ip"]))
+            for e in changes["events"]:
+                print("  событие %-13s %s: %s -> %s" % (e["kind"], e["key"] or "сервер", e["old"], e["new"]))
+            continue
+        try:
+            if changes["keys"] or changes["events"] or (cleanup and not done):
+                sql(build_peers_sql(changes, cleanup and not done))
+            save_state(new_state, PEERS_FILE)   # только после записи: если база не ответила, разница посчитается в следующую минуту
+        except Exception as exc:  # noqa: BLE001
+            print("ключи (%s): не удалось записать: %s" % (server[0], exc))
+            continue
+        done += 1
+        print("ключи (%s): %d с изменениями, событий %d" % (server[0], len(changes["keys"]), len(changes["events"])))
 
 
 def selftest():
@@ -4926,21 +5008,48 @@ def selftest():
     check("смена IP клиента записывается", (ev["client_ip"]["old"], ev["client_ip"]["new"]) == ("203.0.113.5", "198.51.100.50"))
     st3, ch = step(st2, [("anna", "-", 0, 10, 20), ("bob", "-", 0, 0, 0)], t0 + 780)
     check("сброс счётчика (перезапуск): прибавка равна текущему значению", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (10, 20))
-    check("IP '-' не затирает последний известный", st3["ips"]["anna"] == "198.51.100.50")
+    check("IP '-' не затирает последний известный", st3["ips"]["основной"]["anna"] == "198.51.100.50")
     st4, ch = step(st3, [("anna", "198.51.100.50", t0 + 800, 20, 30), ("bob", "-", 0, 0, 0)], t0 + 840)
     check("первое рукопожатие после перезапуска - подключение", key(ch, "anna")["connect"] and not any(e["kind"] == "client_ip" for e in ch["events"]))
     st5, ch = step(st4, [("anna", "198.51.100.50", t0 + 860, 20, 30), ("carol", "192.0.2.7", t0 + 850, 300, 400)], t0 + 900)
     check("новый ключ: счётчики с нуля, первое подключение", (key(ch, "carol")["up"], key(ch, "carol")["down"], key(ch, "carol")["connect"]) == (300, 400, True))
-    check("исчезнувший ключ уходит из состояния", "bob" not in st5["peers"]["основной"] and "bob" not in st5["ips"])
+    check("исчезнувший ключ уходит из состояния", "bob" not in st5["peers"]["основной"] and "bob" not in st5["ips"]["основной"])
     st6, ch = step(st5, [("anna", "198.51.100.50", t0 + 980, 25, 35)], t0 + 1000, ("основной", "203.0.113.77"))
     e = [x for x in ch["events"] if x["kind"] == "server_ip"]
     check("смена IP сервера - событие для всех ключей", len(e) == 1 and e[0]["key"] is None and (e[0]["old"], e[0]["new"]) == ("198.51.100.7", "203.0.113.77"))
-    st7, ch = step(st6, [("anna", "198.51.100.50", t0 + 1100, 40, 60)], t0 + 1120, ("аварийный", "192.0.2.9"))
-    check("переключение на аварийный - событие, его счётчики с нуля", [x["kind"] for x in ch["events"]].count("server_switch") == 1
-          and key(ch, "anna")["up"] == 40)
-    st8, ch = step(st7, [("anna", "198.51.100.50", t0 + 2000, 30, 45)], t0 + 2020, ("основной", "203.0.113.77"))
-    check("возврат на основной: разница от его прошлых счётчиков", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (5, 10))
+    C2 = ("ячейка 2", "192.0.2.9")
+    st7, ch = step(st6, [("anna", "192.0.2.50", t0 + 1100, 4000, 6000)], t0 + 1120, C2)
+    check("ячейка, которую видят впервые, только запоминается: ни байт, ни событий (в один час накопленное не ложится)",
+          key(ch, "anna")["up"] == 0 and key(ch, "anna")["down"] == 0 and not ch["events"] and not key(ch, "anna")["connect"])
+    st7b, ch = step(st7, [("anna", "192.0.2.50", t0 + 1130, 4300, 6500)], t0 + 1180, C2)
+    check("потом в ячейке 2 считается прибавка, а счётчики ячейки 1 не трогаются", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (300, 500)
+          and st7b["peers"]["основной"]["anna"]["rx"] == 25)
+    st7c, ch = step(st7b, [("anna", "198.51.100.51", t0 + 1190, 40, 60)], t0 + 1240, ("основной", "203.0.113.77"))
+    check("у каждой ячейки свой IP клиента: в ячейке 1 он новый - событие смены, в ячейке 2 остаётся прежним",
+          [(e["kind"], e["old"], e["new"], e["server"]) for e in ch["events"] if e["kind"] == "client_ip"] == [("client_ip", "198.51.100.50", "198.51.100.51", "основной")]
+          and st7c["ips"]["ячейка 2"]["anna"] == "192.0.2.50")
+    st7d, ch = step(st7c, [("anna", "192.0.2.50", t0 + 1130, 4300, 6500)], t0 + 1300, C2)
+    check("ячейка 2 без изменений, а в ячейке 1 IP клиента другой: событий смены IP нет (IP не скачет между ячейками)",
+          not [e for e in ch["events"] if e["kind"] == "client_ip"] and not ch["keys"])
+    st8, ch = step(st7d, [("anna", "198.51.100.51", t0 + 2000, 55, 75)], t0 + 2020, ("основной", "203.0.113.77"))
+    check("ячейка 1 после ячейки 2: разница от её прошлых счётчиков", (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (15, 15))
     check("состояние переживает запись в JSON", json.loads(json.dumps(st8)) == st8)
+    old_state = {"peers": {"основной": {"anna": {"hs": t0, "rx": 100, "tx": 200}}}, "server": {"label": "основной", "ip": "198.51.100.7"},
+                 "ips": {"anna": "203.0.113.5"}, "keys": ["anna"]}
+    stm, ch = step(old_state, [("anna", "203.0.113.5", t0 + 10, 150, 260)], t0 + 60)
+    check("состояние прежнего вида (один сервер, плоские IP) читается: счётчики и IP клиента на месте, лишних событий нет",
+          (key(ch, "anna")["up"], key(ch, "anna")["down"]) == (50, 60) and not ch["events"] and stm["ips"]["основной"]["anna"] == "203.0.113.5"
+          and stm["servers"] == {"основной": "198.51.100.7"})
+    stm, ch = step(old_state, [("anna", "203.0.113.5", t0 + 10, 150, 260)], t0 + 60, ("основной", "203.0.113.99"))
+    check("состояние прежнего вида: смена IP сервера по-прежнему событие", [e["kind"] for e in ch["events"]] == ["server_ip"])
+    cells_text = ("ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\tБОТЫ\n"
+                  "2\tvampn_2\t1.1.1.2\t5\t1000\t12s\tактивна\t0\n3\tvampn_3\t1.1.1.3\t0\t1000\t-\tсоздаётся\t0\n"
+                  "4\tvampn_4\t-\t0\t1000\t-\tошибка\t0\n5\tvampn_5\t1.1.1.5\t2\t1000\t3s\tактивна\t1\n1\tvampn\t1.1.1.1\t0\t1000\t-\tсервер удалён\t0\nмусор\n")
+    check("ячейки для статистики: только «активна» (не создаётся, не ошибка, не удалён), номера целые", parse_cells(cells_text) == [2, 5] and parse_cells("") == [])
+    check("подпись ячейки: 1 - прежняя «основной», остальные «ячейка N», влезает в 16 знаков", cell_label(1) == "основной" and cell_label(12) == "ячейка 12"
+          and all(LABEL_RE.fullmatch(cell_label(n)) for n in (1, 2, 30)))
+    srv, rows = parse_peers(peers_text([("anna", "-", 1, 2, 3)], "основной", "1.2.3.4"), "ячейка 4")
+    check("peers: подпись ячейки заменяет подпись из первого столбца", srv == ("ячейка 4", "1.2.3.4") and rows[0]["name"] == "anna")
     sq = build_peers_sql(chC, True)
     check("SQL ключей: пояс UTC, транзакция, upsert, очистка", sq.startswith("SET time_zone='+00:00';\nSTART TRANSACTION;")
           and "ON DUPLICATE KEY UPDATE" in sq and "DELETE FROM key_events" in sq and sq.rstrip().endswith("COMMIT;"))
@@ -5629,8 +5738,8 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MAX_OUTPUT = 20000
 ROTATE_ARGS = ("", "--force")
 ACCT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")   # имя кабинета хостинга (как в vampn account)
-CELL_MIN, CELL_MAX = 2, 30                    # ячейку 1 удалить нельзя; верхняя граница совпадает со строками sudoers
-SWAP_MIN = 1                                  # заменить сервер можно и у ячейки 1 (удалить её нельзя)
+CELL_MIN, CELL_MAX = 2, 30                    # ячейки 2 и выше: у них есть сторож vampncell@N и ключ почты (spawnresume, mailkey); верхняя граница - как в vampn
+SWAP_MIN = 1                                  # ячейка 1 - такая же ячейка: заменить сервер, переименовать, убрать насовсем можно и у неё
 MOVE_MAX_NAMES = 50                           # сколько пользователей переносить за один раз
 HOURS_MAX = 720                               # порог «отвалившегося» в rescue и adopt, часов (до 30 суток)
 _MAIL_ARG = re.compile(r"^[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+$")   # почта в аргументе команды: ни пробелов, ни ведущего дефиса
@@ -5724,7 +5833,7 @@ def build_argv(sub: str, arg: str = "") -> list:
         return ["account", sub.split("-", 1)[1], arg]
     if sub == "celldel":
         # люди ячейки переезжают сами в самую свободную живую; без --force: если переехать некуда, vampn ячейку не уберёт
-        if not arg.isdigit() or not (CELL_MIN <= int(arg) <= CELL_MAX) or str(int(arg)) != arg:
+        if not arg.isascii() or not arg.isdigit() or not (SWAP_MIN <= int(arg) <= CELL_MAX) or str(int(arg)) != arg:
             raise Refused("плохой номер ячейки")
         return [sub, arg, "--yes"]
     if sub == "cellname":
@@ -5734,7 +5843,7 @@ def build_argv(sub: str, arg: str = "") -> list:
             raise Refused("нужны номер ячейки и имя")
         if not valid_name(parts[1]) or parts[1].startswith("-"):
             raise Refused("плохое имя ячейки")
-        return [sub, _cell_number(parts[0], CELL_MIN), parts[1]]
+        return [sub, _cell_number(parts[0], SWAP_MIN), parts[1]]
     if sub == "celltest":
         # проверить ячейку: сервер, туннель homeserv, сам VPN через временный ключ; итог - JSON
         return [sub, _cell_number(arg, SWAP_MIN), "--json"]
@@ -6027,10 +6136,11 @@ def status():
 def selftest():
     ok = [("status", "", None), ("link", "ivan", None), ("rotate", "--force", 2), ("reboot", "hard", 3), ("emergency", "on", None),
           ("account-add", "third", None), ("emergency-add", "8.8.8.8 2222", None), ("notify", "🗳 тест", None),
-          ("cellname", "3 vampn-ams", None), ("celltest", "1", None)]
+          ("cellname", "3 vampn-ams", None), ("celltest", "1", None), ("celldel", "1", None), ("celldel", "30", None), ("cellname", "1 main-ams", None)]
     bad = [("link", "$(id)", None), ("rotate", "3", None), ("bash", "-c id", None), ("link", "ivan", 2), ("status", "", 31),
-           ("celldel", "1", None), ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None),
-           ("cellname", "1 x", None), ("cellname", "2 a b", None), ("cellname", "2 -x", None), ("cellname", "2 Ам", None),
+           ("celldel", "0", None), ("celldel", "31", None), ("celldel", "01", None), ("celldel", "1 2", None), ("celldel", "", None),
+           ("adopt", "10.0.0.1", None), ("notify", "", None), ("add", "-x a@b.cd", None),
+           ("cellname", "0 x", None), ("cellname", "1 a b", None), ("cellname", "2 a b", None), ("cellname", "2 -x", None), ("cellname", "2 Ам", None),
            ("celltest", "0", None), ("celltest", "2 --x", None), ("celltest", "2", 2)]
     for sub, arg, cell in ok:
         cmd, env = job_argv(sub, arg, cell)
@@ -6044,6 +6154,8 @@ def selftest():
         raise AssertionError("пропущено: %s %r %s" % (sub, arg, cell))
     assert job_argv("account-add", "third", None)[0] == [VAMPN, "account", "add", "third"]
     assert job_argv("cellname", "3 vampn-ams", None)[0] == [VAMPN, "cellname", "3", "vampn-ams"]
+    assert job_argv("cellname", "1 main-ams", None)[0] == [VAMPN, "cellname", "1", "main-ams"]
+    assert job_argv("celldel", "1", None)[0] == [VAMPN, "celldel", "1", "--yes"]
     assert job_argv("celltest", "2", None)[0] == [VAMPN, "celltest", "2", "--json"]
     assert job_argv("notify", "a\x07b", None)[0][3] == "a b"
     print("selftest: ok")
@@ -6315,6 +6427,18 @@ $(ai_context)" '[{role:"user", content:$t}]' > "$msgs"
   echo "$rep"
 }
 
+# Ячейки 1 нет (убрана насовсем): vampn.timer остаётся и ведёт только общее - аренду, пул, деньги, советчика. Что тогда делают команды ячейки 1.
+cell_one_gone_cmd() { # КОМАНДА - 0, если обработана здесь; 1 - команда обычная (ячейка 1 есть или она ей не нужна)
+  (( CELL == 1 )) && ! cell_one_exists || return 1
+  case ${1:-} in
+    check)   pool_watch ;;
+    status)  cells_main ;;
+    peers)   : ;;                       # статистику читают по каждой ячейке отдельно (VAMPN_CELL=N)
+    deploy|rotate|reboot|botsprep|testkey|sync|server|snapshot) die "ячейки 1 нет: команда для ячейки - VAMPN_CELL=N vampn $1 (список: vampn cells)" ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
 home_main() {
   local cmd=${1:-}
   case $cmd in
@@ -6354,6 +6478,7 @@ home_main() {
     cellswapabort) swap_abort "${2:-}"; return ;;
     installscript) install_sh; return ;;     # установочный бандл для чистого Debian или Ubuntu (его же отдаёт spawn)
   esac
+  cell_one_gone_cmd "$cmd" && return
   tw_init
   case $cmd in
     check)  check; mail_watch; if (( CELL == 1 )); then pool_watch; fi ;;
