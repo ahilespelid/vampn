@@ -14,6 +14,11 @@ public sealed class GroupRow
     public required string Health { get; init; }
     public bool Ok { get; init; }
     public bool Bad { get; init; }
+
+    /// <summary>Что идёт этим ключом: «всё остальное» у основного, программы, сайты и адреса из маршрутов.</summary>
+    public string Uses { get; init; } = "";
+
+    public bool HasUses => Uses.Length > 0;
 }
 
 /// <summary>Цифра в нижней строке главной карточки: подпись капсом и значение.</summary>
@@ -142,7 +147,7 @@ public sealed partial class HomeViewModel : ObservableObject
         var mainGroup = s.Running ? s.Groups.FirstOrDefault(g => g.KeyId == main?.Id) ?? s.Groups.FirstOrDefault() : null;
         HeroCaption = s.Running ? "Подключено ключом" : "Основной ключ";
         HeroValue = mainGroup?.KeyName is { Length: > 0 } running ? running : main?.Name ?? "—";
-        HeroDetail = mainGroup is not null ? $"{mainGroup.CurrentLabel} · {Row(mainGroup).Health}"
+        HeroDetail = mainGroup is not null ? $"{WithHost(mainGroup)} · {Row(mainGroup).Health}"
             : main is null ? "ключей нет: добавьте ключ или войдите в аккаунт"
             : $"{main.Protocol} · серверов: {main.Servers.Count}";
 
@@ -172,13 +177,45 @@ public sealed partial class HomeViewModel : ObservableObject
         {
             foreach (var g in s.Groups)
             {
-                Groups.Add(Row(g));
+                Groups.Add(Row(g, WithHost(g), Uses(g.KeyId, main?.Id)));
             }
         }
         HasGroups = Groups.Count > 0;
     }
 
-    private static GroupRow Row(GroupStatus g)
+    /// <summary>Подпись сервера и его адрес (IP или домен), если подпись его ещё не называет: видно, куда на самом деле идёт ключ.</summary>
+    private string WithHost(GroupStatus g)
+    {
+        if (g.Current == "direct")
+        {
+            return g.CurrentLabel;
+        }
+        var host = _c.Keys.FirstOrDefault(k => k.Id == g.KeyId)?.Servers.FirstOrDefault(x => x.Label == g.CurrentLabel)?.Host;
+        return host is { Length: > 0 } && !g.CurrentLabel.Contains(host, StringComparison.OrdinalIgnoreCase) ? $"{g.CurrentLabel} · {host}" : g.CurrentLabel;
+    }
+
+    /// <summary>Что идёт ключом: у основного - всё без своей записи, у остальных - их записи маршрутов (программы, сайты, адреса).</summary>
+    private string Uses(string keyId, string? mainId)
+    {
+        var r = _c.State.Routing;
+        var names = r.Rules
+            .Where(x => x.ViaVpn && !x.Block && (x.KeyId ?? mainId) == keyId)
+            .Select(x => x.Title is { Length: > 0 } t ? t : x.Value)
+            .Distinct()
+            .ToList();
+        var parts = new List<string>();
+        if (keyId == mainId && r.OtherViaVpn)
+        {
+            parts.Add("всё без своей записи в маршрутах");
+        }
+        if (names.Count > 0)
+        {
+            parts.Add(string.Join(", ", names.Take(5)) + (names.Count > 5 ? $" и ещё {names.Count - 5}" : ""));
+        }
+        return parts.Count > 0 ? "идёт этим ключом: " + string.Join("; ", parts) : "";
+    }
+
+    private static GroupRow Row(GroupStatus g, string? server = null, string uses = "")
     {
         var (health, ok, bad) = g.Alive switch
         {
@@ -187,7 +224,7 @@ public sealed partial class HomeViewModel : ObservableObject
             false => ("не отвечает", false, true),
             null => ("проверяю…", false, false),
         };
-        return new GroupRow { KeyName = g.KeyName, Server = g.CurrentLabel, Health = health, Ok = ok, Bad = bad };
+        return new GroupRow { KeyName = g.KeyName, Server = server ?? g.CurrentLabel, Health = health, Ok = ok, Bad = bad, Uses = uses };
     }
 }
 

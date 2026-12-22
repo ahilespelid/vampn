@@ -107,6 +107,7 @@
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Classes="mono strong" Text="{Binding KeyName}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Classes="muted mono small" Text="{Binding Server}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="muted small" Text="{Binding Uses}" IsVisible="{Binding HasUses}" TextWrapping="Wrap" />
                   </StackPanel>
                   <Border Grid.Column="2" Classes="status" Classes.ok="{Binding Ok}" Classes.signal="{Binding Bad}" VerticalAlignment="Center" Margin="12,0,0,0">
                     <StackPanel Orientation="Horizontal" Spacing="8">

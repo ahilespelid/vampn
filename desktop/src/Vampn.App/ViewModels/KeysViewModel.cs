@@ -33,13 +33,14 @@ public sealed partial class KeyRow : ObservableObject
         IsSubscription = isSubscription;
         Servers = key.Servers.Count == 1
             ? key.Servers[0].Label + (key.Servers[0].Host is { } h && !key.Servers[0].Label.Contains(h) ? $" ({h})" : "")
-            : $"серверов: {key.Servers.Count} - " + string.Join(", ", key.Servers.Take(4).Select(s => s.Label)) + (key.Servers.Count > 4 ? ", …" : "");
+            : $"серверов: {key.Servers.Count} - " + string.Join(", ", key.Servers.Take(4).Select(s => s.Label + (s.Host is { } sh && !s.Label.Contains(sh) ? $" ({sh})" : ""))) + (key.Servers.Count > 4 ? ", …" : "");
         // ячейка у ключа vampn: «авто» или одна из его ячеек (выбранной сейчас нет в списке - она тоже видна, с пометкой)
         var cells = key.Servers.Where(s => s.Cell is > 0).Select(s => s).ToList();
         CellOptions.Add(new CellOption(null, "ячейка: авто"));
         foreach (var srv in cells)
         {
-            CellOptions.Add(new CellOption(srv.Cell, AccountKeys.CellLabel(srv.Cell!.Value, srv.CellName) + (srv.Primary ? " · основная" : "")));
+            CellOptions.Add(new CellOption(srv.Cell, AccountKeys.CellLabel(srv.Cell!.Value, srv.CellName) + (srv.Primary ? " · основная" : "")
+                + (srv.Host is { Length: > 0 } ch ? $" · {ch}" : "")));
         }
         CanPickCell = key.Source == KeySource.Account && cells.Count > 1;
         var chosen = c.State.Routing.KeyCells is { } kc && kc.TryGetValue(key.Id, out var n) ? n : (int?)null;
