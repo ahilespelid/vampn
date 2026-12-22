@@ -202,7 +202,7 @@ public partial class App : Application
     }
 
     private static WindowIcon LoadIcon(bool on) =>
-        new(AssetLoader.Open(new Uri(on ? "avares://vampn/Assets/vampn-on.ico" : "avares://vampn/Assets/vampn.ico")));
+        new(AssetLoader.Open(new Uri(on ? "avares://vampn/Assets/vampn-on.ico" : "avares://vampn/Assets/vampn-off.ico")));   // vampn.ico - значок программы и окна
 
     private void Quit()
     {
