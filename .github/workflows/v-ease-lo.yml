@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   checks:
-    if: github.repository == 'ahilespelid/vampn' && github.event.repository.private && github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted
+    if: github.repository == 'ahilespelid/vampn' && github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
