@@ -2,8 +2,8 @@ import {createContext, useCallback, useContext, useEffect, useRef, useState, typ
 import {StyleSheet, View} from 'react-native';
 
 import type {ApiClient, Epigraph} from '../api';
-import {IntroOverlay} from './IntroOverlay';
-import {loadIntroPrefs, saveIntroPrefs, sameEpigraph, validEpigraph, type IntroPrefs} from './introPrefs';
+import {IntroOverlay, LaunchCover} from './IntroOverlay';
+import {startupIntro, saveIntroPrefs, sameEpigraph, validEpigraph, type IntroPrefs} from './introPrefs';
 
 type IntroControl = {
   /** Показывать ли заставку при запуске (настройка). */
@@ -20,7 +20,7 @@ export function useIntroControl(): IntroControl {
 }
 
 /**
- * Заставка поверх всего приложения: при каждом запуске (если не выключена в настройках) и по кнопке «ещё раз».
+ * Android показывает заставку при первом запуске, iOS по настройке. Повтор доступен вручную.
  * Стих берётся из памяти телефона сразу, свежий с сервера подставляется, пока крылан летит, и запоминается на следующий раз.
  */
 export function IntroHost({api, ready, children}: {api: ApiClient; ready: boolean; children: ReactNode}) {
@@ -35,10 +35,10 @@ export function IntroHost({api, ready, children}: {api: ApiClient; ready: boolea
   const fetched = useRef(false);
 
   useEffect(() => {
-    loadIntroPrefs().then(p => {
+    startupIntro().then(({prefs: p, show}) => {
       setShown(p.epigraph);
       setPrefs(p);
-      if (!p.enabled) {
+      if (!show) {
         setShowing(false);
       }
     });
@@ -88,7 +88,7 @@ export function IntroHost({api, ready, children}: {api: ApiClient; ready: boolea
         prefs ? (
           <IntroOverlay key={round} epigraph={shown} fresh={round === 0 ? fresh : undefined} onDone={onDone} />
         ) : (
-          <View testID="intro-wait" style={[StyleSheet.absoluteFill, styles.wait]} />
+          <View testID="intro-wait" style={[StyleSheet.absoluteFill, styles.wait]}><LaunchCover /></View>
         )
       ) : null}
     </IntroContext.Provider>

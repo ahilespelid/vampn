@@ -5,9 +5,7 @@ import android.util.Log
 import org.amnezia.awg.backend.BackendException
 import org.amnezia.awg.backend.GoBackend
 import org.amnezia.awg.backend.Tunnel
-import org.amnezia.awg.config.Config
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
 
 /**
@@ -20,7 +18,8 @@ object TunnelCore {
   /** Обновление ставится минуту-другую; запомненный VPN старше этого не поднимается. */
   private const val RESUME_MAX_MS = 30 * 60 * 1000L
 
-  class AwgTunnel(private val tunnelName: String, private val onChange: (Tunnel.State) -> Unit) : Tunnel {
+  class AwgTunnel(private val tunnelName: String, val extraNames: List<String>, private val onChange: (Tunnel.State) -> Unit) : Tunnel {
+    val startedAt = android.os.SystemClock.elapsedRealtime()
     override fun getName(): String = tunnelName
     override fun onStateChange(newState: Tunnel.State) = onChange(newState)
   }
@@ -47,15 +46,14 @@ object TunnelCore {
       if (error is BackendException) "${error.reason}" else error.message ?: error.javaClass.simpleName
 
   /** Поднять туннель (долго: звать не из главного потока). config - готовый текст .conf. */
-  fun connect(context: Context, name: String, config: String, parsed: Config? = null) {
+  internal fun connect(context: Context, name: String, config: String, plan: AppRoutePlan = AppRoutePlan.parse(context, config)) {
     synchronized(lock) {
-      val cfg = parsed ?: Config.parse(ByteArrayInputStream(config.toByteArray(Charsets.UTF_8)))
       val be = backend(context)
       stopCurrentLocked(be)
       phase = "connecting"
       lastError = ""
       val tunnel =
-          AwgTunnel(safeName(name)) { state ->
+          AwgTunnel(safeName(name), plan.extraNames) { state ->
             if (state == Tunnel.State.UP) {
               phase = "up"
             } else if (phase == "up") {
@@ -63,7 +61,8 @@ object TunnelCore {
             }
           }
       try {
-        be.setState(tunnel, Tunnel.State.UP, cfg)
+        be.setAppRoutes(plan.uids, plan.extras)
+        be.setState(tunnel, Tunnel.State.UP, plan.main)
       } catch (e: Exception) {
         phase = "error"
         lastError = describe(e)
@@ -72,7 +71,8 @@ object TunnelCore {
       current = tunnel
       phase = "up"
       lastName = name
-      lastConfig = config
+      // Additional private keys must never be copied into the update resume file.
+      lastConfig = config.takeUnless { it.startsWith("{") }
       Log.i(TAG, "tunnel ${tunnel.name} is up (system VPN established)")
     }
   }

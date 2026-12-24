@@ -23,6 +23,7 @@ export function useTunnelPower(
   namesKnown: boolean,
   foreign: {id: number; name: string}[] = [],
   lent: string[] = [],
+  revision = 0,
 ) {
   const {api} = useAuth();
   const tunnel = useTunnel();
@@ -52,7 +53,7 @@ export function useTunnelPower(
     return () => {
       active = false;
     };
-  }, [status.name]);
+  }, [status.name, revision]);
 
   const phase: PowerPhase = powerPhase(status, busy, fetching);
 
@@ -64,33 +65,22 @@ export function useTunnelPower(
     return () => clearInterval(timer);
   }, [phase]);
 
-  // Все ключи удалены: кнопка исчезает, и туннель на удалённом ключе не должен оставаться включённым.
-  const noKeys = namesKnown && names.length === 0;
+  // Validate the entire running group even if a key disappeared before this screen mounted.
   const tunnelLive = status.state === 'up' || status.state === 'connecting';
+  const invalid = namesKnown && (names.length === 0 || [status.name, ...(status.extraNames ?? [])]
+    .some(name => name && (!names.includes(name) || lent.includes(name))));
+  const stoppingInvalid = useRef(false);
   useEffect(() => {
-    if (noKeys && tunnelLive && busy === '') {
+    if (!invalid || !tunnelLive) {
+      stoppingInvalid.current = false;
+    } else if (busy === '' && !stoppingInvalid.current) {
+      stoppingInvalid.current = true;
+      attempt.current += 1;
+      plan.current = null;
+      setFetching(false);
       disconnect();
     }
-  }, [noKeys, tunnelLive, busy, disconnect]);
-
-  // Ключ ушёл к другу или чужой ключ забрали: туннель на нём не остаётся (одновременно ключ работает только у одного).
-  const seenForeign = useRef<Set<string>>(new Set());
-  const foreignKey = foreign.map(f => f.name).join(',');
-  const lentKey = lent.join(',');
-  useEffect(() => {
-    for (const n of foreignKey.split(',')) {
-      if (n) {
-        seenForeign.current.add(n);
-      }
-    }
-    const current = status.name;
-    if (!namesKnown || !tunnelLive || busy !== '' || !current || names.includes(current)) {
-      return;
-    }
-    if (lentKey.split(',').includes(current) || seenForeign.current.has(current)) {
-      disconnect();
-    }
-  }, [foreignKey, lentKey, names, namesKnown, tunnelLive, busy, status.name, disconnect]);
+  }, [invalid, tunnelLive, busy, disconnect]);
 
   const keyName = pickTunnelKey(names, last);
   // VPN в системе включён, а рукопожатия с сервером так и нет
@@ -125,10 +115,11 @@ export function useTunnelPower(
         liveKeys.current = [name];
         setServer(picked.pinned ? `ячейка ${cellTitle(picked.pinned)}` : serverLabel(plan.current));
         setNotice(picked.notice);
-        await connect(name, confs[0].conf);
+        const ok = await connect(name, confs[0].conf);
         if (mine === attempt.current && plan.current) {
           plan.current = {...plan.current, startedAt: Date.now()};   // ждать рукопожатия - с момента, когда туннель поднят
         }
+        return ok && mine === attempt.current;
       } catch (e) {
         if (mine === attempt.current) {
           setError(describeError(e));
@@ -193,7 +184,7 @@ export function useTunnelPower(
       return;
     }
     if (keyName) {
-      await start(keyName);
+      return start(keyName);
     }
   }, [disconnect, keyName, phase, start]);
 
@@ -206,7 +197,7 @@ export function useTunnelPower(
         setFetching(false);
         await disconnect();
       }
-      await start(name);
+      return start(name);
     },
     [disconnect, phase, start],
   );
@@ -214,8 +205,10 @@ export function useTunnelPower(
   // У ключа включённого VPN сменили ячейку (на вкладке «ключи»): переподключаемся по новому выбору.
   const restart = useRef<(name: string) => void>(() => undefined);
   restart.current = (name: string) => {
-    if ((phase === 'on' || phase === 'starting') && liveKeys.current.includes(name) && startedWith.current) {
-      connectWith(startedWith.current);
+    const primary = status.name || startedWith.current;
+    const group = status.name ? [status.name, ...(status.extraNames ?? [])] : liveKeys.current;
+    if (tunnelLive && !invalid && busy === '' && !fetching && group.includes(name) && primary) {
+      connectWith(primary);
     }
   };
   useEffect(() => onKeyCellChange(name => restart.current(name)), []);
@@ -223,6 +216,10 @@ export function useTunnelPower(
   const suffix = phase !== 'on' ? '' : server.startsWith('запасной') ? ' · запасной' : server.startsWith('ячейка ') ? ` · ${server}` : '';
   return {
     visible: available && !!keyName,
+    status,
+    upSince,
+    now,
+    changing: fetching || busy !== '',
     phase,
     label: powerLabel(phase, stalled) + suffix,
     /** Через какой сервер идёт туннель: «основной сервер» / «запасной сервер IP» или выбранная у ключа «ячейка 3 · vampn_3». */
@@ -236,8 +233,7 @@ export function useTunnelPower(
   };
 }
 
-/** Диаметр кнопки: два внутренних кольца мишени под ней, три внешних видны. */
-export const POWER_SIZE = 96;
+const POWER_SIZE = 104;
 
 function PowerIcon({color}: {color: string}) {
   return (
@@ -249,7 +245,7 @@ function PowerIcon({color}: {color: string}) {
 }
 
 /** Круглая кнопка в центре мишени: красная - выключено, зелёная - туннель работает. */
-export function PowerButton({phase, onPress, style}: {phase: PowerPhase; onPress: () => void; style?: object}) {
+export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () => void}) {
   const t = useTheme();
   // зелёная только при рабочем туннеле; после нажатия на зелёную сразу снова красная (с индикатором, пока туннель закрывается)
   const color = phase === 'on' ? t.ok : t.signal;
@@ -258,7 +254,7 @@ export function PowerButton({phase, onPress, style}: {phase: PowerPhase; onPress
   return (
     <View
       pointerEvents="box-none"
-      style={[{position: 'absolute', width: halo, height: halo, alignItems: 'center', justifyContent: 'center'}, style]}>
+      style={{width: halo, height: halo, alignItems: 'center', justifyContent: 'center'}}>
       <View
         pointerEvents="none"
         style={{
@@ -299,10 +295,10 @@ export function PowerButton({phase, onPress, style}: {phase: PowerPhase; onPress
   );
 }
 
-/** Плашка состояния VPN в верхней строке главной карточки. */
+/** Заголовок состояния над кнопкой VPN. */
 export function PowerPill({phase, label}: {phase: PowerPhase; label: string}) {
   const t = useTheme();
-  const tone = phase === 'on' ? t.ok : phase === 'off' ? t.muted : t.signal;
+  const tone = phase === 'on' ? t.ok : phase === 'off' ? t.muted : t.signalSoft;
   return (
     <View
       testID="tunnel-power-pill"
@@ -310,15 +306,10 @@ export function PowerPill({phase, label}: {phase: PowerPhase; label: string}) {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        borderRadius: 999,
-        borderWidth: 1,
-        borderColor: `${tone}66`,
-        backgroundColor: `${tone}14`,
         paddingHorizontal: 12,
-        paddingVertical: 6,
       }}>
       <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: tone}} />
-      <Text style={{color: tone, fontFamily: t.font.sans, fontSize: 12}}>{label}</Text>
+      <Text accessibilityRole="header" style={{color: t.text, flexShrink: 1, fontFamily: t.font.sans, fontSize: 22, textAlign: 'center'}}>{label}</Text>
     </View>
   );
 }

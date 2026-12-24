@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {Animated, Text} from 'react-native';
+import {Animated, DeviceEventEmitter, Platform, Text} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 
 import type {ApiClient, Epigraph} from '../src/api';
@@ -58,6 +58,84 @@ test('заставка: та же страница, что на сайте; ст
   expect(sameEpigraph(verse, null)).toBe(false);
 });
 
+test('Android: первый запуск без сети, пропуск, повторный запуск и ручной показ', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  const launch = async () => {
+    await act(async () => {
+      r = ReactTestRenderer.create(<IntroHost api={api(new Error('offline'))} ready><Probe /></IntroHost>);
+    });
+  };
+  try {
+    await launch();
+    expect(ids(r, 'intro-flight')).toHaveLength(1);
+    expect(ids(r, 'intro-web')).toHaveLength(0);
+    await act(async () => ids(r, 'intro-skip')[0].props.onPress());
+    await act(async () => r.unmount());
+    await launch();
+    expect(ids(r, 'intro')).toHaveLength(0);
+    await act(async () => control?.replay());
+    expect(ids(r, 'intro-flight')).toHaveLength(1);
+    await act(async () => r.unmount());
+    await launch();
+    expect(ids(r, 'intro')).toHaveLength(0);
+  } finally {
+    await act(async () => r.unmount());
+    platform.restore();
+  }
+});
+
+test('Android: после первого кадра заставка успевает показать эпиграф', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  jest.useFakeTimers();
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  try {
+    await act(async () => {
+      r = ReactTestRenderer.create(<IntroHost api={api(verse)} ready><Probe /></IntroHost>);
+    });
+    await act(async () => DeviceEventEmitter.emit('vampnFlight', 'playing'));
+    await act(async () => DeviceEventEmitter.emit('vampnFlight', 'ended'));
+    expect(ids(r, 'intro-verse')).toHaveLength(1);
+    expect(ids(r, 'verse-heading')[0]?.props.children).toBe('Ночь');
+    expect(ids(r, 'verse-line-0')[0]?.props.children).toBe('первая');
+    expect(ids(r, 'verse-line-2')[0]?.props.children).toBe('последняя </script><b>');
+    expect(ids(r, 'verse-author')[0]?.props.children).toBe('Рама IIII');
+    await act(async () => {jest.advanceTimersByTime(8500);});
+    expect(ids(r, 'intro-title')).toHaveLength(1);
+    expect(ids(r, 'intro-verse')).toHaveLength(0);
+    expect(ids(r, 'intro-title')[0].props.accessibilityLabel).toBe('vampn');
+    await act(async () => {jest.advanceTimersByTime(3000);});
+    expect(ids(r, 'intro')).toHaveLength(0);
+  } finally {
+    await act(async () => r.unmount());
+    jest.useRealTimers();
+    platform.restore();
+  }
+});
+
+test('Android: обычный запуск не ждёт WebView, полная заставка доступна из настроек', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  try {
+    await AsyncStorage.setItem('@vampn/intro', JSON.stringify({enabled: true, epigraph: verse}));
+    await act(async () => {
+      r = ReactTestRenderer.create(<IntroHost api={api(verse)} ready><Probe /></IntroHost>);
+    });
+    expect(ids(r, 'intro-web')).toHaveLength(0);
+    expect(control?.enabled).toBe(false);
+    await act(async () => control?.replay());
+    expect(ids(r, 'intro-flight')).toHaveLength(1);
+    expect(ids(r, 'intro-cover')).toHaveLength(1);
+    await act(async () => DeviceEventEmitter.emit('vampnFlight', 'playing'));
+    expect(ids(r, 'intro-cover')).toHaveLength(0);
+    expect(ids(r, 'intro-flight')).toHaveLength(1);
+    expect((await loadIntroPrefs()).enabled).toBe(false);
+  } finally {
+    await act(async () => r.unmount());
+    platform.restore();
+  }
+});
+
 test('заставка при запуске: стих из памяти, свежий с сервера запоминается; конец - заставка уходит', async () => {
   await AsyncStorage.setItem('@vampn/intro', JSON.stringify({enabled: true, epigraph: verse}));
   const fresh = {...verse, lines: ['новый стих']};
@@ -69,6 +147,7 @@ test('заставка при запуске: стих из памяти, све
   await flush();
   const web = ids(r, 'intro-web');
   expect(web).toHaveLength(1);
+  expect(ids(r, 'intro')[0].props.style).toEqual(expect.arrayContaining([expect.objectContaining({paddingBottom: expect.any(Number)})]));
   expect(web[0].props.source.html).toContain('"lines":["первая","","последняя');
   expect(client.epigraph).toHaveBeenCalledTimes(1);
   expect((await loadIntroPrefs()).epigraph?.lines).toEqual(['новый стих']);
@@ -80,7 +159,13 @@ test('заставка при запуске: стих из памяти, све
   expect(ids(r, 'intro-web')).toHaveLength(1);
   const again = ids(r, 'intro-web')[0];
   expect(again.props.source.html).toContain('новый стих');
-  expect(again.props.onShouldStartLoadWithRequest({url: 'vampn-intro://done'})).toBe(false);
+  await act(async () => {
+    expect(again.props.onShouldStartLoadWithRequest({url: 'vampn-intro://done'})).toBe(false);
+  });
+  await flush();
+  expect(ids(r, 'intro-web')).toHaveLength(0);
+  await act(async () => control?.replay());
+  await act(async () => ids(r, 'intro-skip')[0].props.onPress());
   await flush();
   expect(ids(r, 'intro-web')).toHaveLength(0);
   await act(async () => r.unmount());

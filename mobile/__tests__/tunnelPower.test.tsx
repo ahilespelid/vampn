@@ -20,7 +20,7 @@ jest.mock('../specs/NativeVampnTunnel', () => ({
 }));
 
 jest.mock('../src/auth', () => ({
-  useAuth: () => ({api: mockApi}),
+  useAuth: () => ({api: mockApi, apiUrl:'https://test.invalid', user:{email:'power@test.invalid',accounts:[{name:'anna'}]}}),
 }));
 
 import {TUNNEL_DOWN} from '../src/tunnel';
@@ -361,6 +361,16 @@ test('выбранной ячейки у ключа сейчас нет: под�
   expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = A'));
   expect(power.server).toBe('основной сервер');
   expect(power.notice).toContain('Ячейки 7 у этого ключа сейчас нет');
+});
+
+test('после запуска приложение учитывает смену ячейки уже работающего VPN', async () => {
+  const {saveKeyCell} = require('../src/keyCells');
+  mockModule = makeModule();
+  mockState = 'up';
+  mockHandshake = Date.now();
+  await mount(['anna']);
+  await act(async () => {await saveKeyCell('anna', 2);});
+  expect(mockModule.disconnect).toHaveBeenCalledTimes(1);
 });
 
 test('ячейку у ключа включённого VPN сменили - VPN переподключается на неё сам', async () => {

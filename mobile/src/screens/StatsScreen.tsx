@@ -155,8 +155,7 @@ export function StatsScreen() {
 
   return (
     <Page
-      title="Всё в цифрах."
-      subtitle={admin ? 'Каждый ключ: сколько прошло, откуда и куда.' : guest ? 'Ключ друга: сколько прошло, откуда и куда.' : 'Ваш ключ: сколько прошло, откуда и куда.'}
+      title="Статистика"
       refreshing={loadingChart || loadingKeys}
       onRefresh={reload}>
       {keyError ? <ErrorNote text={keyError} /> : null}

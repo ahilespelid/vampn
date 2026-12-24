@@ -93,7 +93,7 @@ export function Card({children, style, hero}: {children: ReactNode; style?: Styl
           borderColor: t.border,
           borderWidth: 1,
           borderRadius: hero ? t.radius.hero : t.radius.card,
-          padding: hero ? 24 : 20,
+          padding: hero ? 18 : 15,
         },
         style,
       ]}>
@@ -367,7 +367,7 @@ function TopBar({right}: {right?: ReactNode}) {
   const {user} = useAuth();
   const {openSettings} = useNav();
   return (
-    <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, paddingTop: 12, paddingBottom: 24}}>
+    <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, paddingBottom: 10}}>
       <Logo />
       <View style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
         {right}
@@ -401,6 +401,7 @@ export function DayDivider({label, testID}: {label: string; testID?: string}) {
  */
 export function Page({
   title,
+  compact = true,
   subtitle,
   right,
   children,
@@ -408,6 +409,7 @@ export function Page({
   onRefresh,
 }: {
   title: string;
+  compact?: boolean;
   subtitle?: string;
   right?: ReactNode;
   children: ReactNode;
@@ -424,19 +426,19 @@ export function Page({
         keyboardShouldPersistTaps="handled"
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.muted} /> : undefined}>
         <TopBar right={right} />
-        <View style={{marginBottom: 24}}>
-          <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8}}>
+        {title ? <View style={{marginBottom: compact ? 14 : 24}}>
+          {!compact && <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8}}>
             <View style={{width: 16, height: 2, borderRadius: 1, backgroundColor: t.goldLine}} />
             <Label>ваш личный контроль</Label>
-          </View>
-          <Heading>{title}</Heading>
+          </View>}
+          <Heading size={compact ? 29 : 34}>{title}</Heading>
           {subtitle ? (
             <Body muted style={{marginTop: 8}}>
               {subtitle}
             </Body>
           ) : null}
-        </View>
-        <View style={{gap: 20}}>{children}</View>
+        </View> : null}
+        <View style={{gap: compact ? 12 : 20}}>{children}</View>
         <Text style={{color: t.dark ? 'rgba(240, 210, 170, 0.55)' : t.muted, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 4, textAlign: 'center', textTransform: 'uppercase', marginTop: 32}}>
           your network.
         </Text>
@@ -460,7 +462,7 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{flex: 1}}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{flex: 1}}>
         <Pressable style={{flex: 1, backgroundColor: t.backdrop}} onPress={onClose} />
         <View
           style={{
@@ -489,7 +491,7 @@ export function Sheet({
 
 const styles = StyleSheet.create({
   pageBody: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingBottom: 32,
   },
   sheetHead: {

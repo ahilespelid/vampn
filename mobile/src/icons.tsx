@@ -1,6 +1,6 @@
 import Svg, {Circle, Ellipse, Path} from 'react-native-svg';
 
-export type IconName = 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap';
+export type IconName = 'routes' | 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap';
 
 type Props = {
   name: IconName;
@@ -33,6 +33,7 @@ export function Icon({name, size = 20, color, knob = 'none'}: Props) {
           <Path d="m12 13 8 8m-4-4 3-3m-6 0 3-3" {...line} />
         </>
       ) : null}
+      {name === 'routes' ? <Path d="M12 21v-7c0-4-7-3-7-9m-3 3 3-4 4 3m3 8c0-5 7-4 7-10m-4 2 4-3 3 4" {...line} /> : null}
       {name === 'bars' ? <Path d="M4 20V10m8 10V4m8 16v-7" {...line} /> : null}
       {name === 'users' ? (
         <>

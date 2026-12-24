@@ -5,6 +5,7 @@ import {TurboModuleRegistry, type TurboModule} from 'react-native';
  * iOS - Network Extension (Packet Tunnel) + amneziawg-go.
  */
 export interface Spec extends TurboModule {
+  readonly routeApps: () => Promise<string>;
   /** Запросить у системы разрешение на VPN. Android: системный диалог; iOS: разрешение спросит система при первом подключении. */
   readonly prepare: () => Promise<boolean>;
   /** Поднять туннель по тексту .conf (формат wg-quick с параметрами AmneziaWG). Уже поднятый туннель заменяется. */

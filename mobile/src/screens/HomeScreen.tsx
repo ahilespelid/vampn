@@ -4,21 +4,19 @@ import Svg, {Circle, Path} from 'react-native-svg';
 
 import type {ControlResult, IncomingKey, Vote} from '../api';
 import {useAuth} from '../auth';
+import {ConnectionPanel} from '../ConnectionPanel';
+import {useNav} from '../nav';
 import {describeError} from '../format';
-import {isGuest, keyTitle, pinnedFirst, powerKeys, receivedKeys} from '../keysModel';
+import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
 import {cabinetState, parseCabinets, parseEmergency, parseStatus, type Cabinet, type ServiceState} from '../serviceStatus';
 import {fontStyle, useTheme} from '../theme';
 import {ServersCard} from '../ServersCard';
-import {POWER_SIZE, PowerButton, PowerPill, useTunnelPower} from '../TunnelPower';
+import {PowerButton, type useTunnelPower} from '../TunnelPower';
 import {useReconnect} from '../useReconnect';
 import {Body, Btn, Card, ErrorNote, IconBadge, Label, Notice, Page, Pill, Segmented, Toggle} from '../ui';
 import {VpnTestSheet} from '../VpnTestSheet';
 
 const RADAR_RINGS = [45, 70, 95, 120, 145];
-/** Центр мишени относительно карточки (по разметке Radar: svg 288×288 со сдвигом right -70, top -40). */
-const RADAR_CENTER = {right: 74, top: 104};
-/** Ореол кнопки: диаметр кнопки + кольцо вокруг. */
-const POWER_HALO = POWER_SIZE + 18;
 
 /** Круги-«радар» в углу главной карточки. */
 function Radar({color}: {color: string}) {
@@ -44,8 +42,8 @@ function StatusPill({state, loaded}: {state: ServiceState; loaded: boolean}) {
         gap: 8,
         borderRadius: 999,
         borderWidth: 1,
-        borderColor: `${tone}66`,
-        backgroundColor: `${tone}14`,
+        borderColor: tone === t.muted ? t.border : `${tone}66`,
+        backgroundColor: tone === t.muted ? t.surfaceAlt : `${tone}14`,
         paddingHorizontal: 12,
         paddingVertical: 6,
       }}>
@@ -189,13 +187,17 @@ function AdminVotesCard({votes, onDecide, busy}: {votes: Vote[]; onDecide: (v: V
   );
 }
 
-export function HomeScreen() {
+export function HomeScreen({pending, power, onApplied}: {
+  pending: boolean;
+  power: ReturnType<typeof useTunnelPower>;
+  onApplied: () => void;
+}) {
+  const {openRoutes} = useNav();
   const t = useTheme();
   const {api, user, refreshUser, openPaywall} = useAuth();
   const isAdmin = user?.role === 'admin';
   const guest = isGuest(user);
-  const keys = useMemo(() => powerKeys(user), [user]);
-  const power = useTunnelPower(keys.names, !!user, keys.foreign, user?.lent ?? []);
+  const activeKey = (power.phase === 'on' && power.status.name) || power.keyName;
   const [status, setStatus] = useState('');
   const [emergency, setEmergency] = useState('');
   const [loading, setLoading] = useState(false);
@@ -207,6 +209,7 @@ export function HomeScreen() {
   const [votes, setVotes] = useState<Vote[]>([]);
   const [voteNote, setVoteNote] = useState('');
   const [testOpen, setTestOpen] = useState(false);
+  const [panelRefresh, setPanelRefresh] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -219,7 +222,11 @@ export function HomeScreen() {
       setEmergency(e ? e.text.trim() : '');
       if (!guest) {
         // просьбы пользователей: у суперадмина - все живые, у остальных - на ячейках их ключей
-        (isAdmin ? api.adminVotes('live').then(r => r.votes) : api.votes()).then(setVotes).catch(() => undefined);
+        (isAdmin ? api.adminVotes('live').then(r => r.votes) : api.votes())
+          .then(items => {
+            if (Array.isArray(items)) setVotes(items);
+          })
+          .catch(() => undefined);
       }
     } catch (err) {
       setError(describeError(err));
@@ -337,34 +344,70 @@ export function HomeScreen() {
   const emergencyLabel = emergencyState === 'on' ? 'включён' : emergencyState === 'off' ? 'выключен' : loading ? 'загрузка…' : 'нет данных';
 
   return (
-    <Page title="Всё под контролем." subtitle="Управляйте сервером. Без лишних движений." refreshing={loading} onRefresh={load}>
+    <Page compact={power.visible} title={power.visible ? '' : 'Управление сервером'} refreshing={loading} onRefresh={() => {
+      setPanelRefresh(n => n + 1);
+      return load();
+    }}>
       {error ? <ErrorNote text={error} /> : null}
-
-      <Card hero style={{overflow: 'hidden'}}>
+      {power.visible ? (
+        <ConnectionPanel
+          status={power.status}
+          phase={power.changing && power.phase === 'on' ? 'starting' : power.phase}
+          label={power.changing && power.phase === 'on' ? 'Переключение…' : power.label}
+          now={power.now}
+          upSince={power.upSince}
+          refresh={panelRefresh}
+          controls={
+            <View style={{gap: 12, alignItems: 'center'}}>
+              <PowerButton phase={power.phase} onPress={async () => {
+                if (await power.press()) onApplied();
+              }} />
+              <Btn kind="ghost" icon="key" arrow testID="home-key"
+                title={`Основной ключ: ${activeKey}`}
+                onPress={() => openRoutes(true)} />
+            </View>
+          }
+        />
+      ) : null}
+      {power.visible && power.error ? <Notice kind="error" text={power.error} /> : null}
+      {power.visible && !power.error && power.notice ? <Notice kind="info" text={power.notice} /> : null}
+      {power.visible && power.stalled ? (
+        <Notice kind="error" text="VPN-сервер не отвечает. Нажмите кнопку VPN, чтобы отключиться." />
+      ) : null}
+      {pending && power.visible && power.phase === 'on' && power.keyName ? (
+        <Btn title={`Применить маршруты · ${power.keyName}`} testID="route-apply" disabled={power.changing}
+          onPress={() => {
+            const name = power.keyName;
+            if (!name) return;
+            Alert.alert('Переподключить VPN?', 'Текущий сеанс завершится. Во время переключения трафик может идти напрямую.', [
+              {text: 'Отмена', style: 'cancel'},
+              {text: 'Переподключить', onPress: async () => {
+                if (await power.connectWith(name)) onApplied();
+              }},
+            ]);
+          }} />
+      ) : null}
+      <Btn kind="ghost" icon="routes" arrow title="Маршруты" testID="home-routes" onPress={() => openRoutes()} />
+      {power.visible && !guest ? (
+        <Btn kind="ghost" icon="zap" arrow title="тестировать VPN" onPress={() => setTestOpen(true)} testID="vpn-test" />
+      ) : null}
+      {!guest && (!power.visible || info.ip || info.tunnel || info.fails || status) ? (
+      <Card style={{overflow: 'hidden'}}>
         <Radar color={t.border} />
-        {power.visible ? (
-          <PowerButton
-            phase={power.phase}
-            onPress={power.press}
-            style={{right: RADAR_CENTER.right - POWER_HALO / 2, top: RADAR_CENTER.top - POWER_HALO / 2}}
-          />
-        ) : null}
-        <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 28}}>
+        <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10}}>
           <StatusPill state={info.state} loaded={!!status} />
-          {power.visible ? <PowerPill phase={power.phase} label={power.label} /> : null}
         </View>
-        {/* справа от адреса стоит кнопка VPN: текст не заходит под неё */}
-        <View style={power.visible ? {marginRight: RADAR_CENTER.right + POWER_HALO / 2 - 24 + 6} : undefined}>
-          <Body muted>Текущий IP-адрес</Body>
+        {info.ip ? <View>
+          <Body muted>IP сервера</Body>
           <Text
             selectable
             numberOfLines={1}
             adjustsFontSizeToFit
             style={{color: t.text, ...fontStyle(t, 'mono'), fontSize: 27, letterSpacing: -1, marginTop: 4}}>
-            {info.ip || '—'}
+            {info.ip}
           </Text>
-        </View>
-        <View style={{flexDirection: 'row', marginTop: 24, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.border}}>
+        </View> : null}
+        <View style={{flexDirection: 'row', marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.border}}>
           <View style={{flex: 1}}>
             <Label>туннель</Label>
             <Body weight="600" style={{marginTop: 6}}>
@@ -378,21 +421,9 @@ export function HomeScreen() {
             </Body>
           </View>
         </View>
-      </Card>
+      </Card>) : null}
 
-      {power.visible && power.error ? <Notice kind="error" text={power.error} /> : null}
-      {power.visible && !power.error && power.notice ? <Notice kind="info" text={power.notice} /> : null}
-      {power.visible && power.stalled ? (
-        <Notice
-          kind="error"
-          text="VPN в телефоне включён, но VPN-сервер не отвечает: сайты не откроются. Нажмите кнопку, чтобы отключить. Журнал туннеля — в окне ключа на вкладке «ключи»."
-        />
-      ) : null}
-
-      {power.visible && !guest ? (
-        <Btn kind="ghost" icon="zap" arrow title="тестировать VPN" onPress={() => setTestOpen(true)} testID="vpn-test" />
-      ) : null}
-      <VpnTestSheet visible={testOpen} onClose={() => setTestOpen(false)} keyName={power.keyName || null} tunnelUp={power.phase === 'on'} />
+      <VpnTestSheet visible={testOpen} onClose={() => setTestOpen(false)} keyName={activeKey || null} tunnelUp={power.phase === 'on'} />
 
       {voteNote ? <Notice kind="info" text={voteNote} /> : null}
       {isAdmin ? <AdminVotesCard votes={votes} onDecide={decide} busy={busy} /> : guest ? null : <VotesCard votes={votes} />}
@@ -405,7 +436,7 @@ export function HomeScreen() {
           onConnect={name => {
             power.connectWith(name);
           }}
-          connected={power.phase === 'on' && power.keyName === held.name}
+          connected={power.phase === 'on' && power.status.name === held.name}
         />
       ))}
 

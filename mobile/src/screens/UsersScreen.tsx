@@ -490,8 +490,7 @@ export function UsersScreen() {
 
   return (
     <Page
-      title="Ваши люди."
-      subtitle="Все, с кем вы делитесь доступом."
+      title="Люди"
       refreshing={loading}
       onRefresh={load}
       right={<Btn small title="добавить" onPress={() => setAdding(true)} testID="add-user" />}>

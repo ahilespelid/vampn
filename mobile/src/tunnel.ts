@@ -9,6 +9,8 @@ export type TunnelStatus = {
   /** Принято и передано байт через туннель. */
   rx: number;
   tx: number;
+  elapsedMs?: number;
+  extraNames?: string[];
   error: string;
   /** Имя поднятого туннеля (ключа), если есть. */
   name: string;
@@ -46,6 +48,8 @@ export function parseTunnelStatus(raw: string): TunnelStatus {
       handshakeAt: handshake > 0 ? handshake : null,
       rx: num(data.rx),
       tx: num(data.tx),
+      ...(state === 'up' && num(data.elapsedMs) ? {elapsedMs: num(data.elapsedMs)} : {}),
+      ...(Array.isArray(data.extraNames) ? {extraNames: data.extraNames.filter(n=>typeof n === 'string')} : {}),
       error: typeof data.error === 'string' ? data.error : '',
       name: typeof data.name === 'string' ? data.name : '',
     };
@@ -62,20 +66,27 @@ export async function tunnelStatus(): Promise<TunnelStatus> {
   return parseTunnelStatus(await mod.status());
 }
 
-/** Спросить разрешение на VPN и поднять туннель по .conf ключа. */
-export async function tunnelConnect(name: string, conf: string): Promise<void> {
+// A switch, logout or disconnect invalidates in-flight route requests and permission dialogs.
+let generation = 0;
+export async function tunnelConnect(name: string, conf: string, routes?: () => Promise<string>): Promise<void> {
   const mod = need();
+  const attempt = ++generation;
   if (!conf.trim()) {
     throw new Error('У этого ключа нет файла настроек (.conf). Откройте ключ заново.');
   }
+  const config = routes ? await routes() : conf;
+  if (attempt !== generation) throw new Error('Подключение отменено.');
   const allowed = await mod.prepare();
+  if (attempt !== generation) throw new Error('Подключение отменено.');
   if (!allowed) {
     throw new Error('Система не разрешила приложению создавать VPN-подключение.');
   }
-  await mod.connect(name, conf);
+  await mod.connect(name, config);
+  if (attempt !== generation) throw new Error('Подключение отменено.');
 }
 
 export async function tunnelDisconnect(): Promise<void> {
+  generation++;
   await need().disconnect();
 }
 

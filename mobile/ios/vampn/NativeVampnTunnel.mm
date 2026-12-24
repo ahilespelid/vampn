@@ -175,6 +175,10 @@ static NSString *JsonString(NSDictionary *object)
       return;
     }
 
+    NSDate *connected = manager.connection.connectedDate;
+    if (connected != nil) {
+      result[@"elapsedMs"] = @(-connected.timeIntervalSinceNow * 1000.0);
+    }
     // Статистику знает только расширение: спрашиваем у него рабочую конфигурацию (байт 0, как в WireGuard для iOS).
     auto answered = std::make_shared<std::atomic<bool>>(false);
     void (^finish)(NSString *) = ^(NSString *runtime) {
@@ -221,6 +225,11 @@ static NSString *JsonString(NSDictionary *object)
 
 // «Тестировать VPN»: на iPhone расширение не знает, какому приложению принадлежит трафик, поэтому учёта соединений нет;
 // приложение проверяет выбранный сервис своими запросами (они идут через туннель).
+- (void)routeApps:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  resolve(@"[]");
+}
+
 - (void)trackStart:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   resolve(@NO);

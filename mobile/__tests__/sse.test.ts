@@ -221,12 +221,13 @@ describe('ApiClient.notificationStream', () => {
       xhrFactory: () => xhr as unknown as XMLHttpRequest,
     });
     const events: string[] = [];
-    api.notificationStream({onEvent: event => events.push(event), onEnd: () => {}});
+    const stream = api.notificationStream({onEvent: event => events.push(event), onEnd: () => {}});
     expect(xhr.url).toBe('https://api.test/v1/notifications/stream');
     expect(xhr.headers.Authorization).toBe('Bearer tok-9');
     xhr.respond(200);
     xhr.push('event: changed\ndata: {}\n\n');
     expect(events).toEqual(['changed']);
+    stream.close();
   });
 
   test('без токена заголовок Authorization не ставится', () => {

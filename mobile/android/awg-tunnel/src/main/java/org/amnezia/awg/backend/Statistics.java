@@ -39,7 +39,11 @@ public class Statistics {
      *                          referenced by the provided {@link Key}. The value is in epoch milliseconds.
      */
     void add(final Key key, final long rxBytes, final long txBytes, final long latestHandshake) {
-        stats.put(key, new PeerStats(rxBytes, txBytes, latestHandshake));
+        // Different client keys can connect to the same server public key.
+        final PeerStats prev = stats.get(key);
+        stats.put(key, prev == null ? new PeerStats(rxBytes, txBytes, latestHandshake)
+                : new PeerStats(prev.rxBytes() + rxBytes, prev.txBytes() + txBytes,
+                        Math.max(prev.latestHandshakeEpochMillis(), latestHandshake)));
         lastTouched = SystemClock.elapsedRealtime();
     }
 

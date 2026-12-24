@@ -185,7 +185,9 @@ class NativeVampnUpdateModule(private val reactContext: ReactApplicationContext)
           return@execute
         }
         UpdateState.setError(reactContext, "")
-        TunnelCore.saveResume(reactContext)
+        if (!TunnelCore.saveResume(reactContext) && (TunnelCore.isUp() || TunnelCore.phase == "connecting")) {
+          throw IllegalStateException("Обновление отложено. Отключите VPN с маршрутами и повторите установку.")
+        }
         val installer = reactContext.packageManager.packageInstaller
         val params =
             PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
