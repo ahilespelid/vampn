@@ -27,6 +27,18 @@ class Disk:
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_android_and_ios_can_arrive_independently(self):
+        disk = Disk()
+        folder = 'releases/vampn/v_ease_lo/9/'
+        stage(disk, 9, b'apk', None)
+        self.assertEqual(disk.files[folder + 'vampn.apk'], b'apk')
+        self.assertNotIn(folder + 'vampn-unsigned.ipa', disk.files)
+        stage(disk, 9, None, b'ipa')
+        self.assertEqual(disk.files[folder + 'vampn-unsigned.ipa'], b'ipa')
+        self.assertIn(folder + 'vampn.apk.sha256', disk.files)
+        self.assertIn(folder + 'vampn-unsigned.ipa.sha256', disk.files)
+        self.assertEqual(disk.writes.count(folder + 'vampn.apk'), 1)
+
     def test_inaccessible_download_never_activates(self):
         disk = Disk()
         def private(method, path, *args):

@@ -51,11 +51,12 @@ def stage(request, number, apk, ipa):
         directory += part + '/'
         require(request('MKCOL', directory)[0], (201, 405), directory)
     files = {'vampn.apk': apk, 'vampn-unsigned.ipa': ipa}
-    checks = ''
     for name, data in files.items():
+        if data is None:
+            continue
         immutable(request, directory + name, data)
-        checks += f'{hashlib.sha256(data).hexdigest()}  {name}\n'
-    immutable(request, directory + 'SHA256SUMS', checks.encode())
+        check = f'{hashlib.sha256(data).hexdigest()}  {name}\n'
+        immutable(request, directory + name + '.sha256', check.encode())
 
 
 def publish(request, number, apk):
@@ -87,10 +88,11 @@ if __name__ == '__main__':
     number = int(os.environ['GITHUB_RUN_NUMBER'])
     if not 0 < number < 100000000 or os.environ['GITHUB_REF'] != 'refs/heads/v_ease_lo':
         raise RuntimeError('Invalid branch or build number')
-    apk = Path('signed/vampn.apk').read_bytes()
-    if sys.argv[1:] == ['stage']:
-        stage(dav, number, apk, Path('ios/vampn-release.ipa').read_bytes())
+    if sys.argv[1:] == ['android']:
+        stage(dav, number, Path('signed/vampn.apk').read_bytes(), None)
+    elif sys.argv[1:] == ['ios']:
+        stage(dav, number, None, Path('ios/vampn-release.ipa').read_bytes())
     elif sys.argv[1:] == ['publish'] and os.environ.get('APPROVED_SHA') == os.environ['GITHUB_SHA']:
-        publish(dav, number, apk)
+        publish(dav, number, Path('signed/vampn.apk').read_bytes())
     else:
         raise RuntimeError('Missing release approval')

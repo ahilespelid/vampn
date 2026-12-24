@@ -5,6 +5,10 @@ on:
     # только ветки: теги (выпуски desktop-vX.Y.Z и mobile-vX.Y.Z) эту сборку не запускают
     branches: ['**', '!v_ease_lo']
   workflow_call:
+    inputs:
+      intel_runner:
+        type: boolean
+        default: false
   pull_request:
   workflow_dispatch:
 
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   build:
     name: Build iOS app on macOS
-    runs-on: macos-latest
+    runs-on: ${{ inputs.intel_runner && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 60
     defaults:
       run:

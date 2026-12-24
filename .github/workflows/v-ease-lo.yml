@@ -32,12 +32,13 @@ jobs:
   ios:
     needs: checks
     uses: ./.github/workflows/ios.yml
+    with:
+      intel_runner: true
 
-  team:
-    needs: [checks, android, ios]
-    if: github.repository == 'ahilespelid/vampn' && github.event.repository.private && vars.VAMPN_TEAM_BUILDS == 'true'
+  sign:
+    needs: android
+    if: github.repository == 'ahilespelid/vampn' && github.event.repository.private && github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted && vars.VAMPN_SIGN_BUILDS == 'true'
     runs-on: ubuntu-latest
-    environment: vampn-team
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,10 +47,6 @@ jobs:
         with:
           name: vampn-apk
           path: android
-      - uses: actions/download-artifact@v4
-        with:
-          name: vampn-ipa
-          path: ios
       - name: Sign release APK with the vampn certificate
         env:
           KEYSTORE_B64: ${{ secrets.VAMPN_KEYSTORE_B64 }}
@@ -58,11 +55,6 @@ jobs:
           KEY_PASSWORD: ${{ secrets.VAMPN_KEY_PASSWORD }}
           CERT_SHA256: ${{ vars.VAMPN_CERT_SHA256 }}
         run: bash mobile/delivery/sign.sh
-      - name: Upload APK and unsigned IPA to team folder
-        env:
-          DAV_USER: ${{ secrets.VAMPN_DAV_USER }}
-          DAV_PASSWORD: ${{ secrets.VAMPN_DAV_PASSWORD }}
-        run: python3 mobile/delivery/delivery.py stage
       - uses: actions/upload-artifact@v4
         with:
           name: vampn-signed
@@ -70,8 +62,44 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  team-android:
+    needs: sign
+    if: github.event.repository.private && vars.VAMPN_TEAM_BUILDS == 'true'
+    runs-on: ubuntu-latest
+    environment: vampn-team
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vampn-signed
+          path: signed
+      - run: python3 mobile/delivery/delivery.py android
+        env:
+          DAV_USER: ${{ secrets.VAMPN_DAV_USER }}
+          DAV_PASSWORD: ${{ secrets.VAMPN_DAV_PASSWORD }}
+
+  team-ios:
+    needs: ios
+    if: github.event.repository.private && vars.VAMPN_TEAM_BUILDS == 'true'
+    runs-on: ubuntu-latest
+    environment: vampn-team
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vampn-ipa
+          path: ios
+      - run: python3 mobile/delivery/delivery.py ios
+        env:
+          DAV_USER: ${{ secrets.VAMPN_DAV_USER }}
+          DAV_PASSWORD: ${{ secrets.VAMPN_DAV_PASSWORD }}
+
   publish:
-    needs: team
+    needs: team-android
     if: github.event.repository.private && vars.VAMPN_OTA_ENABLED == 'true'
     environment: vampn-ota
     concurrency: vampn-ota-v-ease-lo
