@@ -38,6 +38,8 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
 
       - name: Cache Gradle
+        # Распаковка кеша вместе с Android-контейнером заполняет диск приватного раннера.
+        if: ${{ !inputs.ease_channel }}
         uses: actions/cache@v4
         with:
           path: |
