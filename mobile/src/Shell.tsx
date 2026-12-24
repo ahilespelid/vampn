@@ -5,11 +5,14 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useAuth} from './auth';
 import {Icon} from './icons';
 import {isGuest} from './keysModel';
+import {routeKeys} from './routes';
+import {useTunnelPower} from './TunnelPower';
 import {useIncomingKeys} from './useIncomingKeys';
 import {NavContext} from './nav';
 import {OfflineBar} from './OfflineBar';
 import {HomeScreen} from './screens/HomeScreen';
 import {KeysScreen} from './screens/KeysScreen';
+import {RoutesScreen} from './screens/RoutesScreen';
 import {SettingsScreen} from './screens/SettingsScreen';
 import {StatsScreen} from './screens/StatsScreen';
 import {UsersScreen} from './screens/UsersScreen';
@@ -28,7 +31,21 @@ export function Shell() {
   const [checking, setChecking] = useState(false);
   const notes = useNotifications(api, true);
   const tab = tabs.some(item => item.id === active) ? active : 'service';
-  const nav = useMemo(() => ({openSettings: () => setActive('settings')}), []);
+  const [pickKey, setPickKey] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [applied, setApplied] = useState(0);
+  const keys = useMemo(() => routeKeys(user), [user]);
+  // Keep the tunnel and its cell-change listener alive across tab changes.
+  const power = useTunnelPower(keys.names, !!user, keys.foreign, user?.lent, revision);
+  const nav = useMemo(() => ({
+    routesChanged: () => setRevision(n => n + 1),
+    openSettings: () => setActive('settings'),
+    openService: () => setActive('service'),
+    openRoutes: (pick = false) => {
+      setPickKey(pick);
+      setActive('routes');
+    },
+  }), []);
 
   // «Повторить»: запрос к серверу; если связь вернулась, экраны сами загрузят данные заново.
   const retry = async () => {
@@ -44,8 +61,9 @@ export function Shell() {
     <NavContext.Provider value={nav}>
       <View style={{flex: 1, backgroundColor: t.bg}}>
         <View style={{flex: 1}}>
-          {tab === 'service' ? <HomeScreen /> : null}
+          {tab === 'service' ? <HomeScreen power={power} pending={revision !== applied} onApplied={() => setApplied(revision)} /> : null}
           {tab === 'keys' ? <KeysScreen notes={notes} /> : null}
+          {tab === 'routes' ? <RoutesScreen pickKey={pickKey} /> : null}
           {tab === 'stats' ? <StatsScreen /> : null}
           {tab === 'users' ? <UsersScreen /> : null}
           {tab === 'settings' ? <SettingsScreen /> : null}
@@ -96,7 +114,7 @@ export function Shell() {
           {tabs.map(item => {
             const on = item.id === tab;
             const badge = item.id === 'keys' ? notes.unread : 0;
-            const color = on ? t.signalSoft : t.muted;
+            const color = on ? t.gold : t.muted;
             return (
               <Pressable
                 key={item.id}
@@ -104,11 +122,14 @@ export function Shell() {
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
                 accessibilityState={{selected: on}}
-                onPress={() => setActive(item.id)}
-                style={{flex: 1, minHeight: 76, alignItems: 'center', justifyContent: 'center', gap: 6}}>
+                onPress={() => {
+                  setPickKey(false);
+                  setActive(item.id);
+                }}
+                style={{flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 3}}>
                 {on ? (
                   <View
-                    style={{position: 'absolute', top: 0, width: 28, height: 2, borderBottomLeftRadius: 2, borderBottomRightRadius: 2, backgroundColor: t.signal}}
+                    style={{position: 'absolute', top: 0, width: 32, height: 2, backgroundColor: t.gold}}
                   />
                 ) : null}
                 <View
@@ -118,7 +139,6 @@ export function Shell() {
                     borderRadius: 12,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: on ? 'rgba(196, 30, 58, 0.16)' : 'transparent',
                   }}>
                   <Icon name={item.icon} size={20} color={color} knob={t.surface} />
                   {badge > 0 ? (
@@ -139,7 +159,7 @@ export function Shell() {
                     </View>
                   ) : null}
                 </View>
-                <Text numberOfLines={1} style={{color, fontFamily: t.font.sans, fontSize: 12}}>
+                <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={{color, fontFamily: t.font.sans, fontSize: 12}}>
                   {item.label}
                 </Text>
               </Pressable>

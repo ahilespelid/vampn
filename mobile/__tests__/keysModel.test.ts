@@ -33,8 +33,8 @@ test('гость: без своего ключа, но с принятым кл�
   expect(mustPayFirst(user({accounts: [{name: 'p', role: 'user', subscription: sub('pending')}]}))).toBe(true);
   expect(isGuest(user({shared_key: held}))).toBe(false); // со своей подпиской - обычный кабинет
   expect(isGuest(user({accounts: [{name: 'p', role: 'user', subscription: sub('pending')}], shared_key: {...held, status: 'offered'}}))).toBe(false);
-  expect(tabsFor('user', true).map(t => t.id)).toEqual(['service', 'stats', 'settings']);
-  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'stats', 'settings']);
+  expect(tabsFor('user', true).map(t => t.id)).toEqual(['service', 'routes', 'stats', 'settings']);
+  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'routes', 'stats', 'settings']);
 });
 
 test('кнопка VPN: свои ключи без отданных друзьям плюс ключи друзей; у гостя - только ключи друзей', () => {

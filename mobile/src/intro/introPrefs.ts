@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {Platform} from 'react-native';
 
 import type {Epigraph} from '../api';
 
@@ -6,16 +7,16 @@ import type {Epigraph} from '../api';
 export type IntroPrefs = {enabled: boolean; epigraph: Epigraph | null};
 
 const KEY = '@vampn/intro';
-export const defaultIntroPrefs: IntroPrefs = {enabled: true, epigraph: null};
+export const defaultIntroPrefs: IntroPrefs = {enabled: Platform.OS !== 'android', epigraph: null};
+
+function parsePrefs(raw: string | null): IntroPrefs {
+  const p = raw ? JSON.parse(raw) as Partial<IntroPrefs> : {};
+  return {enabled: Platform.OS !== 'android' && p.enabled !== false, epigraph: validEpigraph(p.epigraph) ? p.epigraph! : null};
+}
 
 export async function loadIntroPrefs(): Promise<IntroPrefs> {
   try {
-    const raw = await AsyncStorage.getItem(KEY);
-    if (!raw) {
-      return {...defaultIntroPrefs};
-    }
-    const p = JSON.parse(raw) as Partial<IntroPrefs>;
-    return {enabled: p.enabled !== false, epigraph: validEpigraph(p.epigraph) ? p.epigraph! : null};
+    return parsePrefs(await AsyncStorage.getItem(KEY));
   } catch {
     return {...defaultIntroPrefs};
   }
@@ -26,6 +27,25 @@ export async function saveIntroPrefs(p: IntroPrefs): Promise<void> {
     await AsyncStorage.setItem(KEY, JSON.stringify(p));
   } catch {
     // без хранилища заставка просто покажется с прежними настройками
+  }
+}
+
+/** Reserve the first automatic showing before starting WebView, even offline or if skipped. */
+export async function startupIntro() {
+  if (Platform.OS !== 'android') {
+    const prefs = await loadIntroPrefs();
+    return {prefs, show: prefs.enabled};
+  }
+  try {
+    const existing = await AsyncStorage.getItem(KEY);
+    const prefs = parsePrefs(existing);
+    if (existing !== null) return {prefs, show: false};
+    // Older installations can have a saved session but no cached epigraph.
+    const newInstall = (await AsyncStorage.getItem('@vampn/app')) === null;
+    await AsyncStorage.setItem(KEY, JSON.stringify(prefs));
+    return {prefs, show: newInstall};
+  } catch {
+    return {prefs: {...defaultIntroPrefs}, show: false};
   }
 }
 

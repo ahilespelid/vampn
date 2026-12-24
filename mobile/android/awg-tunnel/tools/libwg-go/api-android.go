@@ -1,3 +1,5 @@
+//go:build android
+
 /* SPDX-License-Identifier: Apache-2.0
  *
  * Copyright © 2017-2022 Jason A. Donenfeld <Jason@zx2c4.com>. All Rights Reserved.
@@ -18,6 +20,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
@@ -48,13 +51,15 @@ func (l AndroidLogger) Printf(format string, args ...interface{}) {
 type TunnelHandle struct {
 	device *device.Device
 	uapi   net.Listener
+	group  *appGroup
 }
 
 var tunnelHandles map[int32]TunnelHandle
+var handlesMu sync.RWMutex
 
 func init() {
 	tunnelHandles = make(map[int32]TunnelHandle)
-	signals := make(chan os.Signal)
+	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, unix.SIGUSR2)
 	go func() {
 		buf := make([]byte, os.Getpagesize())
@@ -93,7 +98,7 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 
 	err = device.IpcSet(settings)
 	if err != nil {
-		unix.Close(int(tunFd))
+		device.Close()
 		logger.Errorf("IpcSet: %v", err)
 		return -1
 	}
@@ -125,12 +130,25 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 	err = device.Up()
 	if err != nil {
 		logger.Errorf("Unable to bring up device: %v", err)
-		uapiFile.Close()
+		if uapi != nil {
+			uapi.Close()
+		}
 		device.Close()
 		return -1
 	}
 	logger.Verbosef("Device started")
 
+	handle := TunnelHandle{device: device, uapi: uapi}
+	id := register(handle)
+	if id < 0 {
+		handle.close()
+	}
+	return id
+}
+
+func register(handle TunnelHandle) int32 {
+	handlesMu.Lock()
+	defer handlesMu.Unlock()
 	var i int32
 	for i = 0; i < math.MaxInt32; i++ {
 		if _, exists := tunnelHandles[i]; !exists {
@@ -138,22 +156,29 @@ func awgTurnOn(interfaceName string, tunFd int32, settings string) int32 {
 		}
 	}
 	if i == math.MaxInt32 {
-		logger.Errorf("Unable to find empty handle")
-		uapiFile.Close()
-		device.Close()
 		return -1
 	}
-	tunnelHandles[i] = TunnelHandle{device: device, uapi: uapi}
+	tunnelHandles[i] = handle
 	return i
 }
 
 //export awgTurnOff
 func awgTurnOff(tunnelHandle int32) {
+	handlesMu.Lock()
 	handle, ok := tunnelHandles[tunnelHandle]
+	delete(tunnelHandles, tunnelHandle)
+	handlesMu.Unlock()
 	if !ok {
 		return
 	}
-	delete(tunnelHandles, tunnelHandle)
+	handle.close()
+}
+
+func (handle TunnelHandle) close() {
+	if handle.group != nil {
+		handle.group.close()
+		return
+	}
 	if handle.uapi != nil {
 		handle.uapi.Close()
 	}
@@ -162,6 +187,8 @@ func awgTurnOff(tunnelHandle int32) {
 
 //export awgGetSocketV4
 func awgGetSocketV4(tunnelHandle int32) int32 {
+	handlesMu.RLock()
+	defer handlesMu.RUnlock()
 	handle, ok := tunnelHandles[tunnelHandle]
 	if !ok {
 		return -1
@@ -179,6 +206,8 @@ func awgGetSocketV4(tunnelHandle int32) int32 {
 
 //export awgGetSocketV6
 func awgGetSocketV6(tunnelHandle int32) int32 {
+	handlesMu.RLock()
+	defer handlesMu.RUnlock()
 	handle, ok := tunnelHandles[tunnelHandle]
 	if !ok {
 		return -1
@@ -196,6 +225,8 @@ func awgGetSocketV6(tunnelHandle int32) int32 {
 
 //export awgGetConfig
 func awgGetConfig(tunnelHandle int32) *C.char {
+	handlesMu.RLock()
+	defer handlesMu.RUnlock()
 	handle, ok := tunnelHandles[tunnelHandle]
 	if !ok {
 		return nil
@@ -203,6 +234,17 @@ func awgGetConfig(tunnelHandle int32) *C.char {
 	settings, err := handle.device.IpcGet()
 	if err != nil {
 		return nil
+	}
+	if handle.group != nil {
+		for _, d := range handle.group.devices[1:] {
+			cfg, err := d.IpcGet()
+			if err != nil {
+				return nil
+			}
+			// Sum traffic across keys, but only the primary handshake should
+			// control automatic failover and the main power button.
+			settings += "\n" + strings.ReplaceAll(cfg, "last_handshake_time_", "extra_handshake_time_")
+		}
 	}
 	return C.CString(settings)
 }

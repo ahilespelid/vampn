@@ -40,7 +40,7 @@ $(GOROOT_COPY)/.prepared:
 
 $(DESTDIR)/libwg-go.so: export GOROOT := $(GOROOT_COPY)
 $(DESTDIR)/libwg-go.so: export PATH := $(GOROOT_COPY)/bin:$(PATH)
-$(DESTDIR)/libwg-go.so: $(GOROOT_COPY)/.prepared go.mod
+$(DESTDIR)/libwg-go.so: $(GOROOT_COPY)/.prepared go.mod go.sum $(wildcard *.go *.c *.h)
 	go version
 	go build -tags linux -ldflags="-X github.com/amnezia-vpn/amneziawg-go/v3/ipc.socketDirectory=/data/data/$(ANDROID_PACKAGE_NAME)/cache/amneziawg -buildid=" -v -trimpath -buildvcs=false -o "$@" -buildmode c-shared
 

@@ -66,11 +66,11 @@ export function fontStyle(theme: AppTheme, kind: FontKind, weight: FontWeight = 
 }
 
 // m: поля ввода и плашки; card: карточки; hero: главная карточка; button: кнопки; l: переключатели и шторки.
-const radius = {m: 12, l: 24, card: 22, hero: 24, button: 16};
+const radius = {m: 12, l: 24, card: 18, hero: 20, button: 14};
 
 export const lightTheme: AppTheme = {
   dark: false,
-  bg: '#f4f4f2',
+  bg: '#faf6ef',
   surface: '#ffffff',
   surfaceAlt: '#e8e8e4',
   text: '#111111',
@@ -94,16 +94,16 @@ export const lightTheme: AppTheme = {
 export const darkTheme: AppTheme = {
   dark: true,
   bg: '#07020a',
-  surface: 'rgba(22, 6, 11, 0.88)',
+  surface: 'rgba(35, 14, 22, 0.91)',
   surfaceAlt: 'rgba(52, 12, 22, 0.75)',
-  text: '#efe3cf',
-  muted: 'rgba(240, 220, 205, 0.62)',
+  text: '#fff2e4',
+  muted: '#c5b2b4',
   border: 'rgba(212, 175, 55, 0.18)',
   signal: '#c41e3a',
   signalSoft: '#ff6b81',
   signalText: '#ffffff',
   ok: '#3fae7a',
-  gold: '#f3d98c',
+  gold: '#efd192',
   goldLine: 'rgba(212, 175, 55, 0.45)',
   button: '#c41e3a',
   buttonText: '#ffffff',

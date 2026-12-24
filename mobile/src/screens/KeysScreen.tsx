@@ -491,7 +491,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   };
 
   return (
-    <Page title="Ключи доступа." subtitle="Доступ к свободному интернету." refreshing={loading} onRefresh={load}>
+    <Page title="Ключи" refreshing={loading} onRefresh={load}>
       {error ? <ErrorNote text={error} /> : null}
 
       <View style={{gap: 12}}>

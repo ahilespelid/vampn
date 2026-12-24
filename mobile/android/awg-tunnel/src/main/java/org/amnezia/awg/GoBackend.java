@@ -14,6 +14,9 @@ public class GoBackend {
 
     public static native int awgTurnOn(String ifName, int tunFd, String settings);
 
+    // Borrows tunFd; native code duplicates it before returning.
+    public static native int awgTurnOnApps(int tunFd, String settings, Object callbacks);
+
     public static native String awgVersion();
 
     // vampn: учёт соединений в туннеле для «тестировать VPN» (tools/libwg-go/flowtrack.go)

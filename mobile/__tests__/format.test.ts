@@ -46,8 +46,8 @@ test('сообщения об ошибках входа', () => {
 });
 
 test('вкладки зависят от роли', () => {
-  expect(tabsFor('admin').map(t => t.id)).toEqual(['service', 'keys', 'stats', 'users', 'settings']);
-  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'stats', 'settings']);
+  expect(tabsFor('admin').map(t => t.id)).toEqual(['service', 'keys', 'routes', 'stats', 'users', 'settings']);
+  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'routes', 'stats', 'settings']);
 });
 
 test('статус уведомления: от создания до прочтения', () => {

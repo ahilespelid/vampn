@@ -1,5 +1,8 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
+import {Platform} from 'react-native';
+import {useAuth} from './auth';
+import {routedConfig} from './routes';
 import {describeError} from './format';
 import {TUNNEL_DOWN, tunnelAvailable, tunnelConnect, tunnelDisconnect, tunnelLog, tunnelStatus, type TunnelStatus} from './tunnel';
 import {rememberTunnelKey} from './tunnelSession';
@@ -8,6 +11,7 @@ const POLL_MS = 2000;
 
 /** Состояние встроенного туннеля: опрос раз в пару секунд, пока экран открыт, и команды «подключить / отключить». */
 export function useTunnel() {
+  const {apiUrl, user, api} = useAuth();
   const available = tunnelAvailable();
   const [status, setStatus] = useState<TunnelStatus>(TUNNEL_DOWN);
   const [busy, setBusy] = useState<'' | 'connect' | 'disconnect'>('');
@@ -51,7 +55,8 @@ export function useTunnel() {
       setError('');
       let ok = false;
       try {
-        await tunnelConnect(name, conf);
+        if (!alive.current) return false;
+        await tunnelConnect(name, conf, () => routedConfig(Platform.OS, apiUrl, user, api, name, conf));
         await rememberTunnelKey(name);
         ok = true;
       } catch (e) {
@@ -62,7 +67,7 @@ export function useTunnel() {
       }
       return ok;
     },
-    [refresh],
+    [refresh, apiUrl, user, api],
   );
 
   const disconnect = useCallback(async () => {

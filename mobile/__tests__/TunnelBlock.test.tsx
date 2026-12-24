@@ -12,6 +12,10 @@ type MockTunnel = {
 let mockModule: MockTunnel | null = null;
 let mockState = 'down';
 
+jest.mock('../src/auth', () => ({
+  useAuth: () => ({apiUrl:'https://test.invalid', user:{email:'block@test.invalid',accounts:[{name:'vampn'}]}}),
+}));
+
 jest.mock('../specs/NativeVampnTunnel', () => ({
   getNativeVampnTunnel: () => mockModule,
 }));

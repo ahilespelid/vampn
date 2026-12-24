@@ -34,6 +34,7 @@ beforeEach(() => {
 });
 
 test('разбор ответа модуля: нормальный ответ', () => {
+  expect(parseTunnelStatus('{"state":"up","elapsedMs":20000}').elapsedMs).toBe(20000);
   const status = parseTunnelStatus(
     JSON.stringify({state: 'up', handshake: 1700000000000, rx: 2048, tx: 512, error: '', name: 'vampn'}),
   );
@@ -52,6 +53,17 @@ test('без нативного модуля: недоступно, статус
   await expect(tunnelStatus()).resolves.toEqual(TUNNEL_DOWN);
   await expect(tunnelConnect('vampn', '[Interface]')).rejects.toThrow('Expo Go');
   await expect(tunnelDisconnect()).rejects.toThrow('Expo Go');
+});
+
+test('disconnect cancels a connection still waiting for Android permission', async () => {
+  let allow!: (ok: boolean) => void;
+  const mod = fakeModule({prepare: jest.fn(() => new Promise<boolean>(resolve => {allow = resolve;}))});
+  mockModule = mod;
+  const waiting = tunnelConnect('vpn','[Interface]');
+  await tunnelDisconnect();
+  allow(true);
+  await expect(waiting).rejects.toThrow('отменено');
+  expect(mod.connect).not.toHaveBeenCalled();
 });
 
 test('подключение: сначала разрешение системы, потом туннель с именем и текстом .conf', async () => {

@@ -18,6 +18,7 @@ class MainApplication : Application(), ReactApplication {
       context = applicationContext,
       packageList =
         PackageList(this).packages.apply {
+          add(FlightPackage())
           add(NativeVampnSshPackage())
           add(NativeVampnTunnelPackage())
           add(NativeVampnFilesPackage())

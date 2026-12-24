@@ -15,7 +15,6 @@ import com.vampn.ssh.NativeVampnTunnelSpec
 import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
@@ -74,18 +73,40 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
 
   override fun onNewIntent(intent: Intent) {}
 
+  override fun routeApps(promise: Promise) {
+    executor.execute {
+      try {
+        val pm = reactContext.packageManager
+        val apps = org.json.JSONArray()
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        pm.queryIntentActivities(launcher, 0).map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }.filter {
+              it.uid >= android.os.Process.FIRST_APPLICATION_UID &&
+                it.packageName != reactContext.packageName &&
+                pm.checkPermission(android.Manifest.permission.INTERNET, it.packageName) == PackageManager.PERMISSION_GRANTED &&
+                pm.getPackagesForUid(it.uid)?.size == 1
+            }.forEach { app ->
+              apps.put(JSONObject().put("pkg", app.packageName).put("label", app.loadLabel(pm).toString()))
+            }
+        promise.resolve(apps.toString())
+      } catch (e: Exception) {
+        promise.reject("ROUTES", "Не удалось получить список приложений.")
+      }
+    }
+  }
+
   override fun connect(name: String, config: String, promise: Promise) {
     executor.execute {
       try {
         if (VpnService.prepare(reactContext) != null) {
           throw IllegalStateException("VPN_NOT_AUTHORIZED: система не разрешила приложению создавать VPN")
         }
-        val text = withAppExcluded(config)
-        val parsed = Config.parse(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)))
-        Log.i(TAG, "connect: ${describeConfig(parsed)}")
+        val text = if (config.startsWith("{")) config else withAppExcluded(config)
+        val plan = AppRoutePlan.parse(reactContext, text)
+        if (!text.startsWith("{")) Log.i(TAG, "connect: ${describeConfig(plan.main)}")
         val be = TunnelCore.backend(reactContext)
         Log.i(TAG, "backend: amneziawg-go ${runCatching { be.version }.getOrDefault("?")}")
-        TunnelCore.connect(reactContext, name, text, parsed)
+        TunnelCore.connect(reactContext, name, text, plan)
         promise.resolve(null)
       } catch (error: Exception) {
         TunnelCore.phase = "error"
@@ -122,6 +143,8 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
           val running = be.getState(tunnel) == Tunnel.State.UP
           state = if (running) "up" else if (TunnelCore.phase == "connecting") "connecting" else "down"
           if (running) {
+            result.put("extraNames", org.json.JSONArray(tunnel.extraNames))
+            result.put("elapsedMs", android.os.SystemClock.elapsedRealtime() - tunnel.startedAt)
             try {
               val stats = be.getStatistics(tunnel)
               rx = stats.totalRx()

@@ -4,7 +4,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React from 'react';
-import {Alert, Text} from 'react-native';
+import {Alert, Platform, Text} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 
 import App from '../App';
@@ -280,6 +280,61 @@ test('обычный пользователь: после кода вкладк�
   await act(async () => renderer.unmount());
 });
 
+test.each([
+  {name: 'griga', extraNames: ['revoked']},
+  {name: 'revoked', extraNames: []},
+])('маршруты: останавливаем группу с недоступным ключом %j', async keys => {
+  mockServer('user');
+  const disconnect = jest.fn(async () => undefined);
+  mockTunnelModule = {status: jest.fn(async () => JSON.stringify({state:'up', ...keys, handshake:Date.now()})), disconnect};
+  const renderer = await mount();
+  try {
+    await signIn(renderer);
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    await act(async () => renderer.unmount());
+    mockTunnelModule = null;
+  }
+});
+
+test.each(['android','ios'] as const)('маршруты %s: сохраняют правила после смены вкладки', async os => {
+  const platform = jest.replaceProperty(Platform, 'OS', os);
+  mockServer('user');
+  mockTunnelModule = {status: jest.fn(async () => '{}'), routeApps: jest.fn(async () => '[{"pkg":"org.sample.chat","label":"Chat"}]')};
+  const renderer = await mount();
+  const press = async (id: string) => {
+    await act(async () => { byTestId(renderer, id, 'onPress').props.onPress(); });
+  };
+  try {
+    await signIn(renderer);
+    expect(hasTestId(renderer, 'home-routes')).toBe(true);
+    await press('home-routes');
+    if (os === 'ios') {
+      await act(async () => { byTestId(renderer, 'route-network', 'onChangeText').props.onChangeText('192.168.1.1'); });
+      await press('route-add');
+    } else {
+      await press('route-filter-direct');
+      expect(hasTestId(renderer, 'route-org.sample.chat')).toBe(false);
+      await press('route-filter-all');
+      await press('route-org.sample.chat');
+      await press('rule-direct');
+      await press('route-filter-direct');
+      expect(hasTestId(renderer, 'route-org.sample.chat')).toBe(true);
+    }
+    await press('route-review');
+    expect(hasTestId(renderer, 'home-routes')).toBe(true);
+    await press('tab-stats');
+    await press('tab-routes');
+    expect(textOf(renderer.toJSON())).toContain(os === 'ios' ? '192.168.1.1/32' : 'Без VPN');
+    expect(textOf(renderer.toJSON())).toMatch(/Правил:\s+1\b/);
+    expect(mockTunnelModule.routeApps).toHaveBeenCalledTimes(os === 'ios' ? 0 : 2);
+  } finally {
+    await act(async () => renderer.unmount());
+    mockTunnelModule = null;
+    platform.restore();
+  }
+});
+
 test('после входа открывается поток уведомлений с токеном; ready и changed перечитывают список', async () => {
   const log = mockServer('user');
   const renderer = await mount();
@@ -326,6 +381,18 @@ test('выход из сессии закрывает поток уведомл�
   await act(async () => renderer.unmount());
 });
 
+test('главная остаётся доступной при ответе 200 без списка голосований', async () => {
+  mockServer('user', {'GET /v1/votes': {body: {error: 'not_found'}}});
+  const renderer = await mount();
+  try {
+    await signIn(renderer);
+    await flush();
+    expect(hasTestId(renderer, 'tab-routes')).toBe(true);
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
 test('главная: кнопка VPN в мишени зелёная при рабочем туннеле; выход из аккаунта сразу разрывает туннель', async () => {
   mockServer('user');
   const tunnel = {
@@ -341,7 +408,12 @@ test('главная: кнопка VPN в мишени зелёная при р�
     await signIn(renderer);
     await flush();
     expect(hasTestId(renderer, 'tunnel-power-on')).toBe(true);
+    expect(hasTestId(renderer, 'home-key')).toBe(true);
+    expect(hasTestId(renderer, 'home-routes')).toBe(true);
     expect(textOf(renderer.toJSON())).toContain('VPN включён');
+    expect(textOf(renderer.toJSON())).toContain('2,0 КБ');
+    expect(textOf(renderer.toJSON())).toContain('512 Б');
+    expect(textOf(renderer.toJSON())).not.toContain('IP сервера');
     expect(tunnel.disconnect).not.toHaveBeenCalled();
 
     await act(async () => {

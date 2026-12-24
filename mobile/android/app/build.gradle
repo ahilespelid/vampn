@@ -72,6 +72,14 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// Explicit opt-in: a distribution build must never fall back to the public test certificate.
+def distribution = project.findProperty('vampnDistribution') == 'true'
+def signingValue = { String key ->
+    def value = System.getenv(key)
+    if (!value) throw new GradleException("Missing release signing input: ${key}")
+    return value
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -88,6 +96,17 @@ android {
         versionName((project.findProperty('vampnVersionName') ?: '1.0') as String)
     }
     signingConfigs {
+        if (distribution) {
+            production {
+                storeFile file(signingValue('VAMPN_KEYSTORE'))
+                storePassword signingValue('VAMPN_STORE_PASSWORD')
+                keyAlias signingValue('VAMPN_KEY_ALIAS')
+                keyPassword signingValue('VAMPN_KEY_PASSWORD')
+                if (storeFile.canonicalFile == project.file('debug.keystore').canonicalFile) {
+                    throw new GradleException('Distribution requires a private release keystore')
+                }
+            }
+        }
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
@@ -100,9 +119,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig = distribution ? signingConfigs.production : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }

@@ -1,4 +1,4 @@
-import {Alert, View} from 'react-native';
+import {Alert, Platform, View} from 'react-native';
 
 import {updateLabel, useAppUpdate} from '../appUpdate';
 import {useAuth} from '../auth';
@@ -23,7 +23,7 @@ export function SettingsScreen() {
     ]);
 
   return (
-    <Page title="На вашей стороне." subtitle="Аккаунт, оформление и подключение.">
+    <Page title="Настройки">
       <Card style={{gap: 10}}>
         <Label>аккаунт</Label>
         <Body mono>{user?.email}</Body>
@@ -61,7 +61,9 @@ export function SettingsScreen() {
             {value: 'light', label: 'светлая'},
           ]}
         />
-        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
+        {Platform.OS === 'android' ? (
+          <Body muted>Заставка показывается один раз при первом запуске.</Body>
+        ) : <View style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
           <View style={{flex: 1}}>
             <Body>Заставка при запуске</Body>
             <Body muted style={{fontSize: 12, lineHeight: 17}}>
@@ -69,7 +71,7 @@ export function SettingsScreen() {
             </Body>
           </View>
           <Toggle testID="intro-toggle" label="заставка при запуске" value={intro.enabled} onValueChange={intro.setEnabled} />
-        </View>
+        </View>}
         <Btn small kind="ghost" title="показать заставку" onPress={intro.replay} testID="intro-replay" />
       </Card>
 
