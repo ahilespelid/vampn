@@ -24,9 +24,17 @@ jobs:
   assemble:
     name: Assemble debug and release APKs
     runs-on: ubuntu-latest
-    container: reactnativecommunity/react-native-android:v22.0
+    # У Ubuntu уже есть Android SDK. В v_ease_lo не скачиваем его второй раз с образом.
+    container: ${{ !inputs.ease_channel && 'reactnativecommunity/react-native-android:v22.0' || '' }}
     timeout-minutes: 60
     steps:
+      - name: Prepare disk on the temporary GitHub runner
+        if: inputs.ease_channel && runner.environment == 'github-hosted'
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc
+          df -h "$GITHUB_WORKSPACE"
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -38,7 +46,7 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
 
       - name: Cache Gradle
-        # Распаковка кеша вместе с Android-контейнером заполняет диск приватного раннера.
+        # Этот кеш относится к Gradle внутри контейнера.
         if: ${{ !inputs.ease_channel }}
         uses: actions/cache@v4
         with:
@@ -51,7 +59,12 @@ jobs:
       - name: Install the NDK pinned by the app
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "ndk;27.1.12297006"
+          if [ "${{ inputs.ease_channel }}" = true ]; then
+            sdkmanager "ndk;27.1.12297006" "cmake;3.22.1" "build-tools;37.0.0"
+            df -h "$GITHUB_WORKSPACE"
+          else
+            sdkmanager "ndk;27.1.12297006"
+          fi
 
       - name: Setup Go (мост AmneziaWG для модуля awg-tunnel)
         uses: actions/setup-go@v5
