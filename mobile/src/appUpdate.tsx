@@ -7,7 +7,7 @@ import type {ApiClient, AppRelease} from './api';
 import {describeError} from './format';
 
 /** Что знает о себе установленное приложение (NativeVampnUpdate.info). */
-export type InstalledInfo = {version: string; code: number; canInstall: boolean; silent: boolean; sdk: number; pending: string};
+export type InstalledInfo = {version: string; code: number; canInstall: boolean; silent: boolean; sdk: number; pending: string; channelSigned?: boolean};
 
 export type UpdatePhase =
   | 'off' // нет обновлятеля (iPhone, Expo Go)
@@ -33,6 +33,30 @@ export const FIRST_CHECK_MS = 60 * 1000;
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 export const RETRY_MS = 60 * 60 * 1000;
 const PREFS = '@vampn/update';
+const CHANNEL = 'https://share.litewms.ru/vampn-ota/v_ease_lo';
+
+// Only the privately signed branch builds use this feed. Never send the API session to WebDAV.
+async function latestAndroid(api: ApiClient, installed: InstalledInfo): Promise<AppRelease> {
+  if (!installed.version.endsWith('-veaselo')) return api.appLatest('android');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(`${CHANNEL}/latest.json`, {
+      credentials: 'omit', headers: {'Cache-Control': 'no-cache'}, signal: controller.signal,
+    });
+    if (response.status === 404) return {platform: 'android', version: null};
+    if (!response.ok) throw new Error(`Сервер обновлений: HTTP ${response.status}`);
+    const {version, size, sha256} = await response.json();
+    const match = typeof version === 'string' && /^0\.1\.([1-9]\d{0,7})-veaselo$/.exec(version);
+    if (!match || !Number.isSafeInteger(size) || size <= 0 || size > 512 * 1024 * 1024 ||
+        typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) {
+      throw new Error('Некорректное описание обновления vampn');
+    }
+    return {platform: 'android', version, size, sha256, url: `${CHANNEL}/${match[1]}.apk`};
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 /** Версия a новее b (X.Y.Z, недостающие части - нули; мусор - ноль). */
 export function newerVersion(a: string, b: string): boolean {
@@ -134,7 +158,11 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         }
         const installed = JSON.parse(await native.info()) as InstalledInfo;
         patch({installed});
-        const release = await api.appLatest('android');
+        if (installed.version.endsWith('-veaselo') && !installed.channelSigned) {
+          patch({phase: 'off', release: null});
+          return;
+        }
+        const release = await latestAndroid(api, installed);
         if (!release.version || !release.url || !release.sha256 || !newerVersion(release.version, installed.version)) {
           patch({phase: 'latest', release: release.version ? release : null});
           return;

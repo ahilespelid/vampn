@@ -1,0 +1,70 @@
+import hashlib
+import json
+import unittest
+
+from delivery import publish, stage
+
+
+class Disk:
+    def __init__(self):
+        self.files = {}
+        self.writes = []
+
+    def __call__(self, method, path, body=None, headers=None):
+        if method == 'MKCOL':
+            return 201, {}, b''
+        if method in ('GET', 'PUBLIC'):
+            if path not in self.files:
+                return 404, {}, b''
+            return 200, {'etag': '"one"'}, self.files[path]
+        if method == 'PUT':
+            if path in self.files and headers.get('If-None-Match') == '*':
+                return 412, {}, b''
+            self.writes.append(path)
+            self.files[path] = body
+            return 201, {}, b''
+        raise AssertionError(method)
+
+
+class DeliveryTest(unittest.TestCase):
+    def test_inaccessible_download_never_activates(self):
+        disk = Disk()
+        def private(method, path, *args):
+            if method == 'PUBLIC':
+                return 401, {}, b''
+            return disk(method, path, *args)
+        with self.assertRaises(RuntimeError):
+            publish(private, 8, b'apk')
+        self.assertNotIn('vampn-ota/v_ease_lo/latest.json', disk.files)
+
+    def test_existing_file_is_not_put_again(self):
+        disk = Disk()
+        disk.files['vampn-ota/v_ease_lo/7.apk'] = b'apk'
+        def checked(method, path, *args):
+            if method == 'PUT' and path.endswith('.apk'):
+                self.fail('unexpected overwrite attempt')
+            return disk(method, path, *args)
+        publish(checked, 7, b'apk')
+
+    def test_build_only_uploads_team_files(self):
+        disk = Disk()
+        stage(disk, 7, b'apk', b'ipa')
+        self.assertIn('releases/vampn/v_ease_lo/7/vampn-unsigned.ipa', disk.files)
+        self.assertTrue(all(p.startswith('releases/vampn/v_ease_lo/7/') for p in disk.files))
+
+    def test_manifest_last_and_rollback_refused(self):
+        disk = Disk()
+        publish(disk, 7, b'apk')
+        self.assertEqual(disk.writes, ['vampn-ota/v_ease_lo/7.apk', 'vampn-ota/v_ease_lo/latest.json'])
+        self.assertEqual(json.loads(disk.files[disk.writes[-1]]), {
+            'version': '0.1.7-veaselo', 'sha256': hashlib.sha256(b'apk').hexdigest(), 'size': 3})
+        with self.assertRaises(RuntimeError):
+            publish(disk, 6, b'older')
+        self.assertEqual(len(disk.writes), 2)
+
+    def test_no_overwrite_or_manifest_on_conflict(self):
+        disk = Disk()
+        disk.files['vampn-ota/v_ease_lo/7.apk'] = b'other'
+        with self.assertRaises(RuntimeError):
+            publish(disk, 7, b'apk')
+        self.assertEqual(disk.writes, [])

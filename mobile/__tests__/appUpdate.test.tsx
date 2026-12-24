@@ -66,6 +66,51 @@ test('версии: X.Y.Z, недостающие части - нули', () => 
   expect(newerVersion('1.0.9', '1.1')).toBe(false);
 });
 
+test('v_ease_lo получает только свой APK и не отправляет токен vampn на диск', async () => {
+  const client = api('5.0.0');
+  const original = globalThis.fetch;
+  const request = jest.fn(async () => ({
+    ok: true, json: async () => ({version: '0.1.12-veaselo', size: 1234, sha256: 'ab'.repeat(32), url: 'https://other.invalid/app.apk'}),
+  }));
+  globalThis.fetch = request as unknown as typeof fetch;
+  mockNative.info.mockResolvedValueOnce(JSON.stringify({version: '0.1.11-veaselo', code: 10011, canInstall: true, channelSigned: true}));
+  try {
+    const r = await mount(client);
+    expect(client.appLatest).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledWith('https://share.litewms.ru/vampn-ota/v_ease_lo/latest.json',
+      expect.objectContaining({credentials: 'omit'}));
+    expect(mockNative.download).toHaveBeenCalledWith('https://share.litewms.ru/vampn-ota/v_ease_lo/12.apk', 'ab'.repeat(32), 1234);
+    await act(async () => r.unmount());
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('v_ease_lo отклоняет манифест другого канала', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = jest.fn(async () => ({
+    ok: true, json: async () => ({version: '2.0.0', size: 1234, sha256: 'ab'.repeat(32)}),
+  })) as unknown as typeof fetch;
+  mockNative.info.mockResolvedValueOnce(JSON.stringify({version: '0.1.11-veaselo', code: 10011, channelSigned: true}));
+  try {
+    const r = await mount(api('2.0.0'));
+    expect(mockNative.download).not.toHaveBeenCalled();
+    expect(control?.phase).toBe('error');
+    await act(async () => r.unmount());
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('тестовый APK ветки не проверяет канал с другой подписью', async () => {
+  const client = api('5.0.0');
+  mockNative.info.mockResolvedValueOnce(JSON.stringify({version: '0.1.11-veaselo', code: 10011, channelSigned: false}));
+  const r = await mount(client);
+  expect(control?.phase).toBe('off');
+  expect(client.appLatest).not.toHaveBeenCalled();
+  await act(async () => r.unmount());
+});
+
 test('новая версия качается сама и ставится, когда приложение свернули', async () => {
   const client = api('1.2.0');
   const r = await mount(client);

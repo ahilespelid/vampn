@@ -88,6 +88,9 @@ android {
     namespace "com.vampn"
     defaultConfig {
         applicationId "com.vampn"
+        def channelCert = System.getenv('VAMPN_CHANNEL_CERT') ?: ''
+        if (channelCert && !(channelCert ==~ /[0-9a-f]{64}/)) throw new GradleException('Invalid vampn certificate fingerprint')
+        buildConfigField 'String', 'CHANNEL_CERT', "\"${channelCert}\""
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // версию ставит сборка: выпуск mobile-vX.Y.Z -> X.Y.Z и код X*1000000+Y*10000+Z*100, иначе 0.0.НОМЕР_СБОРКИ;

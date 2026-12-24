@@ -80,6 +80,8 @@ class NativeVampnUpdateModule(private val reactContext: ReactApplicationContext)
       val json =
           JSONObject()
               .put("version", pi.versionName ?: "")
+              .put("channelSigned", com.vampn.BuildConfig.CHANNEL_CERT.isNotEmpty() &&
+                  signers(pi) == setOf(com.vampn.BuildConfig.CHANNEL_CERT))
               .put("code", PackageInfoCompat.getLongVersionCode(pi))
               .put("canInstall", canInstall())
               .put("silent", Build.VERSION.SDK_INT >= 31)

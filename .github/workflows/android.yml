@@ -3,11 +3,14 @@ name: Android
 on:
   push:
     # только ветки: тег mobile-vX.Y.Z собирает mobile-release.yml (он вызывает этот файл с версией из тега)
-    branches: ['**']
+    branches: ['**', '!v_ease_lo']
   pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
+      ease_channel:
+        type: boolean
+        default: false
       version:
         description: Версия X.Y.Z (из тега выпуска); пусто - 0.0.НОМЕР_СБОРКИ
         type: string
@@ -70,10 +73,15 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.version }}
+          EASE_CHANNEL: ${{ inputs.ease_channel }}
         run: |
           v="${RELEASE_VERSION:-0.0.${{ github.run_number }}}"
           IFS=. read -r a b c <<< "$v"
           if [ -n "$RELEASE_VERSION" ]; then code=$((a * 1000000 + b * 10000 + c * 100)); else code=${{ github.run_number }}; fi
+          if [[ "$EASE_CHANNEL" == true ]]; then
+            v="0.1.${GITHUB_RUN_NUMBER}-veaselo"
+            code=$((10000 + GITHUB_RUN_NUMBER))
+          fi
           echo "VAMPN_VERSION=$v" >> "$GITHUB_ENV"
           echo "VAMPN_VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "::notice title=version::$v (код $code)"
@@ -81,6 +89,9 @@ jobs:
       - name: Assemble debug and release APKs
         working-directory: mobile/android
         shell: bash
+        env:
+          RCT_REACT_NATIVE_MAVEN_MIRROR_ENABLED: ${{ inputs.ease_channel && 'false' || 'true' }}
+          VAMPN_CHANNEL_CERT: ${{ inputs.ease_channel && vars.VAMPN_CERT_SHA256 || '' }}
         run: |
           set -o pipefail
           chmod +x gradlew
