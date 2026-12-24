@@ -57,7 +57,18 @@ jobs:
           restore-keys: gradle-
 
       - name: Install the NDK pinned by the app
+        shell: bash
         run: |
+          if [ "${{ inputs.ease_channel }}" = true ]; then
+            tools="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools"
+            for manager in "$tools/latest/bin/sdkmanager" "$tools"/*/bin/sdkmanager; do
+              if [[ -x "$manager" ]]; then
+                export PATH="${manager%/*}:$PATH"
+                break
+              fi
+            done
+            command -v sdkmanager
+          fi
           yes | sdkmanager --licenses >/dev/null || true
           if [ "${{ inputs.ease_channel }}" = true ]; then
             sdkmanager "ndk;27.1.12297006" "cmake;3.22.1" "build-tools;37.0.0"
