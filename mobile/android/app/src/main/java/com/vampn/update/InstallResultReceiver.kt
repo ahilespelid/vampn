@@ -13,6 +13,7 @@ class InstallResultReceiver : BroadcastReceiver() {
     if (intent.action != ACTION) {
       return
     }
+    UpdateState.clearConfirmation(context)
     when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)) {
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
         val confirm =
@@ -23,15 +24,7 @@ class InstallResultReceiver : BroadcastReceiver() {
           return
         }
         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (UpdateState.inForeground()) {
-          try {
-            context.startActivity(confirm)
-            return
-          } catch (_: Exception) {
-            // не открылось - остаётся уведомление
-          }
-        }
-        UpdateState.notify(context, UpdateState.NOTE_CONFIRM, "Обновление vampn скачано: нажмите, чтобы установить.", confirm)
+        UpdateState.requestConfirmation(context, confirm)
       }
       PackageInstaller.STATUS_SUCCESS -> UpdateState.setError(context, "")
       else -> {

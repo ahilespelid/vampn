@@ -119,6 +119,12 @@ class NativeVampnUpdateModule(private val reactContext: ReactApplicationContext)
         file.delete()
         val part = File(dir, "vampn-update.apk.part")
         part.delete()
+        if (ApkDelta.tryDownload(url, installed().versionName.orEmpty(),
+                File(reactContext.applicationInfo.sourceDir), part, size.toLong(), want)) {
+          if (!part.renameTo(file)) throw IllegalStateException("не удалось сохранить обновление")
+          promise.resolve(file.absolutePath)
+          return@execute
+        }
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 20000
         conn.readTimeout = 60000

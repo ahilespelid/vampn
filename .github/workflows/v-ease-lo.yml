@@ -100,7 +100,11 @@ jobs:
 
   publish:
     needs: team-android
-    if: github.event.repository.private && vars.VAMPN_OTA_ENABLED == 'true'
+    if: >-
+      github.event.repository.private && github.repository == 'ahilespelid/vampn' &&
+      github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted &&
+      github.run_attempt > 1 && vars.VAMPN_OTA_ENABLED == 'true' &&
+      vars.VAMPN_OTA_APPROVED_SHA == github.sha && vars.VAMPN_OTA_APPROVED_APK != ''
     environment: vampn-ota
     concurrency: vampn-ota-v-ease-lo
     runs-on: ubuntu-latest
@@ -115,6 +119,7 @@ jobs:
       - name: Activate approved Android build
         env:
           APPROVED_SHA: ${{ vars.VAMPN_OTA_APPROVED_SHA }}
+          APPROVED_APK: ${{ vars.VAMPN_OTA_APPROVED_APK }}
           DAV_USER: ${{ secrets.VAMPN_DAV_USER }}
           DAV_PASSWORD: ${{ secrets.VAMPN_DAV_PASSWORD }}
         run: python3 mobile/delivery/delivery.py publish

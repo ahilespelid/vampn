@@ -1,6 +1,11 @@
 import hashlib
 import json
 import unittest
+import io
+import zipfile
+import subprocess
+import tempfile
+from pathlib import Path
 
 from delivery import publish, stage
 
@@ -27,6 +32,63 @@ class Disk:
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_only_exact_approved_team_apk_can_be_released(self):
+        import delivery
+        disk = Disk()
+        stage(disk, 7, b'apk', None)
+        digest = hashlib.sha256(b'apk').hexdigest()
+        for number, apk, approved in [(8, b'apk', digest), (7, b'other', digest), (7, b'apk', '')]:
+            with self.assertRaises(RuntimeError):
+                delivery.release(disk, number, apk, approved)
+        self.assertFalse(any(p.startswith('vampn-ota/') for p in disk.writes))
+        delivery.release(disk, 7, b'apk', digest)
+        self.assertIn('vampn-ota/v_ease_lo/latest.json', disk.files)
+
+    def test_concurrent_activation_is_not_overwritten(self):
+        disk = Disk()
+        latest = 'vampn-ota/v_ease_lo/latest.json'
+        def race(method, path, *args):
+            if method == 'PUBLIC' and path.endswith('.apk'):
+                disk.files[latest] = b'{"version":"0.1.9-veaselo"}'
+            if method == 'PUT' and path == latest:
+                return disk(method, path, args[0], {})
+            return disk(method, path, *args)
+        with self.assertRaises(RuntimeError):
+            publish(race, 8, b'apk')
+        self.assertNotIn(latest, disk.writes)
+
+    def test_signed_zip_bytes_rebuilt_by_android_decoder(self):
+        def apk(changed):
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, 'w') as archive:
+                archive.writestr('classes.dex', changed)
+                archive.writestr('lib/arm64-v8a/libwg-go.so', b'x' * 32768)
+            return stream.getvalue() + b'signature' + changed
+        disk = Disk()
+        old, new = apk(b'old'), apk(b'longer')
+        publish(disk, 7, old)
+        publish(disk, 9, new)
+        path = 'vampn-ota/v_ease_lo/7-9.vdp'
+        self.assertIn(path, disk.files)
+        self.assertLess(len(disk.files[path]), len(new) // 4)
+        self.assertEqual(disk.writes[-1], 'vampn-ota/v_ease_lo/latest.json')
+        here = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as work:
+            for name, data in [('old', old), ('new', new), ('delta', disk.files[path])]:
+                (Path(work) / name).write_bytes(data)
+            subprocess.run(['javac', '-d', work, here.parent / 'android/app/src/main/java/com/vampn/update/ApkDelta.java',
+                            here / 'DeltaCheck.java'], check=True)
+            subprocess.run(['java', '-cp', work, 'com.vampn.update.DeltaCheck'], cwd=work, check=True)
+
+    def test_retry_same_build_does_not_write(self):
+        disk = Disk()
+        publish(disk, 7, b'apk')
+        disk.writes.clear()
+        publish(disk, 7, b'apk')
+        self.assertEqual(disk.writes, [])
+        with self.assertRaises(RuntimeError):
+            publish(disk, 7, b'different')
+
     def test_android_and_ios_can_arrive_independently(self):
         disk = Disk()
         folder = 'releases/vampn/v_ease_lo/9/'

@@ -1,6 +1,5 @@
 package com.vampn.update
 
-import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -24,10 +23,37 @@ object UpdateState {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("error", text).apply()
   }
 
-  fun inForeground(): Boolean {
-    val info = ActivityManager.RunningAppProcessInfo()
-    ActivityManager.getMyMemoryState(info)
-    return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+  // BroadcastReceiver temporarily raises process importance even with no visible UI.
+  // Both the activity callbacks and the installer receiver run on the main thread.
+  private var resumed = false
+  private var confirmation: Intent? = null
+
+  fun onPause() {
+    resumed = false
+  }
+
+  fun onResume(context: Context) {
+    resumed = true
+    confirmation?.let { requestConfirmation(context, it) }
+  }
+
+  fun clearConfirmation(context: Context) {
+    confirmation = null
+    NotificationManagerCompat.from(context).cancel(NOTE_CONFIRM)
+  }
+
+  fun requestConfirmation(context: Context, intent: Intent) {
+    confirmation = intent
+    if (resumed) {
+      try {
+        context.startActivity(intent)
+        clearConfirmation(context)
+        return
+      } catch (_: Exception) {
+        // A system confirmation can still be opened from the notification.
+      }
+    }
+    notify(context, NOTE_CONFIRM, "Обновление vampn скачано: нажмите, чтобы установить.", intent)
   }
 
   fun channel(context: Context) {

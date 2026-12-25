@@ -7,6 +7,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from delta import make_delta
 
 
 def dav(method, path, body=None, headers=None):
@@ -63,25 +64,59 @@ def publish(request, number, apk):
     directory = 'vampn-ota/v_ease_lo/'
     latest = directory + 'latest.json'
     status, headers, body = request('GET', latest)
+    original = (status, body if status == 200 else None)
+    release = {'version': f'0.1.{number}-veaselo', 'size': len(apk),
+               'sha256': hashlib.sha256(apk).hexdigest()}
+    path = f'{directory}{number}.apk'
     require(status, (200, 404), latest)
     condition = {'If-None-Match': '*'}
     if status == 200:
-        match = re.fullmatch(r'0\.1\.([1-9]\d{0,7})-veaselo', json.loads(body)['version'])
+        previous = json.loads(body)
+        if previous == release:
+            for name, expected in [(latest, body), (path, apk)]:
+                code, _, saved = request('PUBLIC', name)
+                if code != 200 or saved != expected:
+                    raise RuntimeError('Published files differ')
+            return
+        match = re.fullmatch(r'0\.1\.([1-9]\d{0,7})-veaselo', previous['version'])
         if not match or int(match[1]) >= number or not headers.get('etag'):
             raise RuntimeError('Missing ETag or non-increasing version')
         condition = {'If-Match': headers['etag']}
-    path = f'{directory}{number}.apk'
+        old_status, _, old = request('GET', f'{directory}{match[1]}.apk')
+        require(old_status, (200, 404), 'Previous APK')
+        if old_status == 200:
+            if len(old) != previous['size'] or hashlib.sha256(old).hexdigest() != previous['sha256']:
+                raise RuntimeError('Previous APK does not match manifest')
+            patch = make_delta(old, apk)
+            if len(patch) < len(apk):
+                delta_path = f'{directory}{match[1]}-{number}.vdp'
+                immutable(request, delta_path, patch)
+                code, _, result = request('PUBLIC', delta_path)
+                if code != 200 or result != patch:
+                    raise RuntimeError('Delta unavailable to devices')
     immutable(request, path, apk)
     status, _, saved = request('PUBLIC', path)
     if status != 200 or saved != apk:
         raise RuntimeError('APK unavailable to devices')
-    data = json.dumps({'version': f'0.1.{number}-veaselo', 'size': len(apk),
-                       'sha256': hashlib.sha256(apk).hexdigest()}).encode()
+    data = json.dumps(release).encode()
+    # The server may ignore If-Match. Serialize publishers and recheck after transfers.
+    code, _, current = request('GET', latest)
+    if (code, current if code == 200 else None) != original:
+        raise RuntimeError('Channel changed while uploading')
     status, _, _ = request('PUT', latest, data, {**condition, 'Content-Type': 'application/json'})
     require(status, (200, 201, 204), latest)
     status, _, saved = request('PUBLIC', latest)
     if status != 200 or saved != data:
         raise RuntimeError('Manifest verification failed')
+
+
+def release(request, number, apk, approved_digest):
+    if hashlib.sha256(apk).hexdigest() != approved_digest:
+        raise RuntimeError('APK has not been approved')
+    code, _, team_apk = request('GET', f'releases/vampn/v_ease_lo/{number}/vampn.apk')
+    if code != 200 or team_apk != apk:
+        raise RuntimeError('Team APK missing or different')
+    publish(request, number, apk)
 
 
 if __name__ == '__main__':
@@ -92,7 +127,8 @@ if __name__ == '__main__':
         stage(dav, number, Path('signed/vampn.apk').read_bytes(), None)
     elif sys.argv[1:] == ['ios']:
         stage(dav, number, None, Path('ios/vampn-release.ipa').read_bytes())
-    elif sys.argv[1:] == ['publish'] and os.environ.get('APPROVED_SHA') == os.environ['GITHUB_SHA']:
-        publish(dav, number, Path('signed/vampn.apk').read_bytes())
+    elif (sys.argv[1:] == ['publish'] and os.environ.get('APPROVED_SHA') == os.environ['GITHUB_SHA']
+          and int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1):
+        release(dav, number, Path('signed/vampn.apk').read_bytes(), os.environ['APPROVED_APK'])
     else:
         raise RuntimeError('Missing release approval')
