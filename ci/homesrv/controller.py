@@ -1,0 +1,166 @@
+"""Poll only master and explicit homesrv tags. Never execute repository code here."""
+import argparse
+import fcntl
+import hashlib
+import http.client
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+from transfer import unpack
+from storage import deliver, webdav
+
+REMOTE = 'git@github.com:ahilespelid/vampn.git'
+SOURCES = {
+    'android': 'mobile/android/app/build.gradle',
+    'ios': 'mobile/ios/Podfile',
+    'macos': 'desktop/installer/macos/build-pkg.sh',
+    'windows': 'desktop/installer/windows/vampn.iss',
+}
+
+
+def parse_tag(tag):
+    match = re.fullmatch(r'homesrv-v([1-9][0-9]{0,3}\.0\.0)-([a-z-]+)', tag)
+    if not match:
+        return None
+    labels = tuple(SOURCES) if match[2] == 'all' else tuple(match[2].split('-'))
+    if len(set(labels)) != len(labels) or not set(labels) <= SOURCES.keys():
+        return None
+    return match[1], labels
+
+
+def git(repo, *args):
+    return subprocess.check_output(['git', '-C', repo, *args], text=True, timeout=300).strip()
+
+
+def dispatch(repo, sha, version, platform, output):
+    # SSH aliases are local configuration, never supplied by a tag.
+    tree = SOURCES[platform].split('/')[0]
+    with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as result:
+        subprocess.run(['git', '-C', repo, 'archive', '--format=zip', sha, tree],
+                       stdout=source, check=True, timeout=120)
+        source.seek(0)
+        subprocess.run(['ssh', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
+                        '-oConnectTimeout=15', 'vampn-' + platform,
+                        'python3 vampn-ci/worker.py', platform, version],
+                       stdin=source, stdout=result, check=True, timeout=7200)
+        result.seek(0)
+        unpack(result, output, platform)
+
+
+def scan(remote, state, build, preview=False, workers=None, request=None):
+    state.mkdir(parents=True, exist_ok=True)
+    with (state / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        repo = state / 'source.git'
+        if not repo.exists():
+            subprocess.run(['git', 'init', '--bare', '-q', repo], check=True)
+        git(repo, 'fetch', '--atomic', '--quiet', '--no-tags', '--prune', remote,
+            '+refs/heads/master:refs/heads/master', '+refs/tags/homesrv-v*:refs/tags/homesrv-v*')
+        history = set(git(repo, 'rev-list', '--first-parent', 'refs/heads/master').splitlines())
+        tags = git(repo, 'tag', '--list', 'homesrv-v*').splitlines()
+        print('master', git(repo, 'rev-parse', 'refs/heads/master'), 'tags', len(tags))
+        releases = {}
+        ok = True
+        for tag in tags:
+            parsed = parse_tag(tag)
+            if not parsed:
+                continue
+            sha = git(repo, 'rev-parse', '--verify', 'refs/tags/' + tag + '^{commit}')
+            if sha not in history:
+                print('skip outside master:', tag)
+                continue
+            version, platforms = parsed
+            releases.setdefault(version, {}).setdefault(sha, set()).update(platforms)
+        for version, targets in releases.items():
+            folder = state / 'releases' / version
+            pin = folder / 'commit'
+            if len(targets) != 1 or (pin.exists() and pin.read_text().strip() not in targets):
+                print('conflicting commits for', version, file=sys.stderr)
+                ok = False
+                continue
+            sha, selected = next(iter(targets.items()))
+            if not preview and not pin.exists():
+                folder.mkdir(parents=True, exist_ok=True)
+                pin.write_text(sha + '\n')
+            for platform, path in SOURCES.items():
+                output = folder / platform
+                if platform not in selected:
+                    continue
+                pending = folder / (platform + '.pending')
+                if output.exists():
+                    sent = folder / (platform + '.delivered')
+                    if preview or sent.exists():
+                        continue
+                    if request is None:
+                        print('waiting for WebDAV:', output)
+                        continue
+                    try:
+                        deliver(request, version, sha, output)
+                        sent.write_text(sha + '\n')
+                    except (OSError, ValueError, http.client.HTTPException) as error:
+                        print('delivery:', platform, error, file=sys.stderr)
+                        ok = False
+                    continue
+                print(version, sha, platform, flush=True)
+                if not git(repo, 'ls-tree', '--name-only', sha, '--', path):
+                    print('missing in tagged master:', path, file=sys.stderr)
+                    ok = False
+                    continue
+                failed = folder / (platform + '.failed')
+                if failed.exists():
+                    print('manual retry required:', failed, file=sys.stderr)
+                    ok = False
+                    continue
+                if preview:
+                    continue
+                if workers is not None and platform not in workers:
+                    if not pending.exists():
+                        pending.write_text(sha + '\n')
+                    print('waiting for worker:', platform)
+                    continue
+                pending.unlink(missing_ok=True)
+                try:
+                    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                        stage = Path(tmp) / 'files'
+                        stage.mkdir()
+                        build(repo, sha, version, platform, stage)
+                        files = sorted(stage.iterdir())
+                        if not files or any(not f.is_file() or not f.stat().st_size for f in files):
+                            raise ValueError('missing build output')
+                        with (stage / 'SHA256SUMS').open('x') as sums:
+                            for file in files:
+                                digest = hashlib.sha256()
+                                with file.open('rb') as binary:
+                                    for chunk in iter(lambda: binary.read(1048576), b''):
+                                        digest.update(chunk)
+                                print(digest.hexdigest(), file.name, sep='  ', file=sums)
+                        stage.rename(output)
+                        print('saved locally; delivery on next check:', output)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    failed.write_text(str(error) + '\n')
+                    print(platform, error, file=sys.stderr)
+                    ok = False
+        return ok
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--state', type=Path, required=True)
+    parser.add_argument('--preview', action='store_true')
+    args = parser.parse_args()
+    os.umask(0o077)
+    ssh = ['ssh', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oConnectTimeout=15']
+    keys = args.state.resolve().parent / 'keys'
+    if (keys / 'github').exists():
+        ssh.extend(['-oIdentitiesOnly=yes', '-oIdentityAgent=none', '-i', str(keys / 'github'),
+                    '-oUserKnownHostsFile=' + str(keys / 'known_hosts')])
+    os.environ['GIT_SSH_COMMAND'] = shlex.join(ssh)
+    workers = {name for name in SOURCES if (keys / (name + '.enabled')).is_file()}
+    credentials = keys / 'webdav'
+    request = webdav(credentials) if not args.preview and credentials.exists() else None
+    sys.exit(0 if scan(REMOTE, args.state.resolve(), dispatch, args.preview, workers, request) else 1)
