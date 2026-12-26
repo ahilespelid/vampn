@@ -20,7 +20,7 @@ var FEET = .43;
 var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
 /* полёт в точку-сервер (warp): помахал - развернулся - нырнул - сидит внутри - вылетел - дома */
 var WARP = {turn: 1.7, go: 2.25, 'in': 3.5, out: 5, flight: 4.2, end: 10.6};
-/* к ёлке (tree): взял подарок - прилетел - облетел вокруг и остановился справа, где его не закрывает кнопка, - положил - тронул макушку - домой. Крылан там маленький: ёлка стоит в глубине */
+/* к ёлке (tree): взял подарок - прилетел - облетел вокруг и остановился слева, где свободный снег (справа край экрана), - положил - тронул макушку - домой. Крылан там маленький: ёлка стоит в глубине */
 var TREE = {off: 1.1, there: 3.5, round: 8.3, gift: 9, top: 10.7, leave: 12, end: 14.4};
 var LIMBS = [['ear', 74, 7.4], ['earS', 70, 8], ['leg', 34, 4.8]];
 /* повороты и наклоны: не догоняют цель рывком, а плавно разгоняются и плавно останавливаются (S - скорость каждого) */
@@ -198,9 +198,9 @@ function make() {
         if (!T || env.busy) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
         else {
           e = soft((s - TREE.off) / (TREE.there - TREE.off)) * (1 - soft((s - TREE.leave) / (TREE.end - TREE.leave))); want = 130;
-          a = Math.PI + TAU * 1.5 * soft((s - TREE.there + .5) / (TREE.round - TREE.there + .5)); u = s < TREE.round ? 0 : 1;
-          var side = antics.glide([[0, .5], [TREE.round, .5], [TREE.gift, .40], [TREE.top, .27], [TREE.end, .3]], s, 1), up = antics.glide([[0, .95], [TREE.there, .86], [TREE.round, .42], [TREE.gift, .30], [TREE.top, 1.02], [TREE.leave, 1.06], [TREE.end, 1.1]], s, 1), deep = u ? 0 : -Math.sin(a) * e;
-          if (!u) side = Math.cos(a) * .5; p = {x: p.x * (1 - e) + (T.x + side * T.h) * e, y: p.y * (1 - e) + (T.y - up * T.h) * e, z: 1};
+          a = Math.PI + TAU * soft((s - TREE.there + .5) / (TREE.round - TREE.there + .5)); u = s < TREE.round ? 0 : 1;
+          var side = antics.glide([[0, -.5], [TREE.round, -.5], [TREE.gift, -.42], [TREE.top, -.27], [TREE.end, -.3]], s, 1), up = antics.glide([[0, .95], [TREE.there, .86], [TREE.round, .42], [TREE.gift, .30], [TREE.top, 1.02], [TREE.leave, 1.06], [TREE.end, 1.1]], s, 1), deep = u ? 0 : -Math.sin(a) * e;
+          if (!u) side = Math.cos(a) * .41 - .09; p = {x: p.x * (1 - e) + (T.x + side * T.h) * e, y: p.y * (1 - e) + (T.y - up * T.h) * e, z: 1};
           b.behind = deep < -.12; b.zoom = 1 + (T.h * .40 * (1 + deep * .16) - 1) * e; b.fx.power = .45 * e;
           if (T.gifts && s < TREE.gift) b.gift = soft((s - .2) / .5);
           if (T.gifts && s >= TREE.gift && !act.gave) { act.gave = true; say('gift'); }

@@ -106,7 +106,7 @@ function react(e) {
   if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
 }
 /* ёлка стоит только там, где есть кнопка VPN с надписью под ней, - на главном экране */
-function treeAt(w) { var n = null; if (festive.on && S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return tree.spot(n, w); }
+function treeAt(w) { var n = null; if (festive.on && S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return tree.spot(n, w, innerHeight - S.floor); }
 function pilot(t, dt) {
   if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
   /* стены для крылана - края экрана, пол - верх нижнего меню */

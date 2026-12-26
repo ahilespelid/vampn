@@ -315,7 +315,7 @@ test('включают VPN, пока крылан в сервере: сразу 
 });
 
 const FIR = {x: 0.7, y: 1.9, h: 0.85, gifts: true};
-test.each([true, false])('полёт к ёлке (мальчик: %s): несёт подарок, облетает вокруг, кладёт справа, трогает макушку и возвращается', guy => {
+test.each([true, false])('полёт к ёлке (мальчик: %s): несёт подарок, облетает вокруг, кладёт слева, трогает макушку и возвращается', guy => {
   const bat = make();
   bat.reset(0);
   let t = 0;
@@ -344,7 +344,7 @@ test.each([true, false])('полёт к ёлке (мальчик: %s): несё�
   expect(carried).toBe(1);
   expect(behind).toBeGreaterThan(0.5);
   expect(small).toBeLessThan(0.45);
-  expect(at.gift.x).toBeGreaterThan(FIR.x);
+  expect(at.gift.x).toBeLessThan(FIR.x);
   expect(at.gift.y).toBeGreaterThan(FIR.y - FIR.h * 0.5);
   expect(at.jingle.y).toBeLessThan(FIR.y - FIR.h * 0.8);
   for (const until = t + 1.5; t < until; ) {

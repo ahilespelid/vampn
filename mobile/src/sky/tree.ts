@@ -7,7 +7,7 @@
  */
 export const treeJs = String.raw`
 var tree = (function () {
-var TAU = Math.PI * 2, art = null, todo = 0, show = 0, glow = 0, lean = 0, leanV = 0, gifts = [], last = null, SLOTS = [[.30, .040], [.13, .078], [-.27, .050]];
+var TAU = Math.PI * 2, art = null, todo = 0, show = 0, glow = 0, lean = 0, leanV = 0, gifts = [], last = null, SLOTS = [[-.31, .036], [-.49, .046], [.17, .050]];
 /* единицы: высота ёлки 100, начало - на земле под стволом. TV, GV - половина картинки ёлки и сугроба, UP - середина картинки ёлки */
 var TV = 62, GV = 92, UP = 54, ID = [1, 0, 0, 0, 1, 0, 0, 0, 1], seed = 11, lamps = [];
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -63,6 +63,8 @@ function build(k) {
     art.hot = P.still3d(S, TV, -UP, function (q) { fir(q, true); }); var m = sheet(art.hot.width); c = m.getContext('2d'); units(c, TV, UP); c.globalCompositeOperation = 'lighter'; lamps.forEach(function (q) { patch(c, q[0], -q[1], 9, 9, [[0, '255,255,255,.62'], [.25, '255,255,255,.26'], [1, '255,255,255,0']]); });
     c = art.hot.getContext('2d'); c.globalCompositeOperation = 'destination-in'; c.drawImage(m, 0, 0); }
   else if (todo === 3) { S = Math.min(1000, k * GV * 2 * 1.2); art.snow = P.still3d(S, GV, 0, function (q) { drift(q, false); }); c = art.snow.getContext('2d'); units(c, GV, 0);
+    /* дальний снег: тот же сугроб без теней, растянутый вдоль всей земли */
+    art.far = sheet(art.snow.width); var f = art.far.getContext('2d'); f.drawImage(art.snow, 0, 0); units(f, GV, 0); f.globalCompositeOperation = 'destination-in'; patch(f, 0, 0, 66, 15, [[0, '0,0,0,1'], [.35, '0,0,0,.8'], [.7, '0,0,0,.3'], [1, '0,0,0,0']]);
     /* тени на снегу: мягкая от всей ёлки, вправо от света кнопки, и плотная под корзиной; низ сугроба уходит в темноту */
     c.globalCompositeOperation = 'source-atop'; patch(c, 15, 2, 48, 6.5, [[0, '26,6,34,.80'], [.45, '26,6,34,.52'], [1, '26,6,34,0']]); patch(c, 3, 0, 23, 3.4, [[0, '10,1,14,.95'], [.62, '10,1,14,.75'], [1, '10,1,14,0']]);
     c.globalCompositeOperation = 'destination-in'; patch(c, 0, 0, 68, 16, [[0, '0,0,0,1'], [.4, '0,0,0,.95'], [.68, '0,0,0,.5'], [.88, '0,0,0,.12'], [1, '0,0,0,0']]); }
@@ -70,8 +72,10 @@ function build(k) {
   else { art.box = [0, 1, 2].map(function (i) { return P.still3d(Math.max(64, k * 100 * .15 * 3), 20, 2, function (q) { q.present(q.mul(q.rotX(.24), q.rotY([.5, -.45, .3][i])), [0, 0, 0], 1, i); }); });
     art.spark = sheet(32); c = art.spark.getContext('2d'); patch(c, 16, 16, 16, 16, [[0, '255,250,225,1'], [.14, '255,224,150,.7'], [.4, '255,190,100,.18'], [1, '255,170,80,0']]); }
 }
-/* где стоит: x - середина, y - земля, h - высота. n - кнопка VPN; ёлка чуть заходит за её край */
-function spot(n, w) { if (!n) return null; var h = clamp(n.r * 2.3, 90, 132), x = Math.min(n.x + n.r + h * .36, w - h * .36); return {x: x, y: n.y + n.r * 2 - 4, h: h}; }
+/* где стоит: x - середина, y - земля, h - высота. n - кнопка VPN, ground - верх нижнего меню: ёлка растёт с него, справа от надписи под кнопкой, верхушка - рядом с кнопкой */
+function spot(n, w, ground) {
+  if (!n) return null; var edge = n.x + n.r * 1.84, y = Math.min(ground - 9, n.y + n.r * 2 + 125), h = clamp(Math.min((w - edge) / .63, y - n.y - n.r * .4), 88, 190); return {x: Math.min(edge + h * .27, w - h * .33), y: y, h: h};
+}
 
 /* o: t, dt, on - стоит ли сейчас, lit 0..1, night - тёмная тема, still - без движения, guest - крылан рядом {x, y, w}: от него тень на снегу */
 function draw(c, T, o) {
@@ -80,7 +84,8 @@ function draw(c, T, o) {
   glow += (o.lit - glow) * (o.still ? 1 : 1 - Math.exp(-o.dt * 3)); var n = Math.max(1, Math.ceil(o.dt / .012)), d = o.dt / n; for (var i = 0; i < n; i++) { leanV += (-lean * 62 - leanV * 3.4) * d; lean += leanV * d; }
   var base = c.globalAlpha * soft(show); c.save(); c.imageSmoothingQuality = 'high'; c.globalAlpha = base; c.translate(T.x, T.y); c.scale(T.h / 100, T.h / 100);
   function put(im, v, y) { c.drawImage(im, -v, -v - y, v * 2, v * 2); }
-  put(art.snow, GV, 0); c.globalCompositeOperation = o.night ? 'lighter' : 'source-over'; patch(c, 0, 3, 40, 7, [[0, '255,176,90,' + (.05 + glow * .26)], [1, '255,150,70,0']]); c.globalCompositeOperation = 'source-over';
+  /* земля идёт под всей кромкой, к левому краю тает */
+  c.globalAlpha = base * .62; c.drawImage(art.far, -GV * 3.1, -GV * .8 + 3, GV * 4.6, GV * 1.6); c.globalAlpha = base; put(art.snow, GV, 0); c.globalCompositeOperation = o.night ? 'lighter' : 'source-over'; patch(c, 0, 3, 40, 7, [[0, '255,176,90,' + (.05 + glow * .26)], [1, '255,150,70,0']]); c.globalCompositeOperation = 'source-over';
   if (o.guest) patch(c, o.guest.x / T.h * 100, 4, o.guest.w / T.h * 100, o.guest.w / T.h * 14, [[0, '14,2,18,' + .5 * o.guest.a], [1, '14,2,18,0']]);
   /* качается от корзины: верхушка сильнее */
   var sway = lean + (o.still ? 0 : Math.sin(o.t * .9) * .006); c.save(); c.transform(1, 0, -sway, 1, 0, 0); put(art.fir, TV, UP); if (o.night) { c.globalAlpha = base * (.36 - .26 * Math.min(1, glow)); put(art.dim, TV, UP); }
