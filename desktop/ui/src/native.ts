@@ -22,6 +22,7 @@ export const nativeModules = {
   },
   NativeVampnDesktop: {
     openPage: page => call('page.open', {page}),
+    version: () => call('version'),
     updateOffer: async () => {
       const offer = await call('update.offer');
       return offer && JSON.stringify(offer);

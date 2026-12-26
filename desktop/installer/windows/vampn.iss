@@ -81,7 +81,7 @@ begin
     Exit;
   try
     ExtractTemporaryFile('vampn-setup-ui.exe');
-    if not Exec(ExpandConstant('{tmp}\vampn-setup-ui.exe'), '"--setup=' + ExpandConstant('{srcexe}') + '"', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
+    if not Exec(ExpandConstant('{tmp}\vampn-setup-ui.exe'), '"--setup=' + ExpandConstant('{srcexe}') + '" --version={#AppVersion}', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
       Exit;
   except
     Exit;

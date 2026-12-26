@@ -1,9 +1,8 @@
-import {createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode} from 'react';
+import {createContext, useCallback, useContext, useEffect, useState, type ReactNode} from 'react';
 import {StyleSheet, View} from 'react-native';
 
-import type {ApiClient, Epigraph} from '../api';
 import {IntroOverlay} from './IntroOverlay';
-import {loadIntroPrefs, saveIntroPrefs, sameEpigraph, validEpigraph, type IntroPrefs} from './introPrefs';
+import {loadIntroPrefs, saveIntroPrefs, type IntroPrefs} from './introPrefs';
 
 type IntroControl = {
   /** Показывать ли заставку при запуске (настройка). */
@@ -21,22 +20,15 @@ export function useIntroControl(): IntroControl {
 
 /**
  * Заставка поверх всего приложения: при каждом запуске (если не выключена в настройках) и по кнопке «ещё раз».
- * Стих берётся из памяти телефона сразу, свежий с сервера подставляется, пока крылан летит, и запоминается на следующий раз.
+ * Стиха в ней нет (решение владельца 26.12.2026): крылан прилетает, встаёт vampn, и сразу приложение.
  */
-export function IntroHost({api, ready, children}: {api: ApiClient; ready: boolean; children: ReactNode}) {
+export function IntroHost({children}: {children: ReactNode}) {
   const [prefs, setPrefs] = useState<IntroPrefs | null>(null);
   const [showing, setShowing] = useState(true);
   const [round, setRound] = useState(0);
-  /** Стих этого показа: страница заставки строится с ним один раз (свежий потом подставляется, без перезагрузки страницы). */
-  const [shown, setShown] = useState<Epigraph | null>(null);
-  const [fresh, setFresh] = useState<Epigraph | null | undefined>(undefined);
-  const prefsRef = useRef<IntroPrefs | null>(null);
-  prefsRef.current = prefs;
-  const fetched = useRef(false);
 
   useEffect(() => {
     loadIntroPrefs().then(p => {
-      setShown(p.epigraph);
       setPrefs(p);
       if (!p.enabled) {
         setShowing(false);
@@ -44,29 +36,10 @@ export function IntroHost({api, ready, children}: {api: ApiClient; ready: boolea
     });
   }, []);
 
-  useEffect(() => {
-    if (!ready || !prefs || fetched.current) {
-      return;
-    }
-    fetched.current = true;
-    api
-      .epigraph()
-      .then(e => {
-        const value = validEpigraph(e) ? e : null;
-        if (!sameEpigraph(value, prefs.epigraph)) {
-          setFresh(value);
-          const next = {...prefs, epigraph: value};
-          setPrefs(next);
-          saveIntroPrefs(next);
-        }
-      })
-      .catch(() => undefined);   // нет связи или старый сервер: остаётся стих из памяти
-  }, [api, ready, prefs]);
-
   const setEnabled = useCallback(
     (on: boolean) => {
       setPrefs(p => {
-        const next = {...(p ?? {enabled: true, epigraph: null}), enabled: on};
+        const next = {...p, enabled: on, epigraph: null};
         saveIntroPrefs(next);
         return next;
       });
@@ -74,8 +47,6 @@ export function IntroHost({api, ready, children}: {api: ApiClient; ready: boolea
     [],
   );
   const replay = useCallback(() => {
-    setFresh(undefined);
-    setShown(prefsRef.current?.epigraph ?? null);
     setRound(r => r + 1);
     setShowing(true);
   }, []);
@@ -86,7 +57,7 @@ export function IntroHost({api, ready, children}: {api: ApiClient; ready: boolea
       {children}
       {showing ? (
         prefs ? (
-          <IntroOverlay key={round} epigraph={shown} fresh={round === 0 ? fresh : undefined} onDone={onDone} />
+          <IntroOverlay key={round} epigraph={null} onDone={onDone} />
         ) : (
           <View testID="intro-wait" style={[StyleSheet.absoluteFill, styles.wait]} />
         )

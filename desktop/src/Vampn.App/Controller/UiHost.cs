@@ -148,6 +148,8 @@ public sealed class UiHost
             case "update.now":
                 await _c.UpdateNowAsync();
                 return null;
+            case "version":
+                return Vampn.Core.Update.AppVersion.Display(typeof(App).Assembly.GetName().Version);
             case "routes.get":
                 return Routes();
             case "routes.set":

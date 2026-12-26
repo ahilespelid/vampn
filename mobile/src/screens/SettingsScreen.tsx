@@ -12,6 +12,7 @@ import type {SubId} from '../tabs';
 import type {ThemeMode} from '../theme';
 import {Body, Label, Notice, Page, Row, Segmented, TextBtn} from '../ui';
 import {UpdateCard} from '../UpdateCard';
+import {VersionLine} from '../VersionLine';
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -123,6 +124,8 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
       <View>
         <Row title="Выйти" value={user?.email} onPress={logout} testID="logout" />
       </View>
+
+      <VersionLine />
     </Page>
   );
 }
