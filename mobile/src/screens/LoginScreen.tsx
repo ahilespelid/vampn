@@ -4,6 +4,8 @@ import {Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} fr
 import {AccessCodeField, codeLooksWhole, heldCode, holdCode, isSharedKey} from '../accessCode';
 import {ApiError, DEFAULT_API_URL} from '../api';
 import {useAuth} from '../auth';
+import {DiagnosticsButton} from '../DiagnosticsButton';
+import {record} from '../diagnostics';
 import {cleanCode, describeError, passwordProblem, validEmail} from '../format';
 import {Icon} from '../icons';
 import {ServerUrlEditor} from '../ServerUrlEditor';
@@ -175,6 +177,7 @@ export function LoginScreen() {
       setCooldown(wait);
       sky.act({ripple: 1});
     } catch (e) {
+      record('requestCode', e);
       if (e instanceof ApiError && e.code === 'locked' && /запросов кода/.test(e.message)) {
         // старый сервер новых кодов пока не даст, но письма уже ушли (почта бывает медленной): последний код ещё можно ввести
         setStep('code');
@@ -199,6 +202,7 @@ export function LoginScreen() {
       }
       sky.act({flash: true});
     } catch (e) {
+      record('login', e);
       setError(describeError(e));
       setCode('');
       setBusy(false);
@@ -394,6 +398,8 @@ export function LoginScreen() {
       <Sheet visible={serverOpen} onClose={() => setServerOpen(false)} title="Свой сервер">
         <Body muted>Меняйте, только если он у вас есть.</Body>
         <ServerUrlEditor onSaved={() => setServerOpen(false)} />
+        {/* войти не получается: журнал можно отправить поддержке и до входа */}
+        <DiagnosticsButton />
       </Sheet>
     </StepFrame>
   );
