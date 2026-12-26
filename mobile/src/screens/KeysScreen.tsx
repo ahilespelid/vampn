@@ -2,11 +2,9 @@ import {useCallback, useEffect, useState, type ReactNode} from 'react';
 import {Alert, Animated, RefreshControl, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
-import {qrTitle} from '../../specs/NativeVampnDesktop';
 import {ApiError, type IncomingKey, type KeyStats, type MyKey, type MyKeys, type OwnCell} from '../api';
 import {useAuth} from '../auth';
 import {FangBtn} from '../FangBtn';
-import {canPickFiles, pickKeyFile} from '../files';
 import {describeError} from '../format';
 import {DeviceList, type Place, TRUNK} from '../keys/DeviceList';
 import {DeviceTile} from '../keys/DeviceTile';
@@ -15,15 +13,15 @@ import {KeyHistory} from '../keys/KeyHistory';
 import {ForeignKeyPanel, MyKeyPanel} from '../keys/KeyPanel';
 import {deviceState, foreignState, inPlaces, kindOf} from '../keys/model';
 import {NameSheet, type Naming} from '../keys/NameSheet';
-import {keyTitle, legacyMine, pinnedFirst, powerKeys, shareCodeFrom} from '../keysModel';
-import {QrScanner} from '../QrScanner';
+import {keyTitle, legacyMine, pinnedFirst, powerKeys} from '../keysModel';
+import {usePasteKey} from '../pasteKey';
 import {ShareKeySheet} from '../ShareKeySheet';
 import {SkyStage, useSky} from '../sky/Sky';
 import {useTheme} from '../theme';
 import {lastTunnelKey, pickTunnelKey} from '../tunnelSession';
 import type {NotificationsState} from '../useNotifications';
 import {useReconnect} from '../useReconnect';
-import {Body, Btn, ErrorNote, Field, Heading, Label, Notice, Row, Sheet} from '../ui';
+import {Body, ErrorNote, Field, Heading, Label, Notice, Row, Sheet} from '../ui';
 
 type Message = {kind: 'error' | 'info'; text: string} | null;
 
@@ -54,10 +52,8 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState<Message>(null);
   const [sharing, setSharing] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
-  /** Добавить готовый ключ: QR, файл .vampn, код или ссылка. */
+  /** Добавить готовый ключ: его скопировали и вставляют сюда. */
   const [adding, setAdding] = useState(false);
-  const [code, setCode] = useState('');
   const [naming, setNaming] = useState<Naming | null>(null);
   /** Ключ, который сейчас выпускается: уже виден на своём месте. */
   const [making, setMaking] = useState<Naming | null>(null);
@@ -285,31 +281,10 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     setMessage({kind: 'info', text: 'Ключ добавлен'});
   };
 
-  // готовый ключ по коду, ссылке или файлу .vampn
-  const redeem = (text: string) => {
-    const found = shareCodeFrom(text);
-    if (!found) {
-      setMessage({kind: 'error', text: 'Это не ключ vampn'});
-      return;
-    }
-    run('redeem', async () => {
-      const key = await api.redeemShare(found);
-      setAdding(false);
-      setCode('');
-      await got(key);
-    });
-  };
-
-  const fromFile = async () => {
-    try {
-      const text = await pickKeyFile();
-      if (text) {
-        redeem(text);
-      }
-    } catch (e) {
-      setMessage({kind: 'error', text: describeError(e)});
-    }
-  };
+  const ready = usePasteKey(adding, key => {
+    setAdding(false);
+    got(key);
+  });
 
   const accept = (item: IncomingKey) =>
     run(`accept-${item.id}`, async () => {
@@ -452,7 +427,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
 
         <View style={{marginTop: 24}}>
           {full ? <Row title="Новый ключ" value={`${mine?.count} из ${limit}`} onPress={() => Alert.alert('Все ключи заняты', 'Удалите ненужный ключ или замените его новым.')} testID="key-full" /> : null}
-          {legacy ? null : <Row title="Добавить по коду" onPress={() => setAdding(true)} disabled={!!busy} testID="key-scan" />}
+          {legacy ? null : <Row title="Вставить ключ" onPress={() => setAdding(true)} disabled={!!busy} testID="key-scan" />}
           <Row title="История" onPress={() => setHistory(true)} testID="key-history" />
         </View>
       </Animated.ScrollView>
@@ -468,22 +443,15 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       />
 
       <Sheet visible={adding} onClose={() => setAdding(false)} title="Добавить ключ">
-        <Btn
-          title={qrTitle()}
-          icon="qr"
-          onPress={() => {
-            setAdding(false);
-            setScanning(true);
-          }}
-          testID="add-scan"
-        />
-        {canPickFiles() ? <Btn kind="ghost" title="Выбрать файл" icon="upload" onPress={fromFile} disabled={busy === 'redeem'} testID="add-file" /> : null}
-        <Field testID="add-code" label="Или вставьте код или ссылку" value={code} onChangeText={setCode} />
-        <Btn title="Добавить" onPress={() => redeem(code)} busy={busy === 'redeem'} disabled={!code.trim() || !!busy} testID="add-code-send" />
-        {message ? <Notice kind={message.kind} text={message.text} /> : null}
+        <Body muted>Скопируйте ключ у того, кто вам его даёт</Body>
+        <Field testID="add-code" label="Ключ" value={ready.typed} onChangeText={ready.type} />
+        {ready.typed.trim() ? (
+          <FangBtn loose title="Добавить" onPress={() => ready.redeem(ready.typed)} busy={ready.busy} disabled={ready.busy} testID="add-code-send" />
+        ) : (
+          <FangBtn loose title="Вставить ключ" onPress={ready.paste} busy={ready.busy} disabled={ready.busy} testID="add-code-paste" />
+        )}
+        {ready.error ? <Notice kind="error" text={ready.error} /> : null}
       </Sheet>
-
-      <QrScanner visible={scanning} onClose={() => setScanning(false)} onAccepted={key => got(key)} />
     </View>
   );
 }

@@ -81,11 +81,8 @@ export function keyBadge(key: MyKey, now: number = Date.now()): KeyBadge {
   }
   if (key.share?.status === 'offered') {
     const alive = !!key.share.expires_at && new Date(key.share.expires_at).getTime() > now;
-    if (key.share.via === 'qr') {
-      return {text: alive ? 'показан QR' : 'QR устарел', tone: 'muted'};
-    }
-    if (key.share.via === 'file') {
-      return {text: alive ? 'отправлен файлом' : 'файл устарел', tone: 'muted'};
+    if (key.share.via === 'qr' || key.share.via === 'file') {
+      return {text: alive ? 'ждёт, пока вставят' : 'не вставили вовремя', tone: 'muted'};
     }
     return {text: 'передаётся', tone: 'muted'};
   }

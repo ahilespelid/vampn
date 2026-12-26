@@ -2473,15 +2473,15 @@ test('ключи: даты над списком, новый ключ, при т
   await act(async () => renderer.unmount());
 });
 
-test('поделиться ключом: QR-код, по почте; отозвать ключ у друга', async () => {
+test('поделиться ключом: скопировать, по почте; отозвать ключ у друга', async () => {
   let share: Record<string, unknown> | null = null;
   const future = new Date(Date.now() + 9 * 60000).toISOString();
   const log = mockServer('user', {
     'GET /v1/keys/mine': () => ({body: mineOf([myKey('griga', {share})])}),
     'POST /v1/keys/griga/share': (body: unknown) => {
-      const b = body as {qr?: boolean; email?: string};
-      return b.qr
-        ? {body: {id: 5, status: 'offered', via: 'qr', to_email: null, created_at: null, accepted_at: null, expires_at: future, qr: 'vampn://share/AbC_def-1234567890xyz'}}
+      const b = body as {file?: boolean; email?: string};
+      return b.file
+        ? {body: {id: 5, status: 'offered', via: 'file', to_email: null, created_at: null, accepted_at: null, expires_at: future, file: {format: 'vampn-key', server: 'https://vamp.new.litewms.ru', code: 'vampn://share/AbC_def-1234567890xyz', expires_at: future}}}
         : {body: {id: 6, status: 'offered', via: 'email', to_email: b.email, created_at: null, accepted_at: null, expires_at: null}};
     },
     'POST /v1/keys/griga/recall': () => {
@@ -2500,12 +2500,19 @@ test('поделиться ключом: QR-код, по почте; отозв�
     byTestId(renderer, 'share-griga', 'onPress').props.onPress();
   });
   await flush();
-  expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({qr: true}))).toBe(true);
-  expect(hasTestId(renderer, 'key-qr')).toBe(true);
-  expect(textOf(renderer.toJSON())).toMatch(/действует\s+(9|8):\d\d/);
-  await act(async () => {
-    segmentedWith(renderer, 'email').props.onChange('email');
-  });
+  // открыть окно - ещё не отдать: ключ создаётся, когда его копируют
+  expect(log.some(c => c.path === '/v1/keys/griga/share')).toBe(false);
+  const {setString} = jest.requireMock('@react-native-clipboard/clipboard');
+  setString.mockClear();
+  await press(renderer, 'share-copy');
+  await flush();
+  expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({file: true}))).toBe(true);
+  expect(setString).toHaveBeenCalledWith('vampn://share/AbC_def-1234567890xyz');
+  expect(hasTestId(renderer, 'key-qr')).toBe(false);
+  await press(renderer, 'share-copy');
+  await flush();
+  expect(log.filter(c => c.path === '/v1/keys/griga/share')).toHaveLength(1); // второй раз - тот же ключ
+  await press(renderer, 'share-way');
   await act(async () => {
     byTestId(renderer, 'share-email', 'onChangeText').props.onChangeText('friend@example.com');
   });
@@ -2514,7 +2521,7 @@ test('поделиться ключом: QR-код, по почте; отозв�
   });
   await flush();
   expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({email: 'friend@example.com'}))).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('письмо отправлено');
+  expect(textOf(renderer.toJSON())).toContain('Письмо отправлено');
   // друг принял: у владельца ключ «у друга», его можно забрать
   share = {id: 6, status: 'accepted', via: 'email', to_email: 'friend@example.com', created_at: null, accepted_at: '2026-12-10T10:00:00Z', expires_at: null};
   await act(async () => {
@@ -2726,7 +2733,7 @@ test('ключ друга без подписки: принять на экра�
   await act(async () => renderer.unmount());
 });
 
-test('QR друга на экране оплаты: камера читает чужой код - ошибка; код из сообщения - ключ принят', async () => {
+test('«Есть ключ»: в буфере не ключ - ошибка; скопированный ключ вставляется одним нажатием', async () => {
   let accepted = false;
   const log = mockServer('user', {
     'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: pending}},
@@ -2743,19 +2750,19 @@ test('QR друга на экране оплаты: камера читает ч
     byTestId(renderer, 'pick-friend', 'onPress').props.onPress();
   });
   await flush();
-  const camera = renderer.root.findAll(n => n.props.testID === 'camera-kit' && typeof n.props.onReadCode === 'function')[0];
-  await act(async () => {
-    camera.props.onReadCode({nativeEvent: {codeStringValue: 'https://example.com/promo', codeFormat: 'qr'}});
-  });
+  expect(renderer.root.findAll(n => n.props.testID === 'camera-kit')).toHaveLength(0); // камеры и картинок больше нет
+  const {getString} = jest.requireMock('@react-native-clipboard/clipboard');
+  await press(renderer, 'share-code-paste');
   await flush();
-  expect(textOf(renderer.toJSON())).toContain('Это не QR-код ключа vampn');
+  expect(textOf(renderer.toJSON())).toContain('Сначала скопируйте ключ');
+  getString.mockResolvedValueOnce('https://example.com/promo');
+  await press(renderer, 'share-code-paste');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('Скопирован не ключ vampn');
+  expect(textOf(renderer.toJSON())).not.toContain('example.com');
   expect(log.some(c => c.path === '/v1/shares/redeem')).toBe(false);
-  await act(async () => {
-    byTestId(renderer, 'share-code', 'onChangeText').props.onChangeText('vampn://share/AbC_def-1234567890xyz');
-  });
-  await act(async () => {
-    byTestId(renderer, 'share-code-send', 'onPress').props.onPress();
-  });
+  getString.mockResolvedValueOnce(' vampn://share/AbC_def-1234567890xyz ');
+  await press(renderer, 'share-code-paste');
   await flush();
   await flush();
   expect(log.some(c => c.path === '/v1/shares/redeem' && c.body === JSON.stringify({code: 'AbC_def-1234567890xyz'}))).toBe(true);
@@ -2764,6 +2771,24 @@ test('QR друга на экране оплаты: камера читает ч
   });
   await flush();
   expect(hasTestId(renderer, 'purchase-screen')).toBe(false);                // ключ друга у меня: приложение открылось
+  await act(async () => renderer.unmount());
+});
+
+test('реквизитов на сервере нет: вместо «напишите администратору» - что делать дальше', async () => {
+  mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: pending}},
+    'GET /v1/me': {body: pending},
+    'POST /v1/orders': {status: 409, body: {error: 'conflict', message: 'оплата сейчас недоступна: нет реквизитов, напишите администратору'}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await flush();
+  await press(renderer, 'pick-plans');
+  await press(renderer, 'plan-12');
+  await flush();
+  const text = textOf(renderer.toJSON());
+  expect(text).toContain('Оплата пока не работает');
+  expect(text).not.toContain('администратор');
   await act(async () => renderer.unmount());
 });
 

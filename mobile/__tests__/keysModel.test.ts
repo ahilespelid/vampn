@@ -2,7 +2,6 @@ import type {MyKey, SessionUser} from '../src/api';
 import {dayLabel, formatTime, groupByDay} from '../src/format';
 import {hasOwnKey, isGuest, keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, powerKeys, receivedKeys, retiredLabel, shareCodeFrom, usableByOwner} from '../src/keysModel';
 import {mustPayFirst} from '../src/purchase';
-import {leftLabel} from '../src/ShareKeySheet';
 import {tabsFor} from '../src/tabs';
 
 const sub = (state: 'admin' | 'exempt' | 'active' | 'unpaid' | 'pending' | 'suspended') => ({state, paid_until: null, exempt: false});
@@ -72,8 +71,8 @@ test('плашки ключей и что можно делать самому',
   expect(keyBadge(key(), now)).toEqual({text: 'работает', tone: 'ok'});
   expect(keyBadge(key({share: {id: 1, status: 'accepted', via: 'email', to_email: 'f@x.ru', created_at: null, accepted_at: null, expires_at: null}}), now).text).toBe('передан');
   const qr = {id: 1, status: 'offered' as const, via: 'qr' as const, to_email: null, created_at: null, accepted_at: null};
-  expect(keyBadge(key({share: {...qr, expires_at: '2026-12-10T12:05:00Z'}}), now).text).toBe('показан QR');
-  expect(keyBadge(key({share: {...qr, expires_at: '2026-12-10T11:55:00Z'}}), now).text).toBe('QR устарел');
+  expect(keyBadge(key({share: {...qr, expires_at: '2026-12-10T12:05:00Z'}}), now).text).toBe('ждёт, пока вставят');
+  expect(keyBadge(key({share: {...qr, expires_at: '2026-12-10T11:55:00Z'}}), now).text).toBe('не вставили вовремя');
   expect(keyBadge(key({in_pool: false, active: false, revoked_reason: 'replaced'})).text).toBe('заменён');
   expect(keyBadge(key({state: 'suspended', active: false})).text).toBe('отключён');
   expect(usableByOwner(key())).toBe(true);
@@ -83,8 +82,8 @@ test('плашки ключей и что можно делать самому',
   expect(retiredLabel(key({revoked_reason: 'deleted'}))).toBe('удалён');
   expect(keyBadge(key({in_pool: false, active: false, revoked_reason: 'deleted'})).text).toBe('удалён');
   const file = {id: 1, status: 'offered' as const, via: 'file' as const, to_email: null, created_at: null, accepted_at: null};
-  expect(keyBadge(key({share: {...file, expires_at: '2026-12-15T12:00:00Z'}}), now).text).toBe('отправлен файлом');
-  expect(keyBadge(key({share: {...file, expires_at: '2026-12-01T12:00:00Z'}}), now).text).toBe('файл устарел');
+  expect(keyBadge(key({share: {...file, expires_at: '2026-12-15T12:00:00Z'}}), now).text).toBe('ждёт, пока вставят');
+  expect(keyBadge(key({share: {...file, expires_at: '2026-12-01T12:00:00Z'}}), now).text).toBe('не вставили вовремя');
 });
 
 test('код передачи из ссылки и из файла .vampn', () => {
@@ -134,13 +133,6 @@ test('даты в списке как в мессенджерах: сегодн�
   ]);
   expect(formatTime(new Date(2026, 11, 10, 9, 5).toISOString())).toBe('09:05');
   expect(formatTime(null)).toBe('—');
-});
-
-test('сколько живёт QR-код', () => {
-  const now = Date.parse('2026-12-10T12:00:00Z');
-  expect(leftLabel('2026-12-10T12:09:41Z', now)).toBe('9:41');
-  expect(leftLabel('2026-12-10T11:59:00Z', now)).toBe('0:00');
-  expect(leftLabel(null, now)).toBe('0:00');
 });
 
 test('имя ключа в приложении: «ячейка-пользователь», пока ячейки нет - имя', () => {

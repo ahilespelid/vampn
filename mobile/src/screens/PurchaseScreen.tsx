@@ -1,15 +1,14 @@
 import Clipboard from '@react-native-clipboard/clipboard';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {Image, Linking, Pressable, Text, TextInput, View} from 'react-native';
+import {Image, Pressable, Text, TextInput, View} from 'react-native';
 
-import {qrTitle} from '../../specs/NativeVampnDesktop';
 import {ApiError, type IncomingKey, type Order, type PayKind, type Plan, type SessionUser} from '../api';
 import {AccessCodeField, heldCode, holdCode} from '../accessCode';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
 import {Icon} from '../icons';
 import {DEFAULT_PLANS, formatCard, formatPhone, monthsLabel, rub} from '../purchase';
-import {QrEye, useFriendKey} from '../QrScanner';
+import {usePasteKey} from '../pasteKey';
 import {pickReceipt, type PickedReceipt} from '../receiptPicker';
 import {useSky} from '../sky/Sky';
 import {Ask, Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
@@ -25,12 +24,12 @@ import {FangBtn} from '../FangBtn';
  * renew - вошедший человек продлевает (из настроек или после ответа 402).
  */
 type Mode = 'forced' | 'renew';
-type Step = 'pick' | 'plans' | 'code' | 'pay' | 'shot' | 'done' | 'friend' | 'scan' | 'got';
+type Step = 'pick' | 'plans' | 'code' | 'pay' | 'shot' | 'done' | 'friend' | 'paste' | 'got';
 /** Как платить: по телефону, на карту или на Alipay. transfer - перевод, реквизиты которого ещё не знаем. */
 type Way = 'sbp' | 'card' | 'alipay' | 'transfer';
 
 const WAY_LABEL: Record<Way, string> = {sbp: 'СБП', card: 'Карта', alipay: 'Alipay', transfer: 'Карта или СБП'};
-const MOON: Record<Step, number> = {pick: 1, plans: 1, code: 1, pay: 0.5, shot: 0.75, done: 1, friend: 1, scan: 1, got: 1};
+const MOON: Record<Step, number> = {pick: 1, plans: 1, code: 1, pay: 0.5, shot: 0.75, done: 1, friend: 1, paste: 1, got: 1};
 
 /** Реквизит: нажатие копирует. */
 function Requisite({value, copy, testID}: {value: string; copy: string; testID: string}) {
@@ -117,7 +116,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     sky.act({flash: true, fly: 'swoop'});
     go('got');
   }, [go, sky]);
-  const friend = useFriendKey(step === 'scan', received);
+  const friend = usePasteKey(step === 'paste', received);
 
   const makeOrder = async (m: number, kind: PayKind) => {
     setMonths(m);
@@ -136,7 +135,9 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
       }
       setStep('pay');
     } catch (e) {
-      setError(describeError(e));
+      // сервер без реквизитов отвечает «напишите администратору» - новичку это ничего не говорит
+      const closed = e instanceof ApiError && e.status === 409 && /реквизит/.test(e.message);
+      setError(!closed ? describeError(e) : mode === 'forced' ? 'Оплата пока не работает. Нажмите «Назад», затем «Есть ключ»' : 'Оплата пока не работает. Попробуйте позже');
       setStep('plans');
     } finally {
       setBusy('');
@@ -271,7 +272,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     pay: 'plans',
     shot: 'pay',
     friend: 'pick',
-    scan: offers.length ? 'friend' : 'pick',
+    paste: offers.length ? 'friend' : 'pick',
   };
   const previous = busy ? undefined : backTo[step];
   const left =
@@ -283,17 +284,6 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
       ? {title: 'Выйти', onPress: () => auth.signOut(), testID: 'purchase-logout'}
       : {title: 'Закрыть', onPress: () => onClose?.(), disabled: !!busy, testID: 'purchase-close'};
 
-  const lens =
-    step === 'scan' ? (
-      <View pointerEvents="box-none" style={{flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 40}}>
-        <View
-          testID="qr-camera"
-          style={{height: '88%', maxHeight: 300, aspectRatio: 1, borderRadius: 150, borderWidth: 1, borderColor: '#ff8d86', overflow: 'hidden', backgroundColor: '#1a1417'}}>
-          {friend.camera === 'on' && !friend.busy ? <QrEye onRead={friend.onRead} /> : null}
-        </View>
-      </View>
-    ) : null;
-
   const node = (child: ReactNode) => <View style={{marginTop: 26}}>{child}</View>;
 
   return (
@@ -301,8 +291,6 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
       testID="purchase-screen"
       goal={busy === 'upload' || busy === 'redeem' ? 0.85 : MOON[step]}
       busy={!!busy || friend.busy}
-      lens={step === 'scan'}
-      stage={lens}
       left={left}
       head={step === 'pick' ? <StepHead title="Регистрация" now={2} /> : undefined}
       back={previous ? () => go(previous) : undefined}>
@@ -316,8 +304,8 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
               half
               side={!offers.length}
               title="Есть ключ"
-              note={offers.length ? 'вам передали ключ' : 'по QR-коду'}
-              onPress={() => go(offers.length ? 'friend' : 'scan')}
+              note={offers.length ? 'вам передали ключ' : 'вставить его'}
+              onPress={() => go(offers.length ? 'friend' : 'paste')}
             />
           </View>
           <StepError text={error} />
@@ -441,32 +429,32 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
             </View>
           ))}
           <StepError text={error} />
-          <TextBtn title={qrTitle()} onPress={() => go('scan')} disabled={!!busy} testID="friend-scan" />
+          <TextBtn title="Вставить другой ключ" onPress={() => go('paste')} disabled={!!busy} testID="friend-paste" />
         </>
       ) : null}
 
-      {step === 'scan' ? (
+      {step === 'paste' ? (
         <>
-          <Ask
-            title={friend.busy ? 'Принимаем ключ' : friend.camera === 'denied' ? 'Камера закрыта' : 'Наведите на QR-код ключа'}
-            note={friend.camera === 'denied' ? 'Разрешите её в настройках телефона' : undefined}
-          />
-          {friend.camera === 'denied' ? <TextBtn title="Открыть настройки" onPress={() => Linking.openSettings().catch(() => undefined)} testID="camera-settings" /> : null}
+          <Ask title={friend.busy ? 'Принимаем ключ' : 'Вставьте ключ'} note="Скопируйте его у того, кто вам его даёт" />
           <TextInput
             testID="share-code"
-            accessibilityLabel="Код ключа"
+            accessibilityLabel="Ключ"
             value={friend.typed}
             onChangeText={friend.type}
-            placeholder="или вставьте код"
+            placeholder="vampn://share/…"
             placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
             autoCapitalize="none"
             autoCorrect={false}
             style={{color: t.text, fontFamily: t.font.sans, fontSize: 19, height: 58, padding: 0, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.goldLine}}
           />
           <StepError text={friend.error} />
-          {friend.typed.trim()
-            ? node(<FangBtn testID="share-code-send" title="Принять" onPress={() => friend.redeem(friend.typed)} busy={friend.busy} />)
-            : null}
+          {node(
+            friend.typed.trim() ? (
+              <FangBtn testID="share-code-send" title="Принять" onPress={() => friend.redeem(friend.typed)} busy={friend.busy} />
+            ) : (
+              <FangBtn testID="share-code-paste" title="Вставить ключ" onPress={friend.paste} busy={friend.busy} />
+            ),
+          )}
         </>
       ) : null}
 
