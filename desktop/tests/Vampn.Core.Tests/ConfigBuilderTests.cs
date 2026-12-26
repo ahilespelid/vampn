@@ -232,6 +232,44 @@ public class ConfigBuilderTests
     }
 
     [Fact]
+    public void AppThroughKey_NameHiddenByNetwork_IsAskedThroughKey()
+    {
+        var profile = new RoutingProfile
+        {
+            MainKeyId = "acc:anna",
+            OtherViaVpn = false,
+            KillSwitch = false,
+            Rules =
+            [
+                new RouteRule { Kind = RuleKind.App, Value = "chrome.exe" },
+                new RouteRule { Kind = RuleKind.Site, Value = "gosuslugi.ru", ViaVpn = false },
+            ],
+        };
+        var r = ConfigBuilder.Build([Account()], profile, new BuildOptions { Windows = true });
+        var rules = DnsRules(r);
+        // сначала DNS сети; нет адреса - через ключ, и только IPv4: в туннеле ключа IPv6 нет
+        Assert.True((bool)rules[^2]["ip_accept_any"]!);
+        Assert.Equal("dns-direct", (string?)rules[^2]["server"]);
+        Assert.Equal("dns-k0", (string?)rules[^1]["server"]);
+        Assert.Equal("ipv4_only", (string?)rules[^1]["strategy"]);
+        Assert.Equal(new[] { "A", "AAAA" }, rules[^1]["query_type"]!.AsArray().Select(v => (string?)v));
+        // ключ сам ушёл напрямую - спрашиваем только DNS сети
+        Assert.Equal(new[] { "d1" }, Modes(rules[^3]));
+        Assert.Equal("dns-direct", (string?)rules[^3]["server"]);
+        Assert.Equal(1, Assert.Single(r.Groups).DnsMask);
+        // сайт «напрямую» через ключ не спрашивается: его правило раньше
+        Assert.True(rules.FindIndex(x => x["domain_suffix"] is JsonArray a && (string?)a[0] == "gosuslugi.ru") < rules.Count - 3);
+        Assert.Equal("dns-direct", (string?)r.Config["dns"]!["final"]);
+
+        // программ через ключ нет - имена за границу не уходят
+        profile.Rules.RemoveAt(0);
+        Assert.DoesNotContain(DnsRules(ConfigBuilder.Build([Account()], profile)), x => x["ip_accept_any"] is not null);
+        // всё идёт через ключ - его DNS и так основной
+        var all = new RoutingProfile { MainKeyId = "acc:anna", Rules = [new RouteRule { Kind = RuleKind.App, Value = "chrome.exe" }] };
+        Assert.DoesNotContain(DnsRules(ConfigBuilder.Build([Account()], all, new BuildOptions { Windows = true })), x => x["ip_accept_any"] is not null);
+    }
+
+    [Fact]
     public void ModeNames() =>
         Assert.Equal(new[] { "vpn", "d1", "d5" }, new[] { ConfigBuilder.ModeName(0), ConfigBuilder.ModeName(1), ConfigBuilder.ModeName(5) });
 

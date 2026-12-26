@@ -49,7 +49,7 @@ public static class ConfigBuilder
     /// Поколение конфига. Растёт, когда меняется то, как он собирается: окно по нему видит, что включённый VPN работает
     /// на конфиге прежней сборки (например, после обновления), и собирает его заново.
     /// </summary>
-    public const int Revision = 3;
+    public const int Revision = 4;
 
     /// <summary>Сколько ключей могут участвовать в режимах DNS (режимов - два в этой степени). Остальным DNS не переключается.</summary>
     public const int MaxDnsBits = 6;
@@ -262,6 +262,13 @@ public static class ConfigBuilder
         var siteRules = rules.Where(x => x.Rule.Kind == RuleKind.Site).ToList();
         var siteTargets = GroupByTarget(siteRules.Where(x => x.Target.Kind != TargetKind.Block)).ToList();
 
+        // Имена программам отдаёт общий DNS, и какая программа спросила, ядро не знает. Поэтому, когда всё остальное идёт напрямую,
+        // а какая-то программа через ключ, имя, которого DNS сети не отдал (провайдер скрывает сайт), переспрашивается через ключ:
+        // иначе сайт не откроется и в этой программе.
+        var askKey = other.Kind == TargetKind.Key
+            ? null
+            : rules.Where(x => x.Rule.Kind == RuleKind.App && x.Target.Kind == TargetKind.Key).Select(x => x.Target.KeyId).FirstOrDefault();
+
         // Ключ ушёл «напрямую» (kill switch выключен, серверы не отвечают) - его имена должен разрешать DNS сети, а не DNS
         // за туннелем: запрос к нему пошёл бы мимо туннеля на чужой адрес, а там, где такие запросы режут, имена перестали бы
         // определяться совсем. Какие ключи сейчас идут напрямую, служба сообщает ядру режимом (см. ModeName).
@@ -274,6 +281,10 @@ public static class ConfigBuilder
                 dnsKeys.Add(tagOf[other.KeyId!]);
             }
             dnsKeys.AddRange(siteTargets.Where(x => x.Target.Kind == TargetKind.Key).Select(x => tagOf[x.Target.KeyId!]));
+            if (askKey is not null)
+            {
+                dnsKeys.Add(tagOf[askKey]);
+            }
             foreach (var tag in dnsKeys.Distinct().Take(MaxDnsBits))
             {
                 maskOf[tag] = 1 << maskOf.Count;
@@ -344,6 +355,30 @@ public static class ConfigBuilder
             whenDirect["server"] = DnsDirectTag;
             whenDirect["strategy"] = bothFamilies;
             dnsRules.Add(whenDirect);
+        }
+        if (askKey is not null)
+        {
+            if (maskOf.TryGetValue(tagOf[askKey], out var askBit))
+            {
+                var whenDirect = WhenDirect(askBit);
+                whenDirect["server"] = DnsDirectTag;
+                whenDirect["strategy"] = bothFamilies;
+                dnsRules.Add(whenDirect);
+            }
+            // правило с ip_accept_any подходит, только если в ответе есть адрес; иначе ядро идёт к следующему
+            dnsRules.Add(new JsonObject
+            {
+                ["query_type"] = new JsonArray("A", "AAAA"),
+                ["ip_accept_any"] = true,
+                ["server"] = DnsDirectTag,
+                ["strategy"] = bothFamilies,
+            });
+            dnsRules.Add(new JsonObject
+            {
+                ["query_type"] = new JsonArray("A", "AAAA"),
+                ["server"] = DnsFor(new Target(TargetKind.Key, askKey)),
+                ["strategy"] = StrategyOf(askKey),
+            });
         }
         groups = groups.Select(g => g with { DnsMask = maskOf.GetValueOrDefault(g.Tag) }).ToList();
 

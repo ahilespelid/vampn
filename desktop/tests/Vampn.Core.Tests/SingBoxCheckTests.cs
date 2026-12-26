@@ -51,11 +51,11 @@ public class SingBoxCheckTests
             rules.Add(new RouteRule { Kind = RuleKind.Address, Value = $"198.18.{i}.0/24", KeyId = keys[i].Id });
             rules.Add(new RouteRule { Kind = RuleKind.App, Value = $"app{i}.exe", KeyId = keys[i].Id });
         }
-        foreach (var killSwitch in new[] { true, false })
+        foreach (var (killSwitch, otherViaVpn) in new[] { (true, true), (false, true), (true, false), (false, false) })
         {
             foreach (var windows in new[] { true, false })
             {
-                var profile = new RoutingProfile { MainKeyId = "acc:anna", KillSwitch = killSwitch, Rules = rules };
+                var profile = new RoutingProfile { MainKeyId = "acc:anna", KillSwitch = killSwitch, OtherViaVpn = otherViaVpn, Rules = rules };
                 var r = ConfigBuilder.Build(keys, profile, new BuildOptions { Windows = windows });
                 Assert.Equal(keys.Count, r.Groups.Count);
                 Check(r.Config.ToJsonString());
