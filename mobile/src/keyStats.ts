@@ -27,13 +27,15 @@ export function periodTraffic(source: Counters, period: Period): Traffic {
   }
 }
 
+/** Сколько всего прошло через ключ за срок. */
+export function volume(source: Counters, period: Period): number {
+  const t = periodTraffic(source, period);
+  return t.up + t.down;
+}
+
 /** Ключи по убыванию трафика за срок, при равенстве по имени. Новый массив, исходный не меняется. */
 export function sortKeys(keys: KeyStats[], period: Period): KeyStats[] {
-  const volume = (k: KeyStats) => {
-    const t = periodTraffic(k, period);
-    return t.up + t.down;
-  };
-  return [...keys].sort((a, b) => volume(b) - volume(a) || a.name.localeCompare(b.name));
+  return [...keys].sort((a, b) => volume(b, period) - volume(a, period) || a.name.localeCompare(b.name));
 }
 
 /** Удалён ли ключ (пользователь отозван). Ключ без пользователя в базе считается живым. */

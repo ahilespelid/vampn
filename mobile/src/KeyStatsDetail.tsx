@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {View} from 'react-native';
+import {Text, View} from 'react-native';
 
 import type {KeyDay, KeyStats, KeyStatsDetail as Detail} from './api';
 import {useAuth} from './auth';
@@ -13,15 +13,33 @@ import {
   removedReasonLabel,
   roleLabel,
 } from './format';
-import {dailySeries, eventText, isRemoved, serverText} from './keyStats';
-import {useTheme} from './theme';
-import {Body, Card, ErrorNote, KV, Label, Pill} from './ui';
+import {dailySeries, eventText, isRemoved, periodTraffic, serverText, type Period} from './keyStats';
+import {sinceLabel} from './keys/model';
+import {fontStyle, useTheme} from './theme';
+import {Body, Card, ErrorNote, KV, Label, Pill, Row} from './ui';
 
 const DAY_BARS = 30;
 const DAY_HEIGHT = 80;
 const EVENTS_SHOWN = 30;
 
-/** Таблица «скачано / отдано» по срокам. Скачано - отправлено на устройство, отдано - принято с устройства. */
+/** Сколько всего прошло через VPN: крупное число точками, как шар, под ним - куда. */
+export function BigTraffic({up, down}: {up: number; down: number}) {
+  const t = useTheme();
+  const [figure, unit] = formatBytes(up + down).split(' ');
+  return (
+    <View style={{alignItems: 'center', gap: 6}}>
+      <View accessible accessibilityLabel={`Прошло через VPN ${figure} ${unit}`} style={{flexDirection: 'row', alignItems: 'baseline', gap: 8}}>
+        <Text style={{color: t.text, ...fontStyle(t, 'display', '700'), fontSize: 68, lineHeight: 74}}>{figure}</Text>
+        <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 22, lineHeight: 28}}>{unit}</Text>
+      </View>
+      <Body muted>
+        Скачано {formatBytes(down)}, отправлено {formatBytes(up)}
+      </Body>
+    </View>
+  );
+}
+
+/** Таблица «скачано / отправлено» по срокам. Скачано - отправлено на устройство, отдано - принято с устройства. */
 export function TrafficRows({rows}: {rows: {label: string; up: number; down: number}[]}) {
   return (
     <View style={{gap: 6}}>
@@ -31,7 +49,7 @@ export function TrafficRows({rows}: {rows: {label: string; up: number; down: num
           скачано
         </Body>
         <Body muted mono style={{flex: 1, textAlign: 'right', fontSize: 12}}>
-          отдано
+          отправлено
         </Body>
       </View>
       {rows.map(r => (
@@ -68,9 +86,9 @@ function DayBars({days}: {days: KeyDay[]}) {
             style={{
               flex: 1,
               height: Math.max(2, (s.bytes / peak) * DAY_HEIGHT),
-              backgroundColor: index === series.length - 1 ? t.signal : t.text,
-              opacity: s.bytes ? 0.85 : 0.2,
-              borderRadius: 1,
+              backgroundColor: s.bytes ? t.signal : t.muted,
+              opacity: index === series.length - 1 ? 1 : s.bytes ? 0.6 : 0.25,
+              borderRadius: 2,
             }}
           />
         ))}
@@ -91,13 +109,14 @@ function DayBars({days}: {days: KeyDay[]}) {
 }
 
 /**
- * Всё про один ключ: трафик по срокам и по дням, подключения, с каких IP заходил, на какой сервер,
- * когда добавлен и удалён, события. Итоги видны сразу из списка, остальное подгружается.
+ * Один ключ: сколько прошло за срок, по дням, когда был на связи. Адреса, даты и события - под «Подробнее».
+ * Итоги видны сразу из списка, остальное подгружается.
  */
-export function KeyStatsDetail({summary}: {summary: KeyStats}) {
+export function KeyStatsDetail({summary, period}: {summary: KeyStats; period: Period}) {
   const {api} = useAuth();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState('');
+  const [more, setMore] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -121,33 +140,40 @@ export function KeyStatsDetail({summary}: {summary: KeyStats}) {
 
   const k: KeyStats = detail ?? summary;
   const removed = isRemoved(k);
-  const place = serverText(k.last_server, k.last_server_ip);
   const loading = !detail && !error;
 
+  const on = k.online && !removed;
+  const seen = removed ? 'удалён' : on ? 'на связи' : k.last_seen_at ? sinceLabel(k.last_seen_at) : 'ещё не подключался';
+
+  return (
+    <View style={{gap: 20}}>
+      <BigTraffic {...periodTraffic(k, period)} />
+      {error ? <ErrorNote text={error} /> : null}
+      {detail ? <DayBars days={detail.days} /> : loading ? <Body muted>Загрузка…</Body> : null}
+      <View>
+        <KV k={on || removed ? 'сейчас' : 'был на связи'} v={seen} />
+        <Row title="Подробнее" value={more ? 'Скрыть' : 'Показать'} onPress={() => setMore(v => !v)} testID="stat-key-more" />
+      </View>
+      {more ? <More k={k} detail={detail} loading={loading} /> : null}
+    </View>
+  );
+}
+
+function More({k, detail, loading}: {k: KeyStats; detail: Detail | null; loading: boolean}) {
+  const removed = isRemoved(k);
+  const place = serverText(k.last_server, k.last_server_ip);
   return (
     <View style={{gap: 14}}>
-      <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
-        <Pill text={removed ? 'удалён' : k.online ? 'онлайн' : 'не в сети'} tone={!removed && k.online ? 'ok' : 'muted'} />
-        {k.role ? <Pill text={roleLabel(k.role)} tone={k.role === 'admin' ? 'signal' : 'muted'} /> : null}
-        {k.last_server ? <Pill text={k.last_server} /> : null}
-      </View>
-      {error ? <ErrorNote text={error} /> : null}
-
+      {k.role === 'admin' ? <Pill text={roleLabel(k.role)} tone="signal" /> : null}
       <Card style={{gap: 12}}>
-        <Label>трафик</Label>
         <TrafficRows
           rows={[
-            {label: 'сутки', up: k.up_24h, down: k.down_24h},
-            {label: '7 дней', up: k.up_7d, down: k.down_7d},
-            {label: '30 дней', up: k.up_30d, down: k.down_30d},
-            {label: 'всего', up: k.up_total, down: k.down_total},
+            {label: 'Сутки', up: k.up_24h, down: k.down_24h},
+            {label: 'Неделя', up: k.up_7d, down: k.down_7d},
+            {label: 'Месяц', up: k.up_30d, down: k.down_30d},
+            {label: 'Всего', up: k.up_total, down: k.down_total},
           ]}
         />
-      </Card>
-
-      <Card style={{gap: 12}}>
-        <Label>по дням · 30 дней</Label>
-        {detail ? <DayBars days={detail.days} /> : <Body muted>{loading ? 'Загрузка…' : 'Нет данных.'}</Body>}
       </Card>
 
       <Card>

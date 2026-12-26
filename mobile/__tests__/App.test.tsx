@@ -622,17 +622,21 @@ test('статистика: МБ по ключу в списке, карточк
   expect(log.some(call => call.path === '/v1/stats/keys')).toBe(true);
   let tree = textOf(renderer.toJSON());
   expect(tree).toContain('griga');
-  expect(tree).toContain('1,00 ГБ'); // скачано за всё время
-  expect(tree).toContain('5,00 МБ'); // отдано за всё время
-  expect(tree).toContain('198.51.100.50');
-  expect(tree).toContain('Подключений всего');
-  expect(tree).not.toContain('Учёт ключей только начался');
+  expect(tree).toContain('1,00 ГБ'); // скачано за месяц
+  expect(tree).toContain('5,00 МБ'); // отправлено за месяц
+  expect(tree).not.toContain('198.51.100.50'); // адреса - только в подробностях ключа
+  expect(tree).not.toContain('Подключений');
+  expect(tree).not.toContain('Пока пусто');
+  await press(renderer, 'stats-more');
+  expect(textOf(renderer.toJSON())).toContain('Подключений');
 
   await act(async () => {
     byTestId(renderer, 'stat-key-griga', 'onPress').props.onPress();
   });
   await flush();
   expect(log.some(call => call.path === '/v1/stats/keys/griga')).toBe(true);
+  expect(textOf(renderer.toJSON())).not.toContain('С каких IP подключался');
+  await press(renderer, 'stat-key-more');
   tree = textOf(renderer.toJSON());
   expect(tree).toContain('203.0.113.5 → 198.51.100.50'); // сменился IP клиента
   expect(tree).toContain('сменился IP сервера');
@@ -644,7 +648,7 @@ test('статистика: МБ по ключу в списке, карточк
   await act(async () => renderer.unmount());
 });
 
-test('статистика пустая: объясняет, что учёт только начался', async () => {
+test('статистика пустая: говорит, что делать', async () => {
   mockServer('user');
   const empty = {...statsKey, connections: 0, up_total: 0, down_total: 0, last_seen_at: null, first_seen_at: null, last_client_ip: null, last_server: null};
   const fetchMock = (globalThis as unknown as {fetch: jest.Mock}).fetch;
@@ -660,8 +664,8 @@ test('статистика пустая: объясняет, что учёт т�
   await signIn(renderer);
   await openInside(renderer, 'stats');
   const tree = textOf(renderer.toJSON());
-  expect(tree).toContain('Учёт ключей только начался');
-  expect(tree).toContain('ещё не подключался');
+  expect(tree).toContain('Пока пусто. Включите VPN');
+  expect(tree).toContain('Ещё не подключался');
   await act(async () => renderer.unmount());
 });
 
