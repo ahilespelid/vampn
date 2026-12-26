@@ -108,6 +108,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
 
   const known = [...(user?.accounts ?? []), ...receivedKeys(user)];
   const titleOf = (name: string) => keyTitle(known.find(k => k.name === name) ?? {name});
+  const soundOn = sky.sound !== false;
   const held = receivedKeys(user).find(k => k.name === power.keyName && k.status === 'accepted');
   const several = keys.names.length > 1;
   const keyLine = power.keyName ? titleOf(power.keyName) : '';
@@ -137,9 +138,9 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             progressViewOffset={insets.top}
           />
         }>
-        {/* ключ слева, страна справа; шар начинается ниже: они его не закрывают при любых названиях */}
-        {power.keyName ? (
-          <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -26, zIndex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingHorizontal: 12}}>
+        {/* ключ слева, звук и страна справа; шар начинается ниже: они его не закрывают при любых названиях */}
+        <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -26, zIndex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingHorizontal: 12}}>
+          {power.keyName ? (
             <Chip
               testID="home-key"
               mark={<Icon name="key" size={15} color={t.gold} />}
@@ -147,9 +148,19 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
               label={several ? `Ключ ${keyLine}. Выбрать другой` : `Ключ ${keyLine}`}
               onPress={several ? () => setChoosing(true) : undefined}
             />
-            {power.visible ? <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} /> : null}
+          ) : (
+            <View />
+          )}
+          <View style={{flexDirection: 'row', flexShrink: 1, gap: 8}}>
+            <Chip
+              testID="home-sound"
+              mark={<Icon name={soundOn ? 'sound' : 'mute'} size={16} color={soundOn ? t.gold : t.muted} />}
+              label={soundOn ? 'Выключить звук' : 'Включить звук'}
+              onPress={() => sky.setSound(!soundOn)}
+            />
+            {power.visible && power.keyName ? <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} /> : null}
           </View>
-        ) : null}
+        </View>
         <SkyStage
           goal={phase === 'on' ? 1 : phase === 'off' ? 0.42 : 0.7}
           busy={phase === 'starting' || phase === 'stopping'}
@@ -157,7 +168,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           live={phase === 'on'}
           style={{flexGrow: 1, minHeight: 210}}>
           {serverDown && phase !== 'on' ? (
-            <View pointerEvents="none" style={{paddingTop: power.keyName ? 32 : insets.top + 18, alignItems: 'center'}}>
+            <View pointerEvents="none" style={{paddingTop: 32, alignItems: 'center'}}>
               <View>
                 <Pill text="Сервер сейчас не отвечает" tone="signal" />
               </View>

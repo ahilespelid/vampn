@@ -253,13 +253,6 @@ addEventListener('pointermove', function (e) { tilt.gx = clamp((e.clientX / W - 
 var bat = {x: 0, y: 0, s: 0, beat: 0, amp: .6, lift: .08, yaw: 0, roll: 0, blink: 0, pitch: 1.3, climb: 0, alive: 1, pose: 'fly', flap: 1, rate: 20, lit: 1}, was = null;
 var T = 0, outAt = -1, outLen = 1.5, titleAt = -1, poemAt = -1, poemEnd = -1, up = 0;
 /* звуковая история заставки: ветер и колокол, хлопанье крыльев всё ближе, «я здесь», тема vampn */
-var CUES = [[.35, 'tower'], [3.75, 'arrive'], [5.35, 'hello']], cued = 0, airAt = 0;
-window.vampnSound = function (v) { sound.set(v); };
-function hear(t, pan, size, before) {
-  while (cued < CUES.length && t > CUES[cued][0]) { if (t < CUES[cued][0] + .4 && outAt < 0) sound.play(CUES[cued][1]); cued++; }
-  if (Math.floor((bat.beat - 1.57) / TAU) > Math.floor((before - 1.57) / TAU) && t > .6) sound.play('flap', {force: clamp(size * bat.flap * 1.15, .05, 1), pan: pan});
-  if (t > airAt) { airAt = t + .4; sound.breeze(outAt < 0 ? .075 : 0); }
-}
 function pulse(t, at, len) { var k = (t - at) / len; return k > 0 && k < 1 ? Math.sin(Math.PI * k) : 0; }
 function step(dt) {
   T += dt; var t = T, out = outAt < 0 ? 0 : clamp((t - outAt) / outLen, 0, 1), i;
@@ -268,9 +261,9 @@ function step(dt) {
   /* сценарий */
   if (outAt < 0) {
     var lines = Number(box.getAttribute('data-epi')) || 0;
-    if (poemAt < 0 && titleAt < 0 && t > 4.75) { if (lines) { poemAt = t; poemEnd = t + .9 + (lines + 1) * .34 + 1.7 + 2.8; root.classList.add('epi-on'); } else { titleAt = t; root.classList.add('title-on'); sound.play('theme'); } }
+    if (poemAt < 0 && titleAt < 0 && t > 4.75) { if (lines) { poemAt = t; poemEnd = t + .9 + (lines + 1) * .34 + 1.7 + 2.8; root.classList.add('epi-on'); } else { titleAt = t; root.classList.add('title-on'); } }
     if (poemAt > 0 && titleAt < 0 && t > poemEnd) { titleAt = t + .7; root.classList.add('epi-out'); }
-    if (poemAt > 0 && titleAt > 0 && t > titleAt && !root.classList.contains('title-on')) { root.classList.add('title-on'); sound.play('theme'); }
+    if (poemAt > 0 && titleAt > 0 && t > titleAt && !root.classList.contains('title-on')) { root.classList.add('title-on'); }
     if (titleAt > 0 && t > titleAt + 3.5) leave(1.5);
   }
   up += ((poemAt > 0 && t < poemEnd ? 1 : 0) - up) * Math.min(1, dt * 2.2);
@@ -287,10 +280,9 @@ function step(dt) {
   var glide = pulse(t, 2.75, .5) * .7;
   bat.flap = mix(mix(1, .8, brake), .30, still) * (1 - glide); bat.amp = mix(0, .2, still); bat.lift = mix(0, .1, brake) + pulse(t, 4.3, 1.2) * .16;
   bat.rate = mix(mix(23, 15, soft(2.4, 3.8, t)), mix(13, 5.2, still), brake) * (1 - glide * .7);
-  var beatWas = bat.beat; bat.beat += dt * bat.rate * (1 + .28 * Math.cos(bat.beat)); hear(t, clamp(p[0] * 2.4, -.7, .7), p[2], beatWas);
+  bat.beat += dt * bat.rate * (1 + .28 * Math.cos(bat.beat));
   /* прилетел - раскрыл объятия, помахал, посмеялся, а дальше ждёт и иногда машет */
   var idle = (t - 9.4) % 9; bat.alive = 1 - e; bat.pose = out > 0 ? 'rest' : t < 4.35 ? 'fly' : t < 5.3 ? 'reach' : t < 5.8 ? 'rest' : t < 7.9 ? 'wave' : t < 9.4 ? 'rest' : idle > 6 ? (Math.floor((t - 9.4) / 9) % 2 ? 'wave' : 'laugh') : 'rest';
-  sound.follow(bat.pose, t, {pan: 0, vol: .7});
   bat.blink = Math.max(pulse(t, 5.75, .2), pulse(t, 8.35, .2));
   /* к выходу крылан замирает в той же позе, в какой его ждёт экран входа */
   if (out > 0) { bat.flap *= 1 - e; bat.pitch *= 1 - e; bat.amp *= 1 - e; bat.lift *= 1 - e; bat.yaw *= 1 - e; bat.climb *= 1 - e; bat.roll *= 1 - e; }
@@ -329,7 +321,7 @@ function paint(t, dt, st, out) {
   }
   if (snowy) festive.snow(cx, W, H, t, many, true, '255,246,242', tilt.x, tilt.y);
 }
-function leave(len) { if (outAt >= 0) return; outAt = T; outLen = len; root.classList.add('leave'); sound.play('leave'); }
+function leave(len) { if (outAt >= 0) return; outAt = T; outLen = len; root.classList.add('leave'); }
 box.addEventListener('click', function () { leave(.75); }); addEventListener('keydown', function () { leave(.75); });
 /* телефон мог не успевать: тогда небо считается мельче */
 var last = 0, slow = 0, seen = 0, frozen = false;

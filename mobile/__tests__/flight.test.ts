@@ -1,5 +1,6 @@
 import {anticsJs} from '../src/sky/antics';
 import {flightJs} from '../src/sky/flight';
+import {skyHtml} from '../src/sky/skyHtml';
 import {soundJs} from '../src/sky/sound';
 import introHtml from '../src/intro/introHtml';
 
@@ -126,21 +127,12 @@ test('на медленном телефоне (10 кадров в секунд�
   }
 });
 
-test('у каждой позы на месте есть звук, и он идёт в такт, пока поза не прервана', () => {
+test('сам по себе vampn молчит: звуки только в ответ на нажатие, заставка без звука', () => {
   const win = {document: {addEventListener: () => undefined}};
-  const sound = new Function('window', 'document', `${soundJs}; return sound;`)(win, win.document) as {names: string[]; score: Record<string, {start?: string; beat?: string; later?: [number, string]}>};
-  const moods = new Function(`${anticsJs}${flightJs}; return flight.moods;`)() as string[];
-  for (const mood of [...moods, 'dizzy', 'reach', 'flail']) {
-    const cues = [sound.score[mood]?.start, sound.score[mood]?.beat, sound.score[mood]?.later?.[1]].filter(Boolean);
-    expect(cues.length).toBeGreaterThan(0);
-    expect(sound.names).toEqual(expect.arrayContaining(cues));
-  }
-});
-
-test('у каждой выходки есть свой звук, заставка собрана с тем же звуком', () => {
-  const win = {document: {addEventListener: () => undefined}};
-  const names = (new Function('window', 'document', `${soundJs}; return sound.names;`)(win, win.document) as string[]);
-  const kinds = new Function(`${anticsJs}; return Object.keys(antics.DUR);`)() as string[];
-  expect(names).toEqual(expect.arrayContaining(kinds));
-  expect(introHtml).toContain(soundJs.replace(/\r\n/g, '\n'));
+  const {names} = new Function('window', 'document', `${soundJs}; return sound;`)(win, win.document) as {names: string[]};
+  expect([...names].sort()).toEqual(['bad', 'charge', 'discharge', 'globe', 'off', 'on', 'press', 'tick', 'toss']);
+  // всё, что шар просит сыграть, существует, и других просьб нет
+  const asked = [...skyHtml.matchAll(/sound\.play\(([^{};]*)/g)].flatMap(m => [...m[1].matchAll(/'(\w+)'/g)].map(q => q[1]));
+  expect([...new Set(asked)].sort()).toEqual(names.filter(n => n !== 'tick').sort());
+  expect(introHtml).not.toContain('AudioContext');
 });

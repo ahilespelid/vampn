@@ -4,8 +4,8 @@ import {Pressable, Text} from 'react-native';
 import {frameBg} from './keys/Frame';
 import {fontStyle, useTheme} from './theme';
 
-/** Маленькая кнопка над шаром: слева ключ, справа страна. Без onPress - просто подпись. */
-export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; title: string; label: string; onPress?: () => void; testID: string}) {
+/** Маленькая кнопка над шаром: слева ключ, справа звук и страна. Без onPress - просто подпись, без title - один значок. */
+export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; title?: string; label: string; onPress?: () => void; testID: string}) {
   const t = useTheme();
   return (
     <Pressable
@@ -14,10 +14,12 @@ export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; ti
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={9}
+      hitSlop={{top: 9, bottom: 9, left: 4, right: 4}}
       style={({pressed}) => ({
-        flexShrink: 1,
+        flexShrink: title ? 1 : 0,
         minHeight: 28,
+        minWidth: 34,
+        justifyContent: 'center',
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -29,7 +31,7 @@ export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; ti
         opacity: pressed ? 0.7 : 1,
       })}>
       {mark}
-      <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 12.5, lineHeight: 17}}>{title}</Text>
+      {title ? <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 12.5, lineHeight: 17}}>{title}</Text> : null}
     </Pressable>
   );
 }

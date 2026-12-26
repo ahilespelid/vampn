@@ -576,6 +576,10 @@ test('главная: несколько ключей - выбор по нажа
     const renderer = await mount();
     await signIn(renderer);
     expect(textOf(renderer.toJSON())).toContain('griga');
+    expect(propOf(renderer, 'home-sound', 'accessibilityLabel')).toBe('Выключить звук');
+    await press(renderer, 'home-sound');
+    expect(propOf(renderer, 'home-sound', 'accessibilityLabel')).toBe('Включить звук');
+    await press(renderer, 'home-sound');
     await press(renderer, 'home-key');
     await press(renderer, 'choose-second');
     await flush();

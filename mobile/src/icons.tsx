@@ -1,6 +1,6 @@
 import Svg, {Circle, Ellipse, Path} from 'react-native-svg';
 
-export type IconName = 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap' | 'power' | 'qr' | 'upload' | 'download' | 'check' | 'copy' | 'edit' | 'close' | 'eye' | 'eyeOff' | 'next' | 'back';
+export type IconName = 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap' | 'power' | 'qr' | 'upload' | 'download' | 'check' | 'copy' | 'edit' | 'close' | 'eye' | 'eyeOff' | 'next' | 'back' | 'sound' | 'mute';
 
 type Props = {
   name: IconName;
@@ -72,6 +72,9 @@ export function Icon({name, size = 20, color, knob = 'none'}: Props) {
       {name === 'edit' ? <Path d="m4 20 1-5L16 4l4 4L9 19z" {...line} /> : null}
       {name === 'close' ? <Path d="M6 6l12 12M18 6 6 18" {...line} /> : null}
       {name === 'next' ? <Path d="m9 5 7 7-7 7" {...line} /> : null}
+      {name === 'sound' || name === 'mute' ? <Path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" {...line} /> : null}
+      {name === 'sound' ? <Path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11" {...line} /> : null}
+      {name === 'mute' ? <Path d="m15.500 9.500 5 5m0-5-5 5" {...line} /> : null}
       {name === 'back' ? <Path d="m15 5-7 7 7 7" {...line} /> : null}
       {name === 'zap' ? <Path d="m13 2-9 12h7l-1 8 10-12h-7z" {...line} /> : null}
     </Svg>
