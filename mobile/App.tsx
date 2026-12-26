@@ -1,6 +1,8 @@
+import {useEffect} from 'react';
 import {ActivityIndicator, Modal, StatusBar, View, useColorScheme} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 
+import {heldCode} from './src/accessCode';
 import {UpdateProvider} from './src/appUpdate';
 import {AuthProvider, useAuth} from './src/auth';
 import {IntroHost} from './src/intro/useIntro';
@@ -15,6 +17,14 @@ function Root() {
   const auth = useAuth();
   const system = useColorScheme();
   const theme = resolveTheme(auth.themeMode, system === 'dark');
+
+  // код доступа ввели до входа, а ключ у человека уже есть: код продлит подписку в окне оплаты
+  const {user, openPaywall} = auth;
+  useEffect(() => {
+    if (user && !mustPayFirst(user) && heldCode()) {
+      openPaywall();
+    }
+  }, [user, openPaywall]);
 
   return (
     <ThemeContext.Provider value={theme}>

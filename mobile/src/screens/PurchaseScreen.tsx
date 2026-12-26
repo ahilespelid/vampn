@@ -1,9 +1,10 @@
 import Clipboard from '@react-native-clipboard/clipboard';
-import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {Image, Linking, Pressable, Text, TextInput, View} from 'react-native';
 
 import {qrTitle} from '../../specs/NativeVampnDesktop';
 import {ApiError, type IncomingKey, type Order, type PayKind, type Plan, type SessionUser} from '../api';
+import {AccessCodeField, heldCode, holdCode} from '../accessCode';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
 import {Icon} from '../icons';
@@ -69,15 +70,15 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   const {api, user, applyUser, refreshUser} = auth;
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
   const [methods, setMethods] = useState<PayKind[]>([]);
-  const [step, setStep] = useState<Step>(mode === 'forced' ? 'pick' : 'plans');
+  const [step, setStep] = useState<Step>(heldCode() ? 'code' : mode === 'forced' ? 'pick' : 'plans');
   const [months, setMonths] = useState<number | null>(null);
   const [way, setWay] = useState<Way>('sbp');
   const [transferWays, setTransferWays] = useState<Way[]>([]);
   const [order, setOrder] = useState<Order | null>(null);
   const [picked, setPicked] = useState<PickedReceipt | null>(null);
   const [paid, setPaid] = useState<{user: SessionUser; note: string; free?: boolean} | null>(null);
-  const [code, setCode] = useState('');
-  const [codeFrom, setCodeFrom] = useState<Step>('plans');
+  const [code, setCode] = useState(heldCode);
+  const [codeFrom, setCodeFrom] = useState<Step>(mode === 'forced' ? 'pick' : 'plans');
   const [offers, setOffers] = useState<IncomingKey[]>([]);
   const [busy, setBusy] = useState<'' | 'order' | 'pick' | 'upload' | 'redeem' | 'accept' | 'open'>('');
   const [error, setError] = useState('');
@@ -214,6 +215,16 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     }
   };
 
+  // код ввели ещё до входа: почта подтверждена, открываем доступ сами
+  const redeemNow = useRef(redeem);
+  redeemNow.current = redeem;
+  useEffect(() => {
+    if (heldCode()) {
+      holdCode('');
+      redeemNow.current();
+    }
+  }, []);
+
   const accept = async (item: IncomingKey) => {
     setBusy('accept');
     setError('');
@@ -346,23 +357,13 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
         ) : (
           <>
             <Ask title="Введите код доступа" note="Его даёт тот, кто вас пригласил" />
-            <TextInput
-              testID="access-code"
-              accessibilityLabel="Код доступа"
+            <AccessCodeField
               value={code}
-              onChangeText={v => {
+              onChange={v => {
                 setCode(v);
                 setError('');
               }}
-              onSubmitEditing={redeem}
-              placeholder="VAMP-XXXX-XXXX"
-              placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              autoComplete="off"
-              returnKeyType="done"
-              maxLength={32}
-              style={{color: t.text, fontFamily: t.font.sans, fontSize: 23, height: 58, padding: 0, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.goldLine}}
+              onSubmit={redeem}
             />
             <StepError text={error} />
             {node(<FangBtn testID="access-code-send" title="Открыть доступ" onPress={redeem} disabled={!code.trim()} />)}

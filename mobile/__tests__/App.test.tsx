@@ -2044,6 +2044,89 @@ test('код доступа вместо оплаты: ошибка видна �
   await act(async () => renderer.unmount());
 });
 
+test('вход и регистрация: «Назад» на каждом шаге, переход туда и обратно с той же почтой', async () => {
+  mockServer('user', {'POST /v1/buy/request': {body: {ok: true}}});
+  const renderer = await mount();
+  expect(hasTestId(renderer, 'login-prev')).toBe(false);
+  await press(renderer, 'login-new');
+  await typeInto(renderer, 'login-email', 'me@example.com');
+  await press(renderer, 'login-to-enter');
+  expect(hasTestId(renderer, 'login-forgot')).toBe(true);
+  expect(propOf(renderer, 'login-email', 'value')).toBe('me@example.com');
+  await press(renderer, 'login-to-new');
+  expect(hasTestId(renderer, 'step-path')).toBe(true);
+  await fillLogin(renderer);
+  expect(hasTestId(renderer, 'login-code')).toBe(true);
+  await press(renderer, 'login-prev');
+  expect(propOf(renderer, 'login-email', 'value')).toBe('me@example.com');
+  await press(renderer, 'login-prev');
+  expect(hasTestId(renderer, 'login-new')).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+test('код доступа с первого экрана: после подтверждения почты доступ открывается сам', async () => {
+  let opened = false;
+  const log = mockServer('user', {
+    ...loggedPending(() => {
+      opened = true;
+      return {body: {months: 3, note: 'ключ отправлен на почту', user: paidUser}};
+    }, () => opened),
+    'POST /v1/buy/request': {body: {ok: true}},
+  } as never);
+  const renderer = await mount();
+  await press(renderer, 'login-invite');
+  await typeInto(renderer, 'access-code', 'VAMP-7K');
+  await press(renderer, 'access-code-next');
+  expect(textOf(renderer.toJSON())).toContain('Проверьте код');
+  await typeInto(renderer, 'access-code', 'vamp 7k2m 9qxd');
+  await press(renderer, 'access-code-next');
+  expect(textOf(renderer.toJSON())).toContain('Подтвердите почту, и доступ откроется');
+  await press(renderer, 'login-prev');
+  expect(propOf(renderer, 'access-code', 'value')).toBe('vamp 7k2m 9qxd');
+  await press(renderer, 'access-code-next');
+  await fillLogin(renderer);
+  await typeCode(renderer);
+  await flush();
+  expect(log.filter(c => c.path === '/v1/codes/redeem').map(c => c.body)).toEqual([JSON.stringify({code: 'vamp 7k2m 9qxd'})]);
+  expect(textOf(renderer.toJSON())).toContain('Ключ готов');
+  await act(async () => renderer.unmount());
+});
+
+test('код доступа с первого экрана: у кого ключ уже есть, тому код продлевает подписку', async () => {
+  const log = mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: paidUser}},
+    'GET /v1/me': {body: paidUser},
+    'POST /v1/codes/redeem': {body: {months: 3, note: '', user: paidUser}},
+  });
+  const renderer = await mount();
+  await press(renderer, 'login-invite');
+  await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
+  await press(renderer, 'access-code-next');
+  await press(renderer, 'login-to-enter');
+  await fillLogin(renderer);
+  await flush();
+  await flush();
+  expect(log.filter(c => c.path === '/v1/codes/redeem')).toHaveLength(1);
+  expect(textOf(renderer.toJSON())).toContain('Подписка продлена');
+  await press(renderer, 'purchase-done');
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('код доступа: брошенный на первом экране код потом сам не срабатывает', async () => {
+  const log = mockServer('user', loggedPending({status: 500, body: {}}, () => false) as never);
+  const renderer = await mount();
+  await press(renderer, 'login-invite');
+  await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
+  await press(renderer, 'access-code-next');
+  await press(renderer, 'login-prev');
+  await press(renderer, 'login-prev');
+  await signIn(renderer);
+  expect(hasTestId(renderer, 'pick-plans')).toBe(true);
+  expect(log.some(c => c.path === '/v1/codes/redeem')).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
 test('код доступа: с тарифов «Назад» возвращает к тарифам; прежний сервер без кодов объясняет причину', async () => {
   mockServer('user', loggedPending({status: 404, body: {error: 'http_404', message: 'Not Found'}}, () => false) as never);
   const renderer = await mount();

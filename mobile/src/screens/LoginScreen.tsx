@@ -1,13 +1,14 @@
 import {useEffect, useRef, useState, type RefObject} from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
 
+import {AccessCodeField, codeLooksWhole, heldCode, holdCode} from '../accessCode';
 import {ApiError, DEFAULT_API_URL} from '../api';
 import {useAuth} from '../auth';
 import {cleanCode, describeError, passwordProblem, validEmail} from '../format';
 import {Icon} from '../icons';
 import {ServerUrlEditor} from '../ServerUrlEditor';
 import {useSky} from '../sky/Sky';
-import {Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
+import {Ask, Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
 import {fontStyle, useTheme} from '../theme';
 import {Body, Sheet, TextBtn} from '../ui';
 import {FangBtn} from '../FangBtn';
@@ -105,7 +106,8 @@ export function LoginScreen() {
   const t = useTheme();
   const auth = useAuth();
   const sky = useSky();
-  const [step, setStep] = useState<'start' | 'form' | 'code'>('start');
+  const [step, setStep] = useState<'start' | 'invite' | 'form' | 'code'>('start');
+  const [invite, setInvite] = useState(heldCode);
   const [mode, setMode] = useState<'fresh' | 'enter' | 'reset'>('fresh');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -234,9 +236,26 @@ export function LoginScreen() {
       begin('enter');
       return;
     }
-    setStep(step === 'code' ? 'form' : 'start');
+    setStep(step === 'code' ? 'form' : step === 'form' && heldCode() ? 'invite' : 'start');
     setCode('');
     setError('');
+  };
+
+  /** С первого экрана без кода доступа: введённый раньше и брошенный код не должен сработать сам. */
+  const beginClean = (next: typeof mode) => {
+    holdCode('');
+    setInvite('');
+    begin(next);
+  };
+
+  /** Код доступа проверит сервер, когда почта подтверждена; здесь - только что он дописан. */
+  const keepInvite = () => {
+    if (!codeLooksWhole(invite)) {
+      setError('Проверьте код: он выглядит как VAMP-7K2M-9QXD');
+      return;
+    }
+    holdCode(invite.trim());
+    begin('fresh');
   };
 
   const type = (set: (v: string) => void) => (value: string) => {
@@ -250,12 +269,13 @@ export function LoginScreen() {
       goal={step !== 'code' ? 0.26 : 0.36 + code.length * 0.16}
       busy={busy}
       back={step === 'start' ? undefined : busy ? () => undefined : back}
+      left={step === 'start' ? undefined : {title: 'Назад', onPress: back, disabled: busy, testID: 'login-prev'}}
       head={step === 'start' ? (
         // свой сервер до входа: долгое нажатие на приветствие
         <Pressable testID="login-hello" accessible={false} delayLongPress={1200} onLongPress={() => setServerOpen(true)}>
           <StepHead title="Добро пожаловать" size={30} />
         </Pressable>
-      ) : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
+      ) : step === 'invite' ? undefined : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
       right={
         // обычному человеку адрес сервера ни к чему; кнопка видна только тому, кто уже перешёл на свой сервер, чтобы было как вернуться
         auth.apiUrl === DEFAULT_API_URL ? undefined : <Pressable
@@ -268,13 +288,34 @@ export function LoginScreen() {
         </Pressable>
       }>
       {step === 'start' ? (
-        <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14}}>
-          <FangBtn testID="login-new" half title="Регистрация" onPress={() => begin('fresh')} />
-          <FangBtn testID="login-have" half side title="Вход" onPress={() => begin('enter')} />
-        </View>
+        <>
+          <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14}}>
+            <FangBtn testID="login-new" half title="Регистрация" onPress={() => beginClean('fresh')} />
+            <FangBtn testID="login-have" half side title="Вход" onPress={() => beginClean('enter')} />
+          </View>
+          <View style={{marginTop: 14}}>
+            <TextBtn
+              testID="login-invite"
+              title="У меня есть код доступа"
+              onPress={() => {
+                setError('');
+                setStep('invite');
+              }}
+            />
+          </View>
+        </>
+      ) : step === 'invite' ? (
+        <>
+          <Ask title="Введите код доступа" note="Его даёт тот, кто вас пригласил" />
+          <AccessCodeField value={invite} onChange={type(setInvite)} onSubmit={keepInvite} />
+          <StepError text={error} />
+          <View style={{marginTop: 26}}>
+            <FangBtn testID="access-code-next" title="Дальше" onPress={keepInvite} disabled={!invite.trim()} />
+          </View>
+        </>
       ) : step === 'form' ? (
         <>
-          {mode === 'enter' ? null : <Hint text="Введите почту, пришлём на неё код" />}
+          {mode === 'enter' ? null : <Hint text={mode === 'fresh' && heldCode() ? 'Подтвердите почту, и доступ откроется' : 'Введите почту, пришлём на неё код'} />}
           <TextInput
             testID="login-email"
             accessibilityLabel="Почта"
@@ -313,6 +354,11 @@ export function LoginScreen() {
           {mode === 'enter' ? (
             <View style={{marginTop: 4}}>
               <TextBtn testID="login-forgot" title="Забыли пароль?" onPress={() => begin('reset')} disabled={busy} />
+              <TextBtn testID="login-to-new" title="Нет аккаунта? Регистрация" onPress={() => begin('fresh')} disabled={busy} />
+            </View>
+          ) : mode === 'fresh' ? (
+            <View style={{marginTop: 4}}>
+              <TextBtn testID="login-to-enter" title="Уже есть аккаунт? Войти" onPress={() => begin('enter')} disabled={busy} />
             </View>
           ) : null}
         </>
