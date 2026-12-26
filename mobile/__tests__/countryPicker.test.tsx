@@ -36,7 +36,7 @@ test('страны по алфавиту, основной сервер перв
 test('выбрал страну - запомнилась и видна с флагом, в том числе после перезапуска; «Авто» возвращает как было', async () => {
   mockApi.keyLink.mockResolvedValue({name: 'anna', link: null, confs: [conf(1, 'NL', true), conf(2, 'DE')]});
   const tree = await mount({name: 'anna'});
-  expect(words(tree)).toContain('Страна: авто');
+  expect(words(tree)).toContain('Страна: Авто');
   await tap(tree, 'home-country');
   await tap(tree, 'country-DE');
   expect(await loadKeyCells()).toEqual({anna: 2});

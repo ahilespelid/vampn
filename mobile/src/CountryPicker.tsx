@@ -14,19 +14,19 @@ import {Body, Notice, Sheet} from './ui';
 
 const FLAG = 30;
 
-function Mark({country}: {country: string | null}) {
+function Mark({country, width = FLAG}: {country: string | null; width?: number}) {
   const t = useTheme();
   return country ? (
-    <Flag code={country} width={FLAG} />
+    <Flag code={country} width={width} />
   ) : (
-    <View style={{width: FLAG, alignItems: 'center'}}>
-      <Icon name="globe" size={22} color={t.gold} />
+    <View style={{width: width === FLAG ? FLAG : undefined, alignItems: 'center'}}>
+      <Icon name="globe" size={width === FLAG ? 22 : 18} color={t.gold} />
     </View>
   );
 }
 
 /**
- * Страна подключения: строка над шаром и список. «Авто» - сервер выбирается сам. Выбор хранится там же, где выбор
+ * Страна подключения: маленькая кнопка в правом верхнем углу и список. «Авто» - сервер выбирается сам. Выбор хранится там же, где выбор
  * сервера у ключа (keyCells), и действует на этом устройстве; включённый VPN переподключается сам.
  * shareId - ключ передал другой человек: его серверы берутся через передачу.
  */
@@ -98,7 +98,7 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
 
   const list = choices(places);
   const now = chosen === null ? null : list.find(c => c.cells.includes(chosen)) ?? {title: `Сервер ${chosen}`, country: null};
-  const title = now ? now.title : 'Страна: авто';
+  const title = now ? now.title : 'Авто';
 
   const option = (id: string, label: string, mark: string | null, selected: boolean, cell: number | null, note?: string) => (
     <Pressable
@@ -123,26 +123,28 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
       <Pressable
         testID="home-country"
         accessibilityRole="button"
-        accessibilityLabel={`${now ? `Страна: ${now.title}` : title}. Выбрать другую`}
+        accessibilityLabel={`Страна: ${title}. Выбрать другую`}
         onPress={show}
+        hitSlop={6}
         style={({pressed}) => ({
-          alignSelf: 'center',
-          width: '86%',
-          maxWidth: 420,
-          minHeight: 48,
+          alignSelf: 'flex-end',
+          marginRight: 16,
+          maxWidth: '60%',
+          minHeight: 36,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 12,
-          paddingHorizontal: 14,
+          gap: 8,
+          paddingLeft: 10,
+          paddingRight: 7,
           borderWidth: 1,
           borderColor: t.goldLine,
-          borderRadius: 14,
+          borderRadius: 11,
           backgroundColor: `${frameBg(t)}d9`,
           opacity: pressed ? 0.7 : 1,
         })}>
-        <Mark country={now?.country ?? null} />
-        <Text numberOfLines={1} style={{flex: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 16, lineHeight: 22}}>{title}</Text>
-        <Icon name="next" size={18} color={t.muted} />
+        <Mark country={now?.country ?? null} width={22} />
+        <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 14, lineHeight: 19}}>{title}</Text>
+        <Icon name="next" size={14} color={t.muted} />
       </Pressable>
 
       <Sheet visible={open} onClose={() => setOpen(false)} title="Страна">

@@ -143,7 +143,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           live={phase === 'on'}
           style={{flexGrow: 1, minHeight: 210}}>
           {power.visible && power.keyName ? (
-            <View style={{paddingTop: insets.top + 14}}>
+            <View style={{paddingTop: Math.max(14, insets.top + 2)}}>
               <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />
             </View>
           ) : null}
