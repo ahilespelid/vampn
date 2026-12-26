@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type RefObject} from 'react';
 import {Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
 
-import {AccessCodeField, codeLooksWhole, heldCode, holdCode} from '../accessCode';
+import {AccessCodeField, codeLooksWhole, heldCode, holdCode, isSharedKey} from '../accessCode';
 import {ApiError, DEFAULT_API_URL} from '../api';
 import {useAuth} from '../auth';
 import {cleanCode, describeError, passwordProblem, validEmail} from '../format';
@@ -251,7 +251,7 @@ export function LoginScreen() {
 
   /** Код доступа проверит сервер, когда почта подтверждена; здесь - только что он дописан. */
   const keepInvite = () => {
-    if (!codeLooksWhole(invite)) {
+    if (!codeLooksWhole(invite) && !isSharedKey(invite)) {
       setError('Проверьте код: он выглядит как VAMP-7K2M-9QXD');
       return;
     }

@@ -2153,10 +2153,10 @@ test('код доступа: с тарифов «Назад» возвращае
   await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
   await press(renderer, 'access-code-send');
   await flush();
-  expect(textOf(renderer.toJSON())).toContain('Этот сервер пока не принимает коды доступа');
+  expect(textOf(renderer.toJSON())).toContain('Коды доступа пока не работают');
   await press(renderer, 'purchase-back');
   expect(hasTestId(renderer, 'plan-3')).toBe(true);
-  expect(textOf(renderer.toJSON())).not.toContain('не принимает коды');
+  expect(textOf(renderer.toJSON())).not.toContain('пока не работают');
   await act(async () => renderer.unmount());
 });
 
@@ -2776,8 +2776,11 @@ test('«Есть ключ»: в буфере не ключ - ошибка; ск�
   expect(textOf(renderer.toJSON())).toContain('Скопирован не ключ vampn');
   expect(textOf(renderer.toJSON())).not.toContain('example.com');
   expect(log.some(c => c.path === '/v1/shares/redeem')).toBe(false);
-  getString.mockResolvedValueOnce(' vampn://share/AbC_def-1234567890xyz ');
-  await press(renderer, 'share-code-paste');
+  // ключ вставили в «код доступа»: срабатывает так же
+  await press(renderer, 'purchase-back');
+  await press(renderer, 'pick-code');
+  await typeInto(renderer, 'access-code', ' vampn://share/AbC_def-1234567890xyz ');
+  await press(renderer, 'access-code-send');
   await flush();
   await flush();
   expect(log.some(c => c.path === '/v1/shares/redeem' && c.body === JSON.stringify({code: 'AbC_def-1234567890xyz'}))).toBe(true);

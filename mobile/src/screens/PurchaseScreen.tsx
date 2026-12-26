@@ -3,7 +3,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 
 import {Image, Pressable, Text, TextInput, View} from 'react-native';
 
 import {ApiError, type IncomingKey, type Order, type PayKind, type Plan, type SessionUser} from '../api';
-import {AccessCodeField, heldCode, holdCode} from '../accessCode';
+import {AccessCodeField, heldCode, holdCode, isSharedKey} from '../accessCode';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
 import {Icon} from '../icons';
@@ -200,6 +200,12 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     if (busy || !code.trim()) {
       return;
     }
+    if (isSharedKey(code)) {
+      friend.type(code);
+      go('paste');
+      friend.redeem(code);
+      return;
+    }
     setBusy('redeem');
     setError('');
     try {
@@ -210,7 +216,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     } catch (e) {
       // сервер без кодов доступа отвечает «нет такого адреса», а не «нет такого кода»
       const old = e instanceof ApiError && e.status === 404 && e.code !== 'not_found';
-      setError(old ? 'Этот сервер пока не принимает коды доступа' : describeError(e));
+      setError(old ? 'Коды доступа пока не работают. Если вам прислали ссылку vampn://, вставьте её сюда' : describeError(e));
     } finally {
       setBusy('');
     }
@@ -254,6 +260,10 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     setError('');
     try {
       await refreshUser();
+      if (mode !== 'forced') {
+        auth.closePaywall();
+        onClose?.();
+      }
     } catch (e) {
       setError(describeError(e));
       setBusy('');
@@ -272,7 +282,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     pay: 'plans',
     shot: 'pay',
     friend: 'pick',
-    paste: offers.length ? 'friend' : 'pick',
+    paste: offers.length ? 'friend' : mode === 'forced' ? 'pick' : 'plans',
   };
   const previous = busy ? undefined : backTo[step];
   const left =
@@ -304,7 +314,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
               half
               side={!offers.length}
               title="Есть ключ"
-              note={offers.length ? 'вам передали ключ' : 'вставить его'}
+              note={offers.length ? 'вам передали ключ' : 'вставить ссылку'}
               onPress={() => go(offers.length ? 'friend' : 'paste')}
             />
           </View>
@@ -435,7 +445,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
 
       {step === 'paste' ? (
         <>
-          <Ask title={friend.busy ? 'Принимаем ключ' : 'Вставьте ключ'} note="Скопируйте его у того, кто вам его даёт" />
+          <Ask title={friend.busy ? 'Принимаем ключ' : 'Вставьте ключ'} note="Это ссылка vampn://, которую вам прислали" />
           <TextInput
             testID="share-code"
             accessibilityLabel="Ключ"
