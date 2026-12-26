@@ -18,7 +18,7 @@ namespace Vampn.App.Views;
 /// </summary>
 public sealed class ShellWindow : Window
 {
-    private static readonly Color Night = Color.Parse("#07020a");
+    private static readonly Color Night = Color.Parse("#08080b");
     private readonly NativeWebView _web = new() { Background = new SolidColorBrush(Night) };
     private readonly UiHost _host;
     // WebKit (macOS) страницу с диска по ссылке может не открыть: ей отдаётся текст страницы, а адрес - условный, как у заставки

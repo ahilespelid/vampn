@@ -4,7 +4,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Defs, LinearGradient, Path, RadialGradient, Rect, Stop} from 'react-native-svg';
 
 import {Icon} from './icons';
-import {useSky} from './sky/Sky';
+import {useSkyHands} from './sky/Sky';
 import type {TabId, tabsFor} from './tabs';
 import {fontStyle, useTheme} from './theme';
 
@@ -22,7 +22,7 @@ export function TabBar({tabs, active, badges, onOpen}: {
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const sky = useSky();
+  const sky = useSkyHands();
   const [width, setWidth] = useState(0);
   const x = useRef(new Animated.Value(0)).current;
   const placed = useRef('');
@@ -58,7 +58,7 @@ export function TabBar({tabs, active, badges, onOpen}: {
       <Svg width="100%" height={HEIGHT} style={StyleSheet.absoluteFill} pointerEvents="none">
         <Defs>
           <LinearGradient id="tab-floor" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={t.dark ? '#210812' : '#fffafb'} />
+            <Stop offset="0" stopColor={t.dark ? '#17171c' : '#ffffff'} />
             <Stop offset="1" stopColor={t.bg} />
           </LinearGradient>
           <LinearGradient id="tab-edge" x1="0" y1="0" x2="1" y2="0">
@@ -76,8 +76,8 @@ export function TabBar({tabs, active, badges, onOpen}: {
           <Svg width={BEAM} height={HEIGHT} viewBox={`0 0 ${BEAM} ${HEIGHT}`}>
             <Defs>
               <RadialGradient id="tab-light" cx="50%" cy="0%" rx="50%" ry="100%" fx="50%" fy="0%">
-                <Stop offset="0" stopColor={t.signal} stopOpacity={t.dark ? 0.46 : 0.26} />
-                <Stop offset="0.5" stopColor={t.signal} stopOpacity={t.dark ? 0.16 : 0.1} />
+                <Stop offset="0" stopColor={t.signal} stopOpacity={t.dark ? 0.2 : 0.12} />
+                <Stop offset="0.5" stopColor={t.signal} stopOpacity={t.dark ? 0.06 : 0.04} />
                 <Stop offset="1" stopColor={t.signal} stopOpacity={0} />
               </RadialGradient>
               <LinearGradient id="tab-lip" x1="0" y1="0" x2="1" y2="0">

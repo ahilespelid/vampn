@@ -47,7 +47,7 @@ export function FangBtn({title, note, onPress, busy, disabled, side, half, loose
   const height = (note ? 58 : 47) + BITE;
   const off = disabled || busy;
   const ink = side ? t.text : t.signalText;
-  const [top, bottom] = side ? (t.dark ? ['#2b0d19', '#1a0710'] : ['#fffafb', '#f3e8ec']) : t.dark ? ['#e8395a', '#c41f41'] : ['#d02a4c', '#b01c3c'];
+  const [top, bottom] = side ? (t.dark ? ['#2c2c35', '#1a1a20'] : ['#ffffff', '#e9e9ef']) : t.dark ? ['#e8395a', '#c41f41'] : ['#d02a4c', '#b01c3c'];
   return (
     <Pressable
       testID={testID}

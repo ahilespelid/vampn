@@ -32,7 +32,7 @@ function stars(n: number): {x: number; y: number; r: number; o: number}[] {
 const STARS = stars(46);
 
 /**
- * Ночное небо под экраном, как фон сайта: багровое зарево справа сверху, лиловое слева снизу, редкие звёзды.
+ * Ночное небо под экраном, как фон сайта: холодный лунный свет справа сверху, серая дымка слева снизу, редкие звёзды.
  * Только в ночной теме; в светлой - ничего.
  */
 export const NightBackdrop = memo(function NightSky() {
@@ -45,17 +45,17 @@ export const NightBackdrop = memo(function NightSky() {
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Svg width={width} height={height}>
         <Defs>
-          <RadialGradient id="blood" cx="85%" cy="-8%" rx="95%" ry="55%" fx="85%" fy="-8%">
-            <Stop offset="0" stopColor="#c41e3a" stopOpacity="0.26" />
-            <Stop offset="1" stopColor="#c41e3a" stopOpacity="0" />
+          <RadialGradient id="moonlight" cx="85%" cy="-8%" rx="95%" ry="55%" fx="85%" fy="-8%">
+            <Stop offset="0" stopColor="#6a6f86" stopOpacity="0.2" />
+            <Stop offset="1" stopColor="#6a6f86" stopOpacity="0" />
           </RadialGradient>
-          <RadialGradient id="violet" cx="-10%" cy="108%" rx="80%" ry="45%" fx="-10%" fy="108%">
-            <Stop offset="0" stopColor="#78143c" stopOpacity="0.26" />
-            <Stop offset="1" stopColor="#78143c" stopOpacity="0" />
+          <RadialGradient id="haze" cx="-10%" cy="108%" rx="80%" ry="45%" fx="-10%" fy="108%">
+            <Stop offset="0" stopColor="#4a4d60" stopOpacity="0.2" />
+            <Stop offset="1" stopColor="#4a4d60" stopOpacity="0" />
           </RadialGradient>
         </Defs>
-        <Rect x="0" y="0" width={width} height={height} fill="url(#blood)" />
-        <Rect x="0" y="0" width={width} height={height} fill="url(#violet)" />
+        <Rect x="0" y="0" width={width} height={height} fill="url(#moonlight)" />
+        <Rect x="0" y="0" width={width} height={height} fill="url(#haze)" />
         {STARS.map((s, i) => (
           <Circle key={i} cx={s.x * width} cy={s.y * height} r={s.r} fill="#fff0c8" opacity={s.o} />
         ))}

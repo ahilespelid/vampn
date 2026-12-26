@@ -69,7 +69,7 @@ function PasswordField({value, onChange, onSubmit, placeholder, fresh, field}: {
         value={value}
         onChangeText={onChange}
         placeholder={placeholder}
-        placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
+        placeholderTextColor={t.dark ? '#85838d' : '#85858f'}
         secureTextEntry={!shown}
         autoCapitalize="none"
         autoCorrect={false}
@@ -332,7 +332,7 @@ export function LoginScreen() {
             value={email}
             onChangeText={type(setEmail)}
             placeholder="name@mail.ru"
-            placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
+            placeholderTextColor={t.dark ? '#85838d' : '#85858f'}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"

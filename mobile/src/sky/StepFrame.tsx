@@ -4,7 +4,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useTheme} from '../theme';
 import {Heading, TextBtn} from '../ui';
-import {SkyStage, useSky} from './Sky';
+import {SkyStage, useSkyHands} from './Sky';
 
 type Corner = {title: string; onPress: () => void; testID?: string; disabled?: boolean};
 
@@ -114,7 +114,7 @@ function StepPath({now}: {now: number}) {
 /** Ошибка шага: крылан пугается, слова - под полем. */
 export function StepError({text}: {text: string}) {
   const t = useTheme();
-  const sky = useSky();
+  const sky = useSkyHands();
   useEffect(() => {
     if (text) {
       sky.act({fly: 'scare'});

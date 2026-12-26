@@ -26,7 +26,7 @@ export function AccessCodeField({value, onChange, onSubmit}: {value: string; onC
       onChangeText={onChange}
       onSubmitEditing={onSubmit}
       placeholder="VAMP-XXXX-XXXX"
-      placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
+      placeholderTextColor={t.dark ? '#85838d' : '#85858f'}
       autoCapitalize="characters"
       autoCorrect={false}
       autoComplete="off"

@@ -15,14 +15,14 @@ export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; lo
   const id = `dev${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const on = look === 'on';
   const empty = look === 'free' || look === 'off';
-  const [top, bottom] = on ? ['#e0a040', '#4a2410'] : t.dark ? ['#4a1626', '#1b0710'] : ['#fffafb', '#e2d3d9'];
+  const [top, bottom] = on ? ['#e0a040', '#4a2410'] : t.dark ? ['#3a3a45', '#16161b'] : ['#ffffff', '#d9d9e2'];
   const edge = {
     stroke: on ? (t.dark ? '#ffd896' : t.live) : chosen ? t.signalSoft : t.goldLine,
     strokeWidth: chosen || on ? 1.8 : 1.3,
     strokeLinejoin: 'round' as const,
     strokeLinecap: 'round' as const,
     strokeDasharray: empty ? '3 5' : undefined,
-    fill: empty ? 'none' : t.dark ? '#14060d' : '#fffafb',
+    fill: empty ? 'none' : t.dark ? '#111115' : '#ffffff',
   };
   const glass = empty ? null : `url(#${id})`;
   const line = {...edge, fill: 'none'};

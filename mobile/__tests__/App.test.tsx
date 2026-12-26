@@ -588,6 +588,16 @@ test('главная: несколько ключей - выбор по нажа
     await press(renderer, 'home-sound');
     expect(propOf(renderer, 'home-sound', 'accessibilityLabel')).toBe('Включить звук');
     await press(renderer, 'home-sound');
+    const lost: string[] = [];
+    (globalThis as any).mockWebView = (js: string) => lost.push(...(js.match(/"(perch\w*|word|nodes)":(null|\[\])/g) ?? []));
+    expect(propOf(renderer, 'home-work', 'accessibilityLabel')).toBe('Отправить крылана работать на серверы');
+    await press(renderer, 'home-work');
+    expect(propOf(renderer, 'home-work', 'accessibilityLabel')).toBe('Позвать крылана с работы');
+    await press(renderer, 'home-work');
+    expect(propOf(renderer, 'home-work', 'accessibilityLabel')).toBe('Отправить крылана работать на серверы');
+    // места кнопок и надписи при этом не теряются: к ним привязаны ёлка и сценки крылана
+    expect(lost).toEqual([]);
+    delete (globalThis as any).mockWebView;
     await press(renderer, 'home-key');
     await press(renderer, 'choose-second');
     await flush();

@@ -8,7 +8,7 @@
  */
 export const treeJs = String.raw`
 var tree = (function () {
-var TAU = Math.PI * 2, art = null, todo = 0, show = 0, glow = 0, bow = 0, lean = 0, leanV = 0, gifts = [], last = null, SLOTS = [[-.31, .036], [-.49, .046], [.17, .050]];
+var TAU = Math.PI * 2, art = null, todo = 0, show = 0, glow = 0, bow = 0, lean = 0, leanV = 0, gifts = [], last = null, SLOTS = [[-.28, .040], [-.06, .058], [.17, .050]];
 /* единицы: высота ёлки 100, начало - на земле под стволом. TV, GV - половина картинки ёлки и сугроба, UP - середина картинки ёлки */
 var TV = 62, GV = 92, UP = 54, ID = [1, 0, 0, 0, 1, 0, 0, 0, 1], seed = 11, lamps = [], caps = [], lumps = [], dust = [], fire = -1, STEPS = 7;
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }

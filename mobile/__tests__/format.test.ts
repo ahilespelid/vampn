@@ -75,8 +75,8 @@ test('статус уведомления: от создания до прочт
 });
 
 test('тема: по умолчанию ночь, как сайт; светлая - только по выбору', () => {
-  expect(resolveTheme('auto', true).bg).toBe('#07020a');
-  expect(resolveTheme('auto', false).bg).toBe('#07020a');
+  expect(resolveTheme('auto', true).bg).toBe('#08080b');
+  expect(resolveTheme('auto', false).bg).toBe('#08080b');
   expect(resolveTheme('light', true).dark).toBe(false);
   expect(resolveTheme('dark', false).dark).toBe(true);
 });

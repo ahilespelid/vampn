@@ -467,7 +467,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
             value={friend.typed}
             onChangeText={friend.type}
             placeholder="vampn://share/…"
-            placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
+            placeholderTextColor={t.dark ? '#85838d' : '#85858f'}
             autoCapitalize="none"
             autoCorrect={false}
             style={{color: t.text, fontFamily: t.font.sans, fontSize: 19, height: 58, padding: 0, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.goldLine}}

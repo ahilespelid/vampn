@@ -434,7 +434,7 @@ test('садится на кнопку VPN в полный рост, прыга�
     bat.step(t, DT, {...env, ...more});
   };
   const wait = () => {
-    while (bat.doing() !== 'power' && t < 120) {
+    while (bat.doing() !== 'power' && t < 240) {
       step();
     }
     bat.take();
@@ -540,6 +540,32 @@ describe('пока VPN выключен, крылан сонный', () => {
     run(90, {...env, off: false, live: true}, () => acts.add(bat.doing()));
     expect(acts.has('sleep') || acts.has('sit')).toBe(false);
     expect(acts.has('hang')).toBe(true);
+  });
+
+  test.each([0.5, 4.3, 9, 27])('отправили работать на %s-й секунде: улетает и не показывается, пока не позовут', at => {
+    const {bat, env, run} = asleep(true);
+    const b = bat.b as unknown as {gone: boolean; zoom: number; pose: string};
+    run(at);
+    run(16, {...env, work: true});
+    expect(b.gone).toBe(true);
+    // включают и выключают VPN, проходит время - его всё нет
+    run(4, {...env, work: true, off: false, busy: true}, () => expect(b.gone).toBe(true));
+    run(120, {...env, work: true, off: false, live: true, port: null}, () => expect(b.gone).toBe(true));
+    run(8);
+    expect(b.gone).toBe(false);
+    expect(b.zoom).toBeCloseTo(1, 1);
+    const acts = new Set<string>();
+    run(40, undefined, () => acts.add(bat.doing()));
+    expect(acts.has('sit')).toBe(true);
+  });
+
+  test('позвали, пока он ещё машет: остаётся', () => {
+    const {bat, env, run} = asleep(false);
+    run(9);
+    run(1, {...env, work: true});
+    expect(bat.doing()).toBe('warp');
+    run(1);
+    expect(bat.doing()).not.toBe('warp');
   });
 
   test('нажали на спящего: просыпается в руке, потом сам летит на кнопку', () => {

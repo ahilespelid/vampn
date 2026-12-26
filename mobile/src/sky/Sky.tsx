@@ -33,12 +33,12 @@ export type Cue = 'tap' | 'tick';
 type Mark = {tag?: string; tone?: ThreadTone};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
-type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
+type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; idle?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
 /** Общее для всего приложения: duo - экран выбора персонажа, на месте шара они оба; quiet - приложение свёрнуто, sound - настройка звука. */
 /** За что крылан хватается на экране: perchKey, perchSound, perch - ключ, громкость и страна наверху (висит на них вниз головой), word - надпись под кнопкой VPN (дёргает). */
 type SpotName = 'perchKey' | 'perchSound' | 'perch' | 'word';
 type Spot = {x: number; y: number; w: number; h: number};
-type Rest = {duo?: boolean; bat?: BatKind; perchKey?: Spot | null; perchSound?: Spot | null; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
+type Rest = {duo?: boolean; /** Крылан отправлен работать на серверы: на экране его нет. */ work?: boolean; bat?: BatKind; perchKey?: Spot | null; perchSound?: Spot | null; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
 export type Place = {y: number; h: number; goal?: number; /** Где под заставкой спит крылан (VPN выключен); нет - он ждёт посреди шара. */ bed?: Point | null};
 /**
@@ -68,6 +68,9 @@ type Sky = {
   /** Включён ли звук; null - настройка ещё не прочитана. */
   sound: boolean | null;
   setSound: (on: boolean) => void;
+  /** Крылан работает на серверах: улетел и не показывается, пока не позовут. Не запоминается: откроют приложение снова - он на месте. */
+  working: boolean;
+  setWorking: (on: boolean) => void;
   /** Крылан сейчас в руке: экран под пальцем не прокручивается. */
   holding: () => boolean;
   /** Прокрутка экрана: шар едет вместе с ним. */
@@ -76,10 +79,17 @@ type Sky = {
 
 const SkyContext = createContext<Sky | null>(null);
 const nothing = new Animated.Value(0);
-const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, bat: 'he', setBat: () => undefined, spot: () => undefined, onBat: () => () => undefined, sound: null, setSound: () => undefined, holding: () => false, scroll: nothing};
+const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, bat: 'he', setBat: () => undefined, spot: () => undefined, onBat: () => () => undefined, sound: null, setSound: () => undefined, working: false, setWorking: () => undefined, holding: () => false, scroll: nothing};
 
 export function useSky(): Sky {
   return useContext(SkyContext) ?? NO_SKY;
+}
+
+/** Только действия: от нажатий на «звук» и «работу» они не меняются. Привязки к месту на экране (нити, кнопки, надпись) берут их, иначе при каждом нажатии терялись бы. */
+export type SkyHands = Pick<Sky, 'pose' | 'act' | 'hold' | 'node' | 'measure' | 'rest' | 'locate' | 'spot' | 'onBat' | 'holding' | 'scroll'>;
+const HandsContext = createContext<SkyHands>(NO_SKY);
+export function useSkyHands(): SkyHands {
+  return useContext(HandsContext);
 }
 
 /** Один живой шар на всё приложение: лежит под экранами и переезжает туда, где экран отвёл ему место. */
@@ -104,6 +114,8 @@ export function SkyHost({children}: {children: ReactNode}) {
   const [round, setRound] = useState(0);
   const [bat, setBatKind] = useState<BatKind | null>(null);
   const [sound, setSoundOn] = useState<boolean | null>(null);
+  const [working, setAtWork] = useState(false);
+  const left = useRef(false);
 
   const send = useCallback((o: object) => {
     if (ready.current) {
@@ -228,9 +240,22 @@ export function SkyHost({children}: {children: ReactNode}) {
   useEffect(() => pose({dark: t.dark}), [pose, t.dark]);
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', app => pose({quiet: app !== 'active', paused: app !== 'active' || holders.current === 0}));
+    const sub = AppState.addEventListener('change', app => {
+      pose({quiet: app !== 'active', paused: app !== 'active' || holders.current === 0});
+      if (app === 'background') {
+        left.current = true;
+      } else if (app === 'active' && left.current) {
+        left.current = false;
+        // пока VPN включается, сверху бывает окно системы с вопросом: это не «открыли заново»
+        if (!state.current.busy) {
+          setAtWork(false);
+          pose({work: false});
+          send({dawn: true});
+        }
+      }
+    });
     return () => sub.remove();
-  }, [pose]);
+  }, [pose, send]);
 
   useEffect(() => {
     let alive = true;
@@ -279,6 +304,15 @@ export function SkyHost({children}: {children: ReactNode}) {
     [pose, send],
   );
 
+  const setWorking = useCallback(
+    (on: boolean) => {
+      setAtWork(on);
+      pose({work: on});
+      send({sound: 'tick'});
+    },
+    [pose, send],
+  );
+
   const holding = useCallback(() => held.current, []);
 
   const revive = () => {
@@ -287,10 +321,11 @@ export function SkyHost({children}: {children: ReactNode}) {
     setRound(r => r + 1);
   };
 
-  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, bat, setBat, spot, onBat, sound, setSound, holding, scroll}), [pose, send, hold, node, measure, rest, locate, bat, setBat, spot, onBat, sound, setSound, holding, scroll]);
+  const hands = useMemo<SkyHands>(() => ({pose, act: send, hold, node, measure, rest, locate, spot, onBat, holding, scroll}), [pose, send, hold, node, measure, rest, locate, spot, onBat, holding, scroll]);
+  const value = useMemo<Sky>(() => ({...hands, bat, setBat, sound, setSound, working, setWorking}), [hands, bat, setBat, sound, setSound, working, setWorking]);
 
   return (
-    <SkyContext.Provider value={value}>
+    <SkyContext.Provider value={value}><HandsContext.Provider value={hands}>
       <View ref={root} collapsable={false} style={[styles.fill, {backgroundColor: t.bg}]}>
         <Animated.View
           pointerEvents="none"
@@ -337,7 +372,7 @@ export function SkyHost({children}: {children: ReactNode}) {
         </Animated.View>
         {children}
       </View>
-    </SkyContext.Provider>
+    </HandsContext.Provider></SkyContext.Provider>
   );
 }
 
@@ -345,22 +380,24 @@ export function SkyHost({children}: {children: ReactNode}) {
  * Место экрана, отведённое шару. Его можно крутить пальцем, от касания по точкам расходится волна;
  * крылана можно нажать, погладить, потянуть и бросить, в том числе с размаху о край экрана.
  * goal - насколько полна луна (0…1), busy - идёт работа (дышит, сигналы чаще), lens - шар притушен под камерой.
- * flow - куда идёт работа: 1 - шар раскручивается и точки загораются снизу вверх, -1 - наоборот; live - VPN включён, вокруг шара защитный круг.
+ * flow - куда идёт работа: 1 - шар раскручивается и точки загораются снизу вверх, -1 - наоборот; live - VPN включён.
  */
-export function SkyStage({goal, busy = false, flow = 0, live = false, lens = false, style, children}: {
+export function SkyStage({goal, busy = false, flow = 0, live = false, idle = false, lens = false, style, children}: {
   goal: number;
   busy?: boolean;
   flow?: -1 | 0 | 1;
   live?: boolean;
+  /** VPN выключен: вокруг шара холодный круг. */
+  idle?: boolean;
   lens?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
 }) {
-  const sky = useSky();
+  const sky = useSkyHands();
   const box = useRef<Box>(null);
 
   useEffect(() => sky.hold(), [sky]);
-  useEffect(() => sky.pose({goal, busy, flow, live, lens}), [sky, goal, busy, flow, live, lens]);
+  useEffect(() => sky.pose({goal, busy, flow, live, idle, lens}), [sky, goal, busy, flow, live, idle, lens]);
 
   const place = () => {
     if (box.current) {
@@ -404,7 +441,7 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, lens = fal
 
 /** Кнопка или надпись, до которой крылану есть дело: он виснет на ней или дёргает её, и она качается в ответ. */
 export function BatSpot({name, children}: {name: SpotName; children: ReactNode}) {
-  const sky = useSky();
+  const sky = useSkyHands();
   const box = useRef<Box>(null);
   const pull = useRef(new Animated.Value(0)).current;
   const hangs = name !== 'word';
@@ -501,7 +538,7 @@ let nextNode = 1;
 
 /** Точка, к которой от шара тянется нить: ставится вокруг кнопки или устройства. tag - имя нити, tone - её вид. */
 export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; style?: StyleProp<ViewStyle>} & Mark) {
-  const sky = useSky();
+  const sky = useSkyHands();
   const id = useRef(0);
   const box = useRef<Box>(null);
   if (!id.current) {

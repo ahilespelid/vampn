@@ -28,7 +28,7 @@ export function IntroHost({children}: {children: ReactNode}) {
   const [showing, setShowing] = useState(true);
   const [round, setRound] = useState(0);
   // кто на шаре, читается из памяти телефона: заставка ждёт, чтобы прилетел тот, кого выбрали
-  const {bat} = useSky();
+  const {bat, working, setWorking} = useSky();
 
   useEffect(() => {
     loadIntroPrefs().then(p => {
@@ -50,9 +50,13 @@ export function IntroHost({children}: {children: ReactNode}) {
     [],
   );
   const replay = useCallback(() => {
+    // в заставке прилетает он сам: с работы возвращается
+    if (working) {
+      setWorking(false);
+    }
     setRound(r => r + 1);
     setShowing(true);
-  }, []);
+  }, [working, setWorking]);
   const onDone = useCallback(() => setShowing(false), []);
 
   return (

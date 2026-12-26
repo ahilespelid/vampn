@@ -4,7 +4,7 @@ import {Text, View} from 'react-native';
 import {type AppTheme, fontStyle, useTheme} from '../theme';
 
 /** Фон рамки: непрозрачный, чтобы за словами не мелькали нити и звёзды. */
-export const frameBg = (t: AppTheme) => (t.dark ? '#13060c' : t.surface);
+export const frameBg = (t: AppTheme) => (t.dark ? '#111115' : t.surface);
 
 /**
  * Рамка со сведениями о ключе. Уголок, которым она держится за устройство, рисует само устройство (Pointer).

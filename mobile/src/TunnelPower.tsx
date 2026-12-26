@@ -7,7 +7,7 @@ import {advance, confList, failoverStep, newPlan, serverLabel, settle, type Fail
 import {describeError} from './format';
 import {Icon} from './icons';
 import {cellTitle, loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
-import {ThreadEnd, useSky} from './sky/Sky';
+import {ThreadEnd, useSkyHands} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
 import {lastTunnelKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {useTheme} from './theme';
@@ -261,13 +261,14 @@ export function useTunnelPower(
 /** Диаметр кнопки VPN. */
 export const POWER_SIZE = 96;
 
-/** Большая кнопка VPN - узел, к которому от шара тянется нить: красная - выключено, золотая - туннель работает. */
+/** Большая кнопка VPN - узел, к которому от шара тянется нить: голубая - выключено, красная - туннель работает. */
 export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () => void}) {
   const t = useTheme();
-  // золотая только при рабочем туннеле; после нажатия на золотую сразу снова красная (с индикатором, пока туннель закрывается)
+  // красная только при рабочем туннеле; после нажатия на красную сразу снова голубая (с индикатором, пока туннель закрывается)
   const on = phase === 'on';
+  const ink = on ? t.signalText : '#0b1430';
   const spinning = phase === 'starting' || phase === 'stopping';
-  const sky = useSky();
+  const sky = useSkyHands();
   /** Крылан прыгнул на кнопку: она проседает под ним и пружинит. */
   const sag = useRef(new Animated.Value(0)).current;
   useEffect(
@@ -298,11 +299,11 @@ export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () =>
             style={{
               padding: 10,
               borderRadius: POWER_SIZE,
-              backgroundColor: `${on ? t.live : t.signal}${pressed ? '44' : '26'}`,
+              backgroundColor: `${on ? t.signal : t.idle}${pressed ? '44' : '26'}`,
               transform: [{scale: pressed ? 0.95 : 1}],
             }}>
-            <Knob size={POWER_SIZE} main on={on}>
-              {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <Icon name="power" size={42} color={on ? '#2a0810' : t.signalText} />}
+            <Knob size={POWER_SIZE} main cold={!on}>
+              {spinning ? <ActivityIndicator color={ink} size="large" /> : <Icon name="power" size={42} color={ink} />}
             </Knob>
           </ThreadEnd>
         )}

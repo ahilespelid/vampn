@@ -101,11 +101,11 @@ export function Card({children, style}: {children: ReactNode; style?: StyleProp<
 }
 
 /** Круглый узел со значком: залит кровью у главного действия, тёмный у остальных. */
-export function Knob({size, main, on = false, children}: {size: number; main: boolean; /** Золотой: VPN работает. */ on?: boolean; children: ReactNode}) {
+export function Knob({size, main, cold = false, children}: {size: number; main: boolean; /** Голубой: VPN выключен. */ cold?: boolean; children: ReactNode}) {
   const t = useTheme();
-  const id = on ? 'knob-on' : main ? 'knob-main' : 'knob-side';
-  const inner = on ? '#f0a93f' : main ? (t.dark ? '#e0284a' : '#d02a4c') : t.dark ? '#4a1626' : '#fffafb';
-  const outer = on ? '#8a4310' : main ? (t.dark ? '#7d1029' : '#9c1634') : t.dark ? '#1b0710' : '#eadfe3';
+  const id = cold ? 'knob-cold' : main ? 'knob-main' : 'knob-side';
+  const inner = cold ? '#a9c5ff' : main ? (t.dark ? '#e0284a' : '#d02a4c') : t.dark ? '#3a3a45' : '#ffffff';
+  const outer = cold ? '#3d62c4' : main ? (t.dark ? '#7d1029' : '#9c1634') : t.dark ? '#16161b' : '#dedee6';
   return (
     <View
       style={{
@@ -114,8 +114,8 @@ export function Knob({size, main, on = false, children}: {size: number; main: bo
         borderRadius: size / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        shadowColor: on ? t.live : t.signal,
-        shadowOpacity: main || on ? 0.5 : 0.2,
+        shadowColor: cold ? t.idle : main ? t.signal : '#000000',
+        shadowOpacity: main ? 0.5 : 0.2,
         shadowRadius: size / 3,
         shadowOffset: {width: 0, height: 0},
       }}>
@@ -126,7 +126,7 @@ export function Knob({size, main, on = false, children}: {size: number; main: bo
             <Stop offset="1" stopColor={outer} />
           </RadialGradient>
         </Defs>
-        <Circle cx={50} cy={50} r={49} fill={`url(#${id})`} stroke={on ? '#ffe0a0' : main ? '#ff8d86' : t.dark ? '#a8485a' : '#c98a99'} strokeWidth={100 / size} />
+        <Circle cx={50} cy={50} r={49} fill={`url(#${id})`} stroke={cold ? '#dbe7ff' : main ? '#ff8d86' : t.goldLine} strokeWidth={100 / size} />
       </Svg>
       <View>{children}</View>
     </View>
@@ -171,7 +171,7 @@ export function NodeBtn({title, note, figure, unit, onPress, busy, disabled, sid
       style={{alignItems: 'center', paddingHorizontal: 8, opacity: disabled && !busy ? 0.5 : 1}}>
       {({pressed}) => (
         <>
-          <ThreadEnd style={{borderRadius: size, padding: 7, backgroundColor: `${t.signal}${pressed ? '40' : side ? '14' : '22'}`, transform: [{scale: pressed ? 0.95 : 1}]}}>
+          <ThreadEnd style={{borderRadius: size, padding: 7, backgroundColor: `${side ? t.goldLine : t.signal}${pressed ? '40' : '22'}`, transform: [{scale: pressed ? 0.95 : 1}]}}>
             <Knob size={size} main={!side}>
               {busy ? (
                 <ActivityIndicator color={ink} />
@@ -570,7 +570,7 @@ export function Sheet({
         <Pressable style={{flex: 1, backgroundColor: t.backdrop}} onPress={onClose} />
         <View
           style={{
-            backgroundColor: t.dark ? '#12050c' : t.bg,
+            backgroundColor: t.dark ? '#111115' : t.bg,
             borderTopWidth: 1,
             borderColor: t.goldLine,
             maxHeight: '88%',

@@ -10,17 +10,17 @@ import {describeError} from './format';
 import {Icon} from './icons';
 import {loadKeyCells, onKeyCellChange, saveKeyCell} from './keyCells';
 import {fontStyle, useTheme} from './theme';
+import {ToyIcon} from './ToyIcon';
 import {Body, Notice, Sheet} from './ui';
 
 const FLAG = 30;
 
-function Mark({country, width = FLAG}: {country: string | null; width?: number}) {
-  const t = useTheme();
+function Mark({country}: {country: string | null}) {
   return country ? (
-    <Flag code={country} width={width} />
+    <Flag code={country} width={FLAG} />
   ) : (
-    <View style={{width: width === FLAG ? FLAG : undefined, alignItems: 'center'}}>
-      <Icon name="globe" size={width === FLAG ? 22 : 16} color={t.gold} />
+    <View style={{width: FLAG, alignItems: 'center'}}>
+      <ToyIcon name="globe" size={28} />
     </View>
   );
 }
@@ -120,7 +120,7 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
 
   return (
     <>
-      <Chip testID="home-country" mark={<Mark country={now?.country ?? null} width={18} />} title={title} label={`Страна: ${title}. Выбрать другую`} onPress={show} />
+      <Chip testID="home-country" mark={now?.country ? <Flag code={now.country} width={31} plump /> : <ToyIcon name="globe" />} title={title} label={`Страна: ${title}. Выбрать другую`} onPress={show} />
 
       <Sheet visible={open} onClose={() => setOpen(false)} title="Страна">
         <View accessibilityRole="radiogroup">

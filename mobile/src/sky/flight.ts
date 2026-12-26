@@ -164,6 +164,13 @@ function make() {
     /* приложение открыли без заставки: он ещё только вылетает из-за шара - значит, застали спящим */
     if (env.off && mode === 'fly' && act.kind === 'in' && s < 1.2) bed(t, env);
     if (env.live) lazy = 0;
+    /* env.work - человек отправил его работать на серверы: улетает в точку и не показывается, пока не позовут (shift). Из руки не вырывается */
+    b.away = false;
+    if (act && act.shift) { act.away = 0; if (!env.work && s < WARP.go) { mode = 'hover'; act = null; stiff = 24; nextFly = t + 3; } }
+    else if (env.work && mode !== 'hold' && mode !== 'toss') {
+      if (!(mode === 'fly' && act.kind === 'warp')) { var late = b.pose === 'hang' || act && act.kind === 'sleep' && act.near ? .9 : 0; gag = null; mode = 'fly'; act = {kind: 'warp', t0: t + late, late: late, dur: WARP.end, d: Math.random() < .5 ? 1 : -1, shift: true, away: 0, from: {x: b.x, y: b.y}}; say('takeoff'); }
+      else if (s < WARP.out) { act.shift = true; act.away = 0; }
+    }
     dodge(t); s = act ? t - act.t0 : 0;
     if (mode === 'fly') {
       k = s / act.dur; d = act.d; want = 84;
@@ -193,9 +200,12 @@ function make() {
       /* warp: закручивается в точку-сервер на шаре, пропадает в ней и вылетает из неё же прямо на нас */
       else if (act.kind === 'warp') {
         /* включают VPN: до нырка - бросает затею, из точки - вылетает сразу */
-        if (env.busy && s < WARP.go || !port && s > WARP.turn) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
+        if (!act.shift && (env.busy && s < WARP.go || !port && s > WARP.turn)) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
         else {
-          if (env.busy && s < WARP.out) { act.t0 = t - WARP.out; s = WARP.out; }
+          if (env.busy && s < WARP.out && !act.shift) { act.t0 = t - WARP.out; s = WARP.out; }
+          /* отправили прямо с места: сперва машет там, где был, потом выходит на середину */
+          if (act.from) { e = soft((s + act.late * .3) / 1.3); p.x = act.from.x * (1 - e) + p.x * e; p.y = act.from.y * (1 - e) + p.y * e; }
+          if (act.shift && !port && s >= WARP.go) { act.t0 += dt; s = t - act.t0; port = {x: b.x, y: b.y}; }
           b.open = soft((s - .3) / 1.2) * (1 - soft((s - WARP.out - .6) / 1.6));
           if (s < WARP.go) { e = soft((s - WARP.turn) / .5); if (port) p = {x: p.x - port.x * .12 * e, y: p.y - port.y * .12 * e, z: p.z + .3 * e}; }
           else if (s < WARP['in']) {
@@ -204,9 +214,9 @@ function make() {
             p = {x: port.x + dx * Math.cos(a) - dy * Math.sin(a), y: port.y + dx * Math.sin(a) + dy * Math.cos(a), z: 1.3 - e * .8};
             b.zoom = Math.max(.03, 1 - Math.pow(u, 1.35) * .97); b.fx.power = 1; b.suck = e; b.pull = soft((u - .45) / .5); b.pullA = Math.atan2(port.y - b.y, port.x - b.x);
           } else if (s < WARP.out) {
-            if (!act.dove) { act.dove = true; act.away = AWAY[Math.floor(Math.random() * AWAY.length)] - (WARP.out - WARP['in']); b.x = port.x; b.y = port.y; say('dive'); }
+            if (!act.dove) { act.dove = true; act.away = act.shift ? 0 : AWAY[Math.floor(Math.random() * AWAY.length)] - (WARP.out - WARP['in']); b.x = port.x; b.y = port.y; say('dive'); }
             /* вспышка отгорела - время полёта стоит, пока он внутри */
-            if (s > WARP.out - .2 && act.away > 0) { act.away -= dt; act.t0 += dt; s = t - act.t0; }
+            if (s > WARP.out - .2 && (act.away > 0 || act.shift && (env.work || !env.port))) { b.away = act.shift && env.work; act.away -= dt; act.t0 += dt; s = t - act.t0; }
             u = s - WARP['in']; b.gone = true; b.zoom = .03; glue = 1; p = {x: port.x, y: port.y, z: .5}; /* сверхновая: точки сначала разлетаются, потом их стягивает обратно */ b.suck = -.9 * soft(u / .08) * (1 - soft((u - .12) / .3)) + soft((u - .4) / .45) * (1 - soft((u - .95) / .25));
           } else {
             if (!act.out) { act.out = true; b.x = port.x; b.y = port.y; b.vx = b.vy = b.vz = 0; b.heading = b.headingS = 0; say('emerge'); }

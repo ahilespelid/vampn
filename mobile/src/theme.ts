@@ -18,7 +18,9 @@ export type AppTheme = {
   signalSoft: string;
   signalText: string;
   ok: string;
-  /** VPN включён, ключ на связи: тёплое золото в тон глазам крылана. ok остаётся зелёным для проверок и отметок «готово». */
+  /** VPN выключен: холодный лунный голубой, рядом с красным «включён» их не спутать. */
+  idle: string;
+  /** Ключ на связи: тёплое золото в тон глазам крылана. ok остаётся зелёным для проверок и отметок «готово». */
   live: string;
   /** Цвет глаз крылана: закреплённое и выбранное. */
   gold: string;
@@ -72,46 +74,48 @@ const radius = {m: 12, l: 24, card: 22, hero: 24, button: 16};
 
 export const lightTheme: AppTheme = {
   dark: false,
-  bg: '#f3eef0',
-  surface: '#fffafb',
-  surfaceAlt: '#eadfe3',
-  text: '#1b0710',
-  muted: '#6d5860',
-  border: '#d9c8cf',
+  bg: '#f1f1f4',
+  surface: '#ffffff',
+  surfaceAlt: '#e3e3e9',
+  text: '#17171c',
+  muted: '#5f5f6b',
+  border: '#d2d2da',
   signal: '#c01f40',
   signalSoft: '#a81835',
   signalText: '#ffffff',
   ok: '#1a7f45',
   live: '#8f5a10',
+  idle: '#2f56b8',
   gold: '#8a5a14',
-  goldLine: '#c98a99',
+  goldLine: '#a2a2b0',
   button: '#c01f40',
   buttonText: '#ffffff',
-  backdrop: 'rgba(27, 7, 16, 0.45)',
+  backdrop: 'rgba(18, 18, 24, 0.45)',
   radius,
   font: fonts,
   fontsBundled: FONTS_BUNDLED,
 };
 
-/** Ночь vampn: почти чёрное небо, вино, кровь и лунный текст - те же цвета, что у живого шара. */
+/** Ночь vampn: чёрный, графит и лунный текст. Красный - только акцент: кнопка VPN, главное действие, выбранное, ошибка. */
 export const darkTheme: AppTheme = {
   dark: true,
-  bg: '#07020a',
-  surface: '#1b0710',
-  surfaceAlt: '#2c0f1b',
-  text: '#f8ead2',
-  muted: '#b9a59c',
-  border: '#4a2430',
+  bg: '#08080b',
+  surface: '#16161b',
+  surfaceAlt: '#24242c',
+  text: '#f3eee4',
+  muted: '#a5a3ab',
+  border: '#32323b',
   signal: '#e0284a',
   signalSoft: '#ff8f9f',
   signalText: '#fff1e2',
   ok: '#46c08a',
   live: '#f2b65c',
+  idle: '#9dbcff',
   gold: '#f5c542',
-  goldLine: '#8b3346',
+  goldLine: '#5a5a67',
   button: '#e0284a',
   buttonText: '#fff1e2',
-  backdrop: 'rgba(3, 1, 3, 0.75)',
+  backdrop: 'rgba(2, 2, 4, 0.75)',
   radius,
   font: fonts,
   fontsBundled: FONTS_BUNDLED,

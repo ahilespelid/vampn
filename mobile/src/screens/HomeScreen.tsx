@@ -4,10 +4,10 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from '../auth';
 import {Chip} from '../Chip';
+import {ToyIcon} from '../ToyIcon';
 import {CountryPicker} from '../CountryPicker';
 import {DesktopUpdate} from '../DesktopUpdate';
 import {FangBtn} from '../FangBtn';
-import {Icon} from '../icons';
 import {isGuest, keyTitle, powerKeys, receivedKeys} from '../keysModel';
 import {tellDevice} from '../keys/model';
 import {parseStatus} from '../serviceStatus';
@@ -25,7 +25,7 @@ const TITLE = {off: 'VPN выключен', starting: 'Подключаем', on
 function Traffic({down, up}: {down: number; up: number}) {
   const t = useTheme();
   const part = (value: number, word: string) => (
-    <View style={{width: 120, alignItems: 'center'}}>
+    <View style={{width: 98, alignItems: 'center'}}>
       <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 24}}>{formatBytes(value)}</Text>
       <Body muted style={{fontSize: 14, lineHeight: 19}}>{word}</Body>
     </View>
@@ -138,13 +138,13 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             progressViewOffset={insets.top}
           />
         }>
-        {/* ключ слева, звук и страна справа; шар начинается ниже: они его не закрывают при любых названиях */}
-        <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -26, zIndex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingHorizontal: 12}}>
+        {/* ключ слева, работа, звук и страна справа; шар начинается ниже: они его не закрывают при любых названиях */}
+        <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -36, zIndex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 6, paddingHorizontal: 10}}>
           {power.keyName ? (
             <BatSpot name="perchKey">
               <Chip
                 testID="home-key"
-                mark={<Icon name="key" size={15} color={t.gold} />}
+                mark={<ToyIcon name="key" />}
                 title={keyLine}
                 label={several ? `Ключ ${keyLine}. Выбрать другой` : `Ключ ${keyLine}`}
                 onPress={several ? () => setChoosing(true) : undefined}
@@ -153,15 +153,25 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           ) : (
             <View />
           )}
-          <View style={{flexDirection: 'row', flexShrink: 1, gap: 8}}>
-            <BatSpot name="perchSound">
-              <Chip
-                testID="home-sound"
-                mark={<Icon name={soundOn ? 'sound' : 'mute'} size={16} color={soundOn ? t.gold : t.muted} />}
-                label={soundOn ? 'Выключить звук' : 'Включить звук'}
-                onPress={() => sky.setSound(!soundOn)}
-              />
-            </BatSpot>
+          <View style={{flexDirection: 'row', flexShrink: 1, gap: 6}}>
+            {/* кому крылан мешает, отправляет его работать на серверы: он улетает и не показывается, пока не позовут */}
+            <Chip
+              testID="home-work"
+              mark={<ToyIcon name={sky.working ? 'away' : 'home'} bat={sky.bat ?? 'he'} />}
+              label={sky.working ? 'Позвать крылана с работы' : 'Отправить крылана работать на серверы'}
+              onPress={() => sky.setWorking(!sky.working)}
+            />
+            {/* в узком окне сжимаются названия, а не значок */}
+            <View style={{flexShrink: 0}}>
+              <BatSpot name="perchSound">
+                <Chip
+                  testID="home-sound"
+                  mark={<ToyIcon name={soundOn ? 'sound' : 'mute'} />}
+                  label={soundOn ? 'Выключить звук' : 'Включить звук'}
+                  onPress={() => sky.setSound(!soundOn)}
+                />
+              </BatSpot>
+            </View>
             {power.visible && power.keyName ? (
               <BatSpot name="perch">
                 <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />
@@ -170,10 +180,11 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           </View>
         </View>
         <SkyStage
-          goal={phase === 'on' ? 1 : phase === 'off' ? 0.42 : 0.7}
+          goal={phase === 'on' ? 0.42 : phase === 'off' ? 1 : 0.7}
           busy={phase === 'starting' || phase === 'stopping'}
           flow={phase === 'stopping' ? -1 : 1}
           live={phase === 'on'}
+          idle={phase === 'off'}
           style={{flexGrow: 1, minHeight: 210}}>
           {serverDown && phase !== 'on' ? (
             <View pointerEvents="none" style={{paddingTop: 32, alignItems: 'center'}}>
@@ -188,7 +199,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           {power.visible ? <PowerButton phase={phase} onPress={toggle} /> : null}
           <View testID="tunnel-power-pill" accessibilityLiveRegion="polite" style={{marginTop: 14}}>
             <BatSpot name="word">
-              <Heading size={25} style={{textAlign: 'center', color: phase === 'on' ? t.live : t.text}}>
+              <Heading size={25} style={{textAlign: 'center', color: phase === 'off' ? t.idle : t.text}}>
                 {title}
               </Heading>
             </BatSpot>
