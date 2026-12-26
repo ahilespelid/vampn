@@ -10,6 +10,18 @@ from transfer import unpack
 
 
 class Routing(unittest.TestCase):
+    def test_local_android_dispatch_only_for_explicit_opt_in(self):
+        from controller import worker_command
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'keys').mkdir()
+            repo = root / 'state/source.git'
+            self.assertIn('vampn-android', worker_command(repo, 'android', '2.0.0'))
+            (root / 'keys/android.local').touch()
+            self.assertEqual(worker_command(repo, 'android', '2.0.0'),
+                             ['/bin/sh', str(root / 'bin/android.sh'), '2.0.0'])
+            self.assertIn('vampn-ios', worker_command(repo, 'ios', '2.0.0'))
+
     def test_android_version_overrides_master_defaults_in_build_copy(self):
         from worker import android_version
         with tempfile.TemporaryDirectory() as tmp:

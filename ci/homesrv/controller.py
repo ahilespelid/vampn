@@ -37,6 +37,15 @@ def git(repo, *args):
     return subprocess.check_output(['git', '-C', repo, *args], text=True, timeout=300).strip()
 
 
+def worker_command(repo, platform, version):
+    root = repo.parent.parent
+    if platform == 'android' and (root / 'keys/android.local').is_file():
+        return ['/bin/sh', str(root / 'bin/android.sh'), version]
+    return ['ssh', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
+            '-oConnectTimeout=15', 'vampn-' + platform,
+            'python3 vampn-ci/worker.py', platform, version]
+
+
 def dispatch(repo, sha, version, platform, output):
     # SSH aliases are local configuration, never supplied by a tag.
     tree = SOURCES[platform].split('/')[0]
@@ -44,9 +53,7 @@ def dispatch(repo, sha, version, platform, output):
         subprocess.run(['git', '-C', repo, 'archive', '--format=zip', sha, tree],
                        stdout=source, check=True, timeout=120)
         source.seek(0)
-        subprocess.run(['ssh', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
-                        '-oConnectTimeout=15', 'vampn-' + platform,
-                        'python3 vampn-ci/worker.py', platform, version],
+        subprocess.run(worker_command(repo, platform, version),
                        stdin=source, stdout=result, check=True, timeout=7200)
         result.seek(0)
         unpack(result, output, platform)

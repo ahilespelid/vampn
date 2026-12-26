@@ -38,6 +38,16 @@
 
 Для доставки используйте отдельную учётную запись с доступом только к `https://share.litewms.ru/releases/vampn/master/`. В `keys/webdav` одна строка `логин:пароль`, права 600. Не используйте общую учётную запись ТСД. Следующая проверка после сборки загружает файлы в `releases/vampn/master/ВЕРСИЯ/` с `commit.txt` и отдельными `.sha256`. Тестовый Android сохраняет имя `vampn-test.apk`. После обратного чтения контроллер отмечает платформу как `.delivered`. Ошибки передачи повторяются без новой сборки. Существующие файлы с другим содержимым блокируют доставку. Автоудаления и публичной раздачи нет.
 
+## Локальный Android на Debian
+
+При наличии `keys/android.local` и `keys/android.enabled` контроллер передаёт архив каталога `mobile` скрипту `bin/android.sh`. Для проверки без тега подайте ZIP из `git archive --format=zip <SHA> mobile` на стандартный ввод скрипта с аргументом версии. Стандартный вывод содержит ZIP с тестовым APK. Вывод ошибок направляйте в отдельный журнал.
+
+Установите инструменты Linux x64 в `android-tools/`: JDK 21 в `java/`, JDK 17 для плагина React Native в `java17/`, Node 22 в `node/`, Android SDK в `sdk/` с платформой 37.0, Build Tools 37.0.0 и 36.0.0, CMake 3.22.1 и NDK 27.1.12297006. Пакеты SDK должны содержать `package.xml`, поскольку каталог подключается только для чтения. Понадобятся Bubblewrap и пользовательский менеджер systemd, доступный после выхода из SSH. Проверьте `loginctl show-user "$USER" -p Linger` и доступ к пользовательской шине. Включение linger затрагивает все пользовательские службы этой учётной записи.
+
+В `android-cache/gradle/gradle.properties` задайте `org.gradle.java.installations.paths=/tools/java17,/tools/java`, `org.gradle.java.installations.auto-download=false` и `org.gradle.workers.max=2` отдельными строками. При недоступности зеркала React Native задайте `react.internal.mavenLocalRepo=/tools/rn-maven` и поместите проверенные файлы POM, Gradle Module Metadata и Release AAR в `android-tools/rn-maven` по структуре Maven. Для `67098287` используются `com.facebook.react:react-android:0.88.1` и `com.facebook.hermes:hermes-android:260318099.0.5`.
+
+Сборка ограничена двумя ядрами, 8 ГБ ОЗУ, 512 МБ подкачки и 400 задачами. Она видит только инструменты, системные библиотеки, файлы разрешения имён, сертификаты, рабочие скрипты и отдельный кеш `android-cache`. Сеть общая с хостом, кеш сохраняется между сборками. Запускайте только доверенный код. Для выключения местной сборки сначала уберите `keys/android.enabled`.
+
 ## Альтернатива для Linux с systemd
 
 Создайте отдельного пользователя и группу `vampn-build` с домашним каталогом `/var/lib/vampn-build`. Установите Git, OpenSSH client и Python 3.9+. Под этим пользователем настройте `~/.ssh/config`, проверенные ключи хостов в `known_hosts`, отдельный ключ GitHub только для чтения репозитория и SSH-доступ к исполнителям. Не используйте пересылку SSH-агента. Проверьте доступ без ввода пароля. Из каталога `ci/homesrv`:
