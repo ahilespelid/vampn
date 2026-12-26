@@ -218,7 +218,7 @@ function render() {
 }
 
 const topBar = right => `<header class="cab-top">
-  <a class="cab-brand" href="${attr(BASE)}/"><img src="${attr(BASE)}/vampn/mark.svg" alt=""><b>vampn</b></a>
+  <a class="cab-brand" href="${attr(BASE)}/"><img src="${attr(BASE)}/vampn/icon.png" alt=""><b>vampn</b></a>
   <span class="cab-sp"></span>${right || ''}
   <button type="button" class="cab-replay" data-vp-replay title="Заставка ещё раз" aria-label="Заставка ещё раз">
     <svg viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z" fill="#f3d98c"/></svg></button>

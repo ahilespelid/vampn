@@ -24,6 +24,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /**
@@ -42,9 +43,9 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login(CodeLogin::class)
             ->brandName('vampn')
-            ->brandLogo(fn () => asset('vampn/logo.svg'))
+            ->brandLogo(fn () => new HtmlString('<span style="display:flex;align-items:center;gap:.7rem;height:100%"><img src="'.e(asset('vampn/icon.png')).'" alt="" style="height:100%"><b style="font-size:1.5rem;letter-spacing:.04em">vampn</b></span>'))
             ->brandLogoHeight('2.6rem')
-            ->favicon(fn () => asset('vampn/mark.svg'))
+            ->favicon(fn () => asset('vampn/favicon.png'))
             ->defaultThemeMode(ThemeMode::Dark)
             ->darkMode(true, true)
             ->font('IBM Plex Sans', url: fn () => asset('vampn/fonts/fonts.css'), provider: LocalFontProvider::class)

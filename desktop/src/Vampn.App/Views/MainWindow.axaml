@@ -19,7 +19,7 @@
     <Border Grid.Column="0" Background="{DynamicResource VSurface}" BorderBrush="{DynamicResource VBorder}" BorderThickness="0,0,1,0">
       <DockPanel Margin="0,22,0,18">
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="22,0,0,28">
-          <Image Source="/Assets/vampn-mark.png" Width="48" Height="27" VerticalAlignment="Center" />
+          <Image Source="/Assets/vampn.png" Width="40" Height="40" VerticalAlignment="Center" />
           <TextBlock Classes="logo" Text="vampn" VerticalAlignment="Center" />
         </StackPanel>
         <!-- справа от подписи - квадратик со стрелкой, когда вышла новая версия; место под него занято всегда, меню не прыгает -->

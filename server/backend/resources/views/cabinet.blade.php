@@ -8,7 +8,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#07020a">
 <title>vampn · кабинет</title>
-<link rel="icon" href="{{ asset('vampn/mark.svg') }}">
+<link rel="icon" href="{{ asset('vampn/favicon.png') }}" type="image/png">
+<link rel="apple-touch-icon" href="{{ asset('vampn/apple-touch-icon.png') }}">
 <link rel="preconnect" href="https://fonts.bunny.net">
 <link href="https://fonts.bunny.net/css?family=cormorant-garamond:500,500i,600,600i,700|inter:400,500,600&display=swap" rel="stylesheet">
 <script>

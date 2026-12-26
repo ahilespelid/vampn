@@ -51,7 +51,7 @@ object UpdateState {
           }
       val note =
           NotificationCompat.Builder(context, CHANNEL)
-              .setSmallIcon(context.applicationInfo.icon)
+              .setSmallIcon(com.vampn.R.mipmap.ic_launcher_monochrome)
               .setContentTitle("vampn")
               .setContentText(text)
               .setStyle(NotificationCompat.BigTextStyle().bigText(text))

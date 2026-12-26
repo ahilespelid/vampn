@@ -18,7 +18,7 @@ class ResumeService : Service() {
     UpdateState.channel(this)
     val note =
         NotificationCompat.Builder(this, UpdateState.CHANNEL)
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(com.vampn.R.mipmap.ic_launcher_monochrome)
             .setContentTitle("vampn")
             .setContentText("vampn обновлён, включаю VPN…")
             .setOngoing(true)
