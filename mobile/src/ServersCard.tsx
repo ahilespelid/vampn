@@ -138,7 +138,7 @@ function AccountsSheet({visible, onClose, onChanged}: {visible: boolean; onClose
           <Body muted>{`Хостинг: ${provider.title}`}</Body>
         )}
         <Body muted>{provider.tokenHelp}</Body>
-        <Btn small kind="ghost" arrow title={`открыть страницу токенов ${provider.title}`} testID="open-tokens" onPress={() => Linking.openURL(provider.tokensUrl)} />
+        <Btn small kind="ghost" title={`открыть страницу токенов ${provider.title}`} testID="open-tokens" onPress={() => Linking.openURL(provider.tokensUrl)} />
         <Field testID="acct-name" label="Имя кабинета (для себя)" value={name} onChangeText={setName} placeholder="например second" />
         <Field testID="acct-token" label={`Токен API ${provider.title}`} value={token} onChangeText={setToken} secureTextEntry placeholder="вставьте токен" />
         <Btn testID="acct-add" title="добавить кабинет" onPress={add} busy={busy === 'add'} disabled={!!busy} />
@@ -354,15 +354,13 @@ export function ServersCard() {
       <Btn
         testID="spawn"
         kind="signal"
-        icon="zap"
-        arrow
-        title={running ? 'Разворачиваю сервер…' : busy === 'spawn' ? 'Запускаю…' : 'Развернуть новый сервер'}
+        icon="zap"        title={running ? 'Разворачиваю сервер…' : busy === 'spawn' ? 'Запускаю…' : 'Развернуть новый сервер'}
         onPress={deploy}
         busy={running || busy === 'spawn'}
         disabled={!!busy || running}
       />
-      <Btn testID="tools" kind="ghost" arrow title="управление серверами" onPress={() => setToolsOpen(true)} />
-      <Btn testID="accounts" kind="ghost" arrow title="кабинеты хостинга" onPress={() => setAccountsOpen(true)} />
+      <Btn testID="tools" kind="ghost" title="управление серверами" onPress={() => setToolsOpen(true)} />
+      <Btn testID="accounts" kind="ghost" title="кабинеты хостинга" onPress={() => setAccountsOpen(true)} />
       <Body muted>Новому серверу нужен кабинет хостинга с ключом API. Timeweb - Амстердам, самый дешёвый тариф; OneDash - на 30 дней, локации чередуются (Нью-Йорк, Европа).</Body>
 
       <AccountsSheet visible={accountsOpen} onClose={() => setAccountsOpen(false)} onChanged={load} />

@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {ActivityIndicator, Pressable, Text, View} from 'react-native';
 
+import {useAuth} from './auth';
 import {formatClock, formatElapsed} from './format';
 import {clearLog, dismissLatest, useServerLog, type LogEntry} from './serverLog';
 import {fontStyle, useTheme} from './theme';
@@ -46,19 +47,25 @@ function responseText(entry: LogEntry): string {
   return entry.state === 'ok' ? 'Команда выполнена, сервер ничего не вывел.' : 'Пустой ответ.';
 }
 
+const toneOf = (t: ReturnType<typeof useTheme>, entry: LogEntry) => (entry.state === 'ok' ? t.ok : entry.state === 'error' ? t.signalSoft : t.muted);
+
 /**
- * Строка над нижней навигацией: какая команда ушла на сервер и что он ответил, дословно.
- * Нажатие открывает журнал всех обменов за сеанс.
+ * Строка над нижней навигацией: какая команда ушла на сервер и что он ответил, дословно. Видит только суперадмин;
+ * у остальных журнал лежит в «Расширенных настройках». Нажатие открывает журнал всех обменов за сеанс.
  */
 export function ServerLogBar() {
   const t = useTheme();
+  const {user} = useAuth();
   const {entries, dismissed} = useServerLog();
   const [open, setOpen] = useState(false);
   const now = useNow(entries.some(entry => entry.state === 'pending'));
   const last = entries[0];
 
-  const tone = (entry: LogEntry) => (entry.state === 'ok' ? t.ok : entry.state === 'error' ? t.signalSoft : t.muted);
+  const tone = (entry: LogEntry) => toneOf(t, entry);
 
+  if (user?.role !== 'admin') {
+    return null;
+  }
   return (
     <>
       {last && last.id !== dismissed ? (
@@ -98,7 +105,19 @@ export function ServerLogBar() {
         </View>
       ) : null}
 
-      <Sheet visible={open} onClose={() => setOpen(false)} title="Журнал обмена с сервером">
+      <ServerLogSheet visible={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/** Журнал всех обменов с сервером за сеанс. */
+export function ServerLogSheet({visible, onClose}: {visible: boolean; onClose: () => void}) {
+  const t = useTheme();
+  const {entries} = useServerLog();
+  const now = useNow(visible && entries.some(entry => entry.state === 'pending'));
+  return (
+    <>
+      <Sheet visible={visible} onClose={onClose} title="Журнал обмена с сервером">
         {entries.length === 0 ? <Body muted>Пока пусто: команды на сервер ещё не отправлялись.</Body> : null}
         {entries.map(entry => (
           <Card key={entry.id} style={{gap: 8}}>
@@ -106,7 +125,7 @@ export function ServerLogBar() {
               <Body mono muted>
                 {formatClock(entry.at)}
               </Body>
-              <Text style={{color: tone(entry), fontFamily: t.font.mono, fontSize: 12}}>{statusText(entry, now)}</Text>
+              <Text style={{color: toneOf(t, entry), fontFamily: t.font.mono, fontSize: 12}}>{statusText(entry, now)}</Text>
             </View>
             <Body mono weight="700" selectable>
               {entry.method} {entry.path}
@@ -125,7 +144,7 @@ export function ServerLogBar() {
           </Card>
         ))}
         {entries.length > 0 ? <Btn kind="ghost" title="очистить журнал" onPress={clearLog} /> : null}
-        <Btn title="закрыть" onPress={() => setOpen(false)} />
+        <Btn title="закрыть" onPress={onClose} />
       </Sheet>
     </>
   );

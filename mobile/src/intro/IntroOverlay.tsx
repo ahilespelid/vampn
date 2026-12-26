@@ -6,17 +6,20 @@ import type {AndroidWebViewProps, IOSWebViewProps, ShouldStartLoadRequest} from 
 import type {Epigraph} from '../api';
 import introHtml from './introHtml';
 import {introWithEpigraph} from './introPrefs';
+import {useSky, type Place} from '../sky/Sky';
 
 type WebHandle = {injectJavaScript: (js: string) => void};
 // типы WebView в библиотеке выбираются по платформе (.ios.d.ts без свойств Android): здесь нужны свойства обеих
 const Web = WebView as unknown as ForwardRefExoticComponent<IOSWebViewProps & AndroidWebViewProps & RefAttributes<WebHandle>>;
 
 export const INTRO_DONE = 'vampn:intro-done';
+const INTRO_READY = 'vampn:intro-ready';
 /** Заставка не дошла до конца сама (страница зависла, нет WebGL) - приложение откроется через столько. */
 export const INTRO_MAX_MS = 45000;
 
 /**
- * Заставка при запуске - та же, что на сайте: крылан летит от луны, проступает эпиграф, встаёт надпись vampn.
+ * Заставка при запуске: крылан летит от луны, проступает эпиграф, встаёт надпись vampn. Крылан тот же, что на шаре
+ * под заставкой, и последний её кадр совпадает с экраном под ней.
  * Нажатие - пропустить. Конец - сигнал страницы vampn:intro-done; тогда заставка гаснет и под ней уже приложение.
  */
 export function IntroOverlay({epigraph, fresh, onDone}: {
@@ -30,6 +33,22 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
   const opacity = useRef(new Animated.Value(1)).current;
   const web = useRef<WebHandle>(null);
   const finished = useRef(false);
+
+  const sky = useSky();
+  const place = useRef<Place | null>(null);
+  const tellPlace = useCallback(() => {
+    if (place.current) {
+      web.current?.injectJavaScript(`window.vampnStage && window.vampnStage(${JSON.stringify(place.current)}); true;`);
+    }
+  }, []);
+  useEffect(
+    () =>
+      sky.rest(p => {
+        place.current = p;
+        tellPlace();
+      }),
+    [sky, tellPlace],
+  );
 
   const finish = useCallback(() => {
     if (finished.current) {
@@ -52,7 +71,9 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
   }, [fresh]);
 
   const onMessage = (e: WebViewMessageEvent) => {
-    if (e.nativeEvent.data === INTRO_DONE) {
+    if (e.nativeEvent.data === INTRO_READY) {
+      tellPlace();
+    } else if (e.nativeEvent.data === INTRO_DONE) {
       finish();
     }
   };

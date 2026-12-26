@@ -3,8 +3,9 @@ namespace Vampn.App.Platform;
 /// <summary>Одно окно vampn на пользователя: повторный запуск показывает уже открытое (Windows).</summary>
 internal static class SingleInstance
 {
-    private const string MutexName = "vampn-ui";
-    private const string ShowEventName = "vampn-ui-show";
+    // проверочная сборка со своей папкой настроек живёт рядом с установленной программой
+    private static readonly string MutexName = State.StateStore.DevHome is null ? "vampn-ui" : "vampn-ui-dev";
+    private static readonly string ShowEventName = MutexName + "-show";
     private static Mutex? _mutex;
     private static EventWaitHandle? _show;
 

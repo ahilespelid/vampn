@@ -35,6 +35,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool IsWindows => OperatingSystem.IsWindows();
 
+    /// <summary>Работают новые экраны: оформление и заставка выбираются там.</summary>
+    public bool HasShell => App.HasShell;
+
     [ObservableProperty]
     private string _apiUrl = "";
 

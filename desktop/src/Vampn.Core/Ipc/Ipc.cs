@@ -15,6 +15,9 @@ public static class IpcPaths
 {
     public const string PipeName = "vampn";
 
+    /// <summary>Канал, к которому обращается окно; другой - только для проверки сборки без настоящей службы (VAMPN_PIPE).</summary>
+    public static string ClientPipe { get; } = Environment.GetEnvironmentVariable("VAMPN_PIPE") is { Length: > 0 } pipe ? pipe : PipeName;
+
     public static string UnixSocket => OperatingSystem.IsMacOS() ? "/var/run/vampn.sock" : "/run/vampn.sock";
 }
 
@@ -169,7 +172,7 @@ public sealed class IpcClient
         {
             if (OperatingSystem.IsWindows())
             {
-                var pipe = new NamedPipeClientStream(".", IpcPaths.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                var pipe = new NamedPipeClientStream(".", IpcPaths.ClientPipe, PipeDirection.InOut, PipeOptions.Asynchronous);
                 await pipe.ConnectAsync(3000, ct);
                 return pipe;
             }

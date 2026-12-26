@@ -1,7 +1,7 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {Platform} from 'react-native';
 
-import {ApiClient, normalizeBaseUrl, type LinkState, type SessionUser} from './api';
+import {ApiClient, normalizeBaseUrl, type LinkState, type LoginResult, type SessionUser} from './api';
 import {defaultAppState, loadAppState, saveAppState, type AppState} from './appStore';
 import {clearLog, pushTrace} from './serverLog';
 import {dropTunnel} from './tunnelSession';
@@ -19,15 +19,21 @@ type AuthValue = {
   reconnects: number;
   /** Проверяет связь запросом к серверу; результат попадает в `link`. */
   checkLink: () => Promise<void>;
-  requestCode: (email: string) => Promise<void>;
-  verifyCode: (email: string, code: string) => Promise<void>;
+  /** Почта последнего входа на этом телефоне. */
+  lastEmail: string;
+  /** Письмо с кодом известной почте; ответ - через сколько секунд можно попросить ещё раз. */
+  requestCode: (email: string) => Promise<number>;
+  /** Вход по коду; с паролем - ещё и новый пароль этой почты. */
+  verifyCode: (email: string, code: string, password?: string) => Promise<void>;
+  /** Вход по паролю. null - вошли; число - это суперадмин, код ушёл на почту: повторить с кодом, новое письмо через столько секунд. */
+  passwordLogin: (email: string, password: string, code?: string) => Promise<number | null>;
   /** Выйти: встроенный туннель разрывается сразу, затем закрывается сессия на сервере. */
   signOut: () => Promise<void>;
   /** Перечитать пользователя (роль и «мои ключи») с сервера. */
   refreshUser: () => Promise<void>;
   /** Покупка подписки с экрана входа: код на любую почту и вход по нему (новой почте сервер заводит учётку). */
-  buyRequest: (email: string) => Promise<void>;
-  buyVerify: (email: string, code: string) => Promise<void>;
+  buyRequest: (email: string) => Promise<number>;
+  buyVerify: (email: string, code: string, password?: string) => Promise<void>;
   /** Пользователь, которого вернул сервер (после загрузки чека ключ уже выдан). */
   applyUser: (user: SessionUser) => void;
   /** Окно выбора подписки и оплаты: открывается само при ответе 402 и из личного кабинета. */
@@ -37,6 +43,9 @@ type AuthValue = {
   setApiUrl: (raw: string) => Promise<string>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
 };
+
+/** Пауза между письмами, если сервер её не назвал. */
+const RESEND_SECONDS = 30;
 
 const AuthContext = createContext<AuthValue | null>(null);
 
@@ -80,7 +89,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
   // Журнал живёт, пока открыто приложение; при размонтировании чистится, чтобы не тянуть записи в новый сеанс.
   useEffect(() => clearLog, []);
 
-  const commit = useCallback((next: AppState) => {
+  const commit = useCallback((state0: AppState) => {
+    const was = stateRef.current;
+    const next = {...state0, lastEmail: state0.user?.email ?? was.user?.email ?? was.lastEmail};
     stateRef.current = next;
     setState(next);
     saveAppState(next).catch(() => undefined);
@@ -140,9 +151,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
         onLink: handleLink,
       });
       try {
-        const me = await client.me();
+        const {expires_at, ...me} = await client.me();
         if (active && stateRef.current.token) {
-          commit({...stateRef.current, user: me});
+          commit({...stateRef.current, user: me, expiresAt: expires_at ?? stateRef.current.expiresAt});
         }
       } catch {
         // нет связи: остаёмся с сохранённой сессией
@@ -155,17 +166,31 @@ export function AuthProvider({children}: {children: ReactNode}) {
 
   const requestCode = useCallback(
     async (email: string) => {
-      await api.requestCode(email.trim());
+      return (await api.requestCode(email.trim())).resend_in ?? RESEND_SECONDS;
     },
     [api],
   );
 
+  const enter = useCallback(
+    (result: LoginResult) => commit({...stateRef.current, token: result.token, expiresAt: result.expires_at, user: result.user}),
+    [commit],
+  );
+
   const verifyCode = useCallback(
-    async (email: string, code: string) => {
-      const result = await api.verify(email.trim(), code, deviceInfo());
-      commit({...stateRef.current, token: result.token, expiresAt: result.expires_at, user: result.user});
+    async (email: string, code: string, password?: string) => enter(await api.verify(email.trim(), code, deviceInfo(), password)),
+    [api, enter],
+  );
+
+  const passwordLogin = useCallback(
+    async (email: string, password: string, code?: string) => {
+      const result = await api.login(email.trim(), password, deviceInfo(), code);
+      if ('code_required' in result) {
+        return result.resend_in;
+      }
+      enter(result);
+      return null;
     },
-    [api, commit],
+    [api, enter],
   );
 
   const signOut = useCallback(async () => {
@@ -180,17 +205,14 @@ export function AuthProvider({children}: {children: ReactNode}) {
 
   const buyRequest = useCallback(
     async (email: string) => {
-      await api.buyRequest(email.trim());
+      return (await api.buyRequest(email.trim())).resend_in ?? RESEND_SECONDS;
     },
     [api],
   );
 
   const buyVerify = useCallback(
-    async (email: string, code: string) => {
-      const result = await api.buyVerify(email.trim(), code, deviceInfo());
-      commit({...stateRef.current, token: result.token, expiresAt: result.expires_at, user: result.user});
-    },
-    [api, commit],
+    async (email: string, code: string, password?: string) => enter(await api.buyVerify(email.trim(), code, deviceInfo(), password)),
+    [api, enter],
   );
 
   const applyUser = useCallback(
@@ -209,9 +231,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
     if (!stateRef.current.token) {
       return;
     }
-    const me = await api.me();
+    const {expires_at, ...me} = await api.me();
     if (stateRef.current.token) {
-      commit({...stateRef.current, user: me});
+      commit({...stateRef.current, user: me, expiresAt: expires_at ?? stateRef.current.expiresAt});
     }
   }, [api, commit]);
 
@@ -255,8 +277,10 @@ export function AuthProvider({children}: {children: ReactNode}) {
       link,
       reconnects,
       checkLink,
+      lastEmail: state.lastEmail,
       requestCode,
       verifyCode,
+      passwordLogin,
       signOut,
       refreshUser,
       buyRequest,
@@ -277,8 +301,10 @@ export function AuthProvider({children}: {children: ReactNode}) {
       link,
       reconnects,
       checkLink,
+      state.lastEmail,
       requestCode,
       verifyCode,
+      passwordLogin,
       signOut,
       refreshUser,
       buyRequest,

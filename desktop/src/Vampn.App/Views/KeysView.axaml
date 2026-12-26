@@ -134,12 +134,12 @@
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <Button Classes="primary" Content="Выпустить ключ" Command="{Binding NewKeyCommand}" IsVisible="{Binding CanIssue}" IsEnabled="{Binding !Busy}" />
                 <Button Classes="primary" Content="Заменить ключ" Command="{Binding ReplaceKeyCommand}" IsVisible="{Binding MustReplace}" IsEnabled="{Binding !Busy}" />
-                <Button Classes="ghost" Content="Ключ друга" Command="{Binding FriendKeyCommand}" IsEnabled="{Binding !Busy}"
-                        ToolTip.Tip="Файл .vampn, ссылка или код от друга" />
+                <Button Classes="ghost" Content="Мне передали ключ" Command="{Binding FriendKeyCommand}" IsEnabled="{Binding !Busy}"
+                        ToolTip.Tip="Файл .vampn, ссылка или код" />
               </StackPanel>
             </Grid>
             <ItemsControl ItemsSource="{Binding ServerKeys}" IsVisible="{Binding HasServerKeys}" />
-            <TextBlock Classes="label" Text="КЛЮЧИ ДРУЗЕЙ" IsVisible="{Binding HasIncoming}" Margin="0,6,0,0" />
+            <TextBlock Classes="label" Text="ПЕРЕДАНЫ МНЕ" IsVisible="{Binding HasIncoming}" Margin="0,6,0,0" />
             <ItemsControl ItemsSource="{Binding Incoming}" IsVisible="{Binding HasIncoming}" />
             <TextBlock Classes="label" Text="В МАРШРУТАХ" IsVisible="{Binding HasAccountKeys}" Margin="0,6,0,0" />
           </StackPanel>

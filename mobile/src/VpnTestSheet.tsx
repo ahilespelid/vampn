@@ -4,6 +4,7 @@ import {Platform, Pressable, Text, View} from 'react-native';
 import type {TestService, TestVerdict, VpnTestInput} from './api';
 import {useAuth} from './auth';
 import {describeError} from './format';
+import {deviceName} from './keys/model';
 import {formatBytes} from './tunnel';
 import {Body, Btn, Label, Notice, Pill, Sheet} from './ui';
 import {fontStyle, useTheme} from './theme';
@@ -36,7 +37,7 @@ function device(): string {
   if (Platform.OS === 'android') {
     return [c.Brand, c.Model, c.Release ? `Android ${c.Release}` : ''].filter(Boolean).join(' ').slice(0, 128);
   }
-  return `iOS ${Platform.Version}`;
+  return Platform.OS === 'ios' ? `iOS ${Platform.Version}` : deviceName();
 }
 
 const ms = (v: number | null) => (v === null ? '—' : `${Math.round(v)} мс`);
@@ -305,7 +306,7 @@ function AppRow({title, sub, onPress, testID}: {title: string; sub: string; onPr
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
-      style={({pressed}) => ({borderColor: t.border, borderWidth: 1, borderRadius: t.radius.m, padding: 14, opacity: pressed ? 0.7 : 1, gap: 2})}>
+      style={({pressed}) => ({borderBottomColor: t.border, borderBottomWidth: 1, paddingVertical: 14, opacity: pressed ? 0.7 : 1, gap: 2})}>
       <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 16}}>{title}</Text>
       <Body muted style={{fontSize: 12, lineHeight: 18}}>
         {sub}

@@ -10,10 +10,14 @@ on:
     branches: ['**']
     paths:
       - 'desktop/**'
+      - 'mobile/App.tsx'
+      - 'mobile/src/**'
       - '.github/workflows/windows.yml'
   pull_request:
     paths:
       - 'desktop/**'
+      - 'mobile/App.tsx'
+      - 'mobile/src/**'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
   workflow_call:
@@ -101,6 +105,18 @@ jobs:
 
       - name: Tests (configs checked by the core itself)
         run: VAMPN_SINGBOX="$GITHUB_WORKSPACE/desktop/out/core/amnezia-box.exe" dotnet test desktop/tests/Vampn.Core.Tests -c Release
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # экраны окна - те же, что в мобильном приложении, одной страницей (desktop/src/Vampn.App/Ui/index.html)
+      - name: Build screens
+        run: |
+          (cd mobile && npm ci --ignore-scripts --no-audit --no-fund)
+          (cd desktop/ui && npm ci --no-audit --no-fund && npm run build)
+          test -s desktop/src/Vampn.App/Ui/index.html
 
       - name: Publish app
         run: |

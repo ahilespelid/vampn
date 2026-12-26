@@ -301,7 +301,7 @@ public sealed partial class AdminUsersViewModel : ObservableObject
     public async Task KeyAsync(AdminUserRow row)
     {
         var (ok, key) = await _a.RunAsync("ключ " + row.Name, ct => _a.Api.AdminUserKeyAsync(row.Name, ct),
-            k => (k.WithFriend is { Length: > 0 } f ? $"ключ сейчас у друга: {f}. " : "") + "ключ (токен) vpn:// скопирован в буфер обмена");
+            k => (k.WithFriend is { Length: > 0 } f ? $"ключ сейчас передан: {f}. " : "") + "ключ (токен) vpn:// скопирован в буфер обмена");
         if (!ok || key is null)
         {
             return;
@@ -327,7 +327,7 @@ public sealed partial class AdminUsersViewModel : ObservableObject
     public async Task ReissueAsync(AdminUserRow row)
     {
         if (await Dialogs.ConfirmAsync("Перевыпустить ключ?",
-                $"Новый ключ «{row.Name}» уйдёт на почту и в приложение, старый сразу перестанет работать. Если ключ сейчас у друга - он вернётся владельцу."))
+                $"Новый ключ «{row.Name}» уйдёт на почту и в приложение, старый сразу перестанет работать. Если ключ сейчас передан - он вернётся владельцу."))
         {
             await _a.RunCommandAsync("перевыпуск " + row.Name, ct => _a.Api.AdminReissueKeyAsync(row.Name, ct));
         }
@@ -374,7 +374,7 @@ public sealed partial class AdminUsersViewModel : ObservableObject
     public async Task RevokeAsync(AdminUserRow row)
     {
         if (await Dialogs.ConfirmAsync("Отозвать ключ?",
-                $"Ключ «{row.Name}» сразу перестанет работать (и у друга, если отдан ему), входы с ним закроются. Запись и история останутся, вернуть можно."))
+                $"Ключ «{row.Name}» сразу перестанет работать (и у того, кому передан), входы с ним закроются. Запись и история останутся, вернуть можно."))
         {
             await Patch(row, "отозван " + row.Name, new UserPatch(Active: false));
         }
@@ -386,7 +386,7 @@ public sealed partial class AdminUsersViewModel : ObservableObject
     public async Task DeleteAsync(AdminUserRow row)
     {
         if (!await Dialogs.ConfirmAsync($"Удалить ключ «{row.Name}» насовсем?",
-                "Ключ перестанет работать везде, в том числе у друга, и уйдёт из ключей человека: место освободится. Запись и история останутся, но вернуть ключ нельзя."))
+                "Ключ перестанет работать везде, в том числе у того, кому передан, и уйдёт из ключей человека: место освободится. Запись и история останутся, но вернуть ключ нельзя."))
         {
             return;
         }

@@ -95,6 +95,19 @@ desktop/
   - конфиг ядра лежит в `%ProgramData%\vampn` или `/Library/Application Support/vampn`, доступ только у системы и администраторов;
   - настройки окна лежат в `%APPDATA%\vampn\state.json` или `~/Library/Application Support/vampn/state.json`. Вход и ключи на Windows зашифрованы DPAPI, на macOS у файла права 600.
 
+## Главное окно
+
+`ShellWindow` показывает те же экраны, что и мобильное приложение: `desktop/ui` собирает `mobile/App.tsx` в одну страницу
+`src/Vampn.App/Ui/index.html`, она открывается в браузере системы. Страница сама в сеть не ходит: запросы, вход, память, файлы и VPN -
+через `Controller/UiHost.cs` (`desktop/ui/src/host.ts` с другой стороны). Прежнее окно (`MainWindow`) - маршруты, ключи других VPN,
+запуск и обновления, админка; оно же открывается, если страницы или браузера системы нет.
+
+```
+cd mobile && npm ci --ignore-scripts && cd ../desktop/ui && npm ci && npm run build   # до dotnet publish
+```
+
+Проверить сборку рядом с установленным vampn: `VAMPN_HOME` - своя папка настроек, `VAMPN_PIPE` - канал ненастоящей службы.
+
 ## Сборка
 
 GitHub Actions на каждый push в ветку с изменениями в `desktop/`:

@@ -15,7 +15,7 @@ export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'unpaid' | 'pend
 export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean};
 /** profile - имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna), так же называется профиль в AmneziaVPN;
  * пока ячейка неизвестна (ключ только что выпущен) - нет, показывается name. */
-export type Account = {name: string; profile?: string | null; role: Role; subscription?: Subscription};
+export type Account = {name: string; profile?: string | null; /** Имя, которое ключу дал человек. */ label?: string | null; role: Role; subscription?: Subscription};
 export type Plan = {months: number; per_month: number; total: number};
 export type OrderStatus = 'created' | 'receipt_uploaded' | 'verified' | 'rejected' | 'cancelled';
 /** Как платить: transfer - перевод по карте или СБП, alipay - перевод на Alipay из Т-Банка или Сбера. */
@@ -86,6 +86,9 @@ export type IncomingKey = {
   /** Закреплён у меня (наверху списка) и моя подпись к нему - видны только мне. */
   pinned?: boolean;
   label?: string | null;
+  /** Вид устройства, который выбрал я, и модель, на которой vampn включал этот ключ. */
+  kind?: string | null;
+  device?: string | null;
 };
 export type SessionUser = {
   email: string;
@@ -128,6 +131,10 @@ export type MyKey = {
   /** Закреплён наверху списка и моя подпись (старый сервер не присылает). */
   pinned?: boolean;
   label?: string | null;
+  /** Вид устройства, который выбрал человек, и модель, на которой vampn включал этот ключ (старый сервер не присылает). */
+  kind?: string | null;
+  device?: string | null;
+  device_at?: string | null;
   /** Ключ своей ячейки человека (её номер): в счёт трёх не идёт. Старый сервер не присылает. */
   own_cell?: number | null;
 };
@@ -185,6 +192,14 @@ export type AppRelease = {
 /** limit: сколько ключей можно держать (null - без ограничения, у суперадмина). */
 export type MyKeys = {limit: number | null; count: number; keys: MyKey[]; incoming: IncomingKey[]};
 export type LoginResult = {token: string; expires_at: string; user: SessionUser};
+
+/** Письмо с кодом ушло; resend_in - через сколько секунд можно попросить ещё раз (старый сервер не присылает). */
+export type CodeSent = {ok: boolean; resend_in?: number};
+
+/** Пароль верный, но это суперадмин: код ушёл на почту, вход нужно повторить с ним. */
+export type CodeRequired = {code_required: true; resend_in: number};
+
+type Device = {platform: 'android' | 'ios'; name?: string; push_token?: string};
 
 export type KeyRecord = {
   id: number;
@@ -662,11 +677,17 @@ export class ApiClient {
   }
 
   requestCode(email: string) {
-    return this.request<{ok: boolean}>('POST', '/v1/auth/request', {auth: false, body: {email}});
+    return this.request<CodeSent>('POST', '/v1/auth/request', {auth: false, body: {email}});
   }
 
-  verify(email: string, code: string, device?: {platform: 'android' | 'ios'; name?: string; push_token?: string}) {
-    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device}});
+  /** Вход по коду. password - новый пароль этой почты («Забыли пароль?»). */
+  verify(email: string, code: string, device?: Device, password?: string) {
+    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device, password}});
+  }
+
+  /** Вход по паролю; code - второй шаг суперадмина. */
+  login(email: string, password: string, device?: Device, code?: string) {
+    return this.request<LoginResult | CodeRequired>('POST', '/v1/auth/login', {auth: false, body: {email, password, device, code}});
   }
 
   // ---------- подписка ----------
@@ -676,12 +697,12 @@ export class ApiClient {
 
   /** Код на почту для покупки: приходит и на почту, которой ещё нет в списке. */
   buyRequest(email: string) {
-    return this.request<{ok: boolean}>('POST', '/v1/buy/request', {auth: false, body: {email}});
+    return this.request<CodeSent>('POST', '/v1/buy/request', {auth: false, body: {email}});
   }
 
   /** Подтверждение почты при покупке: вход, а для новой почты - учётка с красивым именем, ждущая оплаты. */
-  buyVerify(email: string, code: string, device?: {platform: 'android' | 'ios'; name?: string; push_token?: string}) {
-    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device}});
+  buyVerify(email: string, code: string, device?: Device, password?: string) {
+    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password}});
   }
 
   createOrder(months: number, account?: string, kind: PayKind = 'transfer') {
@@ -734,7 +755,8 @@ export class ApiClient {
   }
 
   me() {
-    return this.request<SessionUser>('GET', '/v1/me');
+    // expires_at - срок входа: сервер продлевает его, пока приложением пользуются (старый сервер не присылает)
+    return this.request<SessionUser & {expires_at?: string}>('GET', '/v1/me');
   }
 
   registerDevice(device: {platform: 'android' | 'ios'; name?: string; push_token: string}) {
@@ -987,8 +1009,8 @@ export class ApiClient {
     });
   }
 
-  /** Закрепить ключ и/или подписать его (свой или принятый); не переданное поле не меняется. */
-  keyPrefs(name: string, prefs: {pinned?: boolean; label?: string}) {
+  /** Закрепить ключ, подписать, выбрать вид устройства, сообщить модель (свой или принятый); не переданное поле не меняется. */
+  keyPrefs(name: string, prefs: {pinned?: boolean; label?: string; kind?: string; device?: string}) {
     return this.request<{name: string; pinned: boolean; label: string | null}>('POST', '/v1/keys/prefs', {body: {name, ...prefs}});
   }
 

@@ -370,9 +370,7 @@ function MoveTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) {
       <Output text={note} testID="move-output" />
       <Btn
         testID="move-run"
-        kind="signal"
-        arrow
-        title={picked.length ? `Перенести: ${picked.length}` : 'Перенести'}
+        kind="signal"        title={picked.length ? `Перенести: ${picked.length}` : 'Перенести'}
         onPress={move}
         busy={busy === 'move'}
         disabled={!!busy || picked.length === 0 || !to}
@@ -442,9 +440,7 @@ export function MoveUser({name}: {name: string}) {
       <Output text={note} testID="one-output" />
       <Btn
         testID="one-move"
-        kind="signal"
-        arrow
-        title={to ? `Перенести в «${to.name}»` : 'Перенести'}
+        kind="signal"        title={to ? `Перенести в «${to.name}»` : 'Перенести'}
         onPress={move}
         busy={busy === 'move'}
         disabled={!!busy || !to}
@@ -517,7 +513,7 @@ function RescueTool({cells, onChanged}: {cells: Cell[]; onChanged: () => void}) 
       <Output text={note} testID="rescue-output" />
       <Btn testID="rescue-dry" kind="ghost" title="показать, кого перенесут" onPress={preview} busy={busy === 'dry'} disabled={!!busy || !to || !parsed.ok} />
       {previewed === key && !error ? (
-        <Btn testID="rescue-run" kind="signal" arrow title="Перенести по-настоящему" onPress={rescue} busy={busy === 'rescue'} disabled={!!busy || !to || !parsed.ok} />
+        <Btn testID="rescue-run" kind="signal" title="Перенести по-настоящему" onPress={rescue} busy={busy === 'rescue'} disabled={!!busy || !to || !parsed.ok} />
       ) : null}
     </View>
   );
@@ -579,7 +575,7 @@ function AdoptTool({onChanged}: {onChanged: () => void}) {
         />
       ) : null}
       <Output text={note} testID="adopt-output" />
-      <Btn testID="adopt-run" kind="signal" arrow title="Принять сервер" onPress={adopt} busy={busy === 'adopt'} disabled={!!busy} />
+      <Btn testID="adopt-run" kind="signal" title="Принять сервер" onPress={adopt} busy={busy === 'adopt'} disabled={!!busy} />
     </View>
   );
 }
@@ -645,11 +641,11 @@ export function ToolsSheet({visible, cells, onClose, onChanged}: {visible: boole
         <View style={{gap: 12}}>
           {error ? <Notice kind="error" text={error} /> : null}
           <Output text={note} testID="tools-output" />
-          <Btn testID="tool-move" kind="ghost" arrow title="перенести людей в другую ячейку" onPress={() => open('move')} />
-          <Btn testID="tool-rescue" kind="ghost" arrow title="спасти отвалившихся" onPress={() => open('rescue')} />
-          <Btn testID="tool-adopt" kind="ghost" arrow title="принять готовый сервер" onPress={() => open('adopt')} />
-          <Btn testID="tool-snapshot" kind="ghost" arrow title="настройки VPN-сервера" onPress={() => open('snapshot')} />
-          <Btn testID="tool-own" kind="ghost" arrow title="ячейки людей и закрепление ключей" onPress={() => open('own')} />
+          <Btn testID="tool-move" kind="ghost" title="перенести людей в другую ячейку" onPress={() => open('move')} />
+          <Btn testID="tool-rescue" kind="ghost" title="спасти отвалившихся" onPress={() => open('rescue')} />
+          <Btn testID="tool-adopt" kind="ghost" title="принять готовый сервер" onPress={() => open('adopt')} />
+          <Btn testID="tool-snapshot" kind="ghost" title="настройки VPN-сервера" onPress={() => open('snapshot')} />
+          <Btn testID="tool-own" kind="ghost" title="ячейки людей и закрепление ключей" onPress={() => open('own')} />
           <Label>везде сразу</Label>
           <Btn
             testID="tool-users-all"

@@ -77,7 +77,7 @@ export function keyBadge(key: MyKey, now: number = Date.now()): KeyBadge {
     return {text: key.revoked_reason === 'replaced' ? 'заменён' : key.revoked_reason === 'deleted' ? 'удалён' : 'отозван', tone: 'muted'};
   }
   if (key.share?.status === 'accepted') {
-    return {text: 'у друга', tone: 'muted'};
+    return {text: 'передан', tone: 'muted'};
   }
   if (key.share?.status === 'offered') {
     const alive = !!key.share.expires_at && new Date(key.share.expires_at).getTime() > now;
@@ -87,7 +87,7 @@ export function keyBadge(key: MyKey, now: number = Date.now()): KeyBadge {
     if (key.share.via === 'file') {
       return {text: alive ? 'отправлен файлом' : 'файл устарел', tone: 'muted'};
     }
-    return {text: 'предложен другу', tone: 'muted'};
+    return {text: 'передаётся', tone: 'muted'};
   }
   if (isPaused(key)) {
     return {text: 'отозван вами', tone: 'muted'};

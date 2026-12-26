@@ -207,7 +207,7 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
     if (user.active) {
       Alert.alert(
         `Отозвать ключ «${user.name}»?`,
-        'Ключ сразу перестанет работать (и у друга, если отдан ему), входы с ним закроются. Запись и история останутся, вернуть можно.',
+        'Ключ сразу перестанет работать (и у того, кому передан), входы с ним закроются. Запись и история останутся, вернуть можно.',
         [
           {text: 'Отмена', style: 'cancel'},
           {text: 'Отозвать', style: 'destructive', onPress: () => patch({active: false}, 'Ключ отозван')},
@@ -238,7 +238,7 @@ function UserDetail({user, onChanged}: {user: ManagedUser; onChanged: () => void
   const remove = () =>
     Alert.alert(
       `Удалить ключ «${user.name}» насовсем?`,
-      'Ключ перестанет работать везде, в том числе у друга, и уйдёт из ключей человека: место освободится. Запись и история останутся, но вернуть ключ нельзя.',
+      'Ключ перестанет работать везде, в том числе у того, кому передан, и уйдёт из ключей человека: место освободится. Запись и история останутся, но вернуть ключ нельзя.',
       [
         {text: 'Отмена', style: 'cancel'},
         {text: 'Удалить', style: 'destructive', onPress: drop},
@@ -490,8 +490,7 @@ export function UsersScreen() {
 
   return (
     <Page
-      title="Ваши люди."
-      subtitle="Все, с кем вы делитесь доступом."
+      title="Люди"
       refreshing={loading}
       onRefresh={load}
       right={<Btn small title="добавить" onPress={() => setAdding(true)} testID="add-user" />}>

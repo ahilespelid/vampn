@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>vampn</title>
+<!-- Заставка мобильного приложения: луна, город у воды, крылан. Без сети. Собирается: node mobile/design/intro/build.js -->
+<style>
+/*FONTS*/
+html, body { margin: 0; height: 100%; overflow: hidden; background: #040205; color: #f8ead2; user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#vp-intro { position: fixed; inset: 0; padding-top: env(safe-area-inset-top); cursor: pointer; font-family: 'Cormorant Garamond', Georgia, serif; text-align: center; }
+.title { position: absolute; left: 0; right: 0; top: 0; transition: opacity .5s ease, transform .8s ease; }
+.title svg { position: absolute; left: 50%; transform: translateX(-50%); overflow: visible; display: block; }
+/* небо под буквами чуть темнее: надпись читается на любом экране */
+.title i { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(16,4,20,.5), rgba(16,4,20,.42) 62%, rgba(16,4,20,0)); opacity: 0; }
+.leave .title { opacity: 0; transform: translateY(-10px); }
+.hint { position: absolute; left: 0; right: 0; bottom: calc(4.5% + env(safe-area-inset-bottom)); font: 400 15px/20px system-ui, -apple-system, Roboto, sans-serif;
+  color: rgba(255,236,220,.86); text-shadow: 0 1px 4px rgba(10,2,8,.9); opacity: 0; animation: fade 1.2s 2s ease forwards; transition: opacity .4s; }
+.leave .hint { animation: none; opacity: 0; }
+.vp-epi { position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%); width: min(620px, 86vw); font-style: italic; font-weight: 500; line-height: 1.38;
+  font-size: clamp(14px, calc(62vh / (var(--n) * 1.38 + var(--g) * .7 + var(--t) * 2.4 + 2.4)), 27px); text-shadow: 0 1px 3px rgba(10,2,8,.95), 0 0 20px rgba(10,2,8,.9);
+  visibility: hidden; transition: opacity 1.2s ease; }
+.epi-on .vp-epi { visibility: visible; }
+.epi-out .vp-epi, .leave .vp-epi { opacity: 0; }
+.vp-epi-title { font-style: normal; font-weight: 600; font-size: 1.12em; color: #ffd27d; margin-bottom: .9em; opacity: 0; }
+.vp-epi-line, .vp-epi-author { opacity: 0; text-wrap: balance; }
+.vp-epi-gap { height: .7em; }
+.vp-epi-last { color: #ffb09c; font-weight: 600; }
+.vp-epi-author { font-style: normal; font-weight: 600; font-size: .85em; color: #ffd27d; margin-top: 1.2em; }
+.epi-on .vp-epi-title { animation: fade 1.6s .1s ease forwards; }
+.epi-on .vp-epi-line, .epi-on .vp-epi-author { animation: ink 1.6s cubic-bezier(.2,.7,.2,1) calc(.9s + var(--i) * .34s) forwards; }
+@keyframes fade { to { opacity: 1; } }
+@keyframes ink { from { opacity: 0; filter: blur(8px); transform: translateY(.5em); } to { opacity: 1; filter: none; transform: none; } }
+</style>
+<script>
+  window.VAMPN_NIGHT = {page: 'app', pulse: null};
+  window.VAMPN_EPIGRAPH = /*EPIGRAPH*/null/*EPIGRAPH*/;
+</script>
+</head>
+<body>
+<canvas id="night"></canvas>
+<canvas id="actor"></canvas>
+<div id="vp-intro" data-epi="0">
+  <div class="title" role="img" aria-label="vampn"><i></i><svg viewBox="0 -8 560 152" aria-hidden="true">
+    <defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="-8" x2="0" y2="120"><stop offset="0" stop-color="#ffcdb6"/><stop offset=".55" stop-color="#fff0dc"/><stop offset="1" stop-color="#fffdf6"/></linearGradient>
+    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="-90" y1="0" x2="90" y2="40"><stop offset="0" stop-color="#ff5d78" stop-opacity="0"/><stop offset=".5" stop-color="#ff6f7f" stop-opacity=".95"/><stop offset="1" stop-color="#ff5d78" stop-opacity="0"/></linearGradient></defs>
+    <g data-x="45"><path class="halo" d="M0 -8L21 5L45 73L69 5L90 -8L49 104L45 110L41 104Z" fill="none" stroke="#ff6a80" stroke-width="13" stroke-linejoin="round" opacity="0"/><path class="body" d="M0 -8L21 5L45 73L69 5L90 -8L49 104L45 110L41 104Z" fill="url(#ink)" fill-rule="evenodd" opacity="0"/><path class="beam" d="M0 -8L21 5L45 73L69 5L90 -8L49 104L45 110L41 104Z" fill="url(#beam)" fill-rule="evenodd" opacity="0"/><path class="line" d="M0 -8L21 5L45 73L69 5L90 -8L49 104L45 110L41 104Z" fill="none" stroke="#ffd9b8" stroke-width="2.4" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/></g>
+    <g data-x="146"><path class="halo" d="M192 106V50A46 50 0 1 0 146 100C157 100 167 96.5 175 90ZM146 17A29 33 0 1 1 146 83A29 33 0 1 1 146 17Z" fill="none" stroke="#ff6a80" stroke-width="13" stroke-linejoin="round" opacity="0"/><path class="body" d="M192 106V50A46 50 0 1 0 146 100C157 100 167 96.5 175 90ZM146 17A29 33 0 1 1 146 83A29 33 0 1 1 146 17Z" fill="url(#ink)" fill-rule="evenodd" opacity="0"/><path class="beam" d="M192 106V50A46 50 0 1 0 146 100C157 100 167 96.5 175 90ZM146 17A29 33 0 1 1 146 83A29 33 0 1 1 146 17Z" fill="url(#beam)" fill-rule="evenodd" opacity="0"/><path class="line" d="M192 106V50A46 50 0 1 0 146 100C157 100 167 96.5 175 90ZM146 17A29 33 0 1 1 146 83A29 33 0 1 1 146 17Z" fill="none" stroke="#ffd9b8" stroke-width="2.4" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/></g>
+    <g data-x="280"><path class="halo" d="M210 106V39A39 39 0 0 1 280 15.5A39 39 0 0 1 350 39V106L333 86V39A22 22 0 0 0 289 39V78L280 96L271 78V39A22 22 0 0 0 227 39V86Z" fill="none" stroke="#ff6a80" stroke-width="13" stroke-linejoin="round" opacity="0"/><path class="body" d="M210 106V39A39 39 0 0 1 280 15.5A39 39 0 0 1 350 39V106L333 86V39A22 22 0 0 0 289 39V78L280 96L271 78V39A22 22 0 0 0 227 39V86Z" fill="url(#ink)" fill-rule="evenodd" opacity="0"/><path class="beam" d="M210 106V39A39 39 0 0 1 280 15.5A39 39 0 0 1 350 39V106L333 86V39A22 22 0 0 0 289 39V78L280 96L271 78V39A22 22 0 0 0 227 39V86Z" fill="url(#beam)" fill-rule="evenodd" opacity="0"/><path class="line" d="M210 106V39A39 39 0 0 1 280 15.5A39 39 0 0 1 350 39V106L333 86V39A22 22 0 0 0 289 39V78L280 96L271 78V39A22 22 0 0 0 227 39V86Z" fill="none" stroke="#ffd9b8" stroke-width="2.4" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/></g>
+    <g data-x="414"><path class="halo" d="M368 144V50A46 50 0 1 1 414 100C403 100 393 96.5 385 90V122ZM414 17A29 33 0 1 1 414 83A29 33 0 1 1 414 17Z" fill="none" stroke="#ff6a80" stroke-width="13" stroke-linejoin="round" opacity="0"/><path class="body" d="M368 144V50A46 50 0 1 1 414 100C403 100 393 96.5 385 90V122ZM414 17A29 33 0 1 1 414 83A29 33 0 1 1 414 17Z" fill="url(#ink)" fill-rule="evenodd" opacity="0"/><path class="beam" d="M368 144V50A46 50 0 1 1 414 100C403 100 393 96.5 385 90V122ZM414 17A29 33 0 1 1 414 83A29 33 0 1 1 414 17Z" fill="url(#beam)" fill-rule="evenodd" opacity="0"/><path class="line" d="M368 144V50A46 50 0 1 1 414 100C403 100 393 96.5 385 90V122ZM414 17A29 33 0 1 1 414 83A29 33 0 1 1 414 17Z" fill="none" stroke="#ffd9b8" stroke-width="2.4" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/></g>
+    <g data-x="518"><path class="halo" d="M476 106V42A42 42 0 0 1 560 42V106L543 86V42A25 25 0 0 0 493 42V86Z" fill="none" stroke="#ff6a80" stroke-width="13" stroke-linejoin="round" opacity="0"/><path class="body" d="M476 106V42A42 42 0 0 1 560 42V106L543 86V42A25 25 0 0 0 493 42V86Z" fill="url(#ink)" fill-rule="evenodd" opacity="0"/><path class="beam" d="M476 106V42A42 42 0 0 1 560 42V106L543 86V42A25 25 0 0 0 493 42V86Z" fill="url(#beam)" fill-rule="evenodd" opacity="0"/><path class="line" d="M476 106V42A42 42 0 0 1 560 42V106L543 86V42A25 25 0 0 0 493 42V86Z" fill="none" stroke="#ffd9b8" stroke-width="2.4" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/></g>
+  </svg></div>
+  <div class="hint">Нажмите, чтобы войти</div>
+</div>
+<script>
+/*SCENE*/
+</script>
+</body>
+</html>

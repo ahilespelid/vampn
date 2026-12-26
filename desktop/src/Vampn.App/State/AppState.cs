@@ -110,7 +110,10 @@ public static class StateStore
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vampn");
+    /// <summary>Отдельная папка настроек для проверки сборки рядом с установленным vampn (переменная VAMPN_HOME); обычно её нет.</summary>
+    public static string? DevHome { get; } = Environment.GetEnvironmentVariable("VAMPN_HOME") is { Length: > 0 } home ? home : null;
+
+    public static string Dir => DevHome ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vampn");
 
     public static string File => Path.Combine(Dir, "state.json");
 

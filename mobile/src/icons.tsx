@@ -1,6 +1,6 @@
 import Svg, {Circle, Ellipse, Path} from 'react-native-svg';
 
-export type IconName = 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap';
+export type IconName = 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap' | 'power' | 'qr' | 'upload' | 'download' | 'check' | 'copy' | 'edit' | 'close' | 'eye' | 'eyeOff' | 'next' | 'back';
 
 type Props = {
   name: IconName;
@@ -25,6 +25,13 @@ export function Icon({name, size = 20, color, knob = 'none'}: Props) {
         <>
           <Path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6z" {...line} />
           <Path d="m8 12 3 3 5-6" {...line} />
+        </>
+      ) : null}
+      {name === 'eye' || name === 'eyeOff' ? (
+        <>
+          <Path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" {...line} />
+          <Circle cx={12} cy={12} r={3} {...line} />
+          {name === 'eyeOff' ? <Path d="m4.5 4.5 15 15" {...line} /> : null}
         </>
       ) : null}
       {name === 'key' ? (
@@ -56,6 +63,16 @@ export function Icon({name, size = 20, color, knob = 'none'}: Props) {
       ) : null}
       {name === 'refresh' ? <Path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5" {...line} /> : null}
       {name === 'arrow' ? <Path d="M5 12h14m-5-5 5 5-5 5" {...line} /> : null}
+      {name === 'power' ? <Path d="M12 3v9M6.8 6.8a7.5 7.5 0 1 0 10.4 0" {...line} /> : null}
+      {name === 'qr' ? <Path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M9 9h2v2H9zM14 9h1M9 14h1M13 13h2v2h-2z" {...line} /> : null}
+      {name === 'upload' ? <Path d="M6.500 3h11A2.500 2.500 0 0 1 20 5.500v13a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 18.500v-13A2.500 2.500 0 0 1 6.500 3zM12 16V8M8.500 11.500 12 8l3.500 3.500" {...line} /> : null}
+      {name === 'download' ? <Path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14" {...line} /> : null}
+      {name === 'check' ? <Path d="m5 12.500 4.500 4.500L19 7.500" {...line} /> : null}
+      {name === 'copy' ? <Path d="M11 9h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM5 15V6a2 2 0 0 1 2-2h8" {...line} /> : null}
+      {name === 'edit' ? <Path d="m4 20 1-5L16 4l4 4L9 19z" {...line} /> : null}
+      {name === 'close' ? <Path d="M6 6l12 12M18 6 6 18" {...line} /> : null}
+      {name === 'next' ? <Path d="m9 5 7 7-7 7" {...line} /> : null}
+      {name === 'back' ? <Path d="m15 5-7 7 7 7" {...line} /> : null}
       {name === 'zap' ? <Path d="m13 2-9 12h7l-1 8 10-12h-7z" {...line} /> : null}
     </Svg>
   );

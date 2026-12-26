@@ -1,4 +1,4 @@
-import {canPay, formatCard, formatPhone, monthsLabel, mustPayFirst, rub, setDraftMonths, subscriptionLabel, takeDraftMonths} from '../src/purchase';
+import {canPay, formatCard, formatPhone, monthsLabel, mustPayFirst, rub, subscriptionLabel} from '../src/purchase';
 
 const acc = (state: string, paid: string | null = null) =>
   ({name: 'k', role: 'user', subscription: {state, paid_until: paid, exempt: state === 'exempt'}}) as never;
@@ -33,8 +33,3 @@ test('приложение закрыто оплатой только для н�
   expect(mustPayFirst({email: 'a', role: 'user', accounts: []})).toBe(false);
 });
 
-test('выбранный до входа тариф забирается один раз', () => {
-  setDraftMonths(12);
-  expect(takeDraftMonths()).toBe(12);
-  expect(takeDraftMonths()).toBeNull();
-});

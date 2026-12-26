@@ -61,8 +61,8 @@ public sealed partial class ServerKeyRow : ObservableObject
         var to = share?["to_email"]?.GetValue<string>();
         StateText = status switch
         {
-            "accepted" => $"у друга: {to}",
-            "offered" when via == "file" => "отправлен файлом или ссылкой: ждём, пока друг откроет",
+            "accepted" => $"передан: {to}",
+            "offered" when via == "file" => "отправлен файлом или ссылкой: ждём, пока его откроют",
             "offered" when via == "qr" => "показан QR-код",
             "offered" => $"предложен: {to}",
             _ when IsPausedKey(k) => "отозван вами: не работает, пока вы его не вернёте",
@@ -83,7 +83,7 @@ public sealed partial class ServerKeyRow : ObservableObject
         // отозвать сам: свой работающий ключ, не у друга (отданный - «отозвать у друга»); новый сервер присылает pinned
         CanRevoke = CanShare && k.Pinned is not null;
         Paused = IsPausedKey(k);
-        RecallText = status == "accepted" ? "Отозвать у друга" : "Отменить передачу";
+        RecallText = status == "accepted" ? "Забрать ключ" : "Отменить передачу";
     }
 
     private static bool IsPausedKey(MyKey k) => k.InPool && !k.Active && k.RevokedReason == "revoked_by_owner";
@@ -123,7 +123,7 @@ public sealed partial class ServerKeyRow : ObservableObject
     private async Task Recall()
     {
         var accepted = _k.Share?["status"]?.GetValue<string>() == "accepted";
-        if (!accepted || await Dialogs.ConfirmAsync("Отозвать ключ у друга?", $"Ключ «{Title}» перевыпустится: у друга он перестанет работать, а у вас заработает снова."))
+        if (!accepted || await Dialogs.ConfirmAsync("Забрать ключ?", $"Ключ «{Title}» перевыпустится: на другом устройстве он перестанет работать, а у вас заработает снова."))
         {
             await _c.ServerKeyActionAsync(api => api.RecallAsync(Name));
         }
@@ -145,7 +145,7 @@ public sealed partial class ServerKeyRow : ObservableObject
     [RelayCommand]
     private async Task Delete()
     {
-        if (await Dialogs.ConfirmAsync("Удалить ключ?", $"«{Title}» перестанет работать везде{(Shared ? ", в том числе у друга" : "")}, место освободится для нового ключа. Вернуть его нельзя."))
+        if (await Dialogs.ConfirmAsync("Удалить ключ?", $"«{Title}» перестанет работать везде{(Shared ? ", в том числе у того, кому передан" : "")}, место освободится для нового ключа. Вернуть его нельзя."))
         {
             await _c.ServerKeyActionAsync(api => api.DeleteKeyAsync(Name));
         }
@@ -156,14 +156,14 @@ public sealed partial class ServerKeyRow : ObservableObject
     private async Task Share()
     {
         var answer = await Form.AskAsync($"Передать ключ {Title}",
-            "Ключ уходит к другу целиком: пока он у друга, вы им не пользуетесь. Забрать можно в любой момент.",
+            "Ключ уходит целиком: пока он передан, вы им не пользуетесь. Забрать можно в любой момент.",
             [
                 new ChoiceField("how", "Как передать", [
                     new("file", "файлом .vampn и ссылкой (7 дней, один раз)"),
                     new("qr", "QR-кодом на экране (10 минут)"),
-                    new("email", "по почте (друг уже есть в vampn)"),
+                    new("email", "по почте (там уже есть vampn)"),
                 ], "file"),
-                new TextField("email", "Почта друга (для «по почте»)", Watermark: "name@example.com"),
+                new TextField("email", "Почта получателя (для «по почте»)", Watermark: "name@example.com"),
             ]);
         if (answer is null)
         {
@@ -173,7 +173,7 @@ public sealed partial class ServerKeyRow : ObservableObject
         var email = answer.GetValueOrDefault("email", "").Trim();
         if (how == "email" && email.Length == 0)
         {
-            _c.LastError = "Впишите почту друга.";
+            _c.LastError = "Впишите почту получателя.";
             return;
         }
         var result = await _c.ServerKeyActionAsync(api => api.ShareAsync(Name, how == "email" ? email : null, how == "file"));
@@ -183,7 +183,7 @@ public sealed partial class ServerKeyRow : ObservableObject
         }
         if (how == "qr" && result.Qr is { Length: > 0 } qr)
         {
-            await Dialogs.ShowImageAsync("Друг открывает vampn → «ключи» → «ключ друга» и сканирует код", QrImage.Encode(qr));
+            await Dialogs.ShowImageAsync("На другом устройстве откройте в vampn «Ключи», «Добавить по коду»", QrImage.Encode(qr));
         }
         else if (how == "file" && result.File is { } file)
         {
@@ -193,11 +193,11 @@ public sealed partial class ServerKeyRow : ObservableObject
             await Dialogs.CopyAsync(link);
             var saved = await Dialogs.SaveTextFileAsync("Файл ключа vampn", result.Filename ?? Title + ".vampn", "vampn",
                 file.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-            _c.LastError = (saved ? "Файл сохранён. " : "") + $"Ссылка скопирована: {link} - отправьте файл или ссылку другу. Кто первым откроет, тот и получит ключ.";
+            _c.LastError = (saved ? "Файл сохранён. " : "") + $"Ссылка скопирована: {link} - отправьте файл или ссылку. Кто первым откроет, тот и получит ключ.";
         }
         else if (how == "email")
         {
-            _c.LastError = "Ключ предложен: как только друг его примет, ключ будет у него.";
+            _c.LastError = "Ключ предложен: он перейдёт, как только его примут.";
         }
     }
 }

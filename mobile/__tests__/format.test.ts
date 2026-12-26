@@ -16,7 +16,10 @@ import {downsample} from '../src/screens/StatsScreen';
 test('почта и имя', () => {
   expect(validEmail('a@example.com')).toBe(true);
   expect(validEmail(' a@example.com ')).toBe(true);
+  expect(validEmail('a.b@mail.example.com')).toBe(true);
   expect(validEmail('a@example')).toBe(false);
+  expect(validEmail('a@mail..ru')).toBe(false);
+  expect(validEmail('a@mail.ru.')).toBe(false);
   expect(validEmail('a b@example.com')).toBe(false);
   expect(validName('ivan.petrov-1')).toBe(true);
   expect(validName('bad name')).toBe(false);
@@ -46,8 +49,8 @@ test('сообщения об ошибках входа', () => {
 });
 
 test('вкладки зависят от роли', () => {
-  expect(tabsFor('admin').map(t => t.id)).toEqual(['service', 'keys', 'stats', 'users', 'settings']);
-  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'stats', 'settings']);
+  expect(tabsFor('admin').map(t => t.id)).toEqual(['service', 'keys', 'users', 'server', 'settings']);
+  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'settings']);
 });
 
 test('статус уведомления: от создания до прочтения', () => {

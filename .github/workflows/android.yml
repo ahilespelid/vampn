@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: Версия X.Y.Z (из тега выпуска); пусто - 0.0.НОМЕР_СБОРКИ
+        description: Версия X.Y.Z (из тега выпуска); пусто - ПОСЛЕДНИЙ_ВЫПУСК.НОМЕР_СБОРКИ
         type: string
         default: ''
 
@@ -70,10 +70,20 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.version }}
+        # Сборка без тега - «последний выпуск.НОМЕР_СБОРКИ» (1.1.2.137), код - на 99 больше выпуска: ставится поверх выпуска
+        # и поверх другой такой же сборки, а следующий выпуск (1.1.3) ставится на неё сам.
         run: |
-          v="${RELEASE_VERSION:-0.0.${{ github.run_number }}}"
-          IFS=. read -r a b c <<< "$v"
-          if [ -n "$RELEASE_VERSION" ]; then code=$((a * 1000000 + b * 10000 + c * 100)); else code=${{ github.run_number }}; fi
+          v="$RELEASE_VERSION"
+          extra=0
+          if [ -z "$v" ]; then
+            git config --global --add safe.directory "$GITHUB_WORKSPACE"
+            last=$(git ls-remote --tags --refs origin 'mobile-v*' | sed 's#.*refs/tags/mobile-v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+            test -n "$last" || { echo "::error::не нашёл последний выпуск mobile-v*"; exit 1; }
+            v="$last.${{ github.run_number }}"
+            extra=99
+          fi
+          IFS=. read -r a b c _ <<< "$v"
+          code=$((a * 1000000 + b * 10000 + c * 100 + extra))
           echo "VAMPN_VERSION=$v" >> "$GITHUB_ENV"
           echo "VAMPN_VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "::notice title=version::$v (код $code)"

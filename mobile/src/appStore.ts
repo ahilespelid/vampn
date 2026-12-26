@@ -10,6 +10,8 @@ export type AppState = {
   token: string | null;
   expiresAt: string | null;
   user: SessionUser | null;
+  /** Почта последнего входа: остаётся после выхода и подставляется на экране входа. */
+  lastEmail: string;
 };
 
 export const defaultAppState: AppState = {
@@ -18,6 +20,7 @@ export const defaultAppState: AppState = {
   token: null,
   expiresAt: null,
   user: null,
+  lastEmail: '',
 };
 
 const STORAGE_KEY = '@vampn/app';
@@ -60,6 +63,9 @@ function parseState(raw: string | null): AppState {
     }
     if (!state.apiUrl) {
       state.apiUrl = DEFAULT_API_URL;
+    }
+    if (typeof state.lastEmail !== 'string') {
+      state.lastEmail = '';
     }
     if (typeof state.token !== 'string' || !state.token) {
       state.token = null;

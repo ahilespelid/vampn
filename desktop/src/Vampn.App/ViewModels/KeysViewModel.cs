@@ -255,7 +255,7 @@ public sealed partial class KeysViewModel : ObservableObject
     [RelayCommand]
     private async Task FriendKey()
     {
-        var answer = await Form.AskAsync("Ключ друга", "Друг передал ключ файлом .vampn, ссылкой или кодом. Ключей от друзей можно держать сколько угодно.",
+        var answer = await Form.AskAsync("Мне передали ключ", "Ключ передают файлом .vampn, ссылкой или кодом.",
             [
                 new ChoiceField("how", "Что есть", [new("file", "файл .vampn"), new("code", "ссылка или код")], "file"),
                 new TextField("code", "Ссылка или код (для «ссылка или код»)", Watermark: "https://…/share/… или vampn://share/…"),

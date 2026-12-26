@@ -87,16 +87,3 @@ export const ORDER_STATUS: Record<OrderStatus, string> = {
 };
 
 export {day as formatDay};
-
-// Выбранный до входа тариф: после подтверждения почты экран оплаты продолжает с ним.
-let draftMonths: number | null = null;
-
-export function setDraftMonths(months: number | null) {
-  draftMonths = months;
-}
-
-export function takeDraftMonths(): number | null {
-  const value = draftMonths;
-  draftMonths = null;
-  return value;
-}

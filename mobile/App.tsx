@@ -8,6 +8,7 @@ import {mustPayFirst} from './src/purchase';
 import {LoginScreen} from './src/screens/LoginScreen';
 import {PurchaseScreen} from './src/screens/PurchaseScreen';
 import {Shell} from './src/Shell';
+import {SkyHost} from './src/sky/Sky';
 import {resolveTheme, ThemeContext} from './src/theme';
 
 function Root() {
@@ -19,23 +20,28 @@ function Root() {
     <ThemeContext.Provider value={theme}>
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
       <UpdateProvider api={auth.api}>
-        {/* заставка при запуске (крылан, стих, vampn) - поверх всего, как на сайте */}
-        <IntroHost api={auth.api} ready={auth.ready}>
-          <View style={{flex: 1, backgroundColor: theme.bg}}>
+        {/* заставка при запуске (крылан, стих, vampn) - поверх всего; заканчивается на шаре, который лежит под ней */}
+        <SkyHost>
+          <IntroHost api={auth.api} ready={auth.ready}>
             {!auth.ready ? (
               <View style={{flex: 1, alignItems: 'center', justifyContent: 'center'}}>
                 <ActivityIndicator color={theme.muted} />
               </View>
             ) : auth.user ? (
               mustPayFirst(auth.user) ? (
-                // почта подтверждена при покупке, ключа ещё нет: приложение откроется после загрузки чека
+                // почта подтверждена, ключа ещё нет: подписка или ключ друга, потом откроется приложение
                 <PurchaseScreen mode="forced" />
               ) : (
                 <>
                   <Shell />
                   <Modal visible={!!auth.paywall} animationType="slide" onRequestClose={auth.closePaywall}>
                     <ThemeContext.Provider value={theme}>
-                      {auth.paywall ? <PurchaseScreen mode="renew" account={auth.paywall.account} onClose={auth.closePaywall} /> : null}
+                      {/* окно поверх приложения: у него свой шар, общий остался под ним */}
+                      {auth.paywall ? (
+                        <SkyHost>
+                          <PurchaseScreen mode="renew" account={auth.paywall.account} onClose={auth.closePaywall} />
+                        </SkyHost>
+                      ) : null}
                     </ThemeContext.Provider>
                   </Modal>
                 </>
@@ -43,8 +49,8 @@ function Root() {
             ) : (
               <LoginScreen />
             )}
-          </View>
-        </IntroHost>
+          </IntroHost>
+        </SkyHost>
       </UpdateProvider>
     </ThemeContext.Provider>
   );

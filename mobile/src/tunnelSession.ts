@@ -29,11 +29,25 @@ export function pickTunnelKey(names: string[], last: string | null): string | nu
   return last && names.includes(last) ? last : names[0];
 }
 
+let connectWanted = false;
+
+/** Человек только что получил ключ и нажал «Подключиться»: главный экран включит VPN сам, один раз. */
+export function askConnect(): void {
+  connectWanted = true;
+}
+
+export function takeConnect(): boolean {
+  const wanted = connectWanted;
+  connectWanted = false;
+  return wanted;
+}
+
 /**
  * Выход из аккаунта (или отзыв сессии сервером): туннель разрывается сразу, чтобы ключ
  * не работал без входа, и забывается ключ большой кнопки.
  */
 export async function dropTunnel(): Promise<void> {
+  connectWanted = false;
   // разрыв запускается первым и не ждёт ни сервера, ни хранилища
   const stop = tunnelAvailable() ? tunnelDisconnect().catch(() => undefined) : Promise.resolve();
   try {

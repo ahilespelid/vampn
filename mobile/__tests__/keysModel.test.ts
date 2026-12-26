@@ -33,8 +33,8 @@ test('гость: без своего ключа, но с принятым кл�
   expect(mustPayFirst(user({accounts: [{name: 'p', role: 'user', subscription: sub('pending')}]}))).toBe(true);
   expect(isGuest(user({shared_key: held}))).toBe(false); // со своей подпиской - обычный кабинет
   expect(isGuest(user({accounts: [{name: 'p', role: 'user', subscription: sub('pending')}], shared_key: {...held, status: 'offered'}}))).toBe(false);
-  expect(tabsFor('user', true).map(t => t.id)).toEqual(['service', 'stats', 'settings']);
-  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'stats', 'settings']);
+  expect(tabsFor('user', true).map(t => t.id)).toEqual(['service', 'settings']);
+  expect(tabsFor('user').map(t => t.id)).toEqual(['service', 'keys', 'settings']);
 });
 
 test('кнопка VPN: свои ключи без отданных друзьям плюс ключи друзей; у гостя - только ключи друзей', () => {
@@ -70,7 +70,7 @@ test('подпись и закрепление: заголовок, подзаг
 test('плашки ключей и что можно делать самому', () => {
   const now = Date.parse('2026-12-10T12:00:00Z');
   expect(keyBadge(key(), now)).toEqual({text: 'работает', tone: 'ok'});
-  expect(keyBadge(key({share: {id: 1, status: 'accepted', via: 'email', to_email: 'f@x.ru', created_at: null, accepted_at: null, expires_at: null}}), now).text).toBe('у друга');
+  expect(keyBadge(key({share: {id: 1, status: 'accepted', via: 'email', to_email: 'f@x.ru', created_at: null, accepted_at: null, expires_at: null}}), now).text).toBe('передан');
   const qr = {id: 1, status: 'offered' as const, via: 'qr' as const, to_email: null, created_at: null, accepted_at: null};
   expect(keyBadge(key({share: {...qr, expires_at: '2026-12-10T12:05:00Z'}}), now).text).toBe('показан QR');
   expect(keyBadge(key({share: {...qr, expires_at: '2026-12-10T11:55:00Z'}}), now).text).toBe('QR устарел');

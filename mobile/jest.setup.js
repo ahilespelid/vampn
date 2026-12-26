@@ -40,6 +40,8 @@ jest.mock('react-native-keychain', () => {
   };
 });
 
+jest.mock('@react-native-clipboard/clipboard', () => ({setString: jest.fn(), getString: jest.fn(async () => '')}));
+
 // Выбор скриншота чека: тест сам задаёт ответ галереи через launchImageLibrary.mockResolvedValueOnce(...).
 jest.mock('react-native-image-picker', () => ({
   launchImageLibrary: jest.fn(async () => ({didCancel: true})),

@@ -1,32 +1,23 @@
 import {memo} from 'react';
 import {StyleSheet, useWindowDimensions, View} from 'react-native';
-import Svg, {Circle, Defs, RadialGradient, Rect, Stop, SvgXml} from 'react-native-svg';
+import Svg, {Circle, Defs, Path, RadialGradient, Rect, Stop} from 'react-native-svg';
 
 import {useTheme} from './theme';
 
-// Знак vampn - крылан, как на сайте (server/backend/public/vampn/mark.svg).
-const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 132">
-<defs>
-<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1d27a"/><stop offset="1" stop-color="#a8761c"/></linearGradient>
-<linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a0f1f"/><stop offset="1" stop-color="#2a0309"/></linearGradient>
-</defs>
-<circle cx="120" cy="56" r="40" fill="none" stroke="url(#g)" stroke-width="2" opacity=".55"/>
-<g stroke="url(#g)" stroke-width="1.6" stroke-linejoin="round">
-<path d="M110 52 C96 40 84 26 70 20 C52 18 26 26 6 40 C18 44 26 52 30 64 C38 58 46 60 50 70 C58 62 66 64 72 76 C84 66 96 66 106 74 Z" fill="url(#w)"/>
-<path d="M130 52 C144 40 156 26 170 20 C188 18 214 26 234 40 C222 44 214 52 210 64 C202 58 194 60 190 70 C182 62 174 64 168 76 C156 66 144 66 134 74 Z" fill="url(#w)"/>
-<path d="M70 20 L30 64 M70 20 L50 70 M70 20 L72 76 M170 20 L210 64 M170 20 L190 70 M170 20 L168 76" fill="none" opacity=".8"/>
-</g>
-<path d="M120 44 C130 44 134 56 132 72 C130 86 125 94 120 96 C115 94 110 86 108 72 C106 56 110 44 120 44 Z" fill="#1a0306" stroke="url(#g)" stroke-width="1.6"/>
-<path d="M106 30 L104 12 L115 26 Z M134 30 L136 12 L125 26 Z" fill="#1a0306" stroke="url(#g)" stroke-width="1.6" stroke-linejoin="round"/>
-<path d="M106 30 C106 22 134 22 134 30 C134 40 128 48 120 54 C112 48 106 40 106 30 Z" fill="#240509" stroke="url(#g)" stroke-width="1.6"/>
-<circle cx="114.5" cy="33" r="2.2" fill="#f5c542"/><circle cx="125.5" cy="33" r="2.2" fill="#f5c542"/>
-<path d="M117.4 49 L118.6 53.6 L119.6 49.6 Z M120.4 49.6 L121.4 53.6 L122.6 49 Z" fill="#fff6e6"/>
-<path d="M120 100 L120 120 M114 116 L120 124 L126 116" stroke="url(#g)" stroke-width="1.4" fill="none" opacity=".7"/>
-</svg>`;
+// Знак vampn - тот же крылан, что летает у шара: силуэт и два глаза.
+const BAT =
+  'M110 52C96 40 84 26 70 20C52 18 26 26 6 40C18 44 26 52 30 64C38 58 46 60 50 70C58 62 66 64 72 76C84 66 96 66 106 74L120 96L134 74C144 66 156 66 168 76C174 64 182 62 190 70C194 60 202 58 210 64C214 52 222 44 234 40C214 26 188 18 170 20C156 26 144 40 130 52L134 32L136 10L124 26H116L104 10L106 32Z';
 
-/** Крылан vampn; ширина задаётся, высота по пропорции знака (240 × 132). */
+/** Крылан vampn; ширина задаётся, высота по пропорции знака (240 × 106). */
 export function BatMark({width = 44}: {width?: number}) {
-  return <SvgXml xml={MARK} width={width} height={Math.round((width * 132) / 240)} />;
+  const t = useTheme();
+  return (
+    <Svg width={width} height={Math.round((width * 106) / 240)} viewBox="0 0 240 106" pointerEvents="none">
+      <Path d={BAT} fill={t.signal} />
+      <Circle cx={114} cy={34} r={3.6} fill={t.dark ? '#ffe08a' : '#ffffff'} />
+      <Circle cx={126} cy={34} r={3.6} fill={t.dark ? '#ffe08a' : '#ffffff'} />
+    </Svg>
+  );
 }
 
 // Звёзды каждый раз одни и те же: случайности с постоянным зерном, как город на сайте.

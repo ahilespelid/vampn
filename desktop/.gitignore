@@ -1,5 +1,7 @@
 bin/
 obj/
 out/
+ui/node_modules/
+src/Vampn.App/Ui/
 *.user
 .vs/

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- сама страница в сеть не ходит: все запросы идут через программу -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src 'self' about: data:; connect-src 'none'">
+<title>vampn</title>
+<style>
+html,body,#root{height:100%;margin:0;overflow:hidden;background:#07020a}
+#root{display:flex}
+body{user-select:none;-webkit-user-select:none;cursor:default}
+input,textarea{user-select:text;-webkit-user-select:text}
+*{scrollbar-width:none}
+*:focus{outline:none}
+*:focus-visible{outline:2px solid #d9b45b88!important;outline-offset:2px}
+input:focus-visible,textarea:focus-visible{outline:none!important}
+.sys-alert{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#050106cc;font:15px/1.45 system-ui}
+.sys-alert>div{box-sizing:border-box;width:min(86%,380px);max-height:86%;overflow:auto;padding:22px;border:1px solid #d9b45b55;background:#16070f;color:#f1e8dc}
+.sys-alert b{font-size:18px}.sys-alert p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 16px;color:#cbbdb6}
+.sys-alert div div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.sys-alert button{border:0;background:none;color:#e6c777;font:600 15px system-ui;padding:10px 12px;cursor:pointer}
+.sys-alert button.bad{color:#ff6b70}
+.sys-alert button:hover{background:#ffffff12}
+</style>
+</head>
+<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+</html>

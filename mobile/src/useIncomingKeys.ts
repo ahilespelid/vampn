@@ -26,7 +26,7 @@ export function useIncomingKeys() {
       try {
         const key = await api.redeemShare(code);
         await refreshUser().catch(() => undefined);
-        Alert.alert('Ключ друга теперь у вас', `«${keyTitle(key)}» включается большой кнопкой на главном экране.`);
+        Alert.alert('Ключ добавлен', `«${keyTitle(key)}» включается большой кнопкой на главном экране.`);
       } catch (e) {
         Alert.alert('Ключ не принят', describeError(e));
       }

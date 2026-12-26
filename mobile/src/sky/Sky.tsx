@@ -1,0 +1,314 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ForwardRefExoticComponent,
+  type ReactNode,
+  type RefAttributes,
+} from 'react';
+import {Animated, AppState, PanResponder, StyleSheet, View, type StyleProp, type ViewStyle} from 'react-native';
+import {WebView, type WebViewMessageEvent} from 'react-native-webview';
+import type {AndroidWebViewProps, IOSWebViewProps} from 'react-native-webview/lib/WebViewTypes';
+
+import {useTheme} from '../theme';
+import {skyHtml} from './skyHtml';
+
+type Box = ComponentRef<typeof View>;
+type WebHandle = {injectJavaScript: (js: string) => void};
+const Web = WebView as unknown as ForwardRefExoticComponent<IOSWebViewProps & AndroidWebViewProps & RefAttributes<WebHandle>>;
+
+/** Полёт крылана: облёт шара, пролёт прямо на человека, испуг при ошибке. */
+export type Flight = 'orbit' | 'swoop' | 'scare';
+/** Нить к устройству: зелёная живая, спокойная, оборванная, пунктир к свободному месту, работа идёт. Без вида - обычная, к кнопке. */
+export type ThreadTone = 'on' | 'still' | 'cut' | 'free' | 'busy';
+type Mark = {tag?: string; tone?: ThreadTone};
+type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
+/** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
+type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]};
+/** Место и полнота шара на экране. */
+export type Place = {y: number; h: number; goal?: number};
+/**
+ * Разовое: полёт, вспышка, волна по точкам, поворот пальцем, касание; charge - заряд от кнопки в шар (1) или обратно (-1),
+ * shield - от шара расходится защитный круг. to - заряд только по нити с этим tag, ping - по ней пробегает огонёк.
+ */
+type Act = {to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; tap?: [number, number]};
+
+type Sky = {
+  pose: (next: Pose) => void;
+  act: (what: Act) => void;
+  /** Экран со своим шаром на виду: пока таких нет, шар спит и батарею не тратит. */
+  hold: () => () => void;
+  /** Кнопка, к которой от шара тянется нить. */
+  node: (id: number, view: Box | null, mark?: Mark) => void;
+  measure: () => void;
+  /** Сверху заставка: крылан замирает, а заставка узнаёт, где стоит шар, чтобы закончиться ровно на нём. Возвращает «отпустить». */
+  rest: (onPlace: (place: Place) => void) => () => void;
+  /** Где кнопка или место шара внутри экрана: окно может ещё выезжать, а экран - быть прокручен. */
+  locate: (view: Box, done: (x: number, y: number, w: number, h: number) => void) => void;
+  /** Прокрутка экрана: шар едет вместе с ним. */
+  scroll: Animated.Value;
+};
+
+const SkyContext = createContext<Sky | null>(null);
+const nothing = new Animated.Value(0);
+const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, scroll: nothing};
+
+export function useSky(): Sky {
+  return useContext(SkyContext) ?? NO_SKY;
+}
+
+/** Один живой шар на всё приложение: лежит под экранами и переезжает туда, где экран отвёл ему место. */
+export function SkyHost({children}: {children: ReactNode}) {
+  const t = useTheme();
+  const web = useRef<WebHandle>(null);
+  const ready = useRef(false);
+  const state = useRef<Pose & {dark?: boolean; paused?: boolean; rest?: boolean}>({});
+  const onPlace = useRef<((place: Place) => void) | null>(null);
+  const scroll = useRef(new Animated.Value(0)).current;
+  const nodes = useRef(new Map<number, Box>());
+  const spots = useRef(new Map<number, Point>());
+  const marks = useRef(new Map<number, Mark>());
+  const holders = useRef(0);
+  const root = useRef<Box>(null);
+  const scrolled = useRef(0);
+  const [shown, setShown] = useState(false);
+  const [round, setRound] = useState(0);
+
+  const send = useCallback((o: object) => {
+    if (ready.current) {
+      web.current?.injectJavaScript(`window.vampnSky && window.vampnSky(${JSON.stringify(o)}); true;`);
+    }
+  }, []);
+
+  const pose = useCallback(
+    (next: Pose & {dark?: boolean; paused?: boolean; rest?: boolean}) => {
+      state.current = {...state.current, ...next};
+      send(next);
+      const {y, h, goal} = state.current;
+      if (h && y !== undefined && ('h' in next || 'goal' in next || next.rest)) {
+        onPlace.current?.({y, h, goal});
+      }
+    },
+    [send],
+  );
+
+  const pushNodes = useCallback(() => pose({nodes: [...spots.current.values()]}), [pose]);
+
+  useEffect(() => {
+    const id = scroll.addListener(({value: y}) => {
+      scrolled.current = y;
+    });
+    return () => scroll.removeListener(id);
+  }, [scroll]);
+
+  const locate = useCallback<Sky['locate']>((view, done) => {
+    // оба замера в одном проходе: сдвиг выезжающего окна у них общий и вычитается
+    let base: Point | null = null;
+    root.current?.measureInWindow((x, y) => {
+      base = {x: x || 0, y: y || 0};
+    });
+    view.measureInWindow((x, y, w, h) => done(x - (base?.x ?? 0), y - (base?.y ?? 0) + scrolled.current, w, h));
+  }, []);
+
+  const measure = useCallback(() => {
+    for (const [id, view] of nodes.current) {
+      locate(view, (x, y, w) => {
+        if (nodes.current.has(id) && w) {
+          spots.current.set(id, {x: Math.round(x + w / 2), y: Math.round(y), r: marks.current.get(id)?.tone ? 0 : Math.round(w / 2), ...marks.current.get(id)});
+          pushNodes();
+        }
+      });
+    }
+  }, [locate, pushNodes]);
+
+  const node = useCallback(
+    (id: number, view: Box | null, mark: Mark = {}) => {
+      if (view) {
+        nodes.current.set(id, view);
+        marks.current.set(id, mark);
+        measure();
+      } else {
+        nodes.current.delete(id);
+        spots.current.delete(id);
+        marks.current.delete(id);
+        pushNodes();
+      }
+    },
+    [measure, pushNodes],
+  );
+
+  const hold = useCallback(() => {
+    holders.current += 1;
+    setShown(true);
+    pose({paused: false});
+    return () => {
+      holders.current -= 1;
+      // следующий экран берёт шар в том же проходе: гасим, только если не взял никто
+      setTimeout(() => {
+        if (holders.current === 0) {
+          setShown(false);
+          pose({paused: true});
+        }
+      }, 0);
+    };
+  }, [pose]);
+
+  const rest = useCallback<Sky['rest']>(
+    tell => {
+      onPlace.current = tell;
+      pose({rest: true});
+      return () => {
+        onPlace.current = null;
+        pose({rest: false});
+      };
+    },
+    [pose],
+  );
+
+  useEffect(() => pose({dark: t.dark}), [pose, t.dark]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', app => pose({paused: app !== 'active' || holders.current === 0}));
+    return () => sub.remove();
+  }, [pose]);
+
+  const revive = () => {
+    ready.current = false;
+    setRound(r => r + 1);
+  };
+
+  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, scroll}), [pose, send, hold, node, measure, rest, locate, scroll]);
+
+  return (
+    <SkyContext.Provider value={value}>
+      <View ref={root} collapsable={false} style={[styles.fill, {backgroundColor: t.bg}]}>
+        <Animated.View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[StyleSheet.absoluteFill, {opacity: shown ? 1 : 0, transform: [{translateY: Animated.multiply(scroll, -1)}]}]}>
+          <Web
+            key={round}
+            ref={web}
+            testID="sky"
+            source={{html: skyHtml, baseUrl: 'https://sky.vampn.local/'}}
+            originWhitelist={['*']}
+            onMessage={(e: WebViewMessageEvent) => {
+              if (e.nativeEvent.data === 'sky:ready') {
+                ready.current = true;
+                send(state.current);
+              }
+            }}
+            onShouldStartLoadWithRequest={req => req.url.startsWith('https://sky.vampn.local') || req.url.startsWith('about:') || req.url.startsWith('data:')}
+            javaScriptEnabled
+            scrollEnabled={false}
+            bounces={false}
+            overScrollMode="never"
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            setSupportMultipleWindows={false}
+            androidLayerType="hardware"
+            onRenderProcessGone={revive}
+            onContentProcessDidTerminate={revive}
+            style={[styles.fill, {backgroundColor: t.bg}]}
+          />
+        </Animated.View>
+        {children}
+      </View>
+    </SkyContext.Provider>
+  );
+}
+
+/**
+ * Место экрана, отведённое шару. Его можно крутить пальцем, от касания по точкам расходится волна.
+ * goal - насколько полна луна (0…1), busy - идёт работа (дышит, сигналы чаще), lens - шар притушен под камерой.
+ * flow - куда идёт работа: 1 - шар раскручивается и точки загораются снизу вверх, -1 - наоборот; live - VPN включён, вокруг шара защитный круг.
+ */
+export function SkyStage({goal, busy = false, flow = 0, live = false, lens = false, style, children}: {
+  goal: number;
+  busy?: boolean;
+  flow?: -1 | 0 | 1;
+  live?: boolean;
+  lens?: boolean;
+  style?: StyleProp<ViewStyle>;
+  children?: ReactNode;
+}) {
+  const sky = useSky();
+  const box = useRef<Box>(null);
+
+  useEffect(() => sky.hold(), [sky]);
+  useEffect(() => sky.pose({goal, busy, flow, live, lens}), [sky, goal, busy, flow, live, lens]);
+
+  const place = () => {
+    if (box.current) {
+      sky.locate(box.current, (_x, y, _w, h) => {
+        if (h) {
+          sky.pose({y: Math.round(y), h: Math.round(h)});
+        }
+      });
+    }
+    sky.measure();
+  };
+
+  const pan = useMemo(() => {
+    let last = 0;
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      // вбок - крутим шар, вверх и вниз - обычная прокрутка экрана
+      onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderGrant: () => {
+        last = 0;
+      },
+      onPanResponderMove: (_e, g) => {
+        sky.act({drag: g.dx - last});
+        last = g.dx;
+      },
+      onPanResponderRelease: (e, g) => {
+        sky.act({drop: true});
+        if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) {
+          sky.act({tap: [e.nativeEvent.pageX, e.nativeEvent.pageY]});
+        }
+      },
+      onPanResponderTerminate: () => sky.act({drop: true}),
+    });
+  }, [sky]);
+
+  return (
+    <View ref={box} onLayout={place} style={style} {...pan.panHandlers}>
+      {children}
+    </View>
+  );
+}
+
+let nextNode = 1;
+
+/** Точка, к которой от шара тянется нить: ставится вокруг кнопки или устройства. tag - имя нити, tone - её вид. */
+export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; style?: StyleProp<ViewStyle>} & Mark) {
+  const sky = useSky();
+  const id = useRef(0);
+  const box = useRef<Box>(null);
+  if (!id.current) {
+    id.current = nextNode++;
+  }
+  useEffect(() => {
+    const key = id.current;
+    return () => sky.node(key, null);
+  }, [sky]);
+  useEffect(() => {
+    if (box.current && tone) {
+      sky.node(id.current, box.current, {tag, tone});
+    }
+  }, [sky, tag, tone]);
+  return (
+    <View ref={box} collapsable={false} onLayout={() => sky.node(id.current, box.current, {tag, tone})} style={style}>
+      {children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({fill: {flex: 1}});

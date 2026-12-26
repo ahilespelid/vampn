@@ -47,11 +47,9 @@ export function CellList({cells, value, onChange, auto, exclude, testIDPrefix = 
           alignItems: 'center',
           gap: 10,
           minHeight: 56,
-          padding: 12,
-          borderRadius: t.radius.m,
-          borderWidth: on ? 2 : 1,
-          borderColor: on ? t.signal : t.border,
-          backgroundColor: t.surface,
+          paddingVertical: 12,
+          borderBottomWidth: 1,
+          borderBottomColor: on ? t.signal : t.border,
           opacity: enabled ? 1 : 0.5,
         }}>
         <View style={{flex: 1}}>

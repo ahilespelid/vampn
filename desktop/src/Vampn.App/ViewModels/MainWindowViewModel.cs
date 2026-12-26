@@ -21,6 +21,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             OnPropertyChanged(nameof(UpdateNotice));
             OnPropertyChanged(nameof(UpdateTitle));
             OnPropertyChanged(nameof(ShowUpdateNow));
+            OnPropertyChanged(nameof(HasUpdate));
+            OnPropertyChanged(nameof(UpdateReady));
+            OnPropertyChanged(nameof(UpdateProgress));
+            OnPropertyChanged(nameof(UpdateTip));
         };
         controller.PropertyChanged += (_, e) =>
         {
@@ -52,12 +56,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public bool ShowUpdateNow => Controller.Status.Update?.State == "ready";
 
+    private System.Text.Json.Nodes.JsonObject? Offer => Vampn.Core.Ui.UiBridge.UpdateOffer(Controller.Status.Update);
+
+    /// <summary>Квадратик внизу меню: вышла новая версия.</summary>
+    public bool HasUpdate => Offer is not null;
+
+    /// <summary>Не качается: на квадратике стрелка и его можно нажать.</summary>
+    public bool UpdateReady => UpdateProgress is null;
+
+    public string? UpdateProgress => Offer?["progress"] is { } p ? p + "%" : null;
+
+    public string? UpdateTip => Offer is { } o ? (UpdateReady ? "Обновить до версии " : "Скачивается версия ") + o["version"] : null;
+
     [RelayCommand]
     private async Task UpdateNow()
     {
         try
         {
-            await Controller.UpdateCommandAsync(Vampn.Core.Ipc.IpcOps.UpdateInstall);
+            await Controller.UpdateNowAsync();
         }
         catch (Exception e) when (e is Vampn.Core.Ipc.IpcException or OperationCanceledException or IOException)
         {

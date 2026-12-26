@@ -8,6 +8,7 @@ import {INTRO_DONE} from '../src/intro/IntroOverlay';
 import {introWithEpigraph, loadIntroPrefs, sameEpigraph} from '../src/intro/introPrefs';
 import {IntroHost, useIntroControl} from '../src/intro/useIntro';
 import {shareMessage, shareWebLink} from '../src/files';
+import {skyHtml} from '../src/sky/skyHtml';
 
 const verse: Epigraph = {title: 'Ночь', author: 'Рама IIII', lines: ['первая', '', 'последняя </script><b>'], updated_at: null};
 
@@ -106,4 +107,12 @@ test('ссылка и сообщение для друга из файла .vamp
   expect(shareWebLink(file)).toBe('https://vamp.new.litewms.ru/share/AbC_def-1234567890xyz');
   expect(shareMessage(file)).toContain('https://vamp.new.litewms.ru/share/AbC_def-1234567890xyz');
   expect(shareMessage(file)).toContain('27 декабря');
+});
+
+test('крылан заставки и крылан на шаре - один и тот же: контуры крыла и тела совпадают', () => {
+  const wing = /var WING = '([^']+)'/.exec(skyHtml)?.[1];
+  const body = /bodyP = new Path2D\('([^']+)'\)/.exec(skyHtml)?.[1];
+  expect(wing && body).toBeTruthy();
+  expect(introHtml).toContain(wing);
+  expect(introHtml).toContain(body);
 });

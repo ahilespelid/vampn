@@ -18,7 +18,7 @@
       </Border>
 
       <!-- как в приложении: «таблетки» ночь (как сайт) / светлая; заставка при запуске -->
-      <Border Classes="card">
+      <Border Classes="card" IsVisible="{Binding !HasShell}">
         <StackPanel Spacing="12">
           <TextBlock Classes="label" Text="ОФОРМЛЕНИЕ" />
           <Border Classes="seg" MaxWidth="520" HorizontalAlignment="Left">

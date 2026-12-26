@@ -24,6 +24,8 @@ public sealed partial class AppController : ObservableObject
     private readonly DispatcherTimer _poll;
     private readonly DispatcherTimer _apply;
     private bool _applying;
+    /// <summary>С чем сейчас работает ядро; null - неизвестно (VPN включила не эта программа или он выключен).</summary>
+    private string? _applied;
 
     private AppController()
     {
@@ -36,7 +38,8 @@ public sealed partial class AppController : ObservableObject
         _apply.Tick += async (_, _) =>
         {
             _apply.Stop();
-            if (Status.Running || Status.State == "starting")
+            // ключи перечитали, а в настройках ядра ничего не изменилось - соединение не рвём
+            if ((Status.Running || Status.State == "starting") && Applied(BuildConfig()) != _applied)
             {
                 await ConnectAsync();
             }
@@ -160,9 +163,34 @@ public sealed partial class AppController : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Вход или выход, который уже сделал экран: новый вход запоминается и ключи читаются с сервера, выход убирает ключи аккаунта.
+    /// </summary>
+    public void AdoptSession(string? token)
+    {
+        if (token == State.SessionToken)
+        {
+            return;
+        }
+        if (token is null)
+        {
+            DropSession();
+            return;
+        }
+        State.SessionToken = token;
+        Save();
+        OnPropertyChanged(nameof(LoggedIn));
+        _ = RefreshAccountAsync(quiet: false);
+    }
+
     public async Task LogoutAsync()
     {
         await Api.LogoutAsync();
+        DropSession();
+    }
+
+    private void DropSession()
+    {
         State.SessionToken = null;
         State.Keys.RemoveAll(k => k.Source == KeySource.Account);
         Save();
@@ -187,6 +215,7 @@ public sealed partial class AppController : ObservableObject
         {
             Busy = true;
             User = await Api.MeAsync();
+            State.Email = User.Email;
             var mine = await Api.MyKeysAsync();
             Mine = mine;
             var lent = new HashSet<string>(User.Lent ?? new List<string>());
@@ -214,12 +243,12 @@ public sealed partial class AppController : ObservableObject
                 try
                 {
                     var key = AccountKeys.FromToken(await Api.ShareConfAsync(shared.Id), shared.Profile ?? shared.Name, "share-" + shared.Id);
-                    key.Name = (shared.Label is { Length: > 0 } label ? label : key.Name) + " (ключ друга)";
+                    key.Name = (shared.Label is { Length: > 0 } label ? label : key.Name) + " (передан вам)";
                     fresh.Add(key);
                 }
                 catch (Exception e) when (e is ApiException or KeyParseException)
                 {
-                    problems.Add($"ключ друга {shared.Label ?? shared.Profile ?? shared.Name}: {e.Message}");
+                    problems.Add($"переданный ключ {shared.Label ?? shared.Profile ?? shared.Name}: {e.Message}");
                 }
             }
             var old = State.Keys.Where(k => k.Source == KeySource.Account).ToDictionary(k => k.Id);
@@ -396,6 +425,26 @@ public sealed partial class AppController : ObservableObject
         Windows = OperatingSystem.IsWindows(),
     });
 
+    private string Applied(BuildResult build) => (State.ConnectAtBoot ? "1" : "0") + build.Config.ToJsonString();
+
+    /// <summary>Включить VPN этим ключом: он становится основным. Уже включён им же и ничего не изменилось - не переподключаем.</summary>
+    public async Task<bool> ConnectWithAsync(string id)
+    {
+        if (State.Keys.FirstOrDefault(k => k.Id == id) is not { } key)
+        {
+            return false;
+        }
+        if (!key.Enabled || State.Routing.MainKeyId != id)
+        {
+            key.Enabled = true;
+            State.Routing.MainKeyId = id;
+            Save();
+            LoadKeys();
+        }
+        _apply.Stop();
+        return (Status.Running && Applied(BuildConfig()) == _applied) || await ConnectAsync();
+    }
+
     public async Task<bool> ConnectAsync()
     {
         if (_applying)
@@ -418,6 +467,7 @@ public sealed partial class AppController : ObservableObject
                 ["rev"] = ConfigBuilder.Revision,
             };
             await _ipc.SendAsync(request, TimeSpan.FromSeconds(60));
+            _applied = Applied(build);
             State.WasConnected = true;
             Save();
             LastError = null;
@@ -443,12 +493,24 @@ public sealed partial class AppController : ObservableObject
         }
     }
 
+    /// <summary>Поставить новую версию. Копию из архива служба не обновляет - открывается страница выпуска.</summary>
+    public Task UpdateNowAsync()
+    {
+        if (Status.Update is { State: "manual", Url: { Length: > 0 } url })
+        {
+            Relauncher.OpenUrl(url);
+            return Task.CompletedTask;
+        }
+        return UpdateCommandAsync(IpcOps.UpdateInstall);
+    }
+
     public async Task DisconnectAsync()
     {
         Busy = true;
         try
         {
             await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Stop, ["forget_boot"] = true });
+            _applied = null;
             State.WasConnected = false;
             Save();
             LastError = null;

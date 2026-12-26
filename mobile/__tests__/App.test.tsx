@@ -148,10 +148,12 @@ function mockServer(role: 'admin' | 'user', extra: Record<string, Route | ((body
     const headers = (init.headers ?? {}) as Record<string, string>;
     log.push({path, method, auth: headers.Authorization, body: init.body ? String(init.body) : undefined});
     const key = `${method} ${path.split('?')[0]}`;
-    const custom = extra[key];
+    // вход один для всех: адреса buy/* отвечают то же, что задано для auth/*, если тест не задал своё
+    const same = key.replace('/v1/buy/', '/v1/auth/').replace('/v1/auth/login', '/v1/auth/verify');
+    const custom = extra[key] ?? extra[same];
     const route =
       (typeof custom === 'function' ? custom(init.body ? JSON.parse(String(init.body)) : undefined) : custom) ??
-      routes[key] ?? {status: 404, body: {error: 'not_found', message: 'нет'}};
+      routes[same] ?? {status: 404, body: {error: 'not_found', message: 'нет'}};
     const status = route.status ?? 200;
     return {
       ok: status < 300,
@@ -205,23 +207,58 @@ function textOf(json: Json): string {
 const hasTestId =(renderer: ReactTestRenderer.ReactTestRenderer, id: string) =>
   renderer.root.findAll(node => node.props.testID === id).length > 0;
 
-async function signIn(renderer: ReactTestRenderer.ReactTestRenderer) {
-  await act(async () => {
-    byTestId(renderer, 'login-email', 'onChangeText').props.onChangeText('me@example.com');
+const press = (renderer: ReactTestRenderer.ReactTestRenderer, id: string) =>
+  act(async () => {
+    byTestId(renderer, id, 'onPress').props.onPress();
   });
-  await act(async () => {
-    byTestId(renderer, 'login-send', 'onPress').props.onPress();
+
+const typeInto = (renderer: ReactTestRenderer.ReactTestRenderer, id: string, text: string) =>
+  act(async () => {
+    byTestId(renderer, id, 'onChangeText').props.onChangeText(text);
   });
+
+const PASSWORD = 'крылан-2026';
+
+/** Почта и пароль на открытом шаге и главная кнопка. */
+async function fillLogin(renderer: ReactTestRenderer.ReactTestRenderer, email = 'me@example.com') {
+  await typeInto(renderer, 'login-email', email);
+  await typeInto(renderer, 'login-password', PASSWORD);
+  await press(renderer, 'login-send');
   await flush();
-  await act(async () => {
-    byTestId(renderer, 'login-code', 'onChangeText').props.onChangeText('4821');
-  });
-  await act(async () => {
-    byTestId(renderer, 'login-submit', 'onPress').props.onPress();
-  });
+}
+
+async function typeCode(renderer: ReactTestRenderer.ReactTestRenderer) {
+  await typeInto(renderer, 'login-code', '4821'); // четвёртая цифра сразу проверяет код
   await flush();
   await flush();
 }
+
+async function signIn(renderer: ReactTestRenderer.ReactTestRenderer) {
+  await press(renderer, 'login-have');
+  await fillLogin(renderer);
+  await flush();
+}
+
+/** Раздел «Сервер» (только суперадмин). */
+async function openServer(renderer: ReactTestRenderer.ReactTestRenderer) {
+  await press(renderer, 'tab-server');
+  await flush();
+}
+
+/** Экран внутри «Настроек»: help, stats, advanced. */
+async function openInside(renderer: ReactTestRenderer.ReactTestRenderer, sub: string) {
+  await press(renderer, 'tab-settings');
+  await press(renderer, `open-${sub}`);
+  await flush();
+}
+
+const idleTunnel = () => ({
+  prepare: jest.fn(async () => true),
+  connect: jest.fn(async () => undefined),
+  disconnect: jest.fn(async () => undefined),
+  status: jest.fn(async () => JSON.stringify({state: 'down', handshake: 0, rx: 0, tx: 0, error: '', name: ''})),
+  log: jest.fn(async () => ''),
+});
 
 async function mount() {
   let renderer: ReactTestRenderer.ReactTestRenderer;
@@ -241,24 +278,171 @@ test('без сессии показывается вход по почте', as
   mockServer('user');
   const renderer = await mount();
   const tree = textOf(renderer.toJSON());
-  expect(tree).toContain('vampn');
-  expect(tree).toContain('Вход только для тех, кто есть в списке');
-  expect(tree).toContain('vamp.new.litewms.ru');
+  expect(tree).toContain('Регистрация');
+  expect(tree).toContain('Вход');
+  expect(hasTestId(renderer, 'sky')).toBe(true); // живой шар лежит под экраном
+  // настройки сервера новичку не видны, адрес открывается долгим нажатием на приветствие
+  expect(hasTestId(renderer, 'login-server')).toBe(false);
+  await act(async () => {
+    byTestId(renderer, 'login-hello', 'onLongPress').props.onLongPress();
+  });
+  expect(propOf(renderer, 'api-url', 'value')).toBe('https://vamp.new.litewms.ru');
+  // перешёл на свой сервер: кнопка появилась, чтобы можно было вернуться
+  await act(async () => {
+    byTestId(renderer, 'api-url', 'onChangeText').props.onChangeText('https://own.example.com');
+  });
+  await act(async () => {
+    byTestId(renderer, 'api-url-save', 'onPress').props.onPress();
+  });
+  await flush();
+  expect(hasTestId(renderer, 'login-server')).toBe(true);
   expect(hasTestId(renderer, 'tab-service')).toBe(false);
   await act(async () => renderer.unmount());
+});
+
+test('регистрация и вход разделены, системная «назад» возвращает к выбору', async () => {
+  const listen = jest.spyOn(require('react-native').BackHandler, 'addEventListener');
+  mockServer('user');
+  const renderer = await mount();
+  await act(async () => {
+    byTestId(renderer, 'login-new', 'onPress').props.onPress();
+  });
+  expect(hasTestId(renderer, 'step-path')).toBe(true);
+  await act(async () => {
+    [...listen.mock.calls].reverse().some(call => (call[1] as () => boolean)());
+  });
+  listen.mockRestore();
+  await act(async () => {
+    byTestId(renderer, 'login-have', 'onPress').props.onPress();
+  });
+  expect(hasTestId(renderer, 'login-forgot')).toBe(true);
+  expect(hasTestId(renderer, 'step-path')).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('коды на час закончились: можно ввести код из последнего письма', async () => {
+  const log = mockServer('user', {
+    'POST /v1/buy/request': {status: 429, body: {error: 'locked', message: 'слишком много запросов кода, повторите позже', retry_after: 3600}},
+  });
+  const renderer = await mount();
+  await press(renderer, 'login-new');
+  await fillLogin(renderer);
+  await typeCode(renderer);
+  expect(log.some(c => c.path === '/v1/buy/verify')).toBe(true);
+  expect(hasTestId(renderer, 'tab-service')).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+test('вход по паролю: письма с кодом нет, почта после выхода подставляется сама', async () => {
+  const log = mockServer('user');
+  const renderer = await mount();
+  await signIn(renderer);
+  const login = log.find(c => c.path === '/v1/auth/login');
+  expect(JSON.parse(login?.body ?? '{}')).toMatchObject({email: 'me@example.com', password: PASSWORD});
+  expect(login?.auth).toBeUndefined();
+  expect(log.some(c => /\/(request|verify)$/.test(c.path))).toBe(false);
+  expect(hasTestId(renderer, 'tab-service')).toBe(true);
+  // пароль нигде на телефоне не остаётся
+  const saved = await AsyncStorage.getItem('@vampn/app');
+  expect(saved).toContain('me@example.com');
+  expect(saved).not.toContain(PASSWORD);
+  await act(async () => renderer.unmount());
+
+  await AsyncStorage.setItem('@vampn/app', JSON.stringify({lastEmail: 'me@example.com'}));
+  const again = await mount();
+  await press(again, 'login-have');
+  expect(propOf(again, 'login-email', 'value')).toBe('me@example.com');
+  expect(propOf(again, 'login-password', 'value')).toBe('');
+  await act(async () => again.unmount());
+});
+
+test('пароль не подошёл: подсказка про «Забыли пароль?», вход не открывается; глаз показывает пароль', async () => {
+  mockServer('user', {'POST /v1/auth/login': {status: 401, body: {error: 'invalid_password', message: 'почта или пароль не подошли'}}});
+  const renderer = await mount();
+  await signIn(renderer);
+  expect(textOf(renderer.toJSON())).toContain('Почта или пароль не подошли');
+  expect(hasTestId(renderer, 'tab-service')).toBe(false);
+  expect(propOf(renderer, 'login-password', 'secureTextEntry')).toBe(true);
+  await press(renderer, 'login-eye');
+  expect(propOf(renderer, 'login-password', 'secureTextEntry')).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('забыли пароль: новый пароль уходит вместе с кодом и только на известную почту', async () => {
+  const log = mockServer('user', {'POST /v1/auth/request': {body: {ok: true, resend_in: 120}}});
+  const renderer = await mount();
+  await press(renderer, 'login-have');
+  await press(renderer, 'login-forgot');
+  expect(textOf(renderer.toJSON())).toContain('Новый пароль');
+  await fillLogin(renderer);
+  expect(textOf(renderer.toJSON())).toContain('Отправить ещё раз через 2 мин');
+  await typeCode(renderer);
+  expect(log.some(c => c.path.startsWith('/v1/buy/'))).toBe(false); // сброс не заводит новых людей
+  const sent = JSON.parse(log.find(c => c.path === '/v1/auth/verify')?.body ?? '{}');
+  expect(sent).toMatchObject({email: 'me@example.com', code: '4821', password: PASSWORD});
+  expect(hasTestId(renderer, 'tab-service')).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+test('слабый новый пароль не уходит на сервер', async () => {
+  const log = mockServer('user');
+  const renderer = await mount();
+  await press(renderer, 'login-new');
+  await typeInto(renderer, 'login-email', 'me@example.com');
+  for (const [weak, why] of [['1234567', 'короче 8'], ['12345678', 'легко угадать'], ['Password1', 'легко угадать']]) {
+    await typeInto(renderer, 'login-password', weak);
+    await press(renderer, 'login-send');
+    expect(textOf(renderer.toJSON())).toContain(why);
+  }
+  expect(log.some(c => c.path.includes('/request'))).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('суперадмин: после пароля нужен код из письма', async () => {
+  const log = mockServer('admin', {
+    'POST /v1/auth/login': body =>
+      (body as {code?: string}).code
+        ? {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: {email: 'me@example.com', role: 'admin', accounts: [{name: 'ahilespelid', role: 'admin'}]}}}
+        : {body: {code_required: true, resend_in: 30}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  expect(hasTestId(renderer, 'tab-users')).toBe(false);
+  await typeCode(renderer);
+  expect(hasTestId(renderer, 'tab-users')).toBe(true);
+  expect(log.filter(c => c.path === '/v1/auth/login')).toHaveLength(2);
+  await act(async () => renderer.unmount());
+});
+
+test('срок входа продлевается по ответу сервера', async () => {
+  mockServer('user', {
+    'GET /v1/me': {body: {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}], expires_at: '2099-06-01T00:00:00Z'}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await act(async () => renderer.unmount());
+  const again = await mount();
+  await flush();
+  const saved = JSON.parse((await AsyncStorage.getItem('@vampn/app')) ?? '{}');
+  expect(saved.expiresAt).toBe('2099-06-01T00:00:00Z');
+  expect(saved.user.expires_at).toBeUndefined();
+  await act(async () => again.unmount());
 });
 
 test('почта без @ не уходит на сервер', async () => {
   const log = mockServer('user');
   const renderer = await mount();
   await act(async () => {
+    byTestId(renderer, 'login-new', 'onPress').props.onPress();
+  });
+  await act(async () => {
     byTestId(renderer, 'login-email', 'onChangeText').props.onChangeText('не почта');
   });
   await act(async () => {
     byTestId(renderer, 'login-send', 'onPress').props.onPress();
   });
-  expect(log.find(call => call.path === '/v1/auth/request')).toBeUndefined();
-  expect(textOf(renderer.toJSON())).toContain('Введите почту целиком');
+  expect(log.find(call => /\/(auth|buy)\/request$/.test(call.path))).toBeUndefined();
+  expect(textOf(renderer.toJSON())).toContain('Проверьте адрес');
   await act(async () => renderer.unmount());
 });
 
@@ -269,13 +453,25 @@ test('обычный пользователь: после кода вкладк�
 
   expect(hasTestId(renderer, 'tab-service')).toBe(true);
   expect(hasTestId(renderer, 'tab-keys')).toBe(true);
-  expect(hasTestId(renderer, 'tab-stats')).toBe(true);
+  expect(hasTestId(renderer, 'tab-settings')).toBe(true);
   expect(hasTestId(renderer, 'tab-users')).toBe(false);
+  expect(hasTestId(renderer, 'tab-server')).toBe(false);
+  // на главном ни технического текста, ни проверки, ни просьб; всё это внутри «Настроек»
+  expect(textOf(renderer.toJSON())).not.toContain('watcher: ok');
+  expect(hasTestId(renderer, 'vpn-test')).toBe(false);
+  expect(hasTestId(renderer, 'rotate')).toBe(false);
+  await openInside(renderer, 'help');
+  expect(hasTestId(renderer, 'vpn-test')).toBe(true);
+  await press(renderer, 'page-back');
+  await press(renderer, 'open-advanced');
+  await flush();
   expect(textOf(renderer.toJSON())).toContain('watcher: ok');
+  expect(hasTestId(renderer, 'api-url')).toBe(true);
   // списка пользователей обычный пользователь не запрашивает
   expect(log.some(call => call.path.startsWith('/v1/admin'))).toBe(false);
   // защищённые запросы идут с токеном, вход без него
-  expect(log.find(call => call.path === '/v1/auth/verify')?.auth).toBeUndefined();
+  expect(log.some(call => call.path === '/v1/auth/login')).toBe(true);
+  expect(log.find(call => call.path === '/v1/auth/login')?.auth).toBeUndefined();
   expect(log.find(call => call.path === '/v1/status')?.auth).toBe('Bearer tok-1');
   await act(async () => renderer.unmount());
 });
@@ -321,7 +517,7 @@ test('выход из сессии закрывает поток уведомл�
   await flush();
   await flush();
   alert.mockRestore();
-  expect(hasTestId(renderer, 'login-email')).toBe(true);
+  expect(hasTestId(renderer, 'login-new')).toBe(true);
   expect(streams[0].aborted).toBe(true);
   await act(async () => renderer.unmount());
 });
@@ -342,6 +538,8 @@ test('главная: кнопка VPN в мишени зелёная при р�
     await flush();
     expect(hasTestId(renderer, 'tunnel-power-on')).toBe(true);
     expect(textOf(renderer.toJSON())).toContain('VPN включён');
+    expect(textOf(renderer.toJSON())).toMatch(/2,0 КБ\s+Скачано\s+512 Б\s+Отправлено/);
+    expect(hasTestId(renderer, 'home-help')).toBe(false); // всё хорошо: лишнего на экране нет
     expect(tunnel.disconnect).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -358,8 +556,58 @@ test('главная: кнопка VPN в мишени зелёная при р�
     await flush();
     await flush();
     alert.mockRestore();
-    expect(hasTestId(renderer, 'login-email')).toBe(true);
+    expect(hasTestId(renderer, 'login-new')).toBe(true);
     expect(tunnel.disconnect).toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  } finally {
+    mockTunnelModule = null;
+  }
+});
+
+test('главная: несколько ключей - выбор по нажатию на ключ, включается выбранный; сбой ведёт в помощь', async () => {
+  const user = {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}, {name: 'second', role: 'user', label: 'ноутбук'}]};
+  mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user}},
+    'GET /v1/me': {body: user},
+    'POST /v1/keys/second/link': {body: {link: 'vpn://x', conf: null}},
+  });
+  mockTunnelModule = idleTunnel();
+  try {
+    const renderer = await mount();
+    await signIn(renderer);
+    expect(textOf(renderer.toJSON())).toContain('Ключ griga');
+    await press(renderer, 'home-key');
+    await press(renderer, 'choose-second');
+    await flush();
+    expect(textOf(renderer.toJSON())).toContain('Ключ ноутбук');
+    expect(hasTestId(renderer, 'home-help')).toBe(false);
+    await press(renderer, 'tunnel-power-off');
+    await flush();
+    await flush();
+    expect(textOf(renderer.toJSON())).toContain('Сервер не отдал файл настроек ключа «second»');
+    await press(renderer, 'home-help');
+    await flush();
+    expect(textOf(renderer.toJSON())).toContain('Не работает VPN?');
+    await act(async () => renderer.unmount());
+  } finally {
+    mockTunnelModule = null;
+  }
+});
+
+test('главная без ключа: сразу видно, где его получить', async () => {
+  const user = {email: 'me@example.com', role: 'user', accounts: []};
+  mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user}},
+    'GET /v1/me': {body: user},
+  });
+  mockTunnelModule = idleTunnel();
+  try {
+    const renderer = await mount();
+    await signIn(renderer);
+    expect(textOf(renderer.toJSON())).toContain('Ключа пока нет');
+    await press(renderer, 'home-get-key');
+    await flush();
+    expect(hasTestId(renderer, 'key-new')).toBe(true);
     await act(async () => renderer.unmount());
   } finally {
     mockTunnelModule = null;
@@ -370,17 +618,14 @@ test('статистика: МБ по ключу в списке, карточк
   const log = mockServer('user');
   const renderer = await mount();
   await signIn(renderer);
-  await act(async () => {
-    byTestId(renderer, 'tab-stats', 'onPress').props.onPress();
-  });
-  await flush();
+  await openInside(renderer, 'stats');
   expect(log.some(call => call.path === '/v1/stats/keys')).toBe(true);
   let tree = textOf(renderer.toJSON());
   expect(tree).toContain('griga');
   expect(tree).toContain('1,00 ГБ'); // скачано за всё время
   expect(tree).toContain('5,00 МБ'); // отдано за всё время
   expect(tree).toContain('198.51.100.50');
-  expect(tree).toContain('подключений всего');
+  expect(tree).toContain('Подключений всего');
   expect(tree).not.toContain('Учёт ключей только начался');
 
   await act(async () => {
@@ -394,8 +639,8 @@ test('статистика: МБ по ключу в списке, карточк
   expect(tree).toContain('для всех');
   expect(tree).toContain('С каких IP подключался');
   expect(tree).toContain('Больше всего за день');
-  expect(tree).toContain('выдан');
-  expect(tree).toContain('добавлен');
+  expect(tree).toContain('Выдан');
+  expect(tree).toContain('Добавлен');
   await act(async () => renderer.unmount());
 });
 
@@ -413,10 +658,7 @@ test('статистика пустая: объясняет, что учёт т�
   });
   const renderer = await mount();
   await signIn(renderer);
-  await act(async () => {
-    byTestId(renderer, 'tab-stats', 'onPress').props.onPress();
-  });
-  await flush();
+  await openInside(renderer, 'stats');
   const tree = textOf(renderer.toJSON());
   expect(tree).toContain('Учёт ключей только начался');
   expect(tree).toContain('ещё не подключался');
@@ -472,11 +714,12 @@ test('суперадмин выбирает кабинет: смена IP и п�
   const sent = withCabinets(TWO_CABINETS);
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   let tree = textOf(renderer.toJSON());
   expect(hasTestId(renderer, 'cabinet-1')).toBe(true);
   expect(hasTestId(renderer, 'cabinet-2')).toBe(true);
-  expect(tree).toContain('кабинеты хостинга');
+  expect(tree).toContain('Кабинеты хостинга');
   expect(tree).not.toContain('кабинеты Timeweb');
   expect(tree).toContain('9 из 10');
   expect(tree).toContain('смена IP на паузе до 27.11 03:00 МСК');
@@ -490,7 +733,7 @@ test('суперадмин выбирает кабинет: смена IP и п�
   expect(sent).toEqual([{path: '/v1/control/rotate', body: JSON.stringify({force: false})}]);
 
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await pickSegment(renderer, 'основной'); // активный сейчас запасной
+  await pickSegment(renderer, 'Основной'); // активный сейчас запасной
   tree = textOf(renderer.toJSON());
   expect(tree).toContain('Сменить IP: основной');
   expect(hasTestId(renderer, 'use-cabinet')).toBe(true);
@@ -527,7 +770,8 @@ test('обычному пользователю кабинеты и выбор �
   const renderer = await mount();
   await signIn(renderer);
   expect(hasTestId(renderer, 'cabinet-1')).toBe(false);
-  expect(textOf(renderer.toJSON())).not.toContain('кабинеты хостинга');
+  expect(textOf(renderer.toJSON())).not.toContain('Кабинеты хостинга');
+  await openInside(renderer, 'help');
   await act(async () => {
     byTestId(renderer, 'rotate', 'onPress').props.onPress();
   });
@@ -541,6 +785,7 @@ test('один кабинет в статусе: выбора нет', async () 
   withCabinets('Timeweb (основной, активный): статус on, IPv4 203.0.113.7 , новых IP за сутки 1 из 10');
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   expect(hasTestId(renderer, 'cabinet-1')).toBe(false);
   await act(async () => renderer.unmount());
 });
@@ -592,7 +837,7 @@ test('отказ сервера (401) сбрасывает сохранённу�
   renderer = await mount();
   await flush();
   await flush();
-  expect(hasTestId(renderer, 'login-email')).toBe(true);
+  expect(hasTestId(renderer, 'login-new')).toBe(true);
   await act(async () => renderer.unmount());
 });
 
@@ -626,6 +871,7 @@ test('нет сети: плашка с «повторить», сессия ос
   await flush();
 
   expect(hasTestId(renderer, 'offline-bar')).toBe(false);
+  await openInside(renderer, 'advanced');
   expect(textOf(renderer.toJSON())).toContain('watcher: ok');
   await act(async () => renderer.unmount());
 });
@@ -654,9 +900,10 @@ test('сервер отвечает 502: плашка «не отвечает»,
 });
 
 test('смена IP: внизу сразу видны запрос, команда и ожидание, затем дословный ответ сервера', async () => {
-  mockServer('user');
+  mockServer('admin');
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   const base = (globalThis as {fetch: typeof fetch}).fetch;
   let release: () => void = () => undefined;
@@ -751,6 +998,7 @@ test('суперадмин видит ячейки; аренда не уходи
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   const tree = textOf(renderer.toJSON());
   expect(tree).toContain('vampn_2');
@@ -786,6 +1034,7 @@ test('ход аренды обновляется сам, пока сервер �
   state.spawn = {state: 'running', detail: 'создание сервера vampn_3', log: []};
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   expect(textOf(renderer.toJSON())).toContain('создание сервера vampn_3');
 
   state.spawn = {state: 'done', detail: 'ячейка 3 (vampn_3) 198.51.100.77', log: []};
@@ -813,6 +1062,7 @@ test('сбой аренды показан как ошибка с причино
   state.spawn = {state: 'failed', detail: 'создание сервера: Timeweb не создал сервер: Not enough funds', log: []};
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   expect(textOf(renderer.toJSON())).toContain('Не удалось: создание сервера: Timeweb не создал сервер: Not enough funds');
   await act(async () => renderer.unmount());
 });
@@ -826,6 +1076,7 @@ test('убрать ячейку: любая, и первая тоже, с под
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   expect(hasTestId(renderer, 'del-1')).toBe(true); // первая - обычная ячейка, её тоже можно убрать
   expect(hasTestId(renderer, 'cell-1')).toBe(true);
@@ -866,6 +1117,7 @@ test('боты: ячейка 1 помечена, кнопка «боты сюд�
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   expect(hasTestId(renderer, 'bots-1')).toBe(false); // боты уже там
   expect(hasTestId(renderer, 'bots-2')).toBe(true);
@@ -896,6 +1148,7 @@ test('боты: ячейка не готова - кнопки «боты сюд�
   state.cells = {cells: [TWO_CELLS.cells[0], {...TWO_CELLS.cells[1], state: 'ошибка'}]};
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   expect(hasTestId(renderer, 'bots-2')).toBe(false);
   await act(async () => renderer.unmount());
 });
@@ -906,6 +1159,7 @@ test('замена сервера: у каждой ячейки (и у перв�
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   expect(hasTestId(renderer, 'swap-1')).toBe(true);
   expect(hasTestId(renderer, 'swap-2')).toBe(true);
@@ -941,6 +1195,7 @@ test('замена сервера: отказ vampn (например, поль�
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   await act(async () => {
     byTestId(renderer, 'swap-2', 'onPress').props.onPress();
   });
@@ -958,6 +1213,7 @@ test('кабинеты хостинга: токен уходит только в
   const {sent} = withServers();
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   await act(async () => {
     byTestId(renderer, 'accounts', 'onPress').props.onPress();
@@ -1063,16 +1319,6 @@ function withTools(overrides: Record<string, {status?: number; body: unknown}> =
   return sent;
 }
 
-const press = (renderer: ReactTestRenderer.ReactTestRenderer, id: string) =>
-  act(async () => {
-    byTestId(renderer, id, 'onPress').props.onPress();
-  });
-
-const typeInto = (renderer: ReactTestRenderer.ReactTestRenderer, id: string, text: string) =>
-  act(async () => {
-    byTestId(renderer, id, 'onChangeText').props.onChangeText(text);
-  });
-
 /** Нажимает кнопку подтверждения в последнем окне предупреждения. */
 const confirmLast = async (alert: jest.SpyInstance, label: string) => {
   const call = alert.mock.calls[alert.mock.calls.length - 1];
@@ -1091,6 +1337,7 @@ test('управление ячейкой: действия уходят с но
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   expect(hasTestId(renderer, 'manage-1')).toBe(true);
   expect(hasTestId(renderer, 'manage-2')).toBe(true);
@@ -1169,6 +1416,7 @@ test('ячейка: проверка целиком - итог и по стро�
   const sent = withTools();
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   await press(renderer, 'manage-2');
   await press(renderer, 'cell-test');
@@ -1207,6 +1455,7 @@ test('управление ячейкой: у первой нет ключа п�
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   await press(renderer, 'manage-1');
   expect(hasTestId(renderer, 'cell-mailkey')).toBe(false);
@@ -1233,6 +1482,7 @@ test('управление ячейкой: отказ vampn показан с п
   });
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   await press(renderer, 'manage-2');
   await press(renderer, 'cell-mailkey');
   await flush();
@@ -1263,6 +1513,7 @@ test('перенос людей: список по ячейкам, выбор, �
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
 
   await press(renderer, 'tools');
   await press(renderer, 'tool-move');
@@ -1311,6 +1562,7 @@ test('спасение отвалившихся: сначала показать
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   await press(renderer, 'tools');
   await press(renderer, 'tool-rescue');
 
@@ -1351,6 +1603,7 @@ test('усыновление сервера: плохой IP и порог не 
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   await press(renderer, 'tools');
   await press(renderer, 'tool-adopt');
 
@@ -1373,7 +1626,7 @@ test('усыновление сервера: плохой IP и порог не 
   await confirmLast(alert, 'Принять');
   expect(sent).toEqual([{method: 'POST', path: '/v1/admin/cells/adopt', body: JSON.stringify({ip: '8.8.8.8', rescue: true, confirm: true})}]);
 
-  await pickSegment(renderer, 'никого не переносить');
+  await pickSegment(renderer, 'Никого не переносить');
   expect(hasTestId(renderer, 'adopt-hours')).toBe(false);
   await press(renderer, 'adopt-run');
   expect(lastAlert(alert)[1]).toContain('никто не переносит');
@@ -1390,6 +1643,7 @@ test('общие действия: списки и копии везде, скр
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   await press(renderer, 'tools');
   expect(textOf(renderer.toJSON())).toContain('Управление серверами');
 
@@ -1487,7 +1741,7 @@ test('добавление пользователя: список ячеек, «
   await flush();
 
   const tree = textOf(renderer.toJSON());
-  expect(tree).toContain('в какой сервер положить');
+  expect(tree).toContain('В какой сервер положить');
   expect(tree).toContain('Автоматически');
   expect(tree).toContain('vampn_2');
   expect(tree).toContain('людей 0 из 1000');
@@ -1605,6 +1859,7 @@ test('проверка почты и тревоги: тестовое письм
   const sent = withPeople();
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   await openUsers(renderer);
 
   await press(renderer, 'mail-test');
@@ -1630,6 +1885,7 @@ test('проверка почты: ограничение «раз в минут
   });
   const renderer = await mount();
   await signIn(renderer);
+  await openServer(renderer);
   await openUsers(renderer);
   await press(renderer, 'mail-test');
   await flush();
@@ -1673,37 +1929,51 @@ test('покупка с экрана входа: тариф, код на поч�
   });
   const renderer = await mount();
   await act(async () => {
-    byTestId(renderer, 'login-buy', 'onPress').props.onPress();
+    byTestId(renderer, 'login-new', 'onPress').props.onPress();
   });
-  await flush();
-  expect(textOf(renderer.toJSON())).toContain('180 ₽');
+  expect(textOf(renderer.toJSON())).toContain('Введите почту, пришлём на неё код');
   await act(async () => {
-    byTestId(renderer, 'plan-3', 'onPress').props.onPress();
+    byTestId(renderer, 'login-email', 'onChangeText').props.onChangeText('new@example.com');
   });
+  await typeInto(renderer, 'login-password', PASSWORD);
   await act(async () => {
-    byTestId(renderer, 'buy-email', 'onChangeText').props.onChangeText('new@example.com');
-  });
-  await act(async () => {
-    byTestId(renderer, 'buy-send', 'onPress').props.onPress();
+    byTestId(renderer, 'login-send', 'onPress').props.onPress();
   });
   await flush();
   expect(log.some(c => c.path === '/v1/buy/request' && c.body?.includes('new@example.com'))).toBe(true);
   await act(async () => {
-    byTestId(renderer, 'buy-code', 'onChangeText').props.onChangeText('4821');
+    byTestId(renderer, 'login-code', 'onChangeText').props.onChangeText('4821');
   });
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await flush();
+  await flush();
+  // почта подтверждена, ключа ещё нет: выбор «подписка или ключ друга», а не приложение
+  expect(textOf(renderer.toJSON())).toContain('180 ₽');
   await act(async () => {
-    byTestId(renderer, 'buy-verify', 'onPress').props.onPress();
+    byTestId(renderer, 'pick-plans', 'onPress').props.onPress();
+  });
+  await act(async () => {
+    byTestId(renderer, 'plan-3', 'onPress').props.onPress();
   });
   await flush();
-  await flush();
-  // почта подтверждена, ключа ещё нет: сразу экран оплаты с выбранным тарифом, а не приложение
   expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3, kind: 'transfer'}))).toBe(true);
   expect(hasTestId(renderer, 'tab-settings')).toBe(false);
   const shown = textOf(renderer.toJSON());
   expect(shown).toContain('600 ₽');
   expect(shown).toContain('+7 912 345-67-89');
-  expect(shown).toContain('2200 7000 1234 5678');
+  // нажатие на номер копирует его, соседняя вкладка показывает карту
+  const {setString} = jest.requireMock('@react-native-clipboard/clipboard');
+  await act(async () => {
+    byTestId(renderer, 'pay-phone-copy', 'onPress').props.onPress();
+  });
+  expect(setString).toHaveBeenLastCalledWith('+79123456789');
+  await act(async () => {
+    segmentedWith(renderer, 'card').props.onChange('card');
+  });
+  expect(textOf(renderer.toJSON())).toContain('2200 7000 1234 5678');
+  await act(async () => {
+    byTestId(renderer, 'pay-card-copy', 'onPress').props.onPress();
+  });
+  expect(setString).toHaveBeenLastCalledWith('2200700012345678');
   jest.requireMock('react-native-image-picker').launchImageLibrary.mockResolvedValueOnce({
     assets: [{base64: 'iVBORw0KGgo=', type: 'image/png', uri: 'file:///receipt.png', fileSize: 8}],
   });
@@ -1719,10 +1989,95 @@ test('покупка с экрана входа: тариф, код на поч�
   const upload = log.find(c => c.path === '/v1/orders/77/receipt');
   expect(upload?.body).toBe(JSON.stringify({image: 'iVBORw0KGgo=', mime: 'image/png'}));
   expect(upload?.auth).toBe('Bearer tok-new');
+  expect(textOf(renderer.toJSON())).toContain('Ключ готов');
+  expect(textOf(renderer.toJSON())).toContain('Ключ отправлен на почту');
+  await act(async () => {
+    byTestId(renderer, 'purchase-done', 'onPress').props.onPress();
+  });
+  await flush();
   expect(hasTestId(renderer, 'tab-settings')).toBe(true);                 // приложение открылось
   expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
-  alert.mockRestore();
   await act(async () => renderer.unmount());
+});
+
+test('старый свой сервер без входа для новых людей: код уходит прежним путём', async () => {
+  const missing = {status: 404, body: {error: 'http_404', message: 'Not Found'}};
+  const log = mockServer('user', {'POST /v1/buy/request': missing, 'POST /v1/buy/verify': missing, 'POST /v1/auth/login': missing});
+  const renderer = await mount();
+  await signIn(renderer);
+  await typeCode(renderer);
+  expect(log.some(c => c.path === '/v1/auth/request')).toBe(true);
+  expect(log.some(c => c.path === '/v1/auth/verify')).toBe(true);
+  expect(log.some(c => c.path === '/v1/buy/verify')).toBe(false);
+  expect(hasTestId(renderer, 'tab-service')).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+test('неверный код: поле очищается, причина на экране, вход не открывается', async () => {
+  mockServer('user', {'POST /v1/auth/verify': {status: 401, body: {error: 'bad_code', message: 'Код не подошёл'}}});
+  const renderer = await mount();
+  await press(renderer, 'login-new');
+  await fillLogin(renderer);
+  await typeCode(renderer);
+  expect(propOf(renderer, 'login-code', 'value')).toBe('');
+  expect(textOf(renderer.toJSON())).toContain('Код не подошёл');
+  expect(hasTestId(renderer, 'tab-service')).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('после покупки «Подключиться» открывает главный экран и сразу включает VPN', async () => {
+  let paid = false;
+  mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: pending}},
+    'GET /v1/me': () => ({body: paid ? paidUser : pending}),
+    'POST /v1/orders': {body: SUB_ORDER},
+    'POST /v1/orders/77/receipt': () => {
+      paid = true;
+      return {body: {order: SUB_ORDER, note: 'ключ отправлен на почту', user: paidUser}};
+    },
+    'POST /v1/keys/amber-fox/link': {body: {link: 'vpn://x', conf: '[Interface]'}},
+  });
+  const tunnel = {
+    prepare: jest.fn(async () => true),
+    connect: jest.fn(async () => undefined),
+    disconnect: jest.fn(async () => undefined),
+    status: jest.fn(async () => JSON.stringify({state: 'down', handshake: 0, rx: 0, tx: 0, error: '', name: ''})),
+    log: jest.fn(async () => ''),
+  };
+  mockTunnelModule = tunnel;
+  try {
+    const renderer = await mount();
+    await signIn(renderer);
+    await act(async () => {
+      byTestId(renderer, 'pick-plans', 'onPress').props.onPress();
+    });
+    await act(async () => {
+      byTestId(renderer, 'plan-3', 'onPress').props.onPress();
+    });
+    await flush();
+    jest.requireMock('react-native-image-picker').launchImageLibrary.mockResolvedValueOnce({
+      assets: [{base64: 'iVBORw0KGgo=', type: 'image/png', uri: 'file:///receipt.png', fileSize: 8}],
+    });
+    await act(async () => {
+      byTestId(renderer, 'receipt-pick', 'onPress').props.onPress();
+    });
+    await flush();
+    await act(async () => {
+      byTestId(renderer, 'receipt-upload', 'onPress').props.onPress();
+    });
+    await flush();
+    expect(tunnel.connect).not.toHaveBeenCalled();
+    await act(async () => {
+      byTestId(renderer, 'purchase-done', 'onPress').props.onPress();
+    });
+    await flush();
+    await flush();
+    await flush();
+    expect(tunnel.connect).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.unmount());
+  } finally {
+    mockTunnelModule = null;
+  }
 });
 
 test('ключ без подписки: ответ 402 открывает окно выбора подписки и оплаты', async () => {
@@ -1739,11 +2094,12 @@ test('ключ без подписки: ответ 402 открывает окн
   await act(async () => {
     byTestId(renderer, 'tab-settings', 'onPress').props.onPress();
   });
-  expect(textOf(renderer.toJSON())).toContain('ключ отключён');
+  expect(textOf(renderer.toJSON())).toContain('Ключ отключён');
   await act(async () => {
     byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
   });
   await flush();
+  await press(renderer, 'more-griga');
   await act(async () => {
     byTestId(renderer, 'key-link-griga', 'onPress').props.onPress();          // «показать ключ» -> сервер ответил 402
   });
@@ -1838,7 +2194,7 @@ test('админ: срок подписки человека - продлить,
     byTestId(renderer, 'user-legacy', 'onPress').props.onPress();
   });
   await flush();
-  expect(textOf(renderer.toJSON())).toContain('срок подписки');
+  expect(textOf(renderer.toJSON())).toContain('Срок подписки');
   const patches = () => log.filter(c => c.method === 'PATCH' && c.path === '/v1/admin/users/legacy').map(c => c.body);
   await act(async () => {
     byTestId(renderer, 'user-extend-3', 'onPress').props.onPress();
@@ -1925,20 +2281,25 @@ test('ключи: даты над списком, новый ключ, при т
   });
   await flush();
   let shown = textOf(renderer.toJSON());
-  expect(shown).toContain('сегодня');
-  expect(shown).toContain('24 ноября 2025');
-  expect(shown).toContain('заменён');
+  expect(shown).not.toContain('заменён'); // старое - только в истории
+  await press(renderer, 'key-history');
+  await flush();
+  shown = textOf(renderer.toJSON());
+  expect(shown).toContain('1 декабря 2025');
+  expect(shown).toContain('Ключ заменён новым');
+  await press(renderer, 'page-back');
+  await flush();
+  shown = textOf(renderer.toJSON());
   expect(shown).toContain('1 из 3');
   expect(shown).toContain('vampn1-griga');               // ключ называется «ячейка-пользователь», как профиль в AmneziaVPN
-  expect(shown).toContain('your network.');
-  expect(shown).not.toContain('your rules');
+  expect(shown).toContain('Ключи'); // заголовок без лозунгов
   await act(async () => {
     byTestId(renderer, 'key-new', 'onPress').props.onPress();
   });
   await flush();
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === '{}')).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('Новый ключ «griga2»');
+  expect(textOf(renderer.toJSON())).toContain('Ключ готов');
   // третий ключ, затем «заменить ключ»: выбор, какой отозвать
   keys = [myKey('third'), ...keys];
   await act(async () => {
@@ -1950,10 +2311,10 @@ test('ключи: даты над списком, новый ключ, при т
   await flush();
   shown = textOf(renderer.toJSON());
   expect(shown).toContain('3 из 3');
-  expect(shown).toContain('Заменить ключ');
-  await act(async () => {
-    byTestId(renderer, 'key-new', 'onPress').props.onPress();
-  });
+  expect(hasTestId(renderer, 'key-new')).toBe(false); // свободных мест нет
+  expect(hasTestId(renderer, 'key-full')).toBe(true); // и сказано, что делать
+  await press(renderer, 'mykey-griga');
+  await press(renderer, 'more-griga');
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await act(async () => {
     byTestId(renderer, 'replace-griga', 'onPress').props.onPress();
@@ -1964,7 +2325,7 @@ test('ключи: даты над списком, новый ключ, при т
   await flush();
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === JSON.stringify({replace: 'griga'}))).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('Ключ «griga» перевыпущен: старый больше не работает.');
+  expect(textOf(renderer.toJSON())).toContain('Ключ заменён');
   alert.mockRestore();
   await act(async () => renderer.unmount());
 });
@@ -1991,6 +2352,7 @@ test('поделиться ключом: QR-код, по почте; отозв�
     byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
   });
   await flush();
+  await press(renderer, 'more-griga');
   await act(async () => {
     byTestId(renderer, 'share-griga', 'onPress').props.onPress();
   });
@@ -2009,7 +2371,7 @@ test('поделиться ключом: QR-код, по почте; отозв�
   });
   await flush();
   expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({email: 'friend@example.com'}))).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('другу пришло письмо');
+  expect(textOf(renderer.toJSON())).toContain('письмо отправлено');
   // друг принял: у владельца ключ «у друга», его можно забрать
   share = {id: 6, status: 'accepted', via: 'email', to_email: 'friend@example.com', created_at: null, accepted_at: '2026-12-10T10:00:00Z', expires_at: null};
   await act(async () => {
@@ -2019,19 +2381,20 @@ test('поделиться ключом: QR-код, по почте; отозв�
     byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
   });
   await flush();
-  expect(textOf(renderer.toJSON())).toContain('У друга: friend@example.com');
+  expect(textOf(renderer.toJSON())).toMatch(/Передан[\s\S]*friend@example\.com/);
+  expect(textOf(renderer.toJSON())).not.toMatch(/друг[ауе]?[^и]/i); // никаких друзей на экране
   expect(hasTestId(renderer, 'key-link-griga')).toBe(false);                 // пока ключ у друга, самому его не взять
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  expect(byTestId(renderer, 'recall-griga', 'onPress').props.title).toBe('отозвать у друга');
+  expect(byTestId(renderer, 'recall-griga', 'onPress').props.title).toBe('Забрать ключ');
   await act(async () => {
     byTestId(renderer, 'recall-griga', 'onPress').props.onPress();
   });
   await act(async () => {
-    pressAlert(alert, 'Отозвать');
+    pressAlert(alert, 'Забрать');
   });
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga/recall')).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('снова ваш');
+  expect(textOf(renderer.toJSON())).toContain('Ключ снова у вас');
   alert.mockRestore();
   await act(async () => renderer.unmount());
 });
@@ -2060,20 +2423,22 @@ test('ключи: отозвать свой ключ и вернуть его; �
     byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
   });
   await flush();
-  // свой работающий ключ: «отозвать ключ», отданный другу - только «отозвать у друга» и «удалить»
-  expect(hasTestId(renderer, 'revoke-griga2')).toBe(true);
+  // отданный другу ключ: только забрать и удалить; свой работающий - отключить
+  await press(renderer, 'mykey-griga3');
+  await press(renderer, 'more-griga3');
   expect(hasTestId(renderer, 'revoke-griga3')).toBe(false);
   expect(hasTestId(renderer, 'recall-griga3')).toBe(true);
+  await press(renderer, 'mykey-griga2');
+  await press(renderer, 'more-griga2');
   await act(async () => {
     byTestId(renderer, 'revoke-griga2', 'onPress').props.onPress();
   });
   await act(async () => {
-    pressAlert(alert, 'Отозвать');
+    pressAlert(alert, 'Отключить');
   });
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga2/revoke')).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('отозван вами');
-  expect(textOf(renderer.toJSON())).toContain('Вы отозвали этот ключ');
+  expect(textOf(renderer.toJSON())).toContain('Отключён');
   expect(hasTestId(renderer, 'key-link-griga2')).toBe(false);   // не работает - ключа (токена) не показать
   await act(async () => {
     byTestId(renderer, 'restore-griga2', 'onPress').props.onPress();
@@ -2083,10 +2448,12 @@ test('ключи: отозвать свой ключ и вернуть его; �
   expect(textOf(renderer.toJSON())).toContain('снова работает');
   expect(hasTestId(renderer, 'restore-griga2')).toBe(false);
   // удалить ключ, который у друга: в предупреждении - что у друга он тоже перестанет работать
+  await press(renderer, 'mykey-griga3');
+  await press(renderer, 'more-griga3');
   await act(async () => {
     byTestId(renderer, 'delete-griga3', 'onPress').props.onPress();
   });
-  expect(String(alert.mock.calls[alert.mock.calls.length - 1][1])).toContain('в том числе у друга');
+  expect(String(alert.mock.calls[alert.mock.calls.length - 1][1])).toContain('в том числе у того, кому он передан');
   await act(async () => {
     pressAlert(alert, 'Удалить');
   });
@@ -2170,51 +2537,39 @@ test('ключ друга без подписки: принять на экра�
     'GET /v1/stats/keys/calm-otter': {body: {...statsDetail, name: 'calm-otter'}},
   });
   const renderer = await mount();
-  await act(async () => {
-    byTestId(renderer, 'login-friend', 'onPress').props.onPress();
-  });
-  await act(async () => {
-    byTestId(renderer, 'buy-email', 'onChangeText').props.onChangeText('new@example.com');
-  });
-  await act(async () => {
-    byTestId(renderer, 'buy-send', 'onPress').props.onPress();
-  });
-  await flush();
-  await act(async () => {
-    byTestId(renderer, 'buy-code', 'onChangeText').props.onChangeText('4821');
-  });
-  await act(async () => {
-    byTestId(renderer, 'buy-verify', 'onPress').props.onPress();
-  });
-  await flush();
-  await flush();
+  await signIn(renderer);
   // вошёл по почте: подписки нет, на экране оплаты - ключ, который передал друг
   expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
   expect(log.some(c => c.path === '/v1/orders')).toBe(false);
-  expect(textOf(renderer.toJSON())).toMatch(/friend@example\.com\s+передаёт вам ключ/);
+  expect(textOf(renderer.toJSON())).toContain('вам передали ключ');
+  await act(async () => {
+    byTestId(renderer, 'pick-friend', 'onPress').props.onPress();
+  });
+  expect(textOf(renderer.toJSON())).toContain('friend@example.com');
   await act(async () => {
     byTestId(renderer, 'friend-accept-9', 'onPress').props.onPress();
   });
   await flush();
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/shares/9/accept')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('Ключ у вас');
+  await act(async () => {
+    byTestId(renderer, 'friend-open', 'onPress').props.onPress();
+  });
+  await flush();
   // кабинет гостя: без ключей и людей, без управления сервером
   expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
   expect(hasTestId(renderer, 'tab-service')).toBe(true);
   expect(hasTestId(renderer, 'tab-keys')).toBe(false);
   expect(hasTestId(renderer, 'rotate')).toBe(false);
-  expect(textOf(renderer.toJSON())).toMatch(/ключ друга ·\s+friend@example\.com/);
-  await act(async () => {
-    byTestId(renderer, 'tab-stats', 'onPress').props.onPress();
-  });
-  await flush();
+  expect(textOf(renderer.toJSON())).not.toContain('friend@example.com'); // на главном только кнопка и ключ
+  await openInside(renderer, 'stats');
   expect(log.some(c => c.path === '/v1/stats/keys/calm-otter')).toBe(true);
   expect(log.some(c => c.path === '/v1/stats/keys')).toBe(false);            // своих ключей у гостя нет
   expect(hasTestId(renderer, 'stat-key-calm-otter')).toBe(true);
-  await act(async () => {
-    byTestId(renderer, 'tab-service', 'onPress').props.onPress();
-  });
-  await flush();
+  await press(renderer, 'tab-settings');
+  expect(textOf(renderer.toJSON())).toMatch(/владелец\s+friend@example\.com/i);
+  expect(hasTestId(renderer, 'guest-subscribe')).toBe(true);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await act(async () => {
     byTestId(renderer, 'foreign-return-9', 'onPress').props.onPress();
@@ -2242,7 +2597,7 @@ test('QR друга на экране оплаты: камера читает ч
   await signIn(renderer);
   expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
   await act(async () => {
-    byTestId(renderer, 'friend-scan', 'onPress').props.onPress();
+    byTestId(renderer, 'pick-friend', 'onPress').props.onPress();
   });
   await flush();
   const camera = renderer.root.findAll(n => n.props.testID === 'camera-kit' && typeof n.props.onReadCode === 'function')[0];
@@ -2261,6 +2616,10 @@ test('QR друга на экране оплаты: камера читает ч
   await flush();
   await flush();
   expect(log.some(c => c.path === '/v1/shares/redeem' && c.body === JSON.stringify({code: 'AbC_def-1234567890xyz'}))).toBe(true);
+  await act(async () => {
+    byTestId(renderer, 'friend-open', 'onPress').props.onPress();
+  });
+  await flush();
   expect(hasTestId(renderer, 'purchase-screen')).toBe(false);                // ключ друга у меня: приложение открылось
   await act(async () => renderer.unmount());
 });
@@ -2276,7 +2635,9 @@ test('оплата на Alipay: выбор способа, счёт Alipay и с
   const renderer = await mount();
   await signIn(renderer);
   await flush();
-  expect(textOf(renderer.toJSON())).toContain('на Alipay');
+  await act(async () => {
+    byTestId(renderer, 'pick-plans', 'onPress').props.onPress();
+  });
   await act(async () => {
     byTestId(renderer, 'plan-1', 'onPress').props.onPress();
   });
@@ -2342,10 +2703,10 @@ test('обычный пользователь: «сменить IP» - прос�
   });
   const renderer = await mount();
   await signIn(renderer);
-  await flush();
+  await openInside(renderer, 'help');
   let tree = textOf(renderer.toJSON());
-  expect(tree).toContain('Попросить сменить IP');
-  expect(tree).toContain('просьбы на вашем сервере');
+  expect(tree).toContain('Сменить адрес сервера');
+  expect(tree).toContain('Просьбы на вашем сервере');
   expect(tree).toContain('просят 3 из 9 активных (33,3%)');
   await act(async () => {
     byTestId(renderer, 'rotate', 'onPress').props.onPress();
@@ -2354,7 +2715,88 @@ test('обычный пользователь: «сменить IP» - прос�
   tree = textOf(renderer.toJSON());
   expect(tree).toContain('Просьба «сменить IP» передана администратору: просят 3 из 9 активных (33,3%).');
   expect(sent.some(r => r.path === '/v1/control/rotate')).toBe(true);
+  expect(hasTestId(renderer, 'server-log')).toBe(false); // технический ответ сервера обычному человеку не показывается
   expect(hasTestId(renderer, 'ask-emergency')).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+test('ключи: новый ключ сразу с именем и видом устройства; видно, где стоит ключ и на связи ли он', async () => {
+  let keys = [myKey('griga', {pinned: false, label: 'Мой телефон', device: 'Samsung SM-S911B', created_at: '2026-11-07T10:00:00Z'})];
+  const stat = {name: 'griga', online: true, last_seen_at: new Date().toISOString(), up_30d: 1024 ** 3, down_30d: 1024 ** 3};
+  const log = mockServer('user', {
+    'GET /v1/keys/mine': () => ({body: mineOf(keys)}),
+    'GET /v1/stats/keys': {body: {generated_at: '', keys: [stat], totals: {}}},
+    'POST /v1/keys/new': () => {
+      keys = [myKey('griga2', {pinned: false}), ...keys];
+      return {body: {name: 'griga2', note: '', replaced: null, user: {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}]}}};
+    },
+    'POST /v1/keys/prefs': (body: unknown) => {
+      keys = keys.map(k => (k.name === (body as {name: string}).name ? {...k, ...(body as object)} : k));
+      return {body: body as object};
+    },
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'tab-keys');
+  await flush();
+  let tree = textOf(renderer.toJSON());
+  for (const text of ['Мой телефон', 'На связи', 'Samsung SM-S911B', '2,00 ГБ', '7 ноября']) {
+    expect(tree).toContain(text);
+  }
+  expect(hasTestId(renderer, 'delete-griga')).toBe(false); // опасное - под «Ещё»
+  await press(renderer, 'key-new');
+  await act(async () => byTestId(renderer, 'label-text', 'onChangeText').props.onChangeText('Мама'));
+  await press(renderer, 'kind-tablet');
+  await press(renderer, 'label-save');
+  await flush();
+  await flush();
+  expect(JSON.parse(log.find(c => c.path === '/v1/keys/prefs')?.body ?? '{}')).toEqual({name: 'griga2', label: 'Мама', kind: 'tablet'});
+  tree = textOf(renderer.toJSON());
+  expect(tree).toContain('Ключ «Мама» готов');
+  expect(hasTestId(renderer, 'panel-griga2')).toBe(true); // новый ключ сразу выбран
+  await act(async () => renderer.unmount());
+});
+
+test('ключи: десять ключей - список на одной нити, рамка открывается под строкой; новый ключ - на свой сервер', async () => {
+  let keys = Array.from({length: 10}, (_, i) =>
+    myKey(`k${i}`, {pinned: false, label: `Устройство ${i}`, created_at: `2026-11-${10 + i}T10:00:00Z`, own_cell: i < 3 ? null : 7}),
+  );
+  const cell = {cell: 7, name: null, ip: '203.0.113.9', owner: null, pool: false, nopool: null, state: null, fails_min: 0, pool_at: null, disqualify_at: null, keys: 7, keys_max: 30};
+  const log = mockServer('user', {
+    'GET /v1/keys/mine': () => ({body: mineOf(keys, {count: 3})}),
+    'GET /v1/owncells': {body: {cells: [cell], requests: [], keys_max: 30, terms: {version: '1', text: ''}}},
+    'GET /v1/stats/keys': {body: {generated_at: '', keys: [{name: 'k4', online: true, last_seen_at: new Date().toISOString(), up_30d: 0, down_30d: 0}], totals: {}}},
+    'POST /v1/owncells/7/keys': () => {
+      keys = [...keys, myKey('k10', {pinned: false, created_at: '2026-12-26T10:00:00Z', own_cell: 7})];
+      return {body: {ok: true, name: 'k10', cell: 7, note: ''}};
+    },
+    'POST /v1/keys/prefs': (body: unknown) => ({body: body as object}),
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'tab-keys');
+  await flush();
+  const tree = textOf(renderer.toJSON());
+  for (let i = 0; i < 10; i++) {
+    expect(tree).toContain(`Устройство ${i}`);
+  }
+  expect(tree).toContain('10 ключей');
+  expect(tree.indexOf('Устройство 9')).toBeLessThan(tree.indexOf('Устройство 0')); // свежие сверху
+  expect(hasTestId(renderer, 'panel-k4')).toBe(false); // пока не нажали - всё свёрнуто
+  await press(renderer, 'mykey-k4');
+  expect(hasTestId(renderer, 'panel-k4')).toBe(true);
+  expect(textOf(renderer.toJSON()).split('Устройство 4').length).toBe(2); // имя один раз: в строке, рядом с карандашом
+  expect(hasTestId(renderer, 'label-k4')).toBe(true);
+  await press(renderer, 'mykey-k4');
+  expect(hasTestId(renderer, 'panel-k4')).toBe(false);
+  // обычные три заняты, но на своём сервере место есть
+  await press(renderer, 'key-new');
+  await press(renderer, 'label-save');
+  await flush();
+  await flush();
+  expect(log.some(c => c.path === '/v1/owncells/7/keys')).toBe(true);
+  expect(log.some(c => c.path === '/v1/keys/new')).toBe(false);
+  expect(hasTestId(renderer, 'panel-k10')).toBe(true);
   await act(async () => renderer.unmount());
 });
 
@@ -2394,6 +2836,8 @@ test('ключи v2: закрепить, подписать, удалить св
   expect(tree).toContain('Ноутбук');   // подпись вместо имени
   expect(tree).toContain('vampn1-griga');
 
+  await press(renderer, 'mykey-griga');
+  await press(renderer, 'more-griga');
   await act(async () => byTestId(renderer, 'pin-griga', 'onPress').props.onPress());
   await flush();
   expect(JSON.parse(log.find(c => c.path === '/v1/keys/prefs')?.body ?? '{}')).toEqual({name: 'griga', pinned: true});
@@ -2402,7 +2846,7 @@ test('ключи v2: закрепить, подписать, удалить св
   await act(async () => byTestId(renderer, 'label-text', 'onChangeText').props.onChangeText('Телефон мамы'));
   await act(async () => byTestId(renderer, 'label-save', 'onPress').props.onPress());
   await flush();
-  expect(JSON.parse(log.filter(c => c.path === '/v1/keys/prefs')[1]?.body ?? '{}')).toEqual({name: 'griga', label: 'Телефон мамы'});
+  expect(JSON.parse(log.filter(c => c.path === '/v1/keys/prefs')[1]?.body ?? '{}')).toEqual({name: 'griga', label: 'Телефон мамы', kind: 'phone'});
 
   await act(async () => byTestId(renderer, 'delete-griga', 'onPress').props.onPress());
   await flush();
@@ -2414,7 +2858,7 @@ test('ключи v2: закрепить, подписать, удалить св
   await act(async () => byTestId(renderer, 'add-code-send', 'onPress').props.onPress());
   await flush();
   expect(JSON.parse(log.find(c => c.path === '/v1/shares/redeem')?.body ?? '{}')).toEqual({code: 'AbC_def-1234567890xyz'});
-  expect(textOf(renderer.toJSON())).toContain('vampn2-boris');
+  expect(textOf(renderer.toJSON())).toContain('Ключ добавлен');
   alert.mockRestore();
   await act(async () => renderer.unmount());
 });

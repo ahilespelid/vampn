@@ -1,32 +1,122 @@
-import {useEffect, useState} from 'react';
-import {KeyboardAvoidingView, Platform, Pressable, ScrollView, View} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useEffect, useRef, useState, type RefObject} from 'react';
+import {Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
 
+import {ApiError, DEFAULT_API_URL} from '../api';
 import {useAuth} from '../auth';
-import {cleanCode, describeError, validEmail} from '../format';
+import {cleanCode, describeError, passwordProblem, validEmail} from '../format';
+import {Icon} from '../icons';
 import {ServerUrlEditor} from '../ServerUrlEditor';
-import {useTheme} from '../theme';
-import {Body, Btn, Field, Label, Logo, Notice, Sheet} from '../ui';
-import {PurchaseScreen} from './PurchaseScreen';
+import {useSky} from '../sky/Sky';
+import {Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
+import {fontStyle, useTheme} from '../theme';
+import {Body, Sheet, TextBtn} from '../ui';
+import {FangBtn} from '../FangBtn';
 
-const RESEND_COOLDOWN = 30;
+const CODE_LENGTH = 4;
 
-function hostOf(url: string): string {
-  return url.replace(/^https?:\/\//i, '');
+/** Четыре точки вместо поля: цифры встают на их место. Настоящее поле ввода лежит поверх невидимым. */
+function CodeField({value, onChange, disabled}: {value: string; onChange: (v: string) => void; disabled: boolean}) {
+  const t = useTheme();
+  return (
+    <View style={{height: 88, alignItems: 'center', justifyContent: 'center'}}>
+      <View pointerEvents="none" style={{flexDirection: 'row'}}>
+        {Array.from({length: CODE_LENGTH}, (_, i) => (
+          <View key={i} style={{width: 66, height: 88, alignItems: 'center', justifyContent: 'center'}}>
+            {value[i] ? (
+              <Text style={{color: t.text, ...fontStyle(t, 'display', '700'), fontSize: 78, lineHeight: 86}}>{value[i]}</Text>
+            ) : (
+              <View style={{width: 12, height: 12, borderRadius: 6, backgroundColor: i === value.length ? t.signal : t.goldLine}} />
+            )}
+          </View>
+        ))}
+      </View>
+      <TextInput
+        testID="login-code"
+        accessibilityLabel="Код из 4 цифр"
+        value={value}
+        onChangeText={onChange}
+        editable={!disabled}
+        autoFocus
+        caretHidden
+        keyboardType="number-pad"
+        maxLength={CODE_LENGTH}
+        textContentType="oneTimeCode"
+        autoComplete="sms-otp"
+        style={[StyleSheet.absoluteFill, {opacity: 0.011, fontSize: 20, textAlign: 'center'}]}
+      />
+    </View>
+  );
 }
 
+/** Строка пароля: как почта, но с глазом справа. */
+function PasswordField({value, onChange, onSubmit, placeholder, fresh, field}: {
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  placeholder: string;
+  fresh: boolean;
+  field: RefObject<TextInputInstance | null>;
+}) {
+  const t = useTheme();
+  const [shown, setShown] = useState(false);
+  return (
+    <View>
+      <TextInput
+        ref={field}
+        testID="login-password"
+        accessibilityLabel={placeholder}
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
+        secureTextEntry={!shown}
+        autoCapitalize="none"
+        autoCorrect={false}
+        maxLength={128}
+        textContentType={fresh ? 'newPassword' : 'password'}
+        autoComplete={fresh ? 'new-password' : 'current-password'}
+        returnKeyType="go"
+        onSubmitEditing={onSubmit}
+        style={{color: t.text, fontFamily: t.font.sans, fontSize: 22, height: 60, paddingVertical: 0, paddingHorizontal: 48, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.goldLine}}
+      />
+      <Pressable
+        testID="login-eye"
+        accessibilityRole="button"
+        accessibilityLabel={shown ? 'Скрыть пароль' : 'Показать пароль'}
+        onPress={() => setShown(v => !v)}
+        style={{position: 'absolute', right: 0, top: 6, width: 48, height: 48, alignItems: 'center', justifyContent: 'center'}}>
+        <Icon name={shown ? 'eyeOff' : 'eye'} size={22} color={t.muted} />
+      </Pressable>
+    </View>
+  );
+}
+
+const TITLE = {fresh: 'Регистрация', enter: 'Вход', reset: 'Новый пароль'};
+const PASSWORD_HINT = {fresh: 'Придумайте пароль', enter: 'Пароль', reset: 'Новый пароль'};
+
+/** Ждать до следующего письма: секунды, а от минуты - минуты. */
+const waitText = (s: number) => (s < 60 ? `${s} с` : `${Math.ceil(s / 60)} мин`);
+
+/**
+ * Вход - почта и пароль, без письма. Регистрация и «Забыли пароль?» - почта, новый пароль и код из письма.
+ * Код нужен ещё в двух случаях: суперадмину после пароля и на старом сервере, который пароля не знает.
+ */
 export function LoginScreen() {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
   const auth = useAuth();
-  const [step, setStep] = useState<'email' | 'code'>('email');
+  const sky = useSky();
+  const [step, setStep] = useState<'start' | 'form' | 'code'>('start');
+  const [mode, setMode] = useState<'fresh' | 'enter' | 'reset'>('fresh');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [cooldown, setCooldown] = useState(0);
   const [serverOpen, setServerOpen] = useState(false);
-  const [buying, setBuying] = useState<'' | 'buy' | 'friend'>('');
+  const passwordField = useRef<TextInputInstance>(null);
+  /** Старый свой сервер не знает пароля (вход) или новых людей (регистрация): тогда прежний вход, по списку и коду. */
+  const listOnly = useRef(false);
 
   useEffect(() => {
     if (cooldown <= 0) {
@@ -36,133 +126,219 @@ export function LoginScreen() {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
-  const sendCode = async () => {
-    if (!validEmail(email)) {
-      setError('Введите почту целиком, например name@example.com');
-      return;
+  /** Просит письмо с кодом тем путём, который подходит этому входу; возвращает, через сколько секунд можно ещё раз. */
+  const askCode = async () => {
+    listOnly.current = false;
+    if (mode === 'reset') {
+      return auth.requestCode(email);
     }
-    setBusy(true);
-    setError('');
     try {
-      await auth.requestCode(email);
-      setStep('code');
-      setCode('');
-      setCooldown(RESEND_COOLDOWN);
+      if (mode === 'fresh') {
+        return await auth.buyRequest(email);
+      }
+      return await auth.passwordLogin(email, password);
     } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy(false);
+      if (!(e instanceof ApiError && e.code === 'http_404')) {
+        throw e;
+      }
+      listOnly.current = true;
+      return auth.requestCode(email);
     }
   };
 
-  const submitCode = async () => {
-    if (code.length !== 4) {
-      setError('Код состоит из 4 цифр');
+  const send = async () => {
+    if (busy) {
+      return;
+    }
+    if (!validEmail(email)) {
+      setError('Проверьте адрес, например name@mail.ru');
+      return;
+    }
+    const weak = mode === 'enter' ? (password ? '' : 'Введите пароль') : passwordProblem(password, email);
+    if (weak) {
+      setError(weak);
       return;
     }
     setBusy(true);
     setError('');
     try {
-      await auth.verifyCode(email, code);
+      const wait = await askCode();
+      if (wait === null) {
+        sky.act({flash: true}); // пароль подошёл, вход открыт: экран сейчас сменится
+        return;
+      }
+      setStep('code');
+      setCode('');
+      setCooldown(wait);
+      sky.act({ripple: 1});
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'locked' && /запросов кода/.test(e.message)) {
+        // старый сервер новых кодов пока не даст, но письма уже ушли (почта бывает медленной): последний код ещё можно ввести
+        setStep('code');
+        setCode('');
+        setError('Новый код можно будет запросить позже. Введите код из последнего письма.');
+      } else {
+        setError(describeError(e));
+      }
+    }
+    setBusy(false);
+  };
+
+  const submit = async (value: string) => {
+    setBusy(true);
+    try {
+      if (listOnly.current) {
+        await auth.verifyCode(email, value);
+      } else if (mode === 'enter') {
+        await auth.passwordLogin(email, password, value);
+      } else {
+        await (mode === 'fresh' ? auth.buyVerify : auth.verifyCode)(email, value, password);
+      }
+      sky.act({flash: true});
     } catch (e) {
       setError(describeError(e));
       setCode('');
       setBusy(false);
+      if (e instanceof ApiError && (e.code === 'weak_password' || e.code === 'invalid_password')) {
+        setStep('form'); // дело в пароле, а не в коде: код ещё действует
+      }
     }
+  };
+
+  const typeCode = (raw: string) => {
+    const value = cleanCode(raw);
+    setCode(value);
+    if (value) {
+      setError('');
+      sky.act({ripple: 0.55});
+    }
+    // четвёртая цифра - сразу проверка, отдельной кнопки нет
+    if (value.length === CODE_LENGTH && !busy) {
+      submit(value);
+    }
+  };
+
+  const begin = (next: typeof mode) => {
+    setMode(next);
+    setStep('form');
+    setPassword('');
+    setError('');
+    if (next !== 'fresh' && !email) {
+      setEmail(auth.lastEmail); // на этом телефоне уже входили: почту вспоминать не нужно
+    }
+    sky.act({ripple: 0.8});
   };
 
   const back = () => {
-    setStep('email');
+    if (step === 'form' && mode === 'reset') {
+      begin('enter');
+      return;
+    }
+    setStep(step === 'code' ? 'form' : 'start');
     setCode('');
     setError('');
   };
 
-  if (buying) {
-    return <PurchaseScreen mode={buying === 'friend' ? 'friend' : 'guest'} onClose={() => setBuying('')} />;
-  }
+  const type = (set: (v: string) => void) => (value: string) => {
+    set(value);
+    setError('');
+    sky.act({ripple: 0.4});
+  };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{flex: 1, backgroundColor: t.bg}}>
-      <ScrollView
-        contentContainerStyle={{flexGrow: 1, padding: 24, paddingTop: insets.top + 48, paddingBottom: insets.bottom + 24, gap: 24}}
-        keyboardShouldPersistTaps="handled">
-        <View style={{gap: 16}}>
-          <Logo />
-          <Body muted>
-            {step === 'email'
-              ? 'Вход только для тех, кто есть в списке. Введите свою почту: на неё придёт код из 4 цифр.'
-              : `Код отправлен на ${email.trim()}. Он действует 10 минут.`}
-          </Body>
-        </View>
-
-        <View style={{gap: 14}}>
-          {step === 'email' ? (
-            <>
-              <Field
-                testID="login-email"
-                label="Почта"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                textContentType="emailAddress"
-                autoComplete="email"
-                returnKeyType="go"
-                onSubmitEditing={sendCode}
-              />
-              {error ? <Notice kind="error" text={error} /> : null}
-              <Btn testID="login-send" title="получить код" onPress={sendCode} busy={busy} />
-            </>
-          ) : (
-            <>
-              <Field
-                testID="login-code"
-                label="Код из письма"
-                value={code}
-                onChangeText={value => setCode(cleanCode(value))}
-                keyboardType="number-pad"
-                maxLength={4}
-                textContentType="oneTimeCode"
-                autoComplete="sms-otp"
-                style={{fontFamily: t.font.mono, fontSize: 28, letterSpacing: 10, textAlign: 'center'}}
-              />
-              {error ? <Notice kind="error" text={error} /> : null}
-              <Btn testID="login-submit" title="войти" onPress={submitCode} busy={busy} disabled={code.length !== 4} />
-              <View style={{flexDirection: 'row', gap: 10}}>
-                <View style={{flex: 1}}>
-                  <Btn kind="ghost" small title="другая почта" onPress={back} disabled={busy} />
-                </View>
-                <View style={{flex: 1}}>
-                  <Btn
-                    kind="ghost"
-                    small
-                    title={cooldown > 0 ? `код ещё раз · ${cooldown}` : 'код ещё раз'}
-                    onPress={sendCode}
-                    disabled={busy || cooldown > 0}
-                  />
-                </View>
-              </View>
-            </>
-          )}
-        </View>
-
-        {step === 'email' ? (
-          <View style={{gap: 10, marginTop: 8}}>
-            <Body muted>Нет доступа? Оформите подписку: от 180 ₽ в месяц, ключ приходит сразу после оплаты.</Body>
-            <Btn testID="login-buy" kind="signal" title="купить подписку" onPress={() => setBuying('buy')} />
-            <Btn testID="login-friend" kind="ghost" title="у меня ключ друга" onPress={() => setBuying('friend')} />
-          </View>
-        ) : null}
-
-        <View style={{flex: 1}} />
-
-        <Pressable onPress={() => setServerOpen(true)} hitSlop={12} accessibilityRole="button" testID="login-server">
-          <Label>сервер: {hostOf(auth.apiUrl)} · изменить</Label>
+    <StepFrame
+      goal={step !== 'code' ? 0.26 : 0.36 + code.length * 0.16}
+      busy={busy}
+      back={step === 'start' ? undefined : busy ? () => undefined : back}
+      head={step === 'start' ? (
+        // свой сервер до входа: долгое нажатие на приветствие
+        <Pressable testID="login-hello" accessible={false} delayLongPress={1200} onLongPress={() => setServerOpen(true)}>
+          <StepHead title="Добро пожаловать" size={30} />
         </Pressable>
-      </ScrollView>
-      <Sheet visible={serverOpen} onClose={() => setServerOpen(false)} title="Сервер">
-        <Body muted>Обычно менять ничего не нужно. Свой адрес нужен, если у вас отдельный сервер vampn.</Body>
+      ) : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
+      right={
+        // обычному человеку адрес сервера ни к чему; кнопка видна только тому, кто уже перешёл на свой сервер, чтобы было как вернуться
+        auth.apiUrl === DEFAULT_API_URL ? undefined : <Pressable
+          testID="login-server"
+          accessibilityRole="button"
+          accessibilityLabel="Свой сервер"
+          onPress={() => setServerOpen(true)}
+          style={{width: 48, height: 48, alignItems: 'center', justifyContent: 'center'}}>
+          <Icon name="sliders" size={22} color={t.muted} />
+        </Pressable>
+      }>
+      {step === 'start' ? (
+        <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14}}>
+          <FangBtn testID="login-new" half title="Регистрация" onPress={() => begin('fresh')} />
+          <FangBtn testID="login-have" half side title="Вход" onPress={() => begin('enter')} />
+        </View>
+      ) : step === 'form' ? (
+        <>
+          {mode === 'enter' ? null : <Hint text="Введите почту, пришлём на неё код" />}
+          <TextInput
+            testID="login-email"
+            accessibilityLabel="Почта"
+            value={email}
+            onChangeText={type(setEmail)}
+            placeholder="name@mail.ru"
+            placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="username"
+            autoComplete="email"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordField.current?.focus()}
+            style={{color: t.text, fontFamily: t.font.sans, fontSize: 22, height: 60, padding: 0, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.goldLine}}
+          />
+          <PasswordField
+            key={mode}
+            field={passwordField}
+            value={password}
+            onChange={type(setPassword)}
+            onSubmit={send}
+            placeholder={PASSWORD_HINT[mode]}
+            fresh={mode !== 'enter'}
+          />
+          <StepError text={error} />
+          <View style={{marginTop: 26}}>
+            <FangBtn
+              testID="login-send"
+              title={mode === 'enter' ? (busy ? 'Входим' : 'Войти') : busy ? 'Отправляем' : 'Получить код'}
+              onPress={send}
+              busy={busy}
+            />
+          </View>
+          {mode === 'enter' ? (
+            <View style={{marginTop: 4}}>
+              <TextBtn testID="login-forgot" title="Забыли пароль?" onPress={() => begin('reset')} disabled={busy} />
+            </View>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Hint text="Введите код из письма" />
+          <TextBtn title={email.trim()} icon="edit" onPress={back} disabled={busy} testID="login-back" />
+          <CodeField value={code} onChange={typeCode} disabled={busy} />
+          <StepError text={error} />
+          <View style={{marginTop: 10}}>
+            <TextBtn
+              testID="login-again"
+              title={cooldown > 0 ? `Отправить ещё раз через ${waitText(cooldown)}` : 'Отправить ещё раз'}
+              onPress={send}
+              disabled={busy || cooldown > 0}
+            />
+          </View>
+          {cooldown > 0 || error ? null : (
+            <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 15, lineHeight: 21, textAlign: 'center'}}>Письма нет? Проверьте адрес и «Спам»</Text>
+          )}
+        </>
+      )}
+      <Sheet visible={serverOpen} onClose={() => setServerOpen(false)} title="Свой сервер">
+        <Body muted>Меняйте, только если он у вас есть.</Body>
         <ServerUrlEditor onSaved={() => setServerOpen(false)} />
       </Sheet>
-    </KeyboardAvoidingView>
+    </StepFrame>
   );
 }

@@ -8,14 +8,14 @@ import {describeError} from './format';
 import {cellTitle, loadKeyCells, onKeyCellChange, saveKeyCell} from './keyCells';
 import {useTheme} from './theme';
 import {tunnelAvailable} from './tunnel';
-import {Body, Btn, Notice, Sheet} from './ui';
+import {Body, Btn, Notice, Row, Sheet} from './ui';
 
 /**
  * Кнопка «ячейка: авто» у ключа и окно выбора: «авто» (основная первой, при сбое - запасные) или одна ячейка.
  * Выбор - только на этом устройстве: им пользуется встроенный туннель (на сервере ничего не меняется).
- * shareId - принятый от друга ключ: список ячеек берётся через передачу.
+ * shareId - принятый от друга ключ: список ячеек берётся через передачу. row - строкой списка, а не кнопкой.
  */
-export function KeyCellButton({name, title, shareId}: {name: string; title?: string; shareId?: number}) {
+export function KeyCellButton({name, title, shareId, row}: {name: string; title?: string; shareId?: number; row?: boolean}) {
   const t = useTheme();
   const {api} = useAuth();
   const [chosen, setChosen] = useState<number | null>(null);
@@ -63,12 +63,14 @@ export function KeyCellButton({name, title, shareId}: {name: string; title?: str
   const label = chosen === null ? 'авто' : cellTitle(confs.find(c => c.cell === chosen) ?? {cell: chosen, name: null});
   return (
     <>
-      <Btn small kind="ghost" icon="globe" title={`ячейка: ${label}`} onPress={show} testID={`key-cell-${name}`} />
-      <Sheet visible={open} onClose={() => setOpen(false)} title={`Ячейка ключа ${title || name}`}>
+      {row ? (
+        <Row title="Сервер" value={chosen === null ? 'Выбирается сам' : label} onPress={show} testID={`key-cell-${name}`} />
+      ) : (
+        <Btn small half kind="ghost" icon="globe" title={`ячейка: ${label}`} onPress={show} testID={`key-cell-${name}`} />
+      )}
+      <Sheet visible={open} onClose={() => setOpen(false)} title={`Сервер для «${title || name}»`}>
         <Body muted>
-          Через какую ячейку (сервер) идёт VPN этим ключом на этом телефоне. «Авто» - основная первой, а если она не отвечает,
-          приложение само переходит на запасные. Выбранная ячейка - только она, без перехода. На сервере и на других устройствах
-          ничего не меняется; включённый VPN переподключится сам.
+          Лучше оставить «Авто»: если сервер замолчит, приложение само перейдёт на запасной. Выбор действует только на этом устройстве.
         </Body>
         {error ? <Notice kind="error" text={error} /> : null}
         <CellOption
@@ -79,7 +81,7 @@ export function KeyCellButton({name, title, shareId}: {name: string; title?: str
           testID="key-cell-auto"
           tone={t.text}
         />
-        {loading ? <Body muted>Загружаю ячейки ключа…</Body> : null}
+        {loading ? <Body muted>Загружаем серверы…</Body> : null}
         {confs.map(c => (
           <CellOption
             key={c.cell}
@@ -92,7 +94,7 @@ export function KeyCellButton({name, title, shareId}: {name: string; title?: str
           />
         ))}
         {!loading && !error && confs.length === 0 ? (
-          <Notice kind="info" text="Сервер не прислал список ячеек этого ключа: пока работает только «авто»." />
+          <Notice kind="info" text="Список серверов сейчас недоступен: работает «Авто»." />
         ) : null}
         {chosen !== null && !loading && confs.length > 0 && !confs.some(c => c.cell === chosen) ? (
           <Notice kind="info" text={`Ячейки ${chosen} сейчас нет в списке (сервер не отвечает или её убрали): VPN подключится автоматически.`} />
@@ -128,12 +130,9 @@ function CellOption({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        paddingVertical: 12,
-        paddingHorizontal: 14,
-        borderRadius: t.radius.m,
-        borderWidth: 1,
-        borderColor: selected ? t.goldLine : t.border,
-        backgroundColor: selected ? `${t.gold}14` : t.surface,
+        paddingVertical: 14,
+        borderBottomWidth: 1,
+        borderBottomColor: selected ? t.goldLine : t.border,
         opacity: pressed ? 0.85 : 1,
       })}>
       <View
@@ -141,12 +140,12 @@ function CellOption({
           width: 18,
           height: 18,
           borderRadius: 9,
-          borderWidth: 2,
-          borderColor: selected ? t.gold : t.muted,
+          borderWidth: 1,
+          borderColor: selected ? t.signal : t.goldLine,
           alignItems: 'center',
           justifyContent: 'center',
         }}>
-        {selected ? <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: t.gold}} /> : null}
+        {selected ? <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: t.signal}} /> : null}
       </View>
       <View style={{flex: 1}}>
         <Body weight="700" style={{color: tone}}>

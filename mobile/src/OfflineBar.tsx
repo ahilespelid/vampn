@@ -26,7 +26,7 @@ export function OfflineBar({link, busy, onRetry}: Props) {
       style={{
         backgroundColor: t.surface,
         borderTopColor: t.signal,
-        borderTopWidth: 2,
+        borderTopWidth: 1,
         paddingHorizontal: 16,
         paddingVertical: 12,
         flexDirection: 'row',

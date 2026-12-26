@@ -50,23 +50,34 @@ internal static class Relauncher
     /// <summary>Открыть страницу (выпуск на GitHub) в браузере.</summary>
     public static void OpenUrl(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps)
+        if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
         {
-            return;
+            OpenLink(url);
+        }
+    }
+
+    /// <summary>Открыть ссылку системой: сайт, письмо или ключ в AmneziaVPN (vpn://). false - нечем или нельзя.</summary>
+    public static bool OpenLink(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "mailto" or "vpn"))
+        {
+            return false;
         }
         try
         {
             if (OperatingSystem.IsMacOS())
             {
-                Process.Start("/usr/bin/open", u.AbsoluteUri)?.Dispose();
+                Process.Start("/usr/bin/open", u.OriginalString)?.Dispose();
             }
             else
             {
-                Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+                Process.Start(new ProcessStartInfo(u.OriginalString) { UseShellExecute = true })?.Dispose();
             }
+            return true;
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)
         {
+            return false;
         }
     }
 

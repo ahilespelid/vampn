@@ -1,7 +1,7 @@
 import {ApiError, type AppNotification} from './api';
 
 export function validEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(value.trim());
 }
 
 export function validName(value: string): boolean {
@@ -81,6 +81,25 @@ export function groupByDay<T>(items: T[], at: (item: T) => string | null | undef
   return groups;
 }
 
+const EASY_ROWS = ['01234567890123456789', 'qwertyuiop', 'asdfghjkl', 'йцукенгшщзхъ', 'abcdefghijklmnopqrstuvwxyz'];
+
+/** Почему новый пароль не годится, или пустая строка. Те же правила, что на сервере (Security::weakPassword): он проверяет ещё раз. */
+export function passwordProblem(password: string, email: string): string {
+  if ([...password].length < 8) {
+    return 'Пароль короче 8 знаков';
+  }
+  const p = password.toLowerCase();
+  const mail = email.trim().toLowerCase();
+  const back = [...p].reverse().join('');
+  const easy =
+    new Set(p).size < 3 ||
+    p === mail ||
+    p === mail.split('@')[0] ||
+    /^(password|passw0rd|qwerty|qwe123|пароль|vampn|admin)[\d!.]*$/.test(p) ||
+    EASY_ROWS.some(row => row.includes(p) || row.includes(back));
+  return easy ? 'Такой пароль легко угадать' : '';
+}
+
 export function lockMessage(seconds?: number): string {
   if (!seconds || seconds <= 0) {
     return 'Слишком много попыток. Повторите позже.';
@@ -99,6 +118,9 @@ export function describeError(error: unknown): string {
     if (error.code === 'invalid_code') {
       const left = error.attemptsLeft;
       return left && left > 0 ? `Неверный код. Осталось попыток: ${left}.` : 'Неверный или просроченный код. Запросите новый.';
+    }
+    if (error.code === 'invalid_password') {
+      return 'Почта или пароль не подошли. Если пароля ещё не было, нажмите «Забыли пароль?»';
     }
     if (error.code === 'unauthorized') {
       return 'Сессия закончилась. Войдите заново.';

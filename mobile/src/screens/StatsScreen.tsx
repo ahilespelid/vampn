@@ -76,7 +76,7 @@ function KeyRow({k, period, onPress}: {k: KeyStats; period: Period; onPress: () 
   );
 }
 
-export function StatsScreen() {
+export function StatsScreen({onBack}: {onBack: () => void}) {
   const t = useTheme();
   const {api, user} = useAuth();
   const admin = user?.role === 'admin';
@@ -155,14 +155,14 @@ export function StatsScreen() {
 
   return (
     <Page
-      title="Всё в цифрах."
-      subtitle={admin ? 'Каждый ключ: сколько прошло, откуда и куда.' : guest ? 'Ключ друга: сколько прошло, откуда и куда.' : 'Ваш ключ: сколько прошло, откуда и куда.'}
+      title="Статистика"
+      back={onBack}
       refreshing={loadingChart || loadingKeys}
       onRefresh={reload}>
       {keyError ? <ErrorNote text={keyError} /> : null}
       {foreign ? (
         <>
-          <Label>ключ друга · {held?.owner_email}</Label>
+          <Label>Владелец {held?.owner_email}</Label>
           <KeyRow k={foreign} period={period} onPress={() => setSelected(foreign.name)} />
           {guest ? <Segmented value={period} onChange={setPeriod} options={PERIODS} /> : null}
         </>

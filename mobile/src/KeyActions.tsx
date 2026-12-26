@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useMemo, useState, type ReactNode} from 'react';
 import {Alert, Linking, Share, View} from 'react-native';
 
 import {ApiError} from './api';
@@ -9,27 +9,31 @@ import {QrCode} from './QrCode';
 import {tryQrMatrix} from './qr';
 import {useTheme} from './theme';
 import {TunnelBlock} from './TunnelBlock';
-import {Body, Btn, Card, Label, Notice, Sheet} from './ui';
+import {Body, Btn, Card, Notice, Row, Sheet} from './ui';
 
-type Props = {
+/** Официальный сайт AmneziaVPN: там программа для всех устройств. */
+const CLIENT_URL = 'https://amnezia.org';
+
+type Token = {
   name: string;
   /** Уведомление, из которого открыт ключ: при получении ключа оно отметится доставленным. */
   notificationId?: number;
   onChanged?: () => void;
-  only?: 'link';
   /** Как ключ называется в приложении (подпись или vampn1-anna); по умолчанию - имя. */
   title?: string;
   /** Принятый от друга ключ: настройки берутся через передачу (номер передачи), на почту и перевыпуск - только у владельца. */
   shareId?: number;
 };
+type Props = Token & {only?: 'link'; /** Другие действия с этим ключом: встают в тот же ряд. */ children?: ReactNode};
 
-/** Показать ключ (токен vpn://) и QR-код, выслать ключ на почту или перевыпустить его (заменить новым). */
-export function KeyActions({name, notificationId, onChanged, only, title, shareId}: Props) {
+/** Действия с ключом и окно «поставить на устройство» (QR-код, ссылка, файл). open - открыть окно. */
+export function useKeyToken({name, notificationId, onChanged, title, shareId}: Token) {
   const t = useTheme();
   const {api, applyUser} = useAuth();
   const [busy, setBusy] = useState<'' | 'link' | 'resend' | 'reissue'>('');
   const [link, setLink] = useState('');
   const [conf, setConf] = useState('');
+  const [expert, setExpert] = useState(false);
   const qrRows = useMemo(() => (conf ? tryQrMatrix(conf) : null), [conf]);
   const [message, setMessage] = useState<{kind: 'error' | 'info'; text: string} | null>(null);
 
@@ -93,54 +97,76 @@ export function KeyActions({name, notificationId, onChanged, only, title, shareI
     }
   };
 
-  return (
-    <View style={{gap: 10}}>
-      <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
-        <Btn small title="показать ключ" onPress={getLink} busy={busy === 'link'} disabled={!!busy} testID={`key-link-${name}`} />
-        {only === 'link' ? null : (
-          <>
-            <Btn small kind="ghost" title="на почту" onPress={resend} busy={busy === 'resend'} disabled={!!busy} />
-            <Btn small kind="ghost" title="перевыпустить" onPress={reissue} busy={busy === 'reissue'} disabled={!!busy} />
-          </>
-        )}
-      </View>
-      {message ? <Notice kind={message.kind} text={message.text} /> : null}
+  const sheet = (
       <Sheet
         visible={!!link || !!conf}
         onClose={() => {
           setLink('');
           setConf('');
+          setExpert(false);
         }}
-        title={`Ключ ${title || name}`}>
-        <Notice kind="info" text="Это ваш ключ (токен) для VPN. Он даёт доступ к серверу, никому его не показывайте." />
-        <Label>ключ (токен)</Label>
-        <Card>
-          <Body mono style={{color: t.text}}>
-            {link}
-          </Body>
-        </Card>
-        {link ? <Btn title="поделиться ключом" onPress={() => Share.share({message: link}).catch(() => undefined)} /> : null}
+        title={`Установить «${title || name}»`}>
         {conf ? (
-          <Btn
-            kind="ghost"
-            title="сохранить .conf файлом"
-            onPress={() => shareConfFile(title || name, conf).catch(e => setMessage({kind: 'error', text: describeError(e)}))}
-            testID={`key-conf-file-${name}`}
-          />
+          <>
+            <Body>1. Поставьте на то устройство приложение AmneziaVPN.</Body>
+            <Body>2. Нажмите в нём «Добавить» и наведите камеру на код.</Body>
+            {qrRows ? <QrCode rows={qrRows} /> : <Notice kind="error" text="QR-код построить не удалось. Отправьте ключ сообщением." />}
+          </>
         ) : null}
-        {link ? <Btn kind="ghost" title="открыть в VPN-клиенте" onPress={openInClient} /> : null}
-        {/* вторая версия: тот же ключ можно подключить прямо в этом приложении */}
-        <TunnelBlock name={name} conf={conf} />
-        {conf ? (
-          <View style={{gap: 10, marginTop: 6}}>
-            <Label>QR-код</Label>
-            <Body muted>
-              Для другого телефона: в приложении AmneziaVPN или AmneziaWG нажмите «Добавить» и «Сканировать QR-код». Он строится на этом устройстве.
-            </Body>
-            {qrRows ? <QrCode rows={qrRows} /> : <Notice kind="error" text="QR-код построить не удалось: ключ не помещается. Используйте ключ (токен) выше." />}
-          </View>
+        <Body muted>Один ключ работает на одном устройстве. Не показывайте код посторонним.</Body>
+        <View>
+          {link ? (
+            <Row
+              title="Отправить ключ в сообщении"
+              note="Вместе с подсказкой, что с ним делать"
+              onPress={() => Share.share({message: `Это ключ для VPN. Поставьте приложение AmneziaVPN (${CLIENT_URL}), нажмите в нём «Добавить» и вставьте ключ:\n\n${link}`}).catch(() => undefined)}
+              testID={`key-send-${name}`}
+            />
+          ) : null}
+          {shareId ? null : <Row title="Прислать себе на почту" onPress={resend} busy={busy === 'resend'} disabled={!!busy} testID={`resend-${name}`} />}
+          {link ? <Row title="Открыть в AmneziaVPN здесь" onPress={openInClient} /> : null}
+          {conf ? (
+            <Row
+              title="Сохранить файлом"
+              onPress={() => shareConfFile(title || name, conf).catch(e => setMessage({kind: 'error', text: describeError(e)}))}
+              testID={`key-conf-file-${name}`}
+            />
+          ) : null}
+          {expert ? null : <Row title="Для опытных" onPress={() => setExpert(true)} testID={`key-expert-${name}`} />}
+        </View>
+        {expert ? (
+          <>
+            <Card>
+              <Body mono selectable style={{color: t.text}}>
+                {link}
+              </Body>
+            </Card>
+            <TunnelBlock name={name} conf={conf} />
+          </>
         ) : null}
+        {message ? <Notice kind={message.kind} text={message.text} /> : null}
       </Sheet>
+  );
+  return {open: getLink, resend, reissue, busy, message, sheet};
+}
+
+/** Ряд кнопок ключа (у суперадмина в «Людях»): показать ключ (токен vpn://) и QR-код, выслать на почту, перевыпустить. */
+export function KeyActions({only, children, ...token}: Props) {
+  const {open, resend, reissue, busy, message, sheet} = useKeyToken(token);
+  return (
+    <View style={{gap: 10}}>
+      <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
+        <Btn small half title="показать ключ" onPress={open} busy={busy === 'link'} disabled={!!busy} testID={`key-link-${token.name}`} />
+        {only === 'link' ? null : (
+          <>
+            <Btn small half kind="ghost" title="на почту" onPress={resend} busy={busy === 'resend'} disabled={!!busy} />
+            <Btn small half kind="ghost" title="перевыпустить" onPress={reissue} busy={busy === 'reissue'} disabled={!!busy} />
+          </>
+        )}
+        {children}
+      </View>
+      {message ? <Notice kind={message.kind} text={message.text} /> : null}
+      {sheet}
     </View>
   );
 }

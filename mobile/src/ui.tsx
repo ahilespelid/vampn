@@ -1,6 +1,7 @@
-import {type ReactNode} from 'react';
+import {useEffect, useRef, type ReactNode} from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -16,39 +17,38 @@ import {
   type ViewStyle,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import Svg, {Circle, Defs, RadialGradient, Stop} from 'react-native-svg';
 
 import {NETWORK_MESSAGE, TIMEOUT_MESSAGE} from './api';
 import {useAuth} from './auth';
 import {Icon, type IconName} from './icons';
-import {useNav} from './nav';
 import {BatMark, NightBackdrop} from './night';
+import {ThreadEnd} from './sky/Sky';
 import {fontStyle, useTheme, type FontWeight} from './theme';
 import type {Tone} from './format';
 
-/** Метка над блоком: моноширинная капсом, золотом, как подписи разделов на сайте. */
-export function Label({children, style}: {children: ReactNode; style?: StyleProp<ViewStyle>}) {
-  const t = useTheme();
-  return (
-    <Text style={[{color: t.dark ? 'rgba(212, 175, 55, 0.78)' : t.gold, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 1.8, textTransform: 'uppercase'}, style as object]}>
-      {children}
-    </Text>
-  );
+/** Первая буква заглавная: подписи в коде записаны строчными. Имена ключей и почту (латиница) не трогаем. */
+function sentence(children: ReactNode): ReactNode {
+  const up = (s: string) => (/^[а-яё]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+  if (typeof children === 'string') {
+    return up(children);
+  }
+  return Array.isArray(children) && typeof children[0] === 'string' ? [up(children[0]), ...children.slice(1)] : children;
 }
 
-/** Крупный заголовок страницы или шторки: Cormorant Garamond золотом, как заголовки сайта vampn. */
-export function Heading({children, size = 34}: {children: ReactNode; size?: number}) {
+/** Подпись над блоком или полем. */
+export function Label({children, style}: {children: ReactNode; style?: StyleProp<ViewStyle>}) {
   const t = useTheme();
-  const px = Math.round(size * 1.12);   // антиква мельче гротеска того же кегля
+  return <Text style={[{color: t.muted, fontFamily: t.font.sans, fontSize: 15, lineHeight: 21}, style as object]}>{sentence(children)}</Text>;
+}
+
+/** Заголовок экрана или шторки. */
+export function Heading({children, size = 30, style}: {children: ReactNode; size?: number; style?: object}) {
+  const t = useTheme();
   return (
     <Text
       accessibilityRole="header"
-      style={{
-        color: t.gold,
-        ...fontStyle(t, 'display', size >= 30 ? '700' : '600'),
-        fontSize: px,
-        lineHeight: Math.round(px * 1.12),
-        letterSpacing: 0.2,
-      }}>
+      style={[{color: t.text, fontFamily: t.font.sans, fontSize: size, lineHeight: Math.round(size * 1.2), letterSpacing: -0.01 * size}, style]}>
       {children}
     </Text>
   );
@@ -77,63 +77,123 @@ export function Body({
     <Text
       testID={testID}
       selectable={selectable}
-      style={[{color: muted ? t.muted : t.text, ...fontStyle(t, mono ? 'mono' : 'sans', weight), fontSize: mono ? 13 : 14, lineHeight: mono ? 19 : 22}, style]}>
+      style={[{color: muted ? t.muted : t.text, ...fontStyle(t, mono ? 'mono' : 'sans', weight), fontSize: mono ? 14 : 15, lineHeight: mono ? 20 : 22}, style]}>
       {children}
     </Text>
   );
 }
 
-export function Card({children, style, hero}: {children: ReactNode; style?: StyleProp<ViewStyle>; hero?: boolean}) {
+/** Узел на нити: светящаяся точка, с которой начинается блок. */
+function Knot({color}: {color: string}) {
+  return <View pointerEvents="none" style={{position: 'absolute', left: 0, top: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: color}} />;
+}
+
+/** Блок: висит на нити с узлом слева. Цвет нити можно сменить через borderColor в style. */
+export function Card({children, style}: {children: ReactNode; style?: StyleProp<ViewStyle>}) {
   const t = useTheme();
+  const line = (StyleSheet.flatten(style)?.borderColor as string | undefined) ?? t.border;
   return (
-    <View
-      style={[
-        {
-          backgroundColor: t.surface,
-          borderColor: t.border,
-          borderWidth: 1,
-          borderRadius: hero ? t.radius.hero : t.radius.card,
-          padding: hero ? 24 : 20,
-        },
-        style,
-      ]}>
+    <View style={[{borderTopWidth: 1, paddingTop: 20, paddingBottom: 8}, style, {borderColor: line}]}>
+      <Knot color={line === t.border ? t.goldLine : line} />
       {children}
     </View>
   );
 }
 
-/** Квадрат 40×40 со значком: красноватый для главного действия, нейтральный для остальных. */
-export function IconBadge({name, tone = 'alt'}: {name: IconName; tone?: 'alt' | 'signal'}) {
+/** Круглый узел со значком: залит кровью у главного действия, тёмный у остальных. */
+export function Knob({size, main, on = false, children}: {size: number; main: boolean; /** Зелёный: VPN работает. */ on?: boolean; children: ReactNode}) {
   const t = useTheme();
-  const signal = tone === 'signal';
+  const id = on ? 'knob-on' : main ? 'knob-main' : 'knob-side';
+  const inner = on ? '#2fae74' : main ? (t.dark ? '#e0284a' : '#d02a4c') : t.dark ? '#4a1626' : '#fffafb';
+  const outer = on ? '#0d5a37' : main ? (t.dark ? '#7d1029' : '#9c1634') : t.dark ? '#1b0710' : '#eadfe3';
   return (
     <View
       style={{
-        width: 40,
-        height: 40,
-        borderRadius: 12,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: signal ? 'rgba(196, 30, 58, 0.16)' : t.surfaceAlt,
+        shadowColor: on ? t.ok : t.signal,
+        shadowOpacity: main || on ? 0.5 : 0.2,
+        shadowRadius: size / 3,
+        shadowOffset: {width: 0, height: 0},
       }}>
-      <Icon name={name} size={20} color={signal ? t.signalSoft : t.text} />
+      <Svg width={size} height={size} viewBox="0 0 100 100" style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Defs>
+          <RadialGradient id={id} cx="50%" cy="38%" r="62%" fx="50%" fy="38%">
+            <Stop offset="0" stopColor={inner} />
+            <Stop offset="1" stopColor={outer} />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={50} cy={50} r={49} fill={`url(#${id})`} stroke={on ? '#8df0bd' : main ? '#ff8d86' : t.dark ? '#a8485a' : '#c98a99'} strokeWidth={100 / size} />
+      </Svg>
+      <View>{children}</View>
     </View>
   );
 }
 
-/** Знак vampn: крылан и название антиквой золотом, как в шапке сайта. */
-export function Logo() {
+/** Круг со значком у заголовка блока. */
+export function IconBadge({name, tone = 'alt'}: {name: IconName; tone?: 'alt' | 'signal'}) {
   const t = useTheme();
   return (
-    <View accessibilityRole="header" accessibilityLabel="vampn" style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
-      <BatMark width={46} />
-      <Text style={{color: t.gold, ...fontStyle(t, 'display', '600'), fontSize: 26, letterSpacing: 4.5}}>vampn</Text>
-    </View>
+    <Knob size={40} main={tone === 'signal'}>
+      <Icon name={name} size={18} color={tone === 'signal' ? t.signalText : t.text} />
+    </Knob>
+  );
+}
+
+/**
+ * Срок подписки: круглый узел с цифрой из точек, к которому от шара тянется нить, цена под ним. side - второстепенный выбор рядом с главным.
+ */
+export function NodeBtn({title, note, figure, unit, onPress, busy, disabled, side, size = 72, testID}: {
+  title: string;
+  note?: string;
+  figure: string;
+  unit?: string;
+  onPress: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+  side?: boolean;
+  size?: number;
+  testID?: string;
+}) {
+  const t = useTheme();
+  const off = disabled || busy;
+  const ink = side ? t.text : t.signalText;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={[figure, unit, title, note].filter(Boolean).join(' ')}
+      accessibilityState={{disabled: !!off, busy: !!busy}}
+      onPress={off ? undefined : onPress}
+      style={{alignItems: 'center', paddingHorizontal: 8, opacity: disabled && !busy ? 0.5 : 1}}>
+      {({pressed}) => (
+        <>
+          <ThreadEnd style={{borderRadius: size, padding: 7, backgroundColor: `${t.signal}${pressed ? '40' : side ? '14' : '22'}`, transform: [{scale: pressed ? 0.95 : 1}]}}>
+            <Knob size={size} main={!side}>
+              {busy ? (
+                <ActivityIndicator color={ink} />
+              ) : (
+                <View style={{alignItems: 'center'}}>
+                  <Text style={{color: ink, ...fontStyle(t, 'display', '700'), fontSize: size * 0.48, lineHeight: size * 0.5}}>{figure}</Text>
+                  <Text style={{color: ink, fontFamily: t.font.sans, fontSize: 13, lineHeight: 16}}>{unit}</Text>
+                </View>
+              )}
+            </Knob>
+          </ThreadEnd>
+          <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 17, lineHeight: 23, marginTop: 10, textAlign: 'center'}}>{title}</Text>
+          {note ? <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 19, textAlign: 'center'}}>{note}</Text> : null}
+        </>
+      )}
+    </Pressable>
   );
 }
 
 type BtnKind = 'primary' | 'ghost' | 'signal';
 
+/** Действие в списке: узел и название в строку. Малое - точка вместо узла. */
 export function Btn({
   title,
   onPress,
@@ -142,8 +202,8 @@ export function Btn({
   disabled,
   testID,
   small,
-  icon,
-  arrow,
+  half,
+  icon = 'arrow',
 }: {
   title: string;
   onPress: () => void;
@@ -152,14 +212,12 @@ export function Btn({
   disabled?: boolean;
   testID?: string;
   small?: boolean;
-  /** Значок слева от названия. */
+  /** Половина строки: действия встают в две ровные колонки. */
+  half?: boolean;
   icon?: IconName;
-  /** Стрелка у правого края. */
-  arrow?: boolean;
 }) {
   const t = useTheme();
-  const bg = kind === 'primary' ? t.button : kind === 'signal' ? t.signal : 'transparent';
-  const fg = kind === 'primary' ? t.buttonText : kind === 'signal' ? t.signalText : t.text;
+  const main = kind !== 'ghost';
   const off = disabled || busy;
   const shown = title.charAt(0).toUpperCase() + title.slice(1);
   return (
@@ -170,26 +228,90 @@ export function Btn({
       accessibilityState={{disabled: !!off, busy: !!busy}}
       onPress={off ? undefined : onPress}
       style={({pressed}) => ({
-        backgroundColor: bg,
-        borderColor: kind === 'ghost' ? t.border : bg,
-        borderWidth: 1,
-        borderRadius: t.radius.button,
-        minHeight: small ? 44 : 48,
-        paddingHorizontal: small ? 16 : 20,
+        width: half ? '48.5%' : undefined,
+        minHeight: small ? 44 : 56,
+        paddingRight: small && !half ? 10 : 0,
         alignItems: 'center',
-        justifyContent: 'center',
         flexDirection: 'row',
-        gap: 8,
-        // Занятая кнопка почти не гаснет: на ней виден счётчик и название действия, а не тёмный прямоугольник.
-        opacity: busy ? 0.9 : disabled ? 0.45 : pressed ? 0.8 : 1,
+        gap: small ? 10 : 14,
+        opacity: busy ? 0.9 : disabled ? 0.45 : pressed ? 0.65 : 1,
       })}>
-      {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={16} color={fg} /> : null}
-      <Text style={{color: fg, ...fontStyle(t, 'sans', '600'), fontSize: small ? 13 : 14}}>{shown}</Text>
-      {arrow ? (
-        <View style={{marginLeft: 'auto'}}>
-          <Icon name="arrow" size={16} color={fg} />
-        </View>
+      {small ? (
+        busy ? (
+          <ActivityIndicator size="small" color={t.signalSoft} />
+        ) : (
+          <View style={{width: 9, height: 9, borderRadius: 5, borderWidth: 1, borderColor: main ? t.signal : t.goldLine, backgroundColor: main ? t.signal : 'transparent'}} />
+        )
+      ) : (
+        <Knob size={44} main={main}>
+          {busy ? <ActivityIndicator color={main ? t.signalText : t.text} /> : <Icon name={icon} size={18} color={main ? t.signalText : t.text} />}
+        </Knob>
+      )}
+      <Text style={{color: t.text, ...fontStyle(t, 'sans', main ? '600' : '400'), fontSize: small ? 15 : 16, lineHeight: 21, flexShrink: 1}}>{shown}</Text>
+    </Pressable>
+  );
+}
+
+/** Тихое действие словом: «Другой скриншот», «Отправить ещё раз». */
+export function TextBtn({title, onPress, disabled, testID, icon}: {title: string; onPress: () => void; disabled?: boolean; testID?: string; icon?: IconName}) {
+  const t = useTheme();
+  const color = disabled ? t.muted : t.text;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{disabled: !!disabled}}
+      onPress={disabled ? undefined : onPress}
+      style={({pressed}) => ({minHeight: 48, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.6 : 1})}>
+      <Text numberOfLines={1} style={{color, fontFamily: t.font.sans, fontSize: 16, flexShrink: 1}}>{title}</Text>
+      {icon ? <Icon name={icon} size={17} color={t.muted} /> : null}
+    </Pressable>
+  );
+}
+
+/** Строка списка: название, пояснение и стрелка. mark - выбор из нескольких: вместо стрелки галочка у выбранного. */
+export function Row({title, note, value, mark, danger, onPress, busy, disabled, testID}: {
+  title: string;
+  note?: string;
+  value?: string;
+  mark?: boolean;
+  /** Необратимое: название красным. */
+  danger?: boolean;
+  onPress: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+  testID?: string;
+}) {
+  const t = useTheme();
+  const off = disabled || busy;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={[title, note, value].filter(Boolean).join('. ')}
+      accessibilityState={{disabled: !!off, busy: !!busy, selected: mark}}
+      onPress={off ? undefined : onPress}
+      style={({pressed}) => ({
+        minHeight: 58,
+        paddingVertical: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: t.border,
+        opacity: disabled && !busy ? 0.45 : pressed ? 0.6 : 1,
+      })}>
+      <View style={{flex: 1}}>
+        <Text style={{color: danger ? t.signalSoft : t.text, fontFamily: t.font.sans, fontSize: 17, lineHeight: 23}}>{title}</Text>
+        {note ? <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 19}}>{sentence(note)}</Text> : null}
+      </View>
+      {value ? (
+        <Text numberOfLines={1} style={{color: t.muted, fontFamily: t.font.sans, fontSize: 15, flexShrink: 1, maxWidth: '60%'}}>
+          {value}
+        </Text>
       ) : null}
+      {busy ? <ActivityIndicator size="small" color={t.signalSoft} /> : mark ? <Icon name="check" size={20} color={t.signalSoft} /> : mark === undefined && !value ? <Icon name="next" size={18} color={t.muted} /> : null}
     </Pressable>
   );
 }
@@ -203,7 +325,7 @@ export function Field({
 }: {label: string; value: string; onChangeText: (v: string) => void; testID?: string} & Omit<TextInputProps, 'value' | 'onChangeText'>) {
   const t = useTheme();
   return (
-    <View style={{gap: 6}}>
+    <View style={{gap: 2}}>
       <Label>{label}</Label>
       <TextInput
         testID={testID}
@@ -216,14 +338,12 @@ export function Field({
         style={[
           {
             color: t.text,
-            backgroundColor: t.surface,
-            borderColor: t.border,
-            borderWidth: 1,
-            borderRadius: t.radius.m,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
+            borderColor: t.goldLine,
+            borderBottomWidth: 1,
+            paddingHorizontal: 0,
+            paddingVertical: 10,
             minHeight: 48,
-            fontSize: 16,
+            fontSize: 18,
             fontFamily: t.font.sans,
           },
           rest.style,
@@ -233,23 +353,24 @@ export function Field({
   );
 }
 
+/** Состояние: точка и слово. */
 export function Pill({text, tone = 'muted'}: {text: string; tone?: Tone}) {
   const t = useTheme();
   const color = tone === 'ok' ? t.ok : tone === 'signal' ? t.signalSoft : t.muted;
   return (
-    <View style={{borderColor: color, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, alignSelf: 'flex-start'}}>
-      <Text style={{color, fontFamily: t.font.mono, fontSize: 12}}>{text}</Text>
+    <View style={{flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', minHeight: 24}}>
+      <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: color}} />
+      <Text style={{color, fontFamily: t.font.sans, fontSize: 14, lineHeight: 19}}>{text}</Text>
     </View>
   );
 }
 
 export function Notice({kind, text}: {kind: 'error' | 'info'; text: string}) {
   const t = useTheme();
-  const color = kind === 'error' ? t.signal : t.muted;
+  const bad = kind === 'error';
   return (
-    <View style={{borderColor: color, borderWidth: 1, borderRadius: t.radius.m, padding: 12, flexDirection: 'row', gap: 10}}>
-      <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: color, marginTop: 6}} />
-      <Text style={{color: t.text, fontFamily: t.font.sans, fontSize: 14, lineHeight: 20, flex: 1}}>{text}</Text>
+    <View accessibilityRole={bad ? 'alert' : undefined} style={{flexDirection: 'row', gap: 12, borderLeftWidth: 2, borderLeftColor: bad ? t.signal : t.goldLine, paddingLeft: 14, paddingVertical: 4}}>
+      <Text style={{color: bad ? t.signalSoft : t.text, fontFamily: t.font.sans, fontSize: 15, lineHeight: 21, flex: 1}}>{text}</Text>
     </View>
   );
 }
@@ -266,7 +387,7 @@ export function ErrorNote({text}: {text: string}) {
   return <Notice kind="error" text={text} />;
 }
 
-/** Переключатель-«таблетка»: выбранный вариант - кровью с белым текстом, как вкладки на сайте. */
+/** Выбор из нескольких: слова на одной нити, под выбранным горит точка. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -278,7 +399,7 @@ export function Segmented<T extends string>({
 }) {
   const t = useTheme();
   return (
-    <View accessibilityRole="tablist" style={{flexDirection: 'row', backgroundColor: t.surfaceAlt, borderRadius: 999, padding: 4, gap: 4}}>
+    <View accessibilityRole="tablist" style={{flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: t.border}}>
       {options.map(o => {
         const on = o.value === value;
         return (
@@ -287,10 +408,11 @@ export function Segmented<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{selected: on}}
             onPress={() => onChange(o.value)}
-            style={{flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderRadius: 999, backgroundColor: on ? t.signal : 'transparent'}}>
-            <Text numberOfLines={1} style={{color: on ? t.signalText : t.text, fontFamily: t.font.mono, fontSize: 12}}>
-              {o.label}
+            style={{flexGrow: 1, flexShrink: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4}}>
+            <Text numberOfLines={1} style={{color: on ? t.text : t.muted, fontFamily: t.font.sans, fontSize: 15}}>
+              {sentence(o.label)}
             </Text>
+            {on ? <View style={{position: 'absolute', bottom: -4, width: 7, height: 7, borderRadius: 4, backgroundColor: t.signal, shadowColor: t.signal, shadowOpacity: 1, shadowRadius: 8, shadowOffset: {width: 0, height: 0}}} /> : null}
           </Pressable>
         );
       })}
@@ -298,7 +420,7 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Выключатель: выключен серым, включён красным. */
+/** Выключатель: узел едет по нити и загорается. */
 export function Toggle({
   value,
   onValueChange,
@@ -321,17 +443,22 @@ export function Toggle({
       accessibilityState={{checked: value, disabled: !!disabled}}
       onPress={disabled ? undefined : () => onValueChange(!value)}
       style={{minHeight: 44, minWidth: 48, justifyContent: 'center', opacity: disabled ? 0.45 : 1}}>
-      <View
-        style={{
-          width: 48,
-          height: 28,
-          borderRadius: 14,
-          padding: 4,
-          justifyContent: 'center',
-          alignItems: value ? 'flex-end' : 'flex-start',
-          backgroundColor: value ? t.signal : t.border,
-        }}>
-        <View style={{width: 20, height: 20, borderRadius: 10, backgroundColor: '#ffffff'}} />
+      <View style={{width: 48, height: 24, justifyContent: 'center', alignItems: value ? 'flex-end' : 'flex-start'}}>
+        <View style={{position: 'absolute', left: 4, right: 4, height: 2, borderRadius: 1, backgroundColor: value ? t.signal : t.goldLine}} />
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            borderWidth: 1,
+            borderColor: value ? '#ff8d86' : t.goldLine,
+            backgroundColor: value ? t.signal : t.surfaceAlt,
+            shadowColor: t.signal,
+            shadowOpacity: value ? 0.9 : 0,
+            shadowRadius: 10,
+            shadowOffset: {width: 0, height: 0},
+          }}
+        />
       </View>
     </Pressable>
   );
@@ -348,37 +475,10 @@ export function Empty({text}: {text: string}) {
 export function KV({k, v, mono}: {k: string; v: string; mono?: boolean}) {
   return (
     <View style={{flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 4}}>
-      <Body muted>{k}</Body>
+      <Body muted>{sentence(k)}</Body>
       <Body mono={mono} style={{flexShrink: 1, textAlign: 'right'}}>
         {v}
       </Body>
-    </View>
-  );
-}
-
-/** Две буквы для круга аккаунта: имя первого ключа, а без него почта. */
-export function initialsOf(user: {email: string; accounts: {name: string}[]} | null): string {
-  const base = user?.accounts[0]?.name || user?.email || '';
-  return base.slice(0, 2).toUpperCase() || '··';
-}
-
-function TopBar({right}: {right?: ReactNode}) {
-  const t = useTheme();
-  const {user} = useAuth();
-  const {openSettings} = useNav();
-  return (
-    <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, paddingTop: 12, paddingBottom: 24}}>
-      <Logo />
-      <View style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
-        {right}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Открыть настройки аккаунта"
-          onPress={openSettings}
-          style={{width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center'}}>
-          <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 14}}>{initialsOf(user)}</Text>
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -389,7 +489,7 @@ export function DayDivider({label, testID}: {label: string; testID?: string}) {
   return (
     <View testID={testID} style={{flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4}}>
       <View style={{flex: 1, height: 1, backgroundColor: t.border}} />
-      <Text style={{color: t.muted, fontFamily: t.font.mono, fontSize: 11, letterSpacing: 1}}>{label}</Text>
+      <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 13}}>{label}</Text>
       <View style={{flex: 1, height: 1, backgroundColor: t.border}} />
     </View>
   );
@@ -397,25 +497,34 @@ export function DayDivider({label, testID}: {label: string; testID?: string}) {
 
 /**
  * Экран со своей прокруткой, отступом под вырез и вытягиванием для обновления.
- * Сверху знак VAMPN и круг аккаунта, ниже красная метка, заголовок и подпись, как в макете.
+ * Сверху название экрана и знак vampn. back - экран внутри раздела: слева стрелка, системная «назад» ведёт туда же.
  */
 export function Page({
   title,
-  subtitle,
   right,
+  back,
   children,
   refreshing,
   onRefresh,
 }: {
   title: string;
-  subtitle?: string;
   right?: ReactNode;
+  back?: () => void;
   children: ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const goBack = useRef(back);
+  goBack.current = back;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBack.current?.();
+      return !!goBack.current;
+    });
+    return () => sub.remove();
+  }, []);
   return (
     <View style={{flex: 1, backgroundColor: t.bg, paddingTop: insets.top}}>
       <NightBackdrop />
@@ -423,23 +532,20 @@ export function Page({
         contentContainerStyle={styles.pageBody}
         keyboardShouldPersistTaps="handled"
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.muted} /> : undefined}>
-        <TopBar right={right} />
-        <View style={{marginBottom: 24}}>
-          <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8}}>
-            <View style={{width: 16, height: 2, borderRadius: 1, backgroundColor: t.goldLine}} />
-            <Label>ваш личный контроль</Label>
-          </View>
-          <Heading>{title}</Heading>
-          {subtitle ? (
-            <Body muted style={{marginTop: 8}}>
-              {subtitle}
-            </Body>
-          ) : null}
+        <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, minHeight: 72, marginBottom: 20}}>
+          {back ? (
+            <View style={{flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: -14}}>
+              <Pressable testID="page-back" onPress={back} accessibilityRole="button" accessibilityLabel="Назад" style={({pressed}) => ({width: 44, height: 48, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1})}>
+                <Icon name="back" size={24} color={t.text} />
+              </Pressable>
+              <Heading size={26} style={{flexShrink: 1}}>{title}</Heading>
+            </View>
+          ) : (
+            <Heading>{title}</Heading>
+          )}
+          {right ?? (back ? null : <BatMark width={50} />)}
         </View>
-        <View style={{gap: 20}}>{children}</View>
-        <Text style={{color: t.dark ? 'rgba(240, 210, 170, 0.55)' : t.muted, fontFamily: t.font.mono, fontSize: 12, letterSpacing: 4, textAlign: 'center', textTransform: 'uppercase', marginTop: 32}}>
-          your network.
-        </Text>
+        <View style={{gap: 28}}>{children}</View>
       </ScrollView>
     </View>
   );
@@ -464,18 +570,16 @@ export function Sheet({
         <Pressable style={{flex: 1, backgroundColor: t.backdrop}} onPress={onClose} />
         <View
           style={{
-            backgroundColor: t.dark ? '#0d0307' : t.bg,
-            borderTopLeftRadius: t.radius.l,
-            borderTopRightRadius: t.radius.l,
+            backgroundColor: t.dark ? '#12050c' : t.bg,
             borderTopWidth: 1,
             borderColor: t.goldLine,
             maxHeight: '88%',
             paddingBottom: insets.bottom + 12,
           }}>
           <View style={styles.sheetHead}>
-            <Heading size={22}>{title}</Heading>
-            <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="закрыть">
-              <Label>закрыть</Label>
+            <Heading size={23} style={{flexShrink: 1}}>{title}</Heading>
+            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="закрыть" style={{width: 48, height: 48, marginRight: -12, alignItems: 'center', justifyContent: 'center'}}>
+              <Icon name="close" size={22} color={t.muted} />
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
@@ -489,19 +593,20 @@ export function Sheet({
 
 const styles = StyleSheet.create({
   pageBody: {
-    paddingHorizontal: 20,
-    paddingBottom: 32,
+    paddingHorizontal: 24,
+    paddingBottom: 40,
   },
   sheetHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 20,
+    paddingHorizontal: 24,
+    paddingTop: 14,
     paddingBottom: 8,
   },
   sheetBody: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
     paddingBottom: 12,
-    gap: 14,
+    gap: 16,
   },
 });

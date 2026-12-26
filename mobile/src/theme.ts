@@ -18,9 +18,9 @@ export type AppTheme = {
   signalSoft: string;
   signalText: string;
   ok: string;
-  /** Золото vampn (как на сайте): заголовки, метки, выбранное, рамки важного. */
+  /** Цвет глаз крылана: закреплённое и выбранное. */
   gold: string;
-  /** Золото для рамок и тонких линий. */
+  /** Нить: линии под полями, рамки выбранного. */
   goldLine: string;
   button: string;
   buttonText: string;
@@ -34,7 +34,7 @@ export type AppTheme = {
 export type FontKind = 'sans' | 'mono' | 'display';
 export type FontWeight = '400' | '600' | '700';
 
-// Шрифты лежат файлами в нативных ресурсах: IBM Plex Sans/Mono (текст), Cormorant Garamond (заголовки, как на сайте vampn):
+// Шрифты лежат файлами в нативных ресурсах: IBM Plex Sans/Mono (текст), Doto (крупные цифры из точек, как шар):
 // Android android/app/src/main/assets/fonts, iOS ios/vampn/Fonts (+ UIAppFonts в Info.plist).
 // Имя файла и PostScript-имя шрифта совпадают, поэтому одно и то же имя работает на обеих платформах.
 // В Expo Go этих ресурсов нет, там остаются системные шрифты с тем же характером (моноширинный для подписей).
@@ -44,14 +44,14 @@ const FONTS_BUNDLED = getNativeVampnSsh() !== null;
 const bundledFamilies: Record<FontKind, Record<FontWeight, string>> = {
   sans: {'400': 'IBMPlexSans-Regular', '600': 'IBMPlexSans-SemiBold', '700': 'IBMPlexSans-Bold'},
   mono: {'400': 'IBMPlexMono-Regular', '600': 'IBMPlexMono-SemiBold', '700': 'IBMPlexMono-Bold'},
-  display: {'400': 'CormorantGaramond-Medium', '600': 'CormorantGaramond-SemiBold', '700': 'CormorantGaramond-Bold'},
+  display: {'400': 'Doto-Bold', '600': 'Doto-Bold', '700': 'Doto-Bold'},
 };
 
 const fonts = FONTS_BUNDLED
   ? {sans: bundledFamilies.sans['400'], mono: bundledFamilies.mono['400'], display: bundledFamilies.display['400']}
   : Platform.select({
-      ios: {sans: 'System', mono: 'Menlo', display: 'Georgia'},
-      default: {sans: 'sans-serif', mono: 'monospace', display: 'serif'},
+      ios: {sans: 'System', mono: 'Menlo', display: 'Menlo'},
+      default: {sans: 'sans-serif', mono: 'monospace', display: 'monospace'},
     })!;
 
 /**
@@ -70,44 +70,44 @@ const radius = {m: 12, l: 24, card: 22, hero: 24, button: 16};
 
 export const lightTheme: AppTheme = {
   dark: false,
-  bg: '#f4f4f2',
-  surface: '#ffffff',
-  surfaceAlt: '#e8e8e4',
-  text: '#111111',
-  muted: '#62625f',
-  border: '#dcdcd7',
-  signal: '#b81a35',
-  signalSoft: '#b81a35',
+  bg: '#f3eef0',
+  surface: '#fffafb',
+  surfaceAlt: '#eadfe3',
+  text: '#1b0710',
+  muted: '#6d5860',
+  border: '#d9c8cf',
+  signal: '#c01f40',
+  signalSoft: '#a81835',
   signalText: '#ffffff',
-  ok: '#1f8f4e',
+  ok: '#1a7f45',
   gold: '#8a5a14',
-  goldLine: 'rgba(138, 90, 20, 0.28)',
-  button: '#b81a35',
+  goldLine: '#c98a99',
+  button: '#c01f40',
   buttonText: '#ffffff',
-  backdrop: 'rgba(0, 0, 0, 0.4)',
+  backdrop: 'rgba(27, 7, 16, 0.45)',
   radius,
   font: fonts,
   fontsBundled: FONTS_BUNDLED,
 };
 
-/** Ночь vampn - как на сайте: тёмно-кровавый фон, слоновая кость, золото и кровь. */
+/** Ночь vampn: почти чёрное небо, вино, кровь и лунный текст - те же цвета, что у живого шара. */
 export const darkTheme: AppTheme = {
   dark: true,
   bg: '#07020a',
-  surface: 'rgba(22, 6, 11, 0.88)',
-  surfaceAlt: 'rgba(52, 12, 22, 0.75)',
-  text: '#efe3cf',
-  muted: 'rgba(240, 220, 205, 0.62)',
-  border: 'rgba(212, 175, 55, 0.18)',
-  signal: '#c41e3a',
-  signalSoft: '#ff6b81',
-  signalText: '#ffffff',
-  ok: '#3fae7a',
-  gold: '#f3d98c',
-  goldLine: 'rgba(212, 175, 55, 0.45)',
-  button: '#c41e3a',
-  buttonText: '#ffffff',
-  backdrop: 'rgba(3, 1, 3, 0.72)',
+  surface: '#1b0710',
+  surfaceAlt: '#2c0f1b',
+  text: '#f8ead2',
+  muted: '#b9a59c',
+  border: '#4a2430',
+  signal: '#e0284a',
+  signalSoft: '#ff8f9f',
+  signalText: '#fff1e2',
+  ok: '#46c08a',
+  gold: '#f5c542',
+  goldLine: '#8b3346',
+  button: '#e0284a',
+  buttonText: '#fff1e2',
+  backdrop: 'rgba(3, 1, 3, 0.75)',
   radius,
   font: fonts,
   fontsBundled: FONTS_BUNDLED,

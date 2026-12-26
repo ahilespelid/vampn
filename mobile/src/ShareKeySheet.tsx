@@ -20,9 +20,9 @@ export function leftLabel(expiresAt: string | null, now: number): string {
 }
 
 /**
- * Передать ключ другу: QR-кодом (друг сканирует его в своём приложении vampn), файлом .vampn или ссылкой (переслать
- * в мессенджере; живёт 7 дней) или по почте (друг уже есть в приложении).
- * Ключ уходит к другу целиком: пока он у друга, сам владелец его не включает.
+ * Передать ключ на другую почту: QR-кодом (получатель сканирует его в своём приложении vampn), файлом .vampn или ссылкой (переслать
+ * в мессенджере; живёт 7 дней) или по почте (получатель уже есть в приложении).
+ * Ключ уходит целиком: пока он передан, сам владелец его не включает.
  */
 export function ShareKeySheet({
   name,
@@ -110,7 +110,7 @@ export function ShareKeySheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, mode]);
 
-  // пока QR на экране: отсчёт времени и проверка, не отсканировал ли его друг
+  // пока QR на экране: отсчёт времени и проверка, не отсканировали ли его
   useEffect(() => {
     if (!visible || mode !== 'qr' || !qr) {
       return undefined;
@@ -123,7 +123,7 @@ export function ShareKeySheet({
           const key = out.keys.find(k => k.name === name);
           if (key?.share?.status === 'accepted') {
             setQr(null);
-            setMessage({kind: 'info', text: `Ключ у друга: ${key.share.to_email ?? ''}. Забрать его можно в любой момент.`});
+            setMessage({kind: 'info', text: `Ключ передан: ${key.share.to_email ?? ''}`});
             onChanged();
           }
         })
@@ -137,14 +137,14 @@ export function ShareKeySheet({
 
   const sendEmail = async () => {
     if (!validEmail(email)) {
-      setMessage({kind: 'error', text: 'Введите почту друга целиком, например name@example.com'});
+      setMessage({kind: 'error', text: 'Введите почту целиком, например name@example.com'});
       return;
     }
     setBusy(true);
     setMessage(null);
     try {
       await api.shareKey(name, {email: email.trim()});
-      setMessage({kind: 'info', text: 'Готово: другу пришло письмо и уведомление. Ключ станет его, когда он примет его в приложении.'});
+      setMessage({kind: 'info', text: 'Готово: письмо отправлено. Ключ перейдёт, когда его примут в приложении vampn.'});
       onChanged();
     } catch (e) {
       setMessage({kind: 'error', text: describeError(e)});
@@ -154,16 +154,16 @@ export function ShareKeySheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={`Поделиться ключом ${title || name}`}>
+    <Sheet visible={visible} onClose={onClose} title={`Передать «${title || name}»`}>
       <Body muted>
-        Ключ работает только на одном устройстве: пока он у друга, вы им не пользуетесь. Забрать ключ можно в любой момент, тогда он перевыпустится.
+        На этом устройстве ключ перестанет работать. Забрать его обратно можно в любой момент.
       </Body>
       <Segmented
         value={mode}
         onChange={setMode}
         options={[
           {value: 'qr', label: 'QR-код'},
-          {value: 'file', label: 'файлом'},
+          {value: 'file', label: 'ссылкой'},
           {value: 'email', label: 'по почте'},
         ]}
       />
@@ -172,14 +172,14 @@ export function ShareKeySheet({
         <View style={{gap: 12}}>
           {qr && rows && !expired ? (
             <>
-              <Body muted>Друг открывает vampn → «ключи» → «ключ друга» и сканирует этот код. Код одноразовый, действует {leftLabel(qr.expiresAt, now)}.</Body>
+              <Body muted>На другом устройстве откройте в vampn «Ключи», «Добавить по коду». Код действует {leftLabel(qr.expiresAt, now)}.</Body>
               <QrCode rows={rows} />
               <Btn
                 kind="ghost"
                 small
                 title="отправить код сообщением"
                 onPress={() =>
-                  Share.share({message: `Ключ VPN vampn: откройте приложение vampn → «ключи» → «ключ друга» и вставьте код ${qr.text}`}).catch(
+                  Share.share({message: `Ключ VPN vampn. Откройте в приложении vampn «Ключи», «Добавить по коду» и вставьте: ${qr.text}`}).catch(
                     () => undefined,
                   )
                 }
@@ -193,8 +193,7 @@ export function ShareKeySheet({
       ) : mode === 'file' ? (
         <View style={{gap: 12}}>
           <Body muted>
-            Файл .vampn или ссылка - как QR-код, только их можно переслать: в мессенджере, по почте, на флешке. Кто первым откроет файл в vampn
-            или ссылку, тот и получит ключ. Действует 7 дней{file?.file.expires_at ? ` (до ${formatDate(file.file.expires_at)})` : ''}, срабатывает один раз.
+            Ключ получит тот, кто первым откроет файл или ссылку. Действует 7 дней{file?.file.expires_at ? ` (до ${formatDate(file.file.expires_at)})` : ''}.
           </Body>
           <Btn title="отправить файл .vampn" icon="key" onPress={() => sendFile('file')} busy={busy} disabled={busy} testID="share-file-send" />
           <Btn kind="ghost" small title="отправить ссылкой" onPress={() => sendFile('link')} disabled={busy} testID="share-link-send" />
@@ -208,7 +207,7 @@ export function ShareKeySheet({
         <View style={{gap: 12}}>
           <Field
             testID="share-email"
-            label="Почта друга (он уже есть в приложении vampn)"
+            label="Почта, с которой входят в vampn"
             value={email}
             onChangeText={setEmail}
             keyboardType="email-address"

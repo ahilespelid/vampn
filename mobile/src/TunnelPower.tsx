@@ -1,14 +1,16 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Pressable, Text, View} from 'react-native';
-import Svg, {Path} from 'react-native-svg';
+import {ActivityIndicator, Pressable} from 'react-native';
 
 import {useAuth} from './auth';
 import {advance, confList, failoverStep, newPlan, serverLabel, settle, type FailoverPlan} from './failover';
 import {describeError} from './format';
+import {Icon} from './icons';
 import {cellTitle, loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
+import {ThreadEnd} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
-import {lastTunnelKey, pickTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
+import {lastTunnelKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {useTheme} from './theme';
+import {Knob} from './ui';
 import {useTunnel} from './useTunnel';
 
 /**
@@ -211,6 +213,20 @@ export function useTunnelPower(
     [disconnect, phase, start],
   );
 
+  /** Человек выбрал, каким ключом подключаться: запоминаем; включённый VPN переходит на него сразу. */
+  const choose = useCallback(
+    async (name: string) => {
+      setLast(name);
+      setError('');
+      setNotice('');
+      await rememberTunnelKey(name);
+      if (phase === 'on' || phase === 'starting') {
+        await connectWith(name);
+      }
+    },
+    [connectWith, phase, setError],
+  );
+
   // У ключа включённого VPN сменили ячейку (на вкладке «ключи»): переподключаемся по новому выбору.
   const restart = useRef<(name: string) => void>(() => undefined);
   restart.current = (name: string) => {
@@ -231,94 +247,45 @@ export function useTunnelPower(
     stalled,
     error: error || (status.state === 'error' ? status.error : ''),
     notice,
+    /** Байты через туннель с момента включения. */
+    rx: status.rx,
+    tx: status.tx,
     press,
     connectWith,
+    choose,
   };
 }
 
-/** Диаметр кнопки: два внутренних кольца мишени под ней, три внешних видны. */
+/** Диаметр кнопки VPN. */
 export const POWER_SIZE = 96;
 
-function PowerIcon({color}: {color: string}) {
-  return (
-    <Svg width={38} height={38} viewBox="0 0 24 24">
-      <Path d="M12 3v9" stroke={color} strokeWidth={2.2} strokeLinecap="round" fill="none" />
-      <Path d="M17.66 6.34a8 8 0 1 1-11.32 0" stroke={color} strokeWidth={2.2} strokeLinecap="round" fill="none" />
-    </Svg>
-  );
-}
-
-/** Круглая кнопка в центре мишени: красная - выключено, зелёная - туннель работает. */
-export function PowerButton({phase, onPress, style}: {phase: PowerPhase; onPress: () => void; style?: object}) {
+/** Большая кнопка VPN - узел, к которому от шара тянется нить: красная - выключено, зелёная - туннель работает. */
+export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () => void}) {
   const t = useTheme();
   // зелёная только при рабочем туннеле; после нажатия на зелёную сразу снова красная (с индикатором, пока туннель закрывается)
-  const color = phase === 'on' ? t.ok : t.signal;
+  const on = phase === 'on';
   const spinning = phase === 'starting' || phase === 'stopping';
-  const halo = POWER_SIZE + 18;
   return (
-    <View
-      pointerEvents="box-none"
-      style={[{position: 'absolute', width: halo, height: halo, alignItems: 'center', justifyContent: 'center'}, style]}>
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          width: halo,
-          height: halo,
-          borderRadius: halo / 2,
-          backgroundColor: `${color}22`,
-          borderWidth: 1,
-          borderColor: `${color}55`,
-        }}
-      />
-      <Pressable
-        onPress={onPress}
-        disabled={phase === 'stopping'}
-        accessibilityRole="button"
-        accessibilityLabel={phase === 'off' ? 'Включить VPN' : 'Выключить VPN'}
-        accessibilityState={{checked: phase === 'on', busy: spinning}}
-        testID={`tunnel-power-${phase}`}
-        style={({pressed}) => ({
-          width: POWER_SIZE,
-          height: POWER_SIZE,
-          borderRadius: POWER_SIZE / 2,
-          backgroundColor: color,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: pressed ? 0.85 : 1,
-          transform: [{scale: pressed ? 0.96 : 1}],
-          shadowColor: color,
-          shadowOpacity: 0.35,
-          shadowRadius: 12,
-          shadowOffset: {width: 0, height: 4},
-          elevation: 6,
-        })}>
-        {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <PowerIcon color={t.signalText} />}
-      </Pressable>
-    </View>
-  );
-}
-
-/** Плашка состояния VPN в верхней строке главной карточки. */
-export function PowerPill({phase, label}: {phase: PowerPhase; label: string}) {
-  const t = useTheme();
-  const tone = phase === 'on' ? t.ok : phase === 'off' ? t.muted : t.signal;
-  return (
-    <View
-      testID="tunnel-power-pill"
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        borderRadius: 999,
-        borderWidth: 1,
-        borderColor: `${tone}66`,
-        backgroundColor: `${tone}14`,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-      }}>
-      <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: tone}} />
-      <Text style={{color: tone, fontFamily: t.font.sans, fontSize: 12}}>{label}</Text>
-    </View>
+    <Pressable
+      onPress={onPress}
+      disabled={phase === 'stopping'}
+      accessibilityRole="button"
+      accessibilityLabel={phase === 'off' ? 'Включить VPN' : 'Выключить VPN'}
+      accessibilityState={{checked: on, busy: spinning}}
+      testID={`tunnel-power-${phase}`}>
+      {({pressed}) => (
+        <ThreadEnd
+          style={{
+            padding: 10,
+            borderRadius: POWER_SIZE,
+            backgroundColor: `${on ? t.ok : t.signal}${pressed ? '44' : '26'}`,
+            transform: [{scale: pressed ? 0.95 : 1}],
+          }}>
+          <Knob size={POWER_SIZE} main on={on}>
+            {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <Icon name="power" size={42} color={t.signalText} />}
+          </Knob>
+        </ThreadEnd>
+      )}
+    </Pressable>
   );
 }

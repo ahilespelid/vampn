@@ -22,7 +22,17 @@
           <Image Source="/Assets/vampn-mark.png" Width="48" Height="27" VerticalAlignment="Center" />
           <TextBlock Classes="logo" Text="vampn" VerticalAlignment="Center" />
         </StackPanel>
-        <TextBlock DockPanel.Dock="Bottom" Classes="footer" Margin="24,0,0,0" Text="YOUR NETWORK." />
+        <!-- справа от подписи - квадратик со стрелкой, когда вышла новая версия; место под него занято всегда, меню не прыгает -->
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Height="40" Margin="24,0,16,0">
+          <TextBlock Classes="footer" Text="YOUR NETWORK." VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="icon primary" Command="{Binding UpdateNowCommand}" ToolTip.Tip="{Binding UpdateTip}"
+                  AutomationProperties.Name="{Binding UpdateTip}" IsVisible="{Binding HasUpdate}" IsEnabled="{Binding UpdateReady}">
+            <Panel>
+              <v:LineIcon Data="{StaticResource IconDownload}" Stroke="{DynamicResource VButtonText}" IsVisible="{Binding UpdateReady}" />
+              <TextBlock Text="{Binding UpdateProgress}" FontSize="11" IsVisible="{Binding !UpdateReady}" VerticalAlignment="Center" />
+            </Panel>
+          </Button>
+        </Grid>
         <StackPanel Spacing="2">
           <v:NavButton Classes.active="{Binding IsHome}" Command="{Binding GoCommand}" CommandParameter="home" Icon="{StaticResource IconShield}" Content="главная" />
           <v:NavButton Classes.active="{Binding IsKeys}" Command="{Binding GoCommand}" CommandParameter="keys" Icon="{StaticResource IconKey}" Content="ключи" />

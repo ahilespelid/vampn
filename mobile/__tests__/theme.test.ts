@@ -22,10 +22,10 @@ describe('fontStyle', () => {
     expect(fontStyle(bundled, 'sans')).toEqual({fontFamily: 'IBMPlexSans-Regular'});
     expect(fontStyle(bundled, 'sans', '600')).toEqual({fontFamily: 'IBMPlexSans-SemiBold'});
     expect(fontStyle(bundled, 'mono', '700')).toEqual({fontFamily: 'IBMPlexMono-Bold'});
-    // заголовки - Cormorant Garamond, как на сайте vampn
-    expect(fontStyle(bundled, 'display')).toEqual({fontFamily: 'CormorantGaramond-Medium'});
-    expect(fontStyle(bundled, 'display', '600')).toEqual({fontFamily: 'CormorantGaramond-SemiBold'});
-    expect(fontStyle(bundled, 'display', '700')).toEqual({fontFamily: 'CormorantGaramond-Bold'});
+    // крупные цифры точками, как шар: у Doto одно начертание
+    for (const weight of weights) {
+      expect(fontStyle(bundled, 'display', weight)).toEqual({fontFamily: 'Doto-Bold'});
+    }
     expect(weights).toHaveLength(3);
   });
 

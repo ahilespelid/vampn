@@ -3,7 +3,7 @@ import {Share} from 'react-native';
 import {getNativeVampnFiles} from '../specs/NativeVampnFiles';
 import type {VampnFile} from './api';
 
-/** Ссылка на ключ для друга: с vampn на Android откроет приложение, без него - кабинет на сайте. */
+/** Ссылка на ключ: с vampn на Android откроет приложение, без него - кабинет на сайте. */
 export function shareWebLink(file: Pick<VampnFile, 'server' | 'code'>): string {
   const code = file.code.replace(/^vampn:\/\/share\//, '');
   return `${file.server.replace(/\/+$/, '')}/share/${code}`;
@@ -12,7 +12,7 @@ export function shareWebLink(file: Pick<VampnFile, 'server' | 'code'>): string {
 /** Текст сообщения с ключом (для мессенджера, если файлом не вышло). */
 export function shareMessage(file: Pick<VampnFile, 'server' | 'code' | 'expires_at'>): string {
   const until = file.expires_at ? new Date(file.expires_at).toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'}) : '';
-  return `Ключ VPN vampn для вас: ${shareWebLink(file)}\nОткройте ссылку (или код ${file.code} в vampn → «ключи» → «ключ друга»)${until ? `, она действует до ${until}` : ''}.`;
+  return `Ключ VPN vampn для вас: ${shareWebLink(file)}\nОткройте ссылку или в приложении vampn нажмите «Ключи», «Добавить по коду» и вставьте ${file.code}${until ? `, она действует до ${until}` : ''}.`;
 }
 
 /**

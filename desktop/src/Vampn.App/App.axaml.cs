@@ -16,6 +16,9 @@ namespace Vampn.App;
 public partial class App : Application
 {
     private MainWindow? _window;
+    private ShellWindow? _shell;
+    /// <summary>Новые экраны не открылись (нет браузера системы): до выхода работает прежнее окно.</summary>
+    private bool _noShell = !ShellWindow.CanRun();
     private MainWindowViewModel? _vm;
     private TrayIcon? _tray;
     private NativeMenuItem? _toggle;
@@ -42,7 +45,14 @@ public partial class App : Application
             controller.Start();
             if (!Program.StartHidden)
             {
-                ShowIntroThenMain();
+                if (UseShell)
+                {
+                    ShowMain();   // заставка у новых экранов своя
+                }
+                else
+                {
+                    ShowIntroThenMain();
+                }
             }
         }
         base.OnFrameworkInitializationCompleted();
@@ -75,6 +85,42 @@ public partial class App : Application
         e.Handled = true;
         System.Diagnostics.Trace.WriteLine("vampn: браузер системы для заставки не поднялся: " + e.Exception.Message);
         IntroWindow.Current?.Abort();
+        (Current as App)?._shell?.Abort();
+    }
+
+    /// <summary>
+    /// Новые экраны - для входа vampn. Без входа, но со своими ключами других VPN человек сразу попадает в прежнее окно: они там.
+    /// </summary>
+    private bool UseShell =>
+        !_noShell && (AppController.Instance.LoggedIn || AppController.Instance.State.Keys.All(k => k.Source != Vampn.Core.Keys.KeySource.Imported));
+
+    public static bool HasShell => Current is App { _noShell: false };
+
+    /// <summary>Открыть прежнее окно на нужной странице: маршруты, ключи других VPN, служба и обновления.</summary>
+    public static void OpenPage(string page)
+    {
+        if (Current is App { _window: not null } app)
+        {
+            app._vm?.GoCommand.Execute(page);
+            Raise(app._window);
+        }
+    }
+
+    private ShellWindow NewShell()
+    {
+        var shell = new ShellWindow(AppController.Instance, _vm!);
+        shell.Broken += () => Dispatcher.UIThread.Post(() =>
+        {
+            _noShell = true;
+            _shell = null;
+            var visible = shell.IsVisible;
+            shell.Close();
+            if (visible)
+            {
+                ShowMain();
+            }
+        });
+        return shell;
     }
 
     /// <summary>Заставка ещё раз (кнопка в настройках): поверх окна, окно остаётся.</summary>
@@ -133,16 +179,21 @@ public partial class App : Application
 
     public void ShowMain()
     {
-        if (_window is null)
+        if (_window is null || _vm is null)
         {
             return;
         }
-        _window.Show();
-        if (_window.WindowState == WindowState.Minimized)
+        Raise(UseShell ? _shell ??= NewShell() : _window);
+    }
+
+    private static void Raise(Window window)
+    {
+        window.Show();
+        if (window.WindowState == WindowState.Minimized)
         {
-            _window.WindowState = WindowState.Normal;
+            window.WindowState = WindowState.Normal;
         }
-        _window.Activate();
+        window.Activate();
     }
 
     private void SetupTray(AppController controller)
@@ -169,7 +220,9 @@ public partial class App : Application
             await controller.DisconnectAsync();
             Quit();
         };
-        var menu = new NativeMenu { _toggle, open, new NativeMenuItemSeparator(), quit, quitOff };
+        var routes = new NativeMenuItem("Программы, сайты и другие ключи");
+        routes.Click += (_, _) => OpenPage("routes");
+        var menu = new NativeMenu { _toggle, open, routes, new NativeMenuItemSeparator(), quit, quitOff };
         _tray = new TrayIcon
         {
             Icon = LoadIcon(false),
