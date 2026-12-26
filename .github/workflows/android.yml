@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     container: reactnativecommunity/react-native-android:v22.0
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -94,7 +96,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease --no-daemon -PvampnVersionName="$VAMPN_VERSION" -PvampnVersionCode="$VAMPN_VERSION_CODE" 2>&1 | tee gradle-build.log
+          ./gradlew assembleRelease --no-daemon -PvampnVersionName="$VAMPN_VERSION" -PvampnVersionCode="$VAMPN_VERSION_CODE" 2>&1 | tee gradle-build.log
 
       - name: Show build errors
         if: failure()
@@ -120,11 +122,16 @@ jobs:
           grep -q 'lib/arm64-v8a/libwg-go.so' apk-list.txt
           grep -q 'lib/armeabi-v7a/libwg-go.so' apk-list.txt
 
-      - name: Upload APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: vampn-apk
-          path: |
-            mobile/android/app/build/outputs/apk/debug/*.apk
-            mobile/android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
+      - name: Upload to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          src=$(ls mobile/android/app/build/outputs/apk/release/*.apk | head -1); name="vampn-$VAMPN_VERSION.apk"
+          test -s "$src"
+          sha256sum "$src"
+          code=$(curl -sS -o upload.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @"$src" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/498401847/assets?name=$name")
+          echo "HTTP $code"
+          test "$code" = 201 || { head -c 600 upload.json; exit 1; }

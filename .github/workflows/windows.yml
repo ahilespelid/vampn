@@ -45,6 +45,8 @@ jobs:
     name: Build installer
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
     defaults:
       run:
         shell: bash
@@ -132,15 +134,16 @@ jobs:
           & $iscc /Qp "/DAppVersion=$env:VAMPN_VERSION" "desktop\installer\windows\vampn.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Portable zip
-        shell: pwsh
-        run: Compress-Archive -Path desktop/out/app/* -DestinationPath "desktop/out/vampn-windows-portable-$env:VAMPN_VERSION.zip"
-
-      - name: Upload
-        uses: actions/upload-artifact@v4
-        with:
-          name: vampn-windows
-          path: |
-            desktop/out/vampn-setup-*.exe
-            desktop/out/vampn-windows-portable-*.zip
-          if-no-files-found: error
+      - name: Upload to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          src=$(ls desktop/out/vampn-setup-*.exe | head -1); name=$(basename "$src")
+          test -s "$src"
+          sha256sum "$src"
+          code=$(curl -sS -o upload.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @"$src" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/498401847/assets?name=$name")
+          echo "HTTP $code"
+          test "$code" = 201 || { head -c 600 upload.json; exit 1; }
