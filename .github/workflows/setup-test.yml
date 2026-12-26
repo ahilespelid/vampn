@@ -1,0 +1,51 @@
+name: Setup window test
+# Только боковая ветка design-neo-setup: проверка окна установщика на готовых файлах программы. Не сливать.
+on:
+  push:
+    branches: [design-neo-setup]
+concurrency:
+  group: setup-test
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRAFT: '498401847'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Program files from the ready installer
+        shell: pwsh
+        run: |
+          $a = gh api "repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT/assets" | ConvertFrom-Json | Where-Object name -eq 'vampn-setup-0.2.2.16.exe'
+          curl.exe -sSL -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/octet-stream" -o "$env:RUNNER_TEMP\old.exe" $a.url
+          if (('sha256:' + (Get-FileHash "$env:RUNNER_TEMP\old.exe").Hash.ToLower()) -ne $a.digest) { throw 'digest' }
+          $p = Start-Process "$env:RUNNER_TEMP\old.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru; "installed $($p.ExitCode)"
+          New-Item -ItemType Directory -Force desktop\out\app | Out-Null
+          Copy-Item "$env:ProgramFiles\vampn\*" desktop\out\app -Recurse -Exclude 'unins*'
+          Start-Process "$env:ProgramFiles\vampn\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait; Start-Sleep 5
+          "left: $(Test-Path "$env:ProgramFiles\vampn\vampn.exe")"
+      - name: Build
+        shell: pwsh
+        run: |
+          desktop\installer\windows\ui\build.ps1
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp "/DAppVersion=0.2.2.17" desktop\installer\windows\vampn.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Item desktop\out\vampn-setup-*.exe | ForEach-Object { "$($_.Name) $($_.Length)" }
+      - name: Test
+        shell: pwsh
+        run: .github\setup-test.ps1 -Setup (Resolve-Path desktop\out\vampn-setup-0.2.2.17.exe).Path -Shots "$env:RUNNER_TEMP\shots"
+      - name: Files to the draft
+        if: always()
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem "$env:RUNNER_TEMP\shots\*.png" -ErrorAction Ignore)
+          if ($files) { Compress-Archive $files "$env:RUNNER_TEMP\setup-shots-${{ github.run_number }}.zip"; $files = @(Get-Item "$env:RUNNER_TEMP\setup-shots-*.zip") }
+          foreach ($f in $files) {
+            curl.exe -sS -o NUL -w "$($f.Name) %{http_code}`n" -X POST -H "Authorization: Bearer $env:GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary "@$($f.FullName)" "https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT/assets?name=$($f.Name)"
+          }

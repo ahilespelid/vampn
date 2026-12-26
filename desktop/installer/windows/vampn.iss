@@ -2,6 +2,8 @@
 ;   ISCC /DAppVersion=0.2.3 desktop\installer\windows\vampn.iss
 ; Кладёт приложение в Program Files\vampn (ядро amnezia-box и wintun.dll - в подпапке core),
 ; ставит и запускает службу vampn (vampn.exe --service), при удалении убирает службу.
+; Обычный запуск показывает своё окно (ui\, собирает ui\build.ps1): оно запускает этот же установщик тихо и рисует его ход.
+; Не показалось - идёт обычный мастер; его же открывает ключ /CLASSIC=1.
 ; Обновление: служба сама качает установщик нового выпуска (desktop-vX.Y.Z) и запускает его тихо, см. Service/Updater.cs.
 
 #ifndef AppVersion
@@ -39,6 +41,7 @@ Name: "autostart"; Description: "Запускать vampn при входе в W
 Name: "desktopicon"; Description: "Значок на рабочем столе"; Flags: unchecked
 
 [Files]
+Source: "..\..\out\setup-ui\vampn-setup-ui.exe"; Flags: dontcopy
 Source: "..\..\out\app\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
@@ -56,6 +59,56 @@ Filename: "{app}\vampn.exe"; Description: "Запустить vampn"; Flags: now
 Filename: "{app}\vampn.exe"; Parameters: "--uninstall-service"; Flags: runhidden waituntilterminated; RunOnceId: "vampnservice"
 
 [Code]
+const
+  UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{9B2E3C4D-7A1F-4E52-9D3B-5C7A8E1F0B21}_is1';
+  WM_VAMPN_PROGRESS = $8000 + 77;  // то же число - в ui\SetupWindow.cs
+
+var
+  LastProgress: Integer;
+
+function PostMessage(Wnd: HWND; Msg: UINT; W, L: Longint): BOOL;
+external 'PostMessageW@user32.dll stdcall';
+
+// Своё окно вместо мастера. Коды окна: 0 - закрыли, 10 - установлено, открыть vampn, 1 - окно упало посреди установки (она идёт сама);
+// остальное - окно не показалось, тогда обычный мастер. Тихая установка (обновление службой) сюда не заходит.
+function InitializeSetup(): Boolean;
+var
+  Code, Ignored: Integer;
+  Dir: String;
+begin
+  Result := True;
+  if WizardSilent or (ExpandConstant('{param:CLASSIC|0}') = '1') then
+    Exit;
+  try
+    ExtractTemporaryFile('vampn-setup-ui.exe');
+    if not Exec(ExpandConstant('{tmp}\vampn-setup-ui.exe'), '"--setup=' + ExpandConstant('{srcexe}') + '"', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
+      Exit;
+  except
+    Exit;
+  end;
+  Result := (Code <> 0) and (Code <> 1) and (Code <> 10);
+  // открывает установщик, а не окно: у окна права администратора, у vampn их быть не должно
+  if (Code = 10) and RegQueryStringValue(HKLM64, UninstallKey, 'InstallLocation', Dir) then
+    ExecAsOriginalUser(AddBackslash(Dir) + 'vampn.exe', '', Dir, SW_SHOWNORMAL, ewNoWait, Ignored);
+end;
+
+// Тихая установка, запущенная своим окном, сообщает ему ход в сотых долях процента.
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Wnd: Int64;
+  Now: Integer;
+begin
+  Wnd := StrToInt64Def(ExpandConstant('{param:UIWND|0}'), 0);
+  if (Wnd = 0) or (MaxProgress <= 0) then
+    Exit;
+  Now := (Int64(CurProgress) * 10000) div MaxProgress;
+  if (Now >= LastProgress + 50) or ((Now >= 10000) and (LastProgress < 10000)) then
+  begin
+    LastProgress := Now;
+    PostMessage(Wnd, WM_VAMPN_PROGRESS, Now, 0);
+  end;
+end;
+
 // Перед обновлением служба останавливается (вместе с ядром), иначе файлы заняты. sc stop только просит службу остановиться,
 // поэтому ждём состояния STOPPED (до 30 с; службы нет - первая установка); ядро, пережившее службу, закрывается принудительно.
 // Так же и при тихой установке, которую запускает сама служба (обновление): /VERYSILENT /SUPPRESSMSGBOXES /FORCECLOSEAPPLICATIONS.
