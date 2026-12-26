@@ -12,6 +12,8 @@ export function usePasteKey(active: boolean, onAccepted: (key: IncomingKey) => v
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** В поле не ключ: вместо «Принять» снова предлагаем вставить, вставка заменит всё поле. */
+  const [wrong, setWrong] = useState(false);
   const done = useRef(onAccepted);
   done.current = onAccepted;
 
@@ -19,19 +21,22 @@ export function usePasteKey(active: boolean, onAccepted: (key: IncomingKey) => v
     if (!active) {
       setTyped('');
       setError('');
+      setWrong(false);
     }
   }, [active]);
 
   const type = useCallback((value: string) => {
     setTyped(value);
     setError('');
+    setWrong(false);
   }, []);
 
   const redeem = useCallback(
     async (raw: string) => {
       const code = shareCodeFrom(raw);
       if (!code) {
-        setError('Это не ключ vampn. Скопируйте его целиком');
+        setError('В поле не ключ vampn. Скопируйте его и нажмите «Вставить ключ»');
+        setWrong(true);
         return;
       }
       setBusy(true);
@@ -60,8 +65,9 @@ export function usePasteKey(active: boolean, onAccepted: (key: IncomingKey) => v
       return;
     }
     setTyped(text.trim());
+    setWrong(false);
     await redeem(text);
   }, [redeem]);
 
-  return {typed, type, busy, error, redeem, paste};
+  return {typed, type, wrong, busy, error, redeem, paste};
 }

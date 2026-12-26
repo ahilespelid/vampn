@@ -130,9 +130,11 @@ export function retiredLabel(key: MyKey): string {
 /**
  * Код передачи ключа из того, что дали: QR-код или ссылка (vampn://share/КОД, https://…/share/КОД, https://…/#share/КОД),
  * текст файла .vampn или сам код; null - это не код vampn.
+ * Копируют как попало: вместе с именем из переписки, с точкой, дважды подряд, с невидимыми знаками. Ключ находим в любом тексте;
+ * ключей несколько - берём последний, он новее.
  */
 export function shareCodeFrom(text: string): string | null {
-  let value = text.trim();
+  let value = text.replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '').trim();
   if (value.startsWith('{')) {
     try {
       const file = JSON.parse(value) as {format?: string; code?: unknown};
@@ -141,12 +143,14 @@ export function shareCodeFrom(text: string): string | null {
       return null;
     }
   }
-  const link = value.match(/^https?:\/\/[^/\s]+\/(?:#)?share\/([A-Za-z0-9_-]{16,64})\/?$/);
-  if (link) {
-    value = link[1];
+  // письмо или чат разорвали ключ переносом: код сервера всегда из 24 знаков
+  const torn = /[\r\n]/.test(value) && value.replace(/\s+/g, '').match(/^vampn:\/\/share\/([A-Za-z0-9_-]{24})$/i);
+  if (torn) {
+    return torn[1];
   }
-  if (value.startsWith('vampn://share/')) {
-    value = value.slice('vampn://share/'.length);
+  const links = [...value.matchAll(/(?:vampn:\/\/|https?:\/\/[^/\s]+\/#?)share\/([A-Za-z0-9_-]{16,64}?)(?=vampn:\/\/|https?:\/\/|[^A-Za-z0-9_-]|$)/gi)];
+  if (links.length) {
+    return links[links.length - 1][1];
   }
   value = value.replace(/^\/+|\/+$/g, '');
   return /^[A-Za-z0-9_-]{16,64}$/.test(value) ? value : null;

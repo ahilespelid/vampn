@@ -104,6 +104,17 @@ test('код передачи из QR или из сообщения', () => {
   expect(shareCodeFrom('')).toBeNull();
 });
 
+test('ключ находится, как бы его ни скопировали', () => {
+  const code = 'AbC_def-1234567890xyz123';
+  const link = `vampn://share/${code}`;
+  for (const text of [link, `[26.12.2026 23:10] Имя: ${link}`, `${link}.`, `«${link}»`, `\u200b${link}\ufeff`, `V${link.slice(1)}`, `v${link}`,
+    link + link, `${link} спасибо`, `${link}\nok`, `${link.slice(0, 20)}\n${link.slice(20)}`, `${link.slice(0, 32)}\r\n${link.slice(32)}`,
+    `vampn://share/oldoldoldoldoldoldold123\n${link}`]) {
+    expect([text, shareCodeFrom(text)]).toEqual([text, code]);
+  }
+  expect(shareCodeFrom(link.slice(0, 24))).toBeNull();
+});
+
 test('старый сервер: ключи из учёток, без лимита', () => {
   const mine = legacyMine(user({accounts: [{name: 'a', role: 'user', subscription: sub('suspended')}, {name: 'b', role: 'user'}]}));
   expect(mine.limit).toBeNull();

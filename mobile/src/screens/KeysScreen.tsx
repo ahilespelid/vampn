@@ -445,7 +445,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       <Sheet visible={adding} onClose={() => setAdding(false)} title="Добавить ключ">
         <Body muted>Скопируйте ключ у того, кто вам его даёт</Body>
         <Field testID="add-code" label="Ключ" value={ready.typed} onChangeText={ready.type} />
-        {ready.typed.trim() ? (
+        {ready.typed.trim() && !ready.wrong ? (
           <FangBtn loose title="Добавить" onPress={() => ready.redeem(ready.typed)} busy={ready.busy} disabled={ready.busy} testID="add-code-send" />
         ) : (
           <FangBtn loose title="Вставить ключ" onPress={ready.paste} busy={ready.busy} disabled={ready.busy} testID="add-code-paste" />

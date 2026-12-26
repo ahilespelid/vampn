@@ -449,7 +449,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
           />
           <StepError text={friend.error} />
           {node(
-            friend.typed.trim() ? (
+            friend.typed.trim() && !friend.wrong ? (
               <FangBtn testID="share-code-send" title="Принять" onPress={() => friend.redeem(friend.typed)} busy={friend.busy} />
             ) : (
               <FangBtn testID="share-code-paste" title="Вставить ключ" onPress={friend.paste} busy={friend.busy} />
