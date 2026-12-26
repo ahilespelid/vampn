@@ -6,6 +6,7 @@ import {useAuth} from '../auth';
 import {FangBtn} from '../FangBtn';
 import {describeError} from '../format';
 import {keyTitle, receivedKeys} from '../keysModel';
+import {phoneAsk} from '../phoneRoutes';
 import {fontStyle, useTheme} from '../theme';
 import {Body, Field, Label, Notice, Page, Row, Segmented, Sheet, TextBtn, Toggle} from '../ui';
 
@@ -19,7 +20,10 @@ type AppItem = {name: string; path: string};
 /** Сколько программ видно сразу; остальные находятся поиском. */
 const SHOWN = 60;
 
-const ask = async <T,>(what: string, data: object = {}): Promise<T> => JSON.parse(await getNativeVampnDesktop()!.routes(what, JSON.stringify(data))) as T;
+const ask = async <T,>(what: string, data: object = {}): Promise<T> => {
+  const desktop = getNativeVampnDesktop();
+  return (desktop ? JSON.parse(await desktop.routes(what, JSON.stringify(data))) : await phoneAsk(what, data)) as T;
+};
 
 const icons = new Map<string, Promise<string | null>>();
 const iconOf = (path: string) => {
@@ -58,6 +62,7 @@ const WAYS: {value: 'vpn' | 'direct'; label: string}[] = [
 
 /** Добавить программы: сначала открытые сейчас, остальные поиском. */
 function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; start: 'vpn' | 'direct'; known: Set<string>; onClose: () => void; onDone: (r: Routes) => void}) {
+  const phone = !getNativeVampnDesktop();
   const [apps, setApps] = useState<AppItem[] | null>(null);
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -98,12 +103,12 @@ function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; st
     });
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="Добавить программу">
+    <Sheet visible={visible} onClose={onClose} title={phone ? 'Добавить приложение' : 'Добавить программу'}>
       <Field label="Найти" value={search} onChangeText={setSearch} testID="apps-search" />
       {error ? <Notice kind="error" text={error} /> : null}
       <ScrollView style={{height: 268}} nestedScrollEnabled keyboardShouldPersistTaps="handled">
         {apps === null && !error ? <ActivityIndicator style={{marginTop: 40}} /> : null}
-        {apps && !found.length ? <Body muted>Не нашлось. Нажмите «Выбрать файл» и покажите программу.</Body> : null}
+        {apps && !found.length ? <Body muted>{phone ? 'Не нашлось' : 'Не нашлось. Нажмите «Выбрать файл» и покажите программу.'}</Body> : null}
         {found.slice(0, SHOWN).map(a => (
           <View key={a.path} style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
             <Mark path={a.path} title={a.name} />
@@ -122,7 +127,7 @@ function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; st
         onPress={() => add('addApps', {apps: (apps ?? []).filter(a => picked.has(a.path))})}
         testID="apps-add"
       />
-      <TextBtn title="Выбрать файл" onPress={() => add('browse', {})} testID="apps-browse" />
+      {phone ? null : <TextBtn title="Выбрать файл" onPress={() => add('browse', {})} testID="apps-browse" />}
     </Sheet>
   );
 }
@@ -168,9 +173,11 @@ function AddSite({visible, start, onClose, onDone}: {visible: boolean; start: 'v
   );
 }
 
-/** Программы и сайты: что идёт через VPN, что напрямую, что закрыто. Только на компьютере. */
+/** Что идёт через VPN, а что напрямую. На компьютере - программы и сайты, на Android - приложения. */
 export function RoutesScreen({onBack}: {onBack: () => void}) {
   const {user} = useAuth();
+  const phone = !getNativeVampnDesktop();
+  const title = phone ? 'Приложения' : 'Программы и сайты';
   const [routes, setRoutes] = useState<Routes | null>(null);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState<'app' | 'site' | null>(null);
@@ -220,7 +227,7 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
 
   if (!routes) {
     return (
-      <Page title="Программы и сайты" back={onBack}>
+      <Page title={title} back={onBack}>
         {error ? <Notice kind="error" text={error} /> : <ActivityIndicator />}
       </Page>
     );
@@ -244,11 +251,11 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
   };
 
   return (
-    <Page title="Программы и сайты" back={leave}>
+    <Page title={title} back={leave}>
       {error ? <Notice kind="error" text={error} /> : null}
 
       <View>
-        <Label>Весь интернет</Label>
+        <Label>{phone ? 'Все приложения' : 'Весь интернет'}</Label>
         <Segmented value={routes.other ? 'vpn' : 'direct'} onChange={v => run('set', {other: v === 'vpn'})} options={WAYS} />
       </View>
 
@@ -266,16 +273,16 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
         ))}
         {rules.length ? null : <Body muted>Пока пусто. Добавьте то, что должно открываться иначе.</Body>}
         <View style={{flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 20}}>
-          <FangBtn half loose title="Программа" onPress={() => setAdding('app')} testID="routes-add-app" />
-          <FangBtn half loose side title="Сайт" onPress={() => setAdding('site')} testID="routes-add-site" />
+          <FangBtn half={!phone} loose side={phone && dirty} title={phone ? 'Добавить приложение' : 'Программа'} onPress={() => setAdding('app')} testID="routes-add-app" />
+          {phone ? null : <FangBtn half loose side title="Сайт" onPress={() => setAdding('site')} testID="routes-add-site" />}
         </View>
       </View>
 
-      <Row title="Дополнительно" onPress={() => setMore(true)} testID="routes-more" />
+      {phone ? null : <Row title="Дополнительно" onPress={() => setMore(true)} testID="routes-more" />}
 
       <View style={{gap: 12}}>
         {saved ? <Notice kind="info" text={saved} /> : dirty ? <Notice kind="info" text="Изменения начнут действовать после сохранения. Включённый VPN переподключится сам." /> : null}
-        <FangBtn loose title={saving ? 'Применяю' : 'Сохранить'} busy={saving} disabled={!dirty} onPress={save} testID="routes-save" />
+        {phone && !dirty && !saving ? null : <FangBtn loose title={saving ? 'Применяю' : 'Сохранить'} busy={saving} disabled={!dirty} onPress={save} testID="routes-save" />}
         {dirty && !saving ? <TextBtn title="Отменить изменения" onPress={() => run('reset')} testID="routes-reset" /> : null}
       </View>
 
@@ -321,7 +328,7 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
             <View>
               <Row title="Через VPN" mark={open.way === 'vpn'} onPress={() => run('rule', {id: open.id, way: 'vpn'})} testID="way-vpn" />
               <Row title="Напрямую" mark={open.way === 'direct'} onPress={() => run('rule', {id: open.id, way: 'direct'})} testID="way-direct" />
-              <Row title="Закрыть интернет" mark={open.way === 'block'} onPress={() => run('rule', {id: open.id, way: 'block'})} testID="way-block" />
+              {phone ? null : <Row title="Закрыть интернет" mark={open.way === 'block'} onPress={() => run('rule', {id: open.id, way: 'block'})} testID="way-block" />}
             </View>
             {open.way === 'vpn' && keys.length > 1 ? (
               <View>

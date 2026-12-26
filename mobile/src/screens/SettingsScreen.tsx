@@ -7,6 +7,7 @@ import {useAuth} from '../auth';
 import {FangBtn} from '../FangBtn';
 import {describeError} from '../format';
 import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
+import {phoneRoutes} from '../phoneRoutes';
 import {canPay, subscriptionLabel} from '../purchase';
 import {useSky} from '../sky/Sky';
 import type {SubId} from '../tabs';
@@ -105,6 +106,8 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
             <Row title="Программы и сайты" note="Что открывать через VPN, а что напрямую" onPress={() => onOpen('routes')} testID="open-routes" />
             <Row title="Ключи других VPN" onPress={() => desktop.openPage('keys')} testID="open-other-keys" />
           </>
+        ) : phoneRoutes() ? (
+          <Row title="Приложения" note="Что открывать через VPN, а что напрямую" onPress={() => onOpen('routes')} testID="open-routes" />
         ) : null}
         <Row title="Не работает VPN?" onPress={() => onOpen('help')} testID="open-help" />
         <Row title="Статистика" onPress={() => onOpen('stats')} testID="open-stats" />

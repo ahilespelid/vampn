@@ -236,6 +236,27 @@ static NSString *JsonString(NSDictionary *object)
   resolve(@"{\"supported\":false,\"on\":false,\"flows\":[]}");
 }
 
+// Выбор приложений для VPN на iPhone доступен только управляемым устройствам, поэтому экрана здесь нет.
+- (void)appRoutes:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  resolve(@"{\"other\":true,\"apps\":[]}");
+}
+
+- (void)setAppRoutes:(NSString *)json resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  reject(@"ROUTES", @"На iPhone выбрать приложения для VPN нельзя.", nil);
+}
+
+- (void)appList:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  resolve(@"[]");
+}
+
+- (void)appIcon:(NSString *)pkg resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  reject(@"ROUTES", @"На iPhone выбрать приложения для VPN нельзя.", nil);
+}
+
 - (void)log:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   // Расширение пишет журнал в свой контейнер, приложению он без общей группы (App Group) не виден.

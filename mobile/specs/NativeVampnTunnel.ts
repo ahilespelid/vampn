@@ -26,6 +26,14 @@ export interface Spec extends TurboModule {
    * "fin","rst","uid","package","label"}]}
    */
   readonly trackSnapshot: () => Promise<string>;
+  /** Приложения через VPN и напрямую (только Android). JSON: {"other":bool,"apps":[{"pkg","title","way":"vpn|direct"}]} */
+  readonly appRoutes: () => Promise<string>;
+  /** Сохранить правила. Ответ: applied - включённый VPN переподключился с ними, off - VPN выключен, failed:причина. */
+  readonly setAppRoutes: (json: string) => Promise<string>;
+  /** Приложения телефона с интернетом. JSON: [{"path":"пакет","name":"название"}] */
+  readonly appList: () => Promise<string>;
+  /** Значок приложения: PNG в base64. */
+  readonly appIcon: (pkg: string) => Promise<string>;
 }
 
 export function getNativeVampnTunnel(): Spec | null {

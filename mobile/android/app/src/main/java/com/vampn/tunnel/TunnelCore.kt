@@ -77,6 +77,19 @@ object TunnelCore {
     }
   }
 
+  /** Переподключить включённый туннель с изменённым .conf. false - VPN выключен, делать нечего. */
+  fun reconnect(context: Context, change: (String) -> String): Boolean =
+      synchronized(lock) {
+        val name = lastName
+        val config = lastConfig
+        if (!isUp() || name == null || config == null) {
+          false
+        } else {
+          connect(context, name, change(config))
+          true
+        }
+      }
+
   fun disconnect() {
     synchronized(lock) {
       backend?.let { stopCurrentLocked(it) }

@@ -35,19 +35,6 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
     reactContext.addActivityEventListener(this)
   }
 
-  /**
-   * Исключить само приложение из туннеля (строка ExcludedApplications в [Interface]), если в .conf
-   * нет своего списка приложений: запросы к API vampn идут напрямую, и сменить IP можно даже при мёртвом VPN.
-   */
-  private fun withAppExcluded(config: String): String {
-    if (Regex("(?im)^[ \\t]*(Excluded|Included)Applications[ \\t]*=").containsMatchIn(config)) {
-      return config
-    }
-    val header = Regex("(?im)^[ \\t]*\\[Interface\\][ \\t]*$").find(config) ?: return config
-    val end = header.range.last + 1
-    return config.substring(0, end) + "\nExcludedApplications = ${reactContext.packageName}" + config.substring(end)
-  }
-
   override fun prepare(promise: Promise) {
     val intent = VpnService.prepare(reactContext)
     if (intent == null) {
@@ -80,7 +67,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         if (VpnService.prepare(reactContext) != null) {
           throw IllegalStateException("VPN_NOT_AUTHORIZED: система не разрешила приложению создавать VPN")
         }
-        val text = withAppExcluded(config)
+        val text = AppRoutes.apply(reactContext, config)
         val parsed = Config.parse(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)))
         Log.i(TAG, "connect: ${describeConfig(parsed)}")
         val be = TunnelCore.backend(reactContext)
@@ -92,6 +79,33 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         TunnelCore.lastError = TunnelCore.describe(error)
         Log.e(TAG, "connect failed: ${TunnelCore.lastError}", error)
         promise.reject("TUNNEL_ERROR", TunnelCore.lastError, error)
+      }
+    }
+  }
+
+  override fun appRoutes(promise: Promise) = answer(promise) { AppRoutes.load(reactContext) }
+
+  override fun appList(promise: Promise) = answer(promise) { AppRoutes.installed(reactContext) }
+
+  override fun appIcon(pkg: String, promise: Promise) = answer(promise) { AppRoutes.icon(reactContext, pkg) }
+
+  /** Сохранить правила; включённый VPN сразу переподключается с ними тем же ключом и сервером. */
+  override fun setAppRoutes(json: String, promise: Promise) = answer(promise) {
+    AppRoutes.save(reactContext, json)
+    try {
+      if (TunnelCore.reconnect(reactContext) { AppRoutes.apply(reactContext, it) }) "applied" else "off"
+    } catch (error: Exception) {
+      Log.e(TAG, "app routes: ${TunnelCore.describe(error)}", error)
+      "failed:${TunnelCore.describe(error)}"
+    }
+  }
+
+  private fun answer(promise: Promise, job: () -> String) {
+    executor.execute {
+      try {
+        promise.resolve(job())
+      } catch (error: Exception) {
+        promise.reject("ROUTES", error.message ?: error.javaClass.simpleName, error)
       }
     }
   }
@@ -170,7 +184,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
             )
             .joinToString(" ") { (k, v) -> "$k=$v" }
     val i1 = iface.specialJunkI1.map { "${it.length} симв." }.orElse("-")
-    return "excluded=${iface.excludedApplications.joinToString(",").ifEmpty { "-" }} address=${iface.addresses.joinToString(",")} dns=${iface.dnsServers.joinToString(",") { it.hostAddress ?: "?" }} " +
+    return "excluded=${iface.excludedApplications.size} included=${iface.includedApplications.size} address=${iface.addresses.joinToString(",")} dns=${iface.dnsServers.joinToString(",") { it.hostAddress ?: "?" }} " +
         "mtu=${iface.mtu.map { it.toString() }.orElse("auto")} endpoint=${peer?.endpoint?.map { it.toString() }?.orElse("-") ?: "-"} " +
         "allowed=${peer?.allowedIps?.joinToString(",") ?: "-"} keepalive=${peer?.persistentKeepalive?.map { it.toString() }?.orElse("-") ?: "-"} $awg I1=$i1"
   }
