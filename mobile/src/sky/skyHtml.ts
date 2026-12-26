@@ -49,8 +49,8 @@ var tilt = {x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, at: -9e9}, zero = null, spin
 puppet.be(S.bat);
 var fl = flight.make(), bat = fl.b, flare = 0, asked = -99, nodeSig = [];
 /* включение VPN: rush - шар раскручен, live - защитный круг, charges - заряд по нити, rings - круги от шара */
-/* port - точка-сервер, в которую крылан сейчас летит; glow и suck - как она горит и как закручивает вокруг себя соседние точки; tail - светящийся след */
-var port = -1, P = null, glow = 0, suck = 0, tail = [];
+/* port - точка-сервер, в которую крылан сейчас летит; glow и suck - насколько она ярче соседних и как закручивает вокруг себя соседние точки; tail - светящийся след */
+var port = -1, P = null, glow = 0, suck = 0, tail = [], nova = -99, NOVA = 1.25;
 var rush = 0, live = 0, charges = [], rings = [], CHARGE = .6;
 
 function now() { return performance.now() / 1000; }
@@ -90,7 +90,7 @@ function react(e) {
   if (e.name === 'tug') { tell(e.last ? 'bat:snap' : 'bat:tug'); sparks.gust(x - .3, y, .3); return; }
   if (e.name === 'slip') { sparks.burst('star', x, y - .2, 7, 1.1); return; }
   /* нырнул в точку-сервер: вспышка, искры и рябь по самим точкам; вылетает тихо, издалека. Без кругов и без звука: это он сам */
-  if (e.name === 'dive') { flash = Math.max(flash, .45); wave([x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))], 1.7); sparks.burst('star', x, y, 10, 1); sparks.burst('glint', x, y, 16, 1.4); return; }
+  if (e.name === 'dive') { nova = now(); flash = Math.max(flash, .45); wave([x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))], 1.7); sparks.burst('star', x, y, 10, 1); sparks.burst('glint', x, y, 16, 1.4); return; }
   if (e.name === 'emerge') { sparks.burst('glint', x, y, 8, .5); return; }
   if (e.name === 'dodge') { sparks.streak(x, y, e.d * 1.6, 0); sparks.gust(x, y, .4); return; }
   if (e.name === 'dash') { sparks.streak(x, y, Math.cos(a) * 2.6, Math.sin(a) * 2.6); return; }
@@ -99,15 +99,15 @@ function react(e) {
   if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
 }
 function pilot(t, dt) {
-  if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
+  if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
   /* стены для крылана - края экрана, пол - верх нижнего меню */
   var G = place(innerWidth, innerHeight), walls = {l: -G.X / G.R, r: (innerWidth - G.X) / G.R, t: -G.Y / G.R, b: (innerHeight - S.floor - G.Y) / G.R};
   /* за что можно ухватиться (perch - низ кнопки страны) и что подёргать (word - надпись под кнопкой VPN) */
   function spot(o, low) { return o && o.w ? {x: (o.x + o.w / 2 - G.X) / G.R, y: (o.y + (low ? o.h : o.h / 2) - G.Y) / G.R, w: o.w / G.R} : null; }
   fl.step(t, dt, {servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perch: spot(S.perch, true), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
-  glow += (bat.open - glow) * (1 - Math.exp(-dt * 9)); suck += (bat.suck - suck) * (1 - Math.exp(-dt * 26));
+  glow += (bat.open - glow) * (1 - Math.exp(-dt * 9)); if (bat.gone) glow *= Math.exp(-dt * 14); suck += (bat.suck - suck) * (1 - Math.exp(-dt * 26));
   /* пока он летит в точку, шар придерживает вращение: точка остаётся на виду */
-  if (port >= 0) spin -= .12 * dt * clamp(glow * 1.5, 0, 1);
+  if (port >= 0) spin -= .12 * dt * (bat.gone ? 1 : clamp(glow * 1.5, 0, 1));
   tail = tail.filter(function (q) { return t - q.t < .6; }); if (bat.look < .5 && bat.zoom < .97) { if (!bat.gone) { tail.push({x: bat.x, y: bat.y, z: bat.zoom, t: t}); if (Math.random() < dt * 34) sparks.burst('glint', bat.x, bat.y, 1, .25); } }
   sparks.step(dt); flare *= Math.exp(-dt * 1.5);
 }
@@ -132,17 +132,24 @@ function bend(x, y) {
   var dx = x - P[0], dy = y - P[1], m = Math.hypot(dx, dy); if (m > .62) return [x, y, 0];
   var f = Math.pow(1 - m / .62, 1.6) * suck, a = f * 2.4, k = 1 - f * .5, c = Math.cos(a), s = Math.sin(a); return [P[0] + (dx * c - dy * s) * k, P[1] + (dx * s + dy * c) * k, Math.abs(f)];
 }
-/* сама точка-сервер: мягкий свет и лучи звезды. Пока крылан внутри, она мерцает */
+/* сама точка-сервер: пока крылан летит к ней - чуть ярче соседних, белым. Поглотила его - сверхновая: звезда вспыхивает и схлопывается в точку */
 function drawPort(X, Y, R, t) {
-  if (!P || glow < .02) return;
-  var x = X + P[0] * R, y = Y + P[1] * R, beat = bat.gone ? .75 + .25 * Math.sin(t * 17) : 1, big = glow * beat * (.55 + Math.min(1, Math.abs(suck)) * .75), r = R * .36 * big, i, a, g;
-  cx.save(); cx.lineCap = 'round';
-  if (r > .5) {
-    g = cx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + pal.safe + ',.85)'); g.addColorStop(.3, 'rgba(' + pal.safe + ',.3)'); g.addColorStop(1, 'rgba(' + pal.safe + ',0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill();
-    [[pal.safe, 1.25, .1], ['255,250,235', .7, .075]].forEach(function (q) { cx.fillStyle = 'rgba(' + q[0] + ',' + Math.min(1, glow * 1.3) + ')'; cx.beginPath();
-      for (i = 0; i < 16; i++) { a = i * Math.PI / 8 + t * .5; var l = r * q[1] * (i % 2 ? q[2] : i % 4 ? .42 : 1); cx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); } cx.closePath(); cx.fill(); });
+  if (!P) return;
+  var x = X + P[0] * R, y = Y + P[1] * R, hot = pal === PAL.light ? pal.top : '255,255,255', k = (t - nova) / NOVA, r, g, i, a, l;
+  if (glow > .02) {
+    r = R * .1; g = cx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + hot + ',' + glow * .5 + ')'); g.addColorStop(1, 'rgba(' + hot + ',0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill();
+    cx.fillStyle = 'rgba(' + hot + ',' + glow * .9 + ')'; cx.beginPath(); cx.arc(x, y, R * .017, 0, 7); cx.fill();
   }
-  cx.restore();
+  if (!(k >= 0 && k < 1)) return;
+  /* рывком раскрылась, чуть подержалась и всё быстрее сжимается; в конце - последний белый укол */
+  var open = Math.min(1, k / .1), shut = clamp((k - .26) / .58, 0, 1), big = (1 - Math.pow(1 - open, 3)) * (1 - shut * shut * shut) * (1 + .06 * Math.sin(k * 60) * (1 - shut)), pin = Math.exp(-Math.pow((k - .88) / .05, 2));
+  r = R * .62 * big;
+  if (r > .5) {
+    g = cx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,252,240,1)'); g.addColorStop(.14, 'rgba(255,236,190,.95)'); g.addColorStop(.3, 'rgba(' + pal.safe + ',.42)'); g.addColorStop(.6, 'rgba(' + pal.safe + ',.12)'); g.addColorStop(.82, 'rgba(' + pal.safe + ',.03)'); g.addColorStop(1, 'rgba(' + pal.safe + ',0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill();
+    [[pal.safe, 1.2, .1], ['255,250,235', .75, .07]].forEach(function (q) { cx.fillStyle = 'rgb(' + q[0] + ')'; cx.beginPath();
+      for (i = 0; i < 16; i++) { a = i * Math.PI / 8 + .2 + shut * shut * 1.6; l = r * q[1] * (i % 2 ? q[2] : i % 4 ? .45 : 1); cx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); } cx.closePath(); cx.fill(); });
+  }
+  if (pin > .03) { r = R * .13; g = cx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + hot + ',' + pin + ')'); g.addColorStop(1, 'rgba(' + hot + ',0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fill(); }
 }
 function drawTail(X, Y, R, t) {
   if (tail.length < 2) return; cx.save(); cx.lineCap = 'round';

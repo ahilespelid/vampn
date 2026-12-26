@@ -165,15 +165,15 @@ function make() {
         else {
           if (env.busy && s < WARP.out) { act.t0 = t - WARP.out; s = WARP.out; }
           b.open = soft((s - .3) / 1.2) * (1 - soft((s - WARP.out - .6) / 1.6));
-          if (s < WARP.go) { e = soft((s - WARP.turn) / .5); b.suck = .3 * soft((s - .5) / 1.2); if (port) p = {x: p.x - port.x * .12 * e, y: p.y - port.y * .12 * e, z: p.z + .3 * e}; }
+          if (s < WARP.go) { e = soft((s - WARP.turn) / .5); if (port) p = {x: p.x - port.x * .12 * e, y: p.y - port.y * .12 * e, z: p.z + .3 * e}; }
           else if (s < WARP['in']) {
             u = (s - WARP.go) / (WARP['in'] - WARP.go); e = Math.pow(u, 1.7); a = d * TAU * .8 * u * u;
             var dx = (p.x - port.x * 1.12) * (1 - e), dy = (p.y - port.y * 1.12) * (1 - e); want = 240; glue = soft(u * 1.15);
             p = {x: port.x + dx * Math.cos(a) - dy * Math.sin(a), y: port.y + dx * Math.sin(a) + dy * Math.cos(a), z: 1.3 - e * .8};
-            b.zoom = Math.max(.03, 1 - Math.pow(u, 1.35) * .97); b.fx.power = 1; b.suck = .3 + .7 * e; b.pull = soft((u - .45) / .5); b.pullA = Math.atan2(port.y - b.y, port.x - b.x);
+            b.zoom = Math.max(.03, 1 - Math.pow(u, 1.35) * .97); b.fx.power = 1; b.suck = e; b.pull = soft((u - .45) / .5); b.pullA = Math.atan2(port.y - b.y, port.x - b.x);
           } else if (s < WARP.out) {
             if (!act.dove) { act.dove = true; b.x = port.x; b.y = port.y; say('dive'); }
-            u = s - WARP['in']; b.gone = true; b.zoom = .03; glue = 1; p = {x: port.x, y: port.y, z: .5}; b.suck = Math.exp(-u * 4) * Math.cos(u * 16);
+            u = s - WARP['in']; b.gone = true; b.zoom = .03; glue = 1; p = {x: port.x, y: port.y, z: .5}; /* сверхновая: точки сначала разлетаются, потом их стягивает обратно */ b.suck = -.9 * soft(u / .08) * (1 - soft((u - .12) / .3)) + soft((u - .4) / .45) * (1 - soft((u - .95) / .25));
           } else {
             if (!act.out) { act.out = true; b.x = port.x; b.y = port.y; b.vx = b.vy = b.vz = 0; b.heading = 0; say('emerge'); }
             /* летит к нам издалека по-настоящему: far - во сколько раз он дальше обычного места, размер - из дали, как в жизни. Лежит головой вперёд, гребёт крыльями,
