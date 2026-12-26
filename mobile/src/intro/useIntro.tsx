@@ -2,6 +2,7 @@ import {createContext, useCallback, useContext, useEffect, useState, type ReactN
 import {StyleSheet, View} from 'react-native';
 
 import {IntroOverlay} from './IntroOverlay';
+import {useSky} from '../sky/Sky';
 import {loadIntroPrefs, saveIntroPrefs, type IntroPrefs} from './introPrefs';
 
 type IntroControl = {
@@ -26,6 +27,8 @@ export function IntroHost({children}: {children: ReactNode}) {
   const [prefs, setPrefs] = useState<IntroPrefs | null>(null);
   const [showing, setShowing] = useState(true);
   const [round, setRound] = useState(0);
+  // кто на шаре, читается из памяти телефона: заставка ждёт, чтобы прилетел тот, кого выбрали
+  const {bat} = useSky();
 
   useEffect(() => {
     loadIntroPrefs().then(p => {
@@ -56,7 +59,7 @@ export function IntroHost({children}: {children: ReactNode}) {
     <IntroContext.Provider value={{enabled: prefs?.enabled !== false, setEnabled, replay}}>
       {children}
       {showing ? (
-        prefs ? (
+        prefs && bat ? (
           <IntroOverlay key={round} epigraph={null} onDone={onDone} />
         ) : (
           <View testID="intro-wait" style={[StyleSheet.absoluteFill, styles.wait]} />

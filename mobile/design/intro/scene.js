@@ -202,6 +202,7 @@ function drawNight(t, st) {
 /* ---------- крылан ----------
    Тот же, что на экране входа: рисует его src/sky/puppet.ts, здесь только полёт и взмах. */
 var cv = document.getElementById('actor'), cx = cv.getContext('2d');
+puppet.be(window.VAMPN_BAT);
 /* b.pitch 0 - стоит перед нами грудью (так его ждёт экран входа), около 1.2 - летит на нас головой вперёд. b.flap - сила взмаха, b.beat - его миг. */
 function drawBat(b) {
   /* s = 1 - размах 228; у шара экрана входа он равен радиусу шара / 158 */

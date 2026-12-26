@@ -5,7 +5,7 @@ import ReactTestRenderer, {act} from 'react-test-renderer';
 import type {Epigraph} from '../src/api';
 import introHtml from '../src/intro/introHtml';
 import {INTRO_DONE} from '../src/intro/IntroOverlay';
-import {introWithEpigraph, loadIntroPrefs, sameEpigraph} from '../src/intro/introPrefs';
+import {introWithBat, introWithEpigraph, loadIntroPrefs, sameEpigraph} from '../src/intro/introPrefs';
 import {IntroHost, useIntroControl} from '../src/intro/useIntro';
 import {shareMessage, shareWebLink} from '../src/files';
 import {skyHtml} from '../src/sky/skyHtml';
@@ -72,6 +72,12 @@ test('заставка при запуске: без стиха, даже есл
   await flush();
   expect(ids(r, 'intro-web')).toHaveLength(0);
   await act(async () => r.unmount());
+});
+
+test('в заставке прилетает тот, кого выбрали', () => {
+  expect(introHtml).toContain("window.VAMPN_BAT = /*BAT*/'she'/*BAT*/;");
+  expect(introWithBat(introHtml, 'he')).toContain("window.VAMPN_BAT = 'he';");
+  expect(introHtml).toContain('puppet.be(window.VAMPN_BAT)');
 });
 
 test('заставка выключена в настройках - сразу приложение', async () => {

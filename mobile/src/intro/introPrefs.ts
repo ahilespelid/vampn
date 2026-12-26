@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type {Epigraph} from '../api';
+import type {BatKind} from '../sky/batPrefs';
 
 /** Заставка при запуске (крылан, эпиграф, надпись vampn): включена ли и последний эпиграф с сервера. */
 export type IntroPrefs = {enabled: boolean; epigraph: Epigraph | null};
@@ -36,6 +37,11 @@ export function validEpigraph(e: unknown): e is Epigraph {
 /** Тот же ли стих (чтобы не подменять уже показанный). */
 export function sameEpigraph(a: Epigraph | null, b: Epigraph | null): boolean {
   return JSON.stringify(a ? [a.title, a.author, a.lines] : null) === JSON.stringify(b ? [b.title, b.author, b.lines] : null);
+}
+
+/** HTML заставки с тем персонажем, которого выбрал человек. */
+export function introWithBat(html: string, bat: BatKind): string {
+  return html.replace("/*BAT*/'she'/*BAT*/", () => `'${bat}'`);
 }
 
 /** HTML заставки со стихом внутри (метки EPIGRAPH из resources/night/intro.html). */

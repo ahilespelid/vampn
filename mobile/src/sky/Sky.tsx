@@ -16,6 +16,7 @@ import {WebView, type WebViewMessageEvent} from 'react-native-webview';
 import type {AndroidWebViewProps, IOSWebViewProps} from 'react-native-webview/lib/WebViewTypes';
 
 import {useTheme} from '../theme';
+import {loadBat, saveBat, type BatKind} from './batPrefs';
 import {skyHtml} from './skyHtml';
 import {loadSound, saveSound} from './soundPrefs';
 
@@ -34,7 +35,10 @@ type Point = Mark & {x: number; y: number; /** Радиус круглой кн�
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
 type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
 /** Общее для всего приложения: quiet - приложение свёрнуто, sound - настройка звука. */
-type Rest = {dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
+/** За что мальчик хватается на экране: perch - кнопка страны (висит на ней), word - надпись под кнопкой VPN (дёргает). */
+type SpotName = 'perch' | 'word';
+type Spot = {x: number; y: number; w: number; h: number};
+type Rest = {bat?: BatKind; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
 export type Place = {y: number; h: number; goal?: number};
 /**
@@ -55,6 +59,12 @@ type Sky = {
   rest: (onPlace: (place: Place) => void) => () => void;
   /** Где кнопка или место шара внутри экрана: окно может ещё выезжать, а экран - быть прокручен. */
   locate: (view: Box, done: (x: number, y: number, w: number, h: number) => void) => void;
+  /** Кто на шаре; null - выбор ещё не прочитан. */
+  bat: BatKind | null;
+  setBat: (bat: BatKind) => void;
+  spot: (name: SpotName, view: Box | null) => void;
+  /** Что крылан сделал с кнопкой или надписью: bat:perch, bat:tug, bat:snap. Возвращает «больше не слушать». */
+  onBat: (hear: (what: string) => void) => () => void;
   /** Включён ли звук; null - настройка ещё не прочитана. */
   sound: boolean | null;
   setSound: (on: boolean) => void;
@@ -66,7 +76,7 @@ type Sky = {
 
 const SkyContext = createContext<Sky | null>(null);
 const nothing = new Animated.Value(0);
-const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, sound: null, setSound: () => undefined, holding: () => false, scroll: nothing};
+const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, bat: 'she', setBat: () => undefined, spot: () => undefined, onBat: () => () => undefined, sound: null, setSound: () => undefined, holding: () => false, scroll: nothing};
 
 export function useSky(): Sky {
   return useContext(SkyContext) ?? NO_SKY;
@@ -85,10 +95,13 @@ export function SkyHost({children}: {children: ReactNode}) {
   const spots = useRef(new Map<number, Point>());
   const marks = useRef(new Map<number, Mark>());
   const holders = useRef(0);
+  const places = useRef(new Map<SpotName, Box>());
+  const hearers = useRef(new Set<(what: string) => void>());
   const root = useRef<Box>(null);
   const scrolled = useRef(0);
   const [shown, setShown] = useState(false);
   const [round, setRound] = useState(0);
+  const [bat, setBatKind] = useState<BatKind | null>(null);
   const [sound, setSoundOn] = useState<boolean | null>(null);
 
   const send = useCallback((o: object) => {
@@ -127,7 +140,36 @@ export function SkyHost({children}: {children: ReactNode}) {
     view.measureInWindow((x, y, w, h) => done(x - (base?.x ?? 0), y - (base?.y ?? 0) + scrolled.current, w, h));
   }, []);
 
+  const measureSpot = useCallback(
+    (name: SpotName, view: Box) =>
+      locate(view, (x, y, w, h) => {
+        if (places.current.get(name) === view && w) {
+          pose({[name]: {x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h)}});
+        }
+      }),
+    [locate, pose],
+  );
+  const spot = useCallback<Sky['spot']>(
+    (name, view) => {
+      if (view) {
+        places.current.set(name, view);
+        measureSpot(name, view);
+      } else {
+        places.current.delete(name);
+        pose({[name]: null});
+      }
+    },
+    [measureSpot, pose],
+  );
+  const onBat = useCallback<Sky['onBat']>(hear => {
+    hearers.current.add(hear);
+    return () => {
+      hearers.current.delete(hear);
+    };
+  }, []);
+
   const measure = useCallback(() => {
+    places.current.forEach((view, name) => measureSpot(name, view));
     for (const [id, view] of nodes.current) {
       locate(view, (x, y, w) => {
         if (nodes.current.has(id) && w) {
@@ -136,7 +178,7 @@ export function SkyHost({children}: {children: ReactNode}) {
         }
       });
     }
-  }, [locate, pushNodes]);
+  }, [locate, measureSpot, pushNodes]);
 
   const node = useCallback(
     (id: number, view: Box | null, mark: Mark = {}) => {
@@ -202,6 +244,28 @@ export function SkyHost({children}: {children: ReactNode}) {
     };
   }, [pose]);
 
+  useEffect(() => {
+    let alive = true;
+    loadBat().then(kind => {
+      if (alive) {
+        setBatKind(kind);
+        pose({bat: kind});
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pose]);
+
+  const setBat = useCallback(
+    (kind: BatKind) => {
+      setBatKind(kind);
+      saveBat(kind);
+      pose({bat: kind});
+    },
+    [pose],
+  );
+
   const setSound = useCallback(
     (on: boolean) => {
       setSoundOn(on);
@@ -222,7 +286,7 @@ export function SkyHost({children}: {children: ReactNode}) {
     setRound(r => r + 1);
   };
 
-  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, sound, setSound, holding, scroll}), [pose, send, hold, node, measure, rest, locate, sound, setSound, holding, scroll]);
+  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, bat, setBat, spot, onBat, sound, setSound, holding, scroll}), [pose, send, hold, node, measure, rest, locate, bat, setBat, spot, onBat, sound, setSound, holding, scroll]);
 
   return (
     <SkyContext.Provider value={value}>
@@ -244,6 +308,8 @@ export function SkyHost({children}: {children: ReactNode}) {
                 send(state.current);
               } else if (e.nativeEvent.data === 'bat:held' || e.nativeEvent.data === 'bat:free') {
                 held.current = e.nativeEvent.data === 'bat:held';
+              } else if (e.nativeEvent.data.startsWith('bat:')) {
+                hearers.current.forEach(hear => hear(e.nativeEvent.data));
               }
             }}
             onShouldStartLoadWithRequest={req => req.url.startsWith('https://sky.vampn.local') || req.url.startsWith('about:') || req.url.startsWith('data:')}
@@ -328,6 +394,36 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, lens = fal
   );
 }
 
+/** Кнопка или надпись, до которой мальчику есть дело: он виснет на ней или дёргает её, и она качается в ответ. */
+export function BatSpot({name, children}: {name: SpotName; children: ReactNode}) {
+  const sky = useSky();
+  const box = useRef<Box>(null);
+  const pull = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => () => sky.spot(name, null), [sky, name]);
+  useEffect(
+    () =>
+      sky.onBat(what => {
+        const mine = what === 'bat:perch' ? 'perch' : 'word';
+        if (mine === name) {
+          Animated.sequence([
+            Animated.timing(pull, {toValue: what === 'bat:snap' ? 1.7 : 1, duration: what === 'bat:perch' ? 110 : 260, useNativeDriver: true}),
+            Animated.spring(pull, {toValue: 0, stiffness: 260, damping: 7, mass: 1, useNativeDriver: true}),
+          ]).start();
+        }
+      }),
+    [sky, name, pull],
+  );
+
+  const swing = (to: number) => pull.interpolate({inputRange: [-2, 2], outputRange: [-to * 2, to * 2]});
+  const turn = (to: number) => pull.interpolate({inputRange: [-2, 2], outputRange: [`${-to * 2}deg`, `${to * 2}deg`]});
+  return (
+    <View ref={box} collapsable={false} onLayout={() => sky.spot(name, box.current)} style={styles.spot}>
+      <Animated.View style={{transform: name === 'perch' ? [{translateY: swing(6)}, {rotate: turn(3)}] : [{translateX: swing(11)}, {rotate: turn(2.4)}]}}>{children}</Animated.View>
+    </View>
+  );
+}
+
 let nextNode = 1;
 
 /** Точка, к которой от шара тянется нить: ставится вокруг кнопки или устройства. tag - имя нити, tone - её вид. */
@@ -354,4 +450,4 @@ export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; st
   );
 }
 
-const styles = StyleSheet.create({fill: {flex: 1}});
+const styles = StyleSheet.create({fill: {flex: 1}, spot: {flexShrink: 1}});

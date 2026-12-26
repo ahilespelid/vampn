@@ -5,7 +5,7 @@ import type {AndroidWebViewProps, IOSWebViewProps, ShouldStartLoadRequest} from 
 
 import type {Epigraph} from '../api';
 import introHtml from './introHtml';
-import {introWithEpigraph} from './introPrefs';
+import {introWithBat, introWithEpigraph} from './introPrefs';
 import {useSky, type Place} from '../sky/Sky';
 
 type WebHandle = {injectJavaScript: (js: string) => void};
@@ -29,12 +29,13 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
   fresh?: Epigraph | null;
   onDone: () => void;
 }) {
-  const html = useMemo(() => introWithEpigraph(introHtml, epigraph), [epigraph]);
   const opacity = useRef(new Animated.Value(1)).current;
   const web = useRef<WebHandle>(null);
   const finished = useRef(false);
 
   const sky = useSky();
+  const bat = sky.bat ?? 'she';
+  const html = useMemo(() => introWithEpigraph(introWithBat(introHtml, bat), epigraph), [bat, epigraph]);
   const place = useRef<Place | null>(null);
   const tellPlace = useCallback(() => {
     if (place.current) {

@@ -11,7 +11,7 @@ import {Icon} from '../icons';
 import {isGuest, keyTitle, powerKeys, receivedKeys} from '../keysModel';
 import {tellDevice} from '../keys/model';
 import {parseStatus} from '../serviceStatus';
-import {SkyStage, useSky} from '../sky/Sky';
+import {BatSpot, SkyStage, useSky} from '../sky/Sky';
 import {fontStyle, useTheme} from '../theme';
 import {formatBytes, tunnelAvailable} from '../tunnel';
 import {PowerButton, useTunnelPower} from '../TunnelPower';
@@ -158,7 +158,11 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
               label={soundOn ? 'Выключить звук' : 'Включить звук'}
               onPress={() => sky.setSound(!soundOn)}
             />
-            {power.visible && power.keyName ? <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} /> : null}
+            {power.visible && power.keyName ? (
+              <BatSpot name="perch">
+                <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />
+              </BatSpot>
+            ) : null}
           </View>
         </View>
         <SkyStage
@@ -179,9 +183,11 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
         <View style={{alignItems: 'center', paddingHorizontal: 24, paddingTop: 34, paddingBottom: 14}}>
           {power.visible ? <PowerButton phase={phase} onPress={toggle} /> : null}
           <View testID="tunnel-power-pill" accessibilityLiveRegion="polite" style={{marginTop: 14}}>
-            <Heading size={25} style={{textAlign: 'center', color: phase === 'on' ? t.live : t.text}}>
-              {title}
-            </Heading>
+            <BatSpot name="word">
+              <Heading size={25} style={{textAlign: 'center', color: phase === 'on' ? t.live : t.text}}>
+                {title}
+              </Heading>
+            </BatSpot>
           </View>
 
           {power.server.startsWith('запасной') ? <Body muted>Запасной сервер</Body> : null}

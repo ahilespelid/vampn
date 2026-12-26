@@ -307,10 +307,15 @@ test('регистрация и вход разделены, системная 
   await act(async () => {
     byTestId(renderer, 'login-new', 'onPress').props.onPress();
   });
+  await press(renderer, 'login-who-next');
   expect(hasTestId(renderer, 'step-path')).toBe(true);
-  await act(async () => {
-    [...listen.mock.calls].reverse().some(call => (call[1] as () => boolean)());
-  });
+  // с почты - к выбору персонажа, с него - на первый экран
+  for (const seen of ['login-who-next', 'login-new']) {
+    await act(async () => {
+      [...listen.mock.calls].reverse().some(call => (call[1] as () => boolean)());
+    });
+    expect(hasTestId(renderer, seen)).toBe(true);
+  }
   listen.mockRestore();
   await act(async () => {
     byTestId(renderer, 'login-have', 'onPress').props.onPress();
@@ -326,6 +331,7 @@ test('коды на час закончились: можно ввести ко�
   });
   const renderer = await mount();
   await press(renderer, 'login-new');
+  await press(renderer, 'login-who-next');
   await fillLogin(renderer);
   await typeCode(renderer);
   expect(log.some(c => c.path === '/v1/buy/verify')).toBe(true);
@@ -388,6 +394,7 @@ test('слабый новый пароль не уходит на сервер',
   const log = mockServer('user');
   const renderer = await mount();
   await press(renderer, 'login-new');
+  await press(renderer, 'login-who-next');
   await typeInto(renderer, 'login-email', 'me@example.com');
   for (const [weak, why] of [['1234567', 'короче 8'], ['12345678', 'легко угадать'], ['Password1', 'легко угадать']]) {
     await typeInto(renderer, 'login-password', weak);
@@ -435,6 +442,7 @@ test('почта без @ не уходит на сервер', async () => {
   await act(async () => {
     byTestId(renderer, 'login-new', 'onPress').props.onPress();
   });
+  await press(renderer, 'login-who-next');
   await act(async () => {
     byTestId(renderer, 'login-email', 'onChangeText').props.onChangeText('не почта');
   });
@@ -1939,6 +1947,7 @@ test('покупка с экрана входа: тариф, код на поч�
   await act(async () => {
     byTestId(renderer, 'login-new', 'onPress').props.onPress();
   });
+  await press(renderer, 'login-who-next');
   expect(textOf(renderer.toJSON())).toContain('Введите почту, пришлём на неё код');
   await act(async () => {
     byTestId(renderer, 'login-email', 'onChangeText').props.onChangeText('new@example.com');
@@ -2049,16 +2058,20 @@ test('вход и регистрация: «Назад» на каждом ша�
   const renderer = await mount();
   expect(hasTestId(renderer, 'login-prev')).toBe(false);
   await press(renderer, 'login-new');
+  await press(renderer, 'login-who-next');
   await typeInto(renderer, 'login-email', 'me@example.com');
   await press(renderer, 'login-to-enter');
   expect(hasTestId(renderer, 'login-forgot')).toBe(true);
   expect(propOf(renderer, 'login-email', 'value')).toBe('me@example.com');
   await press(renderer, 'login-to-new');
+  await press(renderer, 'login-who-next');
   expect(hasTestId(renderer, 'step-path')).toBe(true);
   await fillLogin(renderer);
   expect(hasTestId(renderer, 'login-code')).toBe(true);
   await press(renderer, 'login-prev');
   expect(propOf(renderer, 'login-email', 'value')).toBe('me@example.com');
+  await press(renderer, 'login-prev');
+  expect(hasTestId(renderer, 'login-bat')).toBe(true);
   await press(renderer, 'login-prev');
   expect(hasTestId(renderer, 'login-new')).toBe(true);
   await act(async () => renderer.unmount());
@@ -2080,10 +2093,13 @@ test('код доступа с первого экрана: после подт�
   expect(textOf(renderer.toJSON())).toContain('Проверьте код');
   await typeInto(renderer, 'access-code', 'vamp 7k2m 9qxd');
   await press(renderer, 'access-code-next');
+  await press(renderer, 'login-who-next');
   expect(textOf(renderer.toJSON())).toContain('Подтвердите почту, и доступ откроется');
+  await press(renderer, 'login-prev');
   await press(renderer, 'login-prev');
   expect(propOf(renderer, 'access-code', 'value')).toBe('vamp 7k2m 9qxd');
   await press(renderer, 'access-code-next');
+  await press(renderer, 'login-who-next');
   await fillLogin(renderer);
   await typeCode(renderer);
   await flush();
@@ -2102,6 +2118,7 @@ test('код доступа с первого экрана: у кого ключ
   await press(renderer, 'login-invite');
   await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
   await press(renderer, 'access-code-next');
+  await press(renderer, 'login-who-next');
   await press(renderer, 'login-to-enter');
   await fillLogin(renderer);
   await flush();
@@ -2160,6 +2177,7 @@ test('неверный код: поле очищается, причина на 
   mockServer('user', {'POST /v1/auth/verify': {status: 401, body: {error: 'bad_code', message: 'Код не подошёл'}}});
   const renderer = await mount();
   await press(renderer, 'login-new');
+  await press(renderer, 'login-who-next');
   await fillLogin(renderer);
   await typeCode(renderer);
   expect(propOf(renderer, 'login-code', 'value')).toBe('');
@@ -3025,5 +3043,16 @@ test('ключи v2: закрепить, подписать, удалить св
   expect(JSON.parse(log.find(c => c.path === '/v1/shares/redeem')?.body ?? '{}')).toEqual({code: 'AbC_def-1234567890xyz'});
   expect(textOf(renderer.toJSON())).toContain('Ключ добавлен');
   alert.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+test('персонаж: выбор при регистрации запоминается и виден шару', async () => {
+  mockServer('user');
+  const renderer = await mount();
+  await press(renderer, 'login-new');
+  expect(textOf(renderer.toJSON())).toContain('Кто будет с вами?');
+  const boy = renderer.root.findAll(n => n.props.testID === 'login-bat')[0].findAll(n => n.props.accessibilityRole === 'tab' && typeof n.props.onPress === 'function').slice(-1)[0];
+  await act(async () => boy.props.onPress());
+  expect(await AsyncStorage.getItem('@vampn/bat')).toBe('he');
   await act(async () => renderer.unmount());
 });

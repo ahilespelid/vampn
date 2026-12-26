@@ -9,6 +9,7 @@ import {describeError} from '../format';
 import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
 import {phoneRoutes} from '../phoneRoutes';
 import {canPay, subscriptionLabel} from '../purchase';
+import {BATS} from '../sky/batPrefs';
 import {useSky} from '../sky/Sky';
 import type {SubId} from '../tabs';
 import type {ThemeMode} from '../theme';
@@ -124,7 +125,11 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
             {value: 'light', label: 'светлая'},
           ]}
         />
-        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56}}>
+        <View testID="bat-choice" style={{marginTop: 18}}>
+          <Label>персонаж</Label>
+          <Segmented value={sky.bat ?? 'she'} onChange={sky.setBat} options={BATS} />
+        </View>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, marginTop: 8}}>
           <Body style={{flex: 1, fontSize: 16}}>Звуки</Body>
           <Toggle testID="sound-toggle" label="звуки" value={sky.sound !== false} onValueChange={sky.setSound} />
         </View>

@@ -1,5 +1,6 @@
 import {anticsJs} from '../src/sky/antics';
 import {flightJs} from '../src/sky/flight';
+import {puppetJs} from '../src/sky/puppet';
 import {skyHtml} from '../src/sky/skyHtml';
 import {soundJs} from '../src/sky/sound';
 import introHtml from '../src/intro/introHtml';
@@ -16,6 +17,8 @@ type Brain = {
   step: (t: number, dt: number, env: object) => void;
   take: () => Event[];
   mode: () => string;
+  doing: () => string;
+  greet: (name: string) => void;
 };
 const make = new Function(`${anticsJs}${flightJs}; return flight.make;`)() as () => Brain;
 const ENV = {busy: false, lens: false, tiltX: 0, tiltY: 0};
@@ -171,6 +174,68 @@ test('бросили с размаху: отскакивает от краёв �
   expect(most).toBeLessThan(EDGE.r);
   run(6);
   expect(far(bat.b)).toBeLessThan(0.2);
+});
+
+const HE = {...ENV, guy: true, live: false, perch: {x: 0.9, y: -1.25, w: 0.6}, word: {x: 0, y: 2.1, w: 1}};
+/** Прожить столько секунд с такой обстановкой: что делал, какие позы принимал, что сообщал. */
+function live(env: object, seconds: number) {
+  const bat = make();
+  bat.reset(100);
+  const seen = {acts: new Set<string>(), poses: new Set<string>(), events: [] as string[], low: 0, high: 0};
+  for (let t = 100 + DT; t < 100 + seconds; t += DT) {
+    bat.step(t, DT, env);
+    seen.acts.add(bat.doing());
+    seen.poses.add((bat.b as unknown as {pose: string}).pose);
+    seen.events.push(...bat.take().map(e => e.name));
+    seen.low = Math.max(seen.low, bat.b.y);
+    seen.high = Math.min(seen.high, bat.b.y);
+  }
+  return {bat, ...seen};
+}
+
+test('мальчик: виснет на кнопке страны, четыре раза дёргает надпись, чешется и возвращается домой', () => {
+  const he = live(HE, 240);
+  expect([...he.acts]).toEqual(expect.arrayContaining(['hang', 'tug', 'orbit']));
+  expect([...he.poses]).toEqual(expect.arrayContaining(['hang', 'tug', 'scratch', 'flex', 'burp', 'relief', 'neck']));
+  expect(he.poses.has('flirt')).toBe(false);
+  expect(he.events).toEqual(expect.arrayContaining(['perch', 'slip']));
+  expect(he.events.filter(e => e === 'tug').length).toBeGreaterThanOrEqual(4);
+  expect(he.low).toBeGreaterThan(1.8); // долетел до надписи
+  expect(he.high).toBeLessThan(-0.75); // и до кнопки
+});
+
+test('девочка: свои повадки, чужие кнопки не трогает; нет кнопок на экране - и мальчик не трогает', () => {
+  const she = live({...HE, guy: false}, 200);
+  expect(she.poses.has('flirt')).toBe(true);
+  expect(she.poses.has('scratch')).toBe(false);
+  for (const one of [she, live({...HE, perch: null, word: null}, 90)]) {
+    expect(one.acts.has('hang') || one.acts.has('tug')).toBe(false);
+  }
+});
+
+test('включают VPN, пока он висит: бросает дурачиться и летит домой', () => {
+  const bat = make();
+  bat.reset(0);
+  let t = 0;
+  while (bat.doing() !== 'hang' && t < 60) {
+    t += DT;
+    bat.step(t, DT, HE);
+  }
+  for (const until = t + 3; t < until; t += DT) {
+    bat.step(t, DT, HE);
+  }
+  for (const until = t + 4; t < until; t += DT) {
+    bat.step(t, DT, {...HE, busy: true});
+  }
+  expect(bat.doing()).toBe('');
+  expect(far(bat.b)).toBeLessThan(0.2);
+});
+
+test('все позы обоих нарисованы', () => {
+  const {poses} = new Function(`${puppetJs}; return puppet;`)() as {poses: string[]};
+  for (const name of [...live(HE, 240).poses, ...live({...HE, guy: false}, 200).poses]) {
+    expect(poses).toContain(name);
+  }
 });
 
 test('на медленном телефоне (10 кадров в секунду) не раскачивается', () => {
