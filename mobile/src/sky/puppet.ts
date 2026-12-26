@@ -249,7 +249,7 @@ function posture(name, t, alive) {
   var f = guy && HIS[name] || POSES[name] || (guy ? HIS : POSES).rest, aim = flatten(f(t, alive)), dt = t - last, i, w, j, e, q; last = t;
   if (!now || dt < 0 || dt > .6 || !(alive > 0)) { now = aim; vel = aim.map(function () { return 0; }); off = vel.slice(); offV = vel.slice(); drag = [0, 0]; was = f; return lift(now); }
   if (!(dt > 0)) return lift(now);
-  if (f !== was) { var back = flatten(f(t - .01, alive)); for (i = 0; i < aim.length; i++) { off[i] = now[i] - aim[i]; offV[i] = clamp(vel[i] - (aim[i] - back[i]) / .01, -14, 14); } was = f; since = t - dt; }
+  if (f !== was) { var back = flatten(f(t - dt, alive)); for (i = 0; i < aim.length; i++) { off[i] = now[i] - back[i]; offV[i] = clamp(vel[i] - (aim[i] - back[i]) / dt, -14, 14); } was = f; since = t - dt; }
   for (i = 0; i < aim.length; i++) { w = SPAN / RATE[i] / (QUICK[name] || 1); e = Math.min(1, (t - since) / w); j = e * e * e; q = aim[i] + off[i] * (1 - j * (10 - 15 * e + 6 * e * e)) + offV[i] * w * (e - j * (6 - 8 * e + 3 * e * e)); vel[i] = (q - now[i]) / dt; now[i] = q; }
   /* кончик крыла гибкий: тянется следом за рукой */
   [0, 3].forEach(function (n, k) { drag[k] += (clamp(-vel[n] * .085, -.42, .42) - drag[k]) * (1 - Math.exp(-dt * 10)); });
