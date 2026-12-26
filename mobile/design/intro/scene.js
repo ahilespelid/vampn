@@ -210,7 +210,7 @@ function drawBat(b) {
   cx.save(); cx.translate(b.x, b.y + (Math.sin(b.beat) * b.flap * 7 - Math.sin(b.beat - .5) * b.amp * 9) * s); cx.rotate(b.roll * .6); cx.scale(s, s);
   puppet.draw(cx, {
     t: T, alive: b.alive, pose: b.pose, turn: b.yaw * 1.6, pitch: b.pitch, climb: b.climb, flap: flap, phase: b.beat, ear: -b.yaw * .3, earS: b.climb * .3 + Math.sin(b.beat - .8) * flap * .1, leg: b.yaw * .5, tilt: -b.roll * .3,
-    gx: clamp(b.yaw * 1.2, -1, 1), gy: 0, shut: b.blink, happy: 0, big: 0, sad: 0, dizzy: 0, tongue: 0, hat: festive.on, swing: -b.yaw + Math.sin(T * 1.3) * b.amp * .5, lift: 0, bulbs: festive.on && festive.bulbs, lit: b.lit, run: 0
+    gx: clamp(b.yaw * 1.2, -1, 1), gy: 0, shut: b.blink, happy: 0, big: 0, sad: 0, dizzy: 0, tongue: 0, coat: festive.on, swing: -b.yaw + Math.sin(T * 1.3) * b.amp * .5, lift: 0
   });
   cx.restore();
 }

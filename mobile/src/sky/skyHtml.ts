@@ -1,5 +1,7 @@
 import {anticsJs} from './antics';
 import batArt from './batArt';
+import treeArt from './treeArt';
+import {treeJs} from './tree';
 import {festiveJs} from './festive';
 import {flightJs} from './flight';
 import {puppetJs} from './puppet';
@@ -9,12 +11,12 @@ import {sparksJs} from './sparks';
 /**
  * Страница с живым шаром и крыланом: точки, нити между ними, редкие сигналы, наклон телефона, полёт.
  * Рисуется на canvas внутри WebView под экраном; управляет ею SkyHost через window.vampnSky(...).
- * К сети не обращается. Внутри нет обратных кавычек и ${}, кроме вставок: festive (наряд), puppet (сам крылан), antics (выходки), flight (полёт), sparks (искры), sound (звук): весь скрипт лежит в String.raw.
+ * К сети не обращается. Внутри нет обратных кавычек и ${}, кроме вставок: festive (наряд), tree (ёлка), puppet (сам крылан), antics (выходки), flight (полёт), sparks (искры), sound (звук): весь скрипт лежит в String.raw.
  */
 export const skyHtml = String.raw`<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#07020a}canvas{display:block;width:100%;height:100%}</style></head>
-<body><canvas id="sky"></canvas><script>var BAT_ART = ${JSON.stringify(batArt)};${festiveJs}${puppetJs}${anticsJs}${flightJs}${sparksJs}${soundJs}
+<body><canvas id="sky"></canvas><script>var BAT_ART = ${JSON.stringify(batArt)}, TREE_ART = ${JSON.stringify(treeArt)};${festiveJs}${treeJs}${puppetJs}${anticsJs}${flightJs}${sparksJs}${soundJs}
 (function () {
 var cv = document.getElementById('sky'), cx = cv.getContext('2d');
 var calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -45,7 +47,7 @@ var S = {goal: .26, rest: false, busy: false, flow: 0, live: false, lens: false,
 /* пока сверху заставка, крылан ждёт в одной позе (sway 0): её последний кадр совпадает с этим */
 var phase = 0, flash = 0, hurt = 0, dim = 1, reg = null, last = 0, waves = [], sigs = [], nextSig = 1.5;
 var tilt = {x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, at: -9e9}, zero = null, spin = 0, spinV = 0, dragging = false;
-/* fl - мозг крылана (flight.ts), bat - где он и что с ним; flare - вспышка гирлянды от нажатия; asked - когда человек нажал кнопку VPN */
+/* fl - мозг крылана (flight.ts), bat - где он и что с ним; flare - огоньки ёлки вспыхивают от нажатия; asked - когда человек нажал кнопку VPN */
 puppet.be(S.bat);
 var fl = flight.make(), bat = fl.b, flare = 0, asked = -99, nodeSig = [];
 /* включение VPN: rush - шар раскручен, live - защитный круг, charges - заряд по нити, rings - круги от шара */
@@ -88,6 +90,12 @@ function react(e) {
   /* ухватился за кнопку страны, дёргает надпись: сами они в приложении, пусть и качнутся там */
   if (e.name === 'perch') { tell('bat:perch'); sparks.gust(x, y, .3); return; }
   if (e.name === 'tug') { tell(e.last ? 'bat:snap' : 'bat:tug'); sparks.gust(x - .3, y, .3); return; }
+  /* у ёлки: положил подарок, задел ветку крылом, тронул макушку - с неё сыплется снег. Без звука: это он сам */
+  if (e.name === 'gift' || e.name === 'brush' || e.name === 'jingle') {
+    var G = place(innerWidth, innerHeight), T = treeAt(innerWidth); if (!T) return;
+    if (e.name === 'gift') { tree.gift(G.X + x * G.R - T.x, G.Y + (y + .3 * bat.zoom) * G.R - T.y, now()); return; }
+    var top = e.name === 'jingle', tx = (T.x - G.X) / G.R, ty = (T.y - T.h * (top ? .95 : .6) - G.Y) / G.R; tree.nudge(top ? .42 : -.2); if (top) flare = 1.4; sparks.burst('flake', tx, ty, top ? 9 : 4, top ? .5 : .3); if (top) sparks.burst('glint', tx, ty, 10, .5); return;
+  }
   if (e.name === 'slip') { sparks.burst('star', x, y - .2, 7, 1.1); return; }
   /* нырнул в точку-сервер: вспышка, искры и рябь по самим точкам; вылетает тихо, издалека. Без кругов и без звука: это он сам */
   if (e.name === 'dive') { nova = now(); flash = Math.max(flash, .45); wave([x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))], 1.7); sparks.burst('star', x, y, 10, 1); sparks.burst('glint', x, y, 16, 1.4); return; }
@@ -98,17 +106,20 @@ function react(e) {
   if (e.name === 'heart') sparks.burst('heart', x + (Math.random() - .5) * .3, y - .2, 1, .4);
   if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
 }
+/* ёлка стоит только там, где есть кнопка VPN с надписью под ней, - на главном экране */
+function treeAt(w) { var n = null; if (festive.on && S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return tree.spot(n, w); }
 function pilot(t, dt) {
   if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
   /* стены для крылана - края экрана, пол - верх нижнего меню */
   var G = place(innerWidth, innerHeight), walls = {l: -G.X / G.R, r: (innerWidth - G.X) / G.R, t: -G.Y / G.R, b: (innerHeight - S.floor - G.Y) / G.R};
   /* за что можно ухватиться (perch - низ кнопки страны) и что подёргать (word - надпись под кнопкой VPN) */
   function spot(o, low) { return o && o.w ? {x: (o.x + o.w / 2 - G.X) / G.R, y: (o.y + (low ? o.h : o.h / 2) - G.Y) / G.R, w: o.w / G.R} : null; }
-  fl.step(t, dt, {servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perch: spot(S.perch, true), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
+  var T = S.lens || S.duo ? null : treeAt(innerWidth);
+  fl.step(t, dt, {tree: T && {x: (T.x - G.X) / G.R, y: (T.y - G.Y) / G.R, h: T.h / G.R, gifts: tree.count() < tree.full}, servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perch: spot(S.perch, true), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
   glow += (bat.open - glow) * (1 - Math.exp(-dt * 9)); if (bat.gone) glow *= Math.exp(-dt * 14); suck += (bat.suck - suck) * (1 - Math.exp(-dt * 26));
   /* пока он летит в точку, шар придерживает вращение: точка остаётся на виду */
   if (port >= 0) spin -= .12 * dt * (bat.gone ? 1 : clamp(glow * 1.5, 0, 1));
-  tail = tail.filter(function (q) { return t - q.t < .6; }); if (bat.look < .5 && bat.zoom < .97) { if (!bat.gone) { tail.push({x: bat.x, y: bat.y, z: bat.zoom, t: t}); if (Math.random() < dt * 34) sparks.burst('glint', bat.x, bat.y, 1, .25); } }
+  tail = tail.filter(function (q) { return t - q.t < .6; }); if (bat.look < .5 && bat.zoom < .97 && fl.doing() === 'warp') { if (!bat.gone) { tail.push({x: bat.x, y: bat.y, z: bat.zoom, t: t}); if (Math.random() < dt * 34) sparks.burst('glint', bat.x, bat.y, 1, .25); } }
   sparks.step(dt); flare *= Math.exp(-dt * 1.5);
 }
 /* за глобусом крылана почти не видно: сквозь точки - тень, целиком - только то, что за краем. Сначала он рисуется на свой лист:
@@ -166,10 +177,10 @@ function drawBat(X, Y, R, d, t) {
   puppet.draw(cx, {
     t: t, alive: calm ? 0 : bat.sway, pose: bat.pose, turn: bat.heading, pitch: bat.pitch, climb: bat.climb, flap: bat.flap, phase: bat.phase, ear: bat.ear, earS: bat.earS, leg: bat.leg, splay: Math.max(bat.slam, Math.abs(wx), Math.abs(wy)), tilt: bat.headTilt,
     gx: bat.gazeX, gy: clamp(bat.gazeY + tilt.y * .3, -1, 1), shut: bat.blink, happy: fx.happy, big: fx.eye, sad: clamp(hurt * 1.4, 0, 1), dizzy: fx.dizzy, tongue: fx.tongue,
-    hat: festive.on, swing: Math.sin(t * 1.3) * .1 * bat.sway - bat.vx * .5 - bat.roll, lift: fx.hat,
-    /* гирлянда горит, пока VPN включён; пока включается - по ней бегут огоньки, от нажатия вспыхивает */
-    bulbs: festive.on && festive.bulbs, lit: Math.max(live, flare), run: rush
+    coat: festive.on, swing: Math.sin(t * 1.3) * .1 * bat.sway - bat.vx * .5 - bat.roll, lift: fx.hat
   });
+  /* подарок несёт в лапах */
+  if (bat.gift > .02) tree.box(cx, -bat.leg * 9, 70 + 5 * bat.gift, 27 * bat.gift, tree.count(), bat.leg * .4);
   cx.translate(0, -8); antics.stars(cx, fx, t);
   cx.restore();
 }
@@ -195,7 +206,7 @@ function drawDuo(w, t, dt) {
     g.addColorStop(0, 'rgba(' + ink + ',' + (.08 + q.sel * .3) + ')'); g.addColorStop(1, 'rgba(' + ink + ',0)'); cx.fillStyle = g; cx.fillRect(0, i ? top + hh / 2 : top - 60, w, hh / 2 + 60);
     cx.save(); cx.globalAlpha = duo * (.72 + q.sel * .28); cx.translate(x, q.y + (calm ? 0 : Math.sin(t * 1.5 + i * 2) * 4)); cx.scale(k, k); puppet.be(who);
     puppet.draw(cx, {t: t, alive: calm ? 0 : 1, pose: calm ? 'rest' : q.mood, turn: q.turn, pitch: 0, climb: 0, flap: calm ? 0 : .13, phase: t * 5 + i, ear: clamp(-q.v * .05, -.4, .4), earS: 0, leg: clamp(q.v * .06, -.6, .6), splay: 0, tilt: 0,
-      gx: Math.sin(t * .7 + i) * .4, gy: 0, shut: soft(clamp((Math.sin(t * 1.1 + i * 2) - .985) / .011, 0, 1)), happy: 0, big: 0, sad: 0, dizzy: clamp((Math.abs(q.v) - 9) / 6, 0, 1), tongue: 0, hat: festive.on, swing: clamp(-q.v * .12, -1.2, 1.2), lift: 0, bulbs: festive.on && festive.bulbs, lit: q.sel, run: 0});
+      gx: Math.sin(t * .7 + i) * .4, gy: 0, shut: soft(clamp((Math.sin(t * 1.1 + i * 2) - .985) / .011, 0, 1)), happy: 0, big: 0, sad: 0, dizzy: clamp((Math.abs(q.v) - 9) / 6, 0, 1), tongue: 0, coat: festive.on, swing: clamp(-q.v * .12, -1.2, 1.2), lift: 0});
     cx.restore();
   });
   cx.restore(); puppet.be(S.bat);
@@ -332,7 +343,10 @@ function draw(ms) {
     });
   }
   drawPort(X, Y, R, t); drawTail(X, Y, R, t);
-  if (bat.z >= 0 && duo < .9) { cx.globalAlpha = dim * (1 - duo); drawBat(X, Y, R, d, t); }
+  /* ёлка в глубине; крылан то перед ней, то за ней */
+  var T = treeAt(w), front = bat.z >= 0 && duo < .9, near2 = T && fl.doing() === 'tree' && bat.zoom < .6; if (front && bat.behind) { cx.globalAlpha = dim * (1 - duo); drawBat(X, Y, R, d, t); }
+  cx.globalAlpha = 1 - duo; tree.draw(cx, T, {t: t, dt: dt, on: !S.rest && !S.duo, lit: S.lens ? 0 : Math.min(1.25, Math.max(live, flare, rush * (.55 + .45 * Math.sin(t * 5)))), night: pal === PAL.dark, still: calm, guest: near2 && {x: X + bat.x * R - T.x, w: T.h * .2, a: clamp(1 - (T.y - Y - bat.y * R) / T.h, 0, 1) * clamp(2 - bat.zoom * 3.4, 0, 1)}});
+  if (front && !bat.behind) { cx.globalAlpha = dim * (1 - duo); drawBat(X, Y, R, d, t); }
   cx.globalAlpha = dim; if (duo) drawDuo(w, t, dt);
   sparks.draw(cx, X, Y, R, pal.snow);
   if (festive.on && !calm) festive.snow(cx, w, h, t, .55 + live * .45, true, pal.snow, tilt.x, tilt.y, wind);

@@ -314,6 +314,63 @@ test('включают VPN, пока крылан в сервере: сразу 
   expect(far(bat.b)).toBeLessThan(0.2);
 });
 
+const FIR = {x: 0.7, y: 1.9, h: 0.85, gifts: true};
+test.each([true, false])('полёт к ёлке (мальчик: %s): несёт подарок, облетает вокруг, кладёт справа, трогает макушку и возвращается', guy => {
+  const bat = make();
+  bat.reset(0);
+  let t = 0;
+  const step = (env: object) => {
+    t += DT;
+    bat.step(t, DT, env);
+  };
+  while (bat.doing() !== 'tree' && t < 60) {
+    step({...HE, guy, tree: FIR});
+  }
+  const b = bat.b as unknown as {x: number; y: number; zoom: number; behind: boolean; gift: number};
+  const at: Record<string, {x: number; y: number}> = {};
+  let behind = 0;
+  let small = 1;
+  let carried = 0;
+  bat.take();
+  while (bat.doing() === 'tree') {
+    step({...HE, guy, tree: FIR});
+    behind += b.behind ? DT : 0;
+    small = Math.min(small, b.zoom);
+    carried = Math.max(carried, b.gift);
+    for (const e of bat.take()) {
+      at[e.name] = {x: b.x, y: b.y};
+    }
+  }
+  expect(carried).toBe(1);
+  expect(behind).toBeGreaterThan(0.5);
+  expect(small).toBeLessThan(0.45);
+  expect(at.gift.x).toBeGreaterThan(FIR.x);
+  expect(at.gift.y).toBeGreaterThan(FIR.y - FIR.h * 0.5);
+  expect(at.jingle.y).toBeLessThan(FIR.y - FIR.h * 0.8);
+  for (const until = t + 1.5; t < until; ) {
+    step({...HE, guy, tree: FIR});
+  }
+  expect(b.zoom).toBeCloseTo(1, 2);
+  expect(far(bat.b)).toBeLessThan(0.2);
+});
+
+test('включают VPN, пока он у ёлки: бросает и возвращается в свой размер; нет ёлки - не летит', () => {
+  const bat = make();
+  bat.reset(0);
+  let t = 0;
+  const b = bat.b as unknown as {zoom: number};
+  while (b.zoom > 0.5 && t < 60) {
+    t += DT;
+    bat.step(t, DT, {...HE, tree: FIR});
+  }
+  for (const until = t + 5; t < until; t += DT) {
+    bat.step(t, DT, {...HE, tree: FIR, busy: true});
+  }
+  expect(b.zoom).toBeCloseTo(1, 2);
+  expect(far(bat.b)).toBeLessThan(0.2);
+  expect(live(HE, 120).acts.has('tree')).toBe(false);
+});
+
 test('все позы обоих нарисованы', () => {
   const {poses} = new Function(`${puppetJs}; return puppet;`)() as {poses: string[]};
   for (const name of [...live(HE, 240).poses, ...live({...HE, guy: false}, 200).poses]) {

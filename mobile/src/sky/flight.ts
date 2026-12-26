@@ -20,11 +20,13 @@ var FEET = .43;
 var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
 /* полёт в точку-сервер (warp): помахал - развернулся - нырнул - сидит внутри - вылетел - дома */
 var WARP = {turn: 1.7, go: 2.25, 'in': 3.5, out: 5, flight: 4.2, end: 10.6};
+/* к ёлке (tree): взял подарок - прилетел - облетел вокруг и остановился справа, где его не закрывает кнопка, - положил - тронул макушку - домой. Крылан там маленький: ёлка стоит в глубине */
+var TREE = {off: 1.1, there: 3.5, round: 8.3, gift: 9, top: 10.7, leave: 12, end: 14.4};
 var LIMBS = [['ear', 74, 7.4], ['earS', 70, 8], ['leg', 34, 4.8]];
 /* повороты и наклоны: не догоняют цель рывком, а плавно разгоняются и плавно останавливаются (S - скорость каждого) */
 var SMOOTH = ['look', 'yaw', 'roll', 'turn', 'heading', 'climb', 'pitch', 'beat', 'gazeX', 'gazeY', 'headX', 'headY', 'headTilt'];
 function make() {
-  var b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor, hits, goal = null, goalV, trick, greet = '';
+  var b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor, hits, goal = null, goalV, trick = 0, greet = '';
   function say(name, more) { var e = more || {}; e.name = name; e.x = b.x; e.y = b.y; e.z = b.z; events.push(e); }
   function reset(t) {
     b.x = b.y = b.vx = b.vy = b.vz = b.ax = b.ay = b.az = 0; b.z = 1;
@@ -43,7 +45,7 @@ function make() {
   function start(kind, t) {
     if (act && act.kind !== 'orbit') return;
     if (mode === 'hold') return;
-    var dur = {'in': 3.8, orbit: rnd(7, 8.6), swoop: 3.4, scare: 1.1, hang: 9, tug: 8.2, warp: WARP.end}[kind]; if (!dur) return;
+    var dur = {'in': 3.8, orbit: rnd(7, 8.6), swoop: 3.4, scare: 1.1, hang: 9, tug: 8.2, warp: WARP.end, tree: TREE.end}[kind]; if (!dur) return;
     gag = null; mode = 'fly'; act = {kind: kind, t0: t, dur: dur, d: Math.random() < .5 ? 1 : -1, r: rnd(.98, 1.1), lift: rnd(-.4, .4)};
     if (kind === 'in') { b.x = Math.sin(5) * 1.15 * act.d; b.y = -.75; b.z = -1.6; b.vx = b.vy = b.vz = 0; }
     say(kind === 'in' ? 'flyin' : kind === 'scare' ? 'scare' : 'takeoff');
@@ -119,6 +121,7 @@ function make() {
     if (at === 'fly' && act.kind === 'hang') return s > 1.15 && s < act.dur - 1.35 ? 'hang' : 'fly';
     if (at === 'fly' && act.kind === 'tug') return s > 1.3 && s < 5.85 ? 'tug' : s >= 5.85 && s < 6.7 ? 'flail' : 'fly';
     if (at === 'fly' && act.kind === 'warp') return s < WARP.turn ? 'wave' : s < WARP.out ? 'fly' : s < WARP.out + WARP.flight ? 'fly' : 'cheer';
+    if (at === 'fly' && act.kind === 'tree') return s < TREE.off + .3 ? 'reach' : s > TREE.round - .3 && s < TREE.gift + .3 ? 'reach' : s > TREE.top - .2 && s < TREE.leave ? 'cheer' : 'fly';
     if (at === 'fly') return act.kind === 'swoop' ? 'reach' : act.kind === 'scare' ? 'sad' : 'fly';
     if (at === 'gag') return gag.kind === 'bonk' ? (g < .5 ? 'shock' : 'dizzy') : gag.kind === 'spin' ? (g < 1.15 ? 'flail' : 'dizzy') : gag.kind === 'pop' ? 'shock' : gag.kind === 'tease' ? 'tease' : b.fx.peek > .3 ? 'wave' : 'fly';
     if (b.pet > .3) return 'bliss'; if (b.dizzy > .3) return 'dizzy'; if (b.scared > .45) return 'shock';
@@ -138,7 +141,7 @@ function make() {
   function step(t, dt, env) {
     if (!(dt > 0)) return;
     b.sway = Math.min(1, b.sway + dt * .6);
-    var p = home(t), want = 30, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false, glue = 0, port = env.port; b.fx = antics.calm(); b.gone = false; b.pull = b.open = b.suck = 0;
+    var p = home(t), want = 30, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false, glue = 0, port = env.port; b.fx = antics.calm(); b.gone = false; b.pull = b.open = b.suck = 0; b.behind = false; b.gift = 0;
     dodge(t); s = act ? t - act.t0 : 0;
     if (mode === 'fly') {
       k = s / act.dur; d = act.d; want = 84;
@@ -189,6 +192,21 @@ function make() {
           }
         }
       }
+      /* tree: у самой ёлки все размеры - в её высотах от подножия: q[0] - вбок, q[1] - вверх */
+      else if (act.kind === 'tree') {
+        var T = env.tree;
+        if (!T || env.busy) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
+        else {
+          e = soft((s - TREE.off) / (TREE.there - TREE.off)) * (1 - soft((s - TREE.leave) / (TREE.end - TREE.leave))); want = 130;
+          a = Math.PI + TAU * 1.5 * soft((s - TREE.there + .5) / (TREE.round - TREE.there + .5)); u = s < TREE.round ? 0 : 1;
+          var side = antics.glide([[0, .5], [TREE.round, .5], [TREE.gift, .40], [TREE.top, .27], [TREE.end, .3]], s, 1), up = antics.glide([[0, .95], [TREE.there, .86], [TREE.round, .42], [TREE.gift, .30], [TREE.top, 1.02], [TREE.leave, 1.06], [TREE.end, 1.1]], s, 1), deep = u ? 0 : -Math.sin(a) * e;
+          if (!u) side = Math.cos(a) * .5; p = {x: p.x * (1 - e) + (T.x + side * T.h) * e, y: p.y * (1 - e) + (T.y - up * T.h) * e, z: 1};
+          b.behind = deep < -.12; b.zoom = 1 + (T.h * .40 * (1 + deep * .16) - 1) * e; b.fx.power = .45 * e;
+          if (T.gifts && s < TREE.gift) b.gift = soft((s - .2) / .5);
+          if (T.gifts && s >= TREE.gift && !act.gave) { act.gave = true; say('gift'); }
+          if (s > TREE.there + 1.7 && !act.brush) { act.brush = true; say('brush'); } if (s > TREE.top && !act.rang) { act.rang = true; say('jingle'); }
+        }
+      }
       else if (act.kind === 'in') { a = 1 - soft(k); p = {x: p.x + Math.sin(a * 5) * a * 1.15 * d, y: p.y - a * .75, z: 1 - a * 2.6}; }
       else if (act.kind === 'swoop') { e = Math.pow(Math.sin(Math.PI * k), 2); p = {x: p.x + Math.sin(k * TAU) * .16 * d, y: p.y + e * .12, z: 1 + e * 1.75}; }
       else { e = Math.sin(Math.PI * k); b.scared = 1; p = {x: p.x + Math.sin(k * 26) * .06 * (1 - k), y: p.y - e * .16, z: 1 - e * .3}; }
@@ -216,7 +234,7 @@ function make() {
     var over = t - ptr.at < 1.2 && hit(ptr.x, ptr.y, .95), slow = Math.hypot(ptr.vx, ptr.vy);
     if (mode === 'hover' && over && t - ptr.at < .25 && slow > .04 && slow < 2.4) petFor += dt; else petFor = Math.max(0, petFor - dt * .8);
     if (mode !== 'hold') b.pet += ((petFor > .45 && mode === 'hover' ? 1 : 0) - b.pet) * ease(petFor > .45 ? 3.5 : 1.8, dt); petFor = Math.min(petFor, 1.4);
-    if (mode === 'hover') { if (over) { p.x += clamp(ptr.x - b.x, -.3, .3) * .22; p.y += clamp(ptr.y - b.y, -.3, .3) * .18; nextFly = Math.max(nextFly, t + 3); } if (t > nextFly && !env.lens) { trick = (trick || 0) + 1; i = env.busy ? 0 : trick % (env.guy ? 4 : 3); start(env.guy ? (i === 1 && env.perch ? 'hang' : i === 2 && env.servers ? 'warp' : i === 3 && env.word ? 'tug' : 'orbit') : i === 1 && env.servers ? 'warp' : 'orbit', t); } }
+    if (mode === 'hover') { if (over) { p.x += clamp(ptr.x - b.x, -.3, .3) * .22; p.y += clamp(ptr.y - b.y, -.3, .3) * .18; nextFly = Math.max(nextFly, t + 3); } if (t > nextFly && !env.lens) { var can = (env.guy ? ['tree', 'hang', 'warp', 'tug', 'orbit'] : ['tree', 'warp', 'orbit']).filter(function (q) { return q === 'tree' ? env.tree : q === 'hang' ? env.perch : q === 'warp' ? env.servers : q === 'tug' ? env.word : true; }); start(env.busy ? 'orbit' : can[trick++ % can.length], t); } }
 
     var ox = b.vx, oy = b.vy, oz = b.vz;
     if (mode === 'toss') {
@@ -243,7 +261,7 @@ function make() {
       for (i = 0; i < n; i++) ['x', 'y', 'z'].forEach(function (c) { b['v' + c] += ((p[c] - b[c]) * stiff - b['v' + c] * damp) * h; b[c] += b['v' + c] * h; if (mode === 'hold' && c !== 'z') crash(c, t, env); });
       if (glue) ['x', 'y', 'z'].forEach(function (c) { b[c] += (p[c] - b[c]) * glue; if (b.gone) b['v' + c] = 0; });
     }
-    var warp = mode === 'fly' && act && act.kind === 'warp' ? t - act.t0 : -1; if (warp < WARP.go) b.zoom += (1 - b.zoom) * ease(9, dt);
+    var warp = mode === 'fly' && act && act.kind === 'warp' ? t - act.t0 : -1; if (warp < WARP.go && !(mode === 'fly' && act && act.kind === 'tree')) b.zoom += (1 - b.zoom) * ease(9, dt);
     k = ease(14, dt); b.ax += ((b.vx - ox) / dt - b.ax) * k; b.ay += ((b.vy - oy) / dt - b.ay) * k; b.az += ((b.vz - oz) / dt - b.az) * k;
 
     /* ---- тело ---- */

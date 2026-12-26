@@ -20,6 +20,9 @@ html = put(html, '/*FONTS*/', face);
 // крылан рисуется на WebGL; если его нет, вместо фигурки - снимок design/bat/still.webp. Строкой для живого шара (batArt.js) и для заставки
 const art = JSON.stringify({still: 'data:image/webp;base64,' + fs.readFileSync(path.join(mobile, 'design/bat/still.webp')).toString('base64')});
 fs.writeFileSync(path.join(mobile, 'src/sky/batArt.js'), '// Снимок крылана на случай без WebGL - собран mobile/design/intro/build.js, руками не править.\nexport default ' + art + ';\n');
+// ёлка главного экрана: картинка и места огоньков на ней (доли ширины и высоты)
+const tree = JSON.stringify({src: 'data:image/webp;base64,' + fs.readFileSync(path.join(mobile, 'design/tree/tree.webp')).toString('base64'), lights: JSON.parse(fs.readFileSync(path.join(mobile, 'design/tree/lights.json'), 'utf8'))});
+fs.writeFileSync(path.join(mobile, 'src/sky/treeArt.js'), '// Ёлка главного экрана - собрана mobile/design/intro/build.js, руками не править.\nexport default ' + tree + ';\n');
 html = put(html, '/*ART*/', 'var BAT_ART = ' + art + ';');
 // наряд и крылан лежат в приложении (src/sky): они общие с живым шаром
 for (const [mark, file] of [['/*FESTIVE*/', 'festive.ts'], ['/*PUPPET*/', 'puppet.ts']]) {

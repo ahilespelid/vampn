@@ -1,13 +1,13 @@
 /**
- * Новогодний наряд крылана: колпак, гирлянда на крыльях и снег. Один на заставку и на живой шар:
+ * Новогодний наряд крылана: шубка и снег. Один на заставку и на живой шар:
  * последний кадр заставки должен совпасть с шаром под ней.
  * В skyHtml.ts вставляется при запуске, в заставку - сборкой mobile/design/intro/build.js (после правки пересобрать).
  * Сам надевается 15 декабря и снимается после 14 января по часам устройства.
- * Колпак и гирлянду - провод с лампочками на крыльях и вокруг тельца - рисует сам крылан (puppet.ts), здесь - когда их надеть, цвета огоньков и снег. Обратных кавычек и ${} внутри быть не должно.
+ * Мальчик - Дед Мороз, девочка - Снегурочка: шубку и шапку рисует сам крылан (puppet.ts), здесь - когда их надеть и снег. Ёлка - в tree.ts. Обратных кавычек и ${} внутри быть не должно.
  */
 export const festiveJs = String.raw`
 var festive = (function () {
-var TAU = Math.PI * 2, bulbs = [[255, 190, 60], [255, 58, 78], [56, 214, 140], [92, 178, 255]], flakes = [];
+var TAU = Math.PI * 2, flakes = [];
 for (var i = 0; i < 84; i++) flakes.push({x: Math.random(), y: Math.random(), z: .3 + Math.pow(Math.random(), 2) * 1.5, o: Math.random() * TAU});
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function season(d) { var m = d.getMonth(), n = d.getDate(); return (m === 11 && n >= 15) || (m === 0 && n <= 14); }
@@ -23,6 +23,6 @@ function snow(c, w, h, t, many, near, ink, tx, ty, blow) {
   });
   c.restore();
 }
-return {on: season(new Date()), season: season, bulbs: bulbs, snow: snow};
+return {on: season(new Date()), season: season, snow: snow};
 })();
 `;
