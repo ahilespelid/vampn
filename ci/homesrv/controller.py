@@ -46,11 +46,22 @@ def worker_command(repo, platform, version):
             'python3 vampn-ci/worker.py', platform, version]
 
 
+def source_paths(repo, sha, platform):
+    if platform in ('android', 'ios'):
+        return ['mobile']
+    paths = ['desktop']
+    intro = 'server/backend/public/vampn/intro.html'
+    if git(repo, 'ls-tree', '--name-only', sha, '--', intro):
+        paths.append(intro)
+    if git(repo, 'ls-tree', '--name-only', sha, '--', 'desktop/ui/package.json'):
+        paths.append('mobile')
+    return paths
+
+
 def dispatch(repo, sha, version, platform, output):
     # SSH aliases are local configuration, never supplied by a tag.
-    tree = SOURCES[platform].split('/')[0]
     with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as result:
-        subprocess.run(['git', '-C', repo, 'archive', '--format=zip', sha, tree],
+        subprocess.run(['git', '-C', repo, 'archive', '--format=zip', sha, *source_paths(repo, sha, platform)],
                        stdout=source, check=True, timeout=120)
         source.seek(0)
         subprocess.run(worker_command(repo, platform, version),

@@ -81,9 +81,39 @@ def wintun(core):
         (core / 'LICENSE-wintun.txt').write_bytes(source.read('wintun/LICENSE.txt'))
 
 
+def build_screens(root):
+    desktop = root / 'desktop'
+    app = desktop / 'src/Vampn.App'
+    project = (app / 'Vampn.App.csproj').read_text(encoding='utf-8').replace('\\', '/')
+    ui = desktop / 'ui'
+    if not (ui / 'package.json').is_file():
+        if 'Ui/index.html' in project or (app / 'Views/ShellWindow.cs').exists():
+            raise ValueError('missing desktop UI sources')
+        return None
+    npm = shutil.which('npm.cmd' if os.name == 'nt' else 'npm')
+    if not npm:
+        raise ValueError('Node.js and npm required for the desktop UI')
+    run(root / 'mobile', npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund')
+    run(ui, npm, 'ci', '--no-audit', '--no-fund')
+    page = app / 'Ui/index.html'
+    page.unlink(missing_ok=True)
+    run(ui, npm, 'run', 'build')
+    if not page.is_file() or not page.stat().st_size:
+        raise ValueError('desktop UI was not built')
+    return page
+
+
+def check_screens(page, publish):
+    if page is not None:
+        target = publish / 'Ui/index.html'
+        if not target.is_file() or target.read_bytes() != page.read_bytes():
+            raise ValueError('desktop UI missing or changed after dotnet publish')
+
+
 def desktop(root, platform, version):
     windows = platform == 'windows'
     app = root / 'desktop'
+    page = build_screens(root)
     out = app / 'out'
     src = root / 'amnezia-box'
     run(root, 'git', 'clone', '--depth=1', '--branch', CORE_TAG, 'https://github.com/amnezia-vpn/amnezia-box', src)
@@ -103,11 +133,18 @@ def desktop(root, platform, version):
         publish = out / 'app' if windows else out / rid / 'publish'
         run(app, 'dotnet', 'publish', 'src/Vampn.App', '-c', 'Release', '-r', rid,
             '--self-contained', 'true', '-p:Version=' + version, '-o', publish)
+        check_screens(page, publish)
         if windows:
             wintun(core)
             shutil.copyfile(src / 'LICENSE', core / 'LICENSE-amnezia-box.txt')
             (core / 'SOURCE.txt').write_text(f'https://github.com/amnezia-vpn/amnezia-box/tree/{CORE}\n')
             shutil.copytree(core, publish / 'core', dirs_exist_ok=True)
+            setup = app / 'installer/windows/ui/build.ps1'
+            if setup.is_file():
+                run(root, 'pwsh', '-NoProfile', '-NonInteractive', '-File', setup)
+                window = out / 'setup-ui/vampn-setup-ui.exe'
+                if not window.is_file() or not window.stat().st_size:
+                    raise ValueError('installer UI was not built')
             run(app, Path(os.environ['ProgramFiles(x86)']) / 'Inno Setup 6/ISCC.exe',
                 '/Qp', '/DAppVersion=' + version, 'installer/windows/vampn.iss')
             results['vampn-setup.exe'] = out / f'vampn-setup-{version}.exe'

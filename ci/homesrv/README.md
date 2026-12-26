@@ -26,6 +26,8 @@
 
 Для настольных сборок тег должен указывать на коммит `master` с каталогом `desktop`. При отсутствии проекта контроллер сообщает `missing in tagged master` и продолжает сборку доступных платформ. Не подмешивает другие ветки.
 
+Если проект содержит `desktop/ui/package.json`, исполнителям Windows и macOS нужны Node.js 22 и npm. Контроллер передаёт `desktop`, мобильные исходники и публичную заставку `server/backend/public/vampn/intro.html` из одного коммита. Исполнитель собирает `Ui/index.html` по lock-файлам проекта и проверяет его побайтное совпадение после `dotnet publish`. Для нового окна установщика Windows нужны PowerShell 7 (`pwsh`) и компилятор .NET Framework 4 с WPF. До запуска Inno Setup исполнитель вызывает `desktop/installer/windows/ui/build.ps1`. При изменении кода исполнителя обновите `worker.py` на всех сборочных машинах.
+
 ## Установка в домашнем каталоге homeserv
 
 Рабочий каталог `~/.local/share/vampn-build/` с правами 700. Код в `bin/`, данные в `state/`, ключ чтения GitHub в `keys/github`, проверенный ключ хоста в `keys/known_hosts`. Запуск от владельца каталога через cron:
