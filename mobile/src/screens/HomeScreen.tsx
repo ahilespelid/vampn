@@ -119,6 +119,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
     ? 'Нет связи с сервером'
     : TITLE[phase];
   const trouble = power.visible && (!!power.error || power.stalled || (serverDown && phase !== 'on'));
+  const country = power.visible && !!power.keyName;
 
   return (
     <View style={{flex: 1}} onLayout={e => setHeight(e.nativeEvent.layout.height)}>
@@ -136,19 +137,20 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             progressViewOffset={insets.top}
           />
         }>
+        {/* шар начинается ниже кнопки страны: она его не закрывает при любом названии */}
+        {country ? (
+          <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -26, zIndex: 1}}>
+            <CountryPicker name={power.keyName!} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />
+          </View>
+        ) : null}
         <SkyStage
           goal={phase === 'on' ? 1 : phase === 'off' ? 0.42 : 0.7}
           busy={phase === 'starting' || phase === 'stopping'}
           flow={phase === 'stopping' ? -1 : 1}
           live={phase === 'on'}
           style={{flexGrow: 1, minHeight: 210}}>
-          {power.visible && power.keyName ? (
-            <View style={{paddingTop: Math.max(14, insets.top + 2)}}>
-              <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />
-            </View>
-          ) : null}
           {serverDown && phase !== 'on' ? (
-            <View pointerEvents="none" style={{paddingTop: power.visible ? 10 : insets.top + 18, alignItems: 'center'}}>
+            <View pointerEvents="none" style={{paddingTop: country ? 32 : insets.top + 18, alignItems: 'center'}}>
               <View>
                 <Pill text="Сервер сейчас не отвечает" tone="signal" />
               </View>

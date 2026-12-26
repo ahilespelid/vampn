@@ -20,7 +20,7 @@ function Mark({country, width = FLAG}: {country: string | null; width?: number})
     <Flag code={country} width={width} />
   ) : (
     <View style={{width: width === FLAG ? FLAG : undefined, alignItems: 'center'}}>
-      <Icon name="globe" size={width === FLAG ? 22 : 18} color={t.gold} />
+      <Icon name="globe" size={width === FLAG ? 22 : 16} color={t.gold} />
     </View>
   );
 }
@@ -125,26 +125,24 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
         accessibilityRole="button"
         accessibilityLabel={`Страна: ${title}. Выбрать другую`}
         onPress={show}
-        hitSlop={6}
+        hitSlop={9}
         style={({pressed}) => ({
           alignSelf: 'flex-end',
-          marginRight: 16,
+          marginRight: 12,
           maxWidth: '60%',
-          minHeight: 36,
+          minHeight: 28,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 8,
-          paddingLeft: 10,
-          paddingRight: 7,
+          gap: 6,
+          paddingHorizontal: 8,
           borderWidth: 1,
           borderColor: t.goldLine,
-          borderRadius: 11,
+          borderRadius: 9,
           backgroundColor: `${frameBg(t)}d9`,
           opacity: pressed ? 0.7 : 1,
         })}>
-        <Mark country={now?.country ?? null} width={22} />
-        <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 14, lineHeight: 19}}>{title}</Text>
-        <Icon name="next" size={14} color={t.muted} />
+        <Mark country={now?.country ?? null} width={18} />
+        <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 12.5, lineHeight: 17}}>{title}</Text>
       </Pressable>
 
       <Sheet visible={open} onClose={() => setOpen(false)} title="Страна">

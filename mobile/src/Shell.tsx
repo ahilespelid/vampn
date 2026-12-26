@@ -3,7 +3,6 @@ import {Pressable, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from './auth';
-import {Icon} from './icons';
 import {isGuest} from './keysModel';
 import {useIncomingKeys} from './useIncomingKeys';
 import {OfflineBar} from './OfflineBar';
@@ -18,6 +17,7 @@ import {StatsScreen} from './screens/StatsScreen';
 import {UsersScreen} from './screens/UsersScreen';
 import {ServerLogBar} from './ServerLogBar';
 import {useSky} from './sky/Sky';
+import {TabBar} from './TabBar';
 import {tabsFor, type SubId, type TabId} from './tabs';
 import {fontStyle, useTheme} from './theme';
 import {useNotifications} from './useNotifications';
@@ -95,67 +95,8 @@ export function Shell() {
           </Pressable>
         ) : null}
 
-        <View
-          accessibilityRole="tablist"
-          style={{
-            flexDirection: 'row',
-            backgroundColor: t.bg,
-            borderTopColor: t.border,
-            borderTopWidth: 1,
-            paddingHorizontal: 8,
-            paddingBottom: insets.bottom,
-          }}>
-          {tabs.map(item => {
-            const on = item.id === tab;
-            const badge = item.id === 'keys' ? user?.offers ?? 0 : 0; // только то, что ждёт ответа: друг предложил ключ
-            const color = on ? t.text : t.muted;
-            return (
-              <Pressable
-                key={item.id}
-                testID={`tab-${item.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                accessibilityState={{selected: on}}
-                onPress={() => open(item.id)}
-                style={{flex: 1, minHeight: 66, alignItems: 'center', justifyContent: 'center', gap: 3}}>
-                {on ? (
-                  <View
-                    style={{position: 'absolute', top: -5, width: 9, height: 9, borderRadius: 5, backgroundColor: t.signal, shadowColor: t.signal, shadowOpacity: 1, shadowRadius: 9, shadowOffset: {width: 0, height: 0}}}
-                  />
-                ) : null}
-                <View
-                  style={{
-                    width: 48,
-                    height: 28,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}>
-                  <Icon name={item.icon} size={21} color={color} knob={t.bg} />
-                  {badge > 0 ? (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: -2,
-                        right: 2,
-                        minWidth: 16,
-                        height: 16,
-                        borderRadius: 8,
-                        paddingHorizontal: 4,
-                        backgroundColor: t.signal,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}>
-                      <Text style={{color: t.signalText, fontFamily: t.font.mono, fontSize: 10, lineHeight: 12}}>{badge}</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text numberOfLines={1} style={{color, fontFamily: t.font.sans, fontSize: 12}}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* число - только то, что ждёт ответа: друг предложил ключ */}
+        <TabBar tabs={tabs} active={tab} badges={{keys: user?.offers ?? 0}} onOpen={id => open(id)} />
       </View>
   );
 }
