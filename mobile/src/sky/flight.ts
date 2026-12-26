@@ -19,7 +19,7 @@ var FEET = .43;
 /* края экрана, если шар их ещё не сказал; BODY - сколько от середины крылана до бока, до ушей и до когтей: этим он и бьётся */
 var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
 /* полёт в точку-сервер (warp): помахал - развернулся - нырнул - сидит внутри - вылетел - дома */
-var WARP = {turn: 1.7, go: 2.25, 'in': 3.5, out: 5, end: 9.6};
+var WARP = {turn: 1.7, go: 2.25, 'in': 3.5, out: 5, flight: 4.2, end: 10.6};
 var LIMBS = [['ear', 150, 9], ['earS', 130, 10], ['leg', 60, 5.5]];
 function make() {
   var b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor, hits, trick, greet = '';
@@ -114,7 +114,7 @@ function make() {
     if (at === 'toss') return 'flail'; if (at === 'back') return s < .5 ? 'flail' : 'fly'; if (at === 'dodge') return act.how === 'roll' || act.how === 'back' ? 'shock' : 'ole';
     if (at === 'fly' && act.kind === 'hang') return s > 1.15 && s < act.dur - 1.35 ? 'hang' : 'fly';
     if (at === 'fly' && act.kind === 'tug') return s > 1.3 && s < 5.85 ? 'tug' : s >= 5.85 && s < 6.7 ? 'flail' : 'fly';
-    if (at === 'fly' && act.kind === 'warp') return s < WARP.turn ? 'wave' : s < WARP.out ? 'fly' : s < WARP.out + 2.9 ? 'fly' : 'cheer';
+    if (at === 'fly' && act.kind === 'warp') return s < WARP.turn ? 'wave' : s < WARP.out ? 'fly' : s < WARP.out + WARP.flight ? 'fly' : 'cheer';
     if (at === 'fly') return act.kind === 'swoop' ? 'reach' : act.kind === 'scare' ? 'sad' : 'fly';
     if (at === 'gag') return gag.kind === 'bonk' ? (g < .5 ? 'shock' : 'dizzy') : gag.kind === 'spin' ? (g < 1.15 ? 'flail' : 'dizzy') : gag.kind === 'pop' ? 'shock' : gag.kind === 'tease' ? 'tease' : b.fx.peek > .3 ? 'wave' : 'fly';
     if (b.pet > .3) return 'bliss'; if (b.dizzy > .3) return 'dizzy'; if (b.scared > .45) return 'shock';
@@ -176,10 +176,12 @@ function make() {
             u = s - WARP['in']; b.gone = true; b.zoom = .03; glue = 1; p = {x: port.x, y: port.y, z: .5}; b.suck = Math.exp(-u * 4) * Math.cos(u * 16);
           } else {
             if (!act.out) { act.out = true; b.x = port.x; b.y = port.y; b.vx = b.vy = b.vz = 0; b.heading = 0; say('emerge'); }
-            /* сначала - крошечный вдалеке у самой точки, потом плавно подлетает и растёт, как из глубины */
-            i = s - WARP.out; u = soft(i / 3.1); e = soft((i - .35) / 2.9); want = 130; glue = 1 - soft(i / .8);
-            p = {x: port.x * (1 - e) + p.x * e + Math.sin(i * 2.6) * .07 * (1 - e) * soft(i), y: port.y * (1 - e) + p.y * e - Math.sin(Math.PI * e) * .1, z: .5 * (1 - e) + p.z * e};
-            b.zoom = Math.pow(.045, 1 - u); b.fx.power = .6 * (1 - u); b.suck = -.22 * Math.sin(Math.PI * clamp(i / 1.6, 0, 1));
+            /* летит к нам издалека по-настоящему: far - во сколько раз он дальше обычного места, размер - из дали, как в жизни. Лежит головой вперёд, гребёт крыльями,
+               идёт змейкой и кренится в повороты; у места встаёт на дыбы и тормозит крыльями */
+            i = s - WARP.out; u = clamp(i / WARP.flight, 0, 1); var far = 1 + 14 * Math.pow(1 - u, 2.1), snake = TAU * 1.35 * u, wide = .5 * Math.sin(Math.PI * Math.pow(u, .8)) * d; e = soft((u - .05) / .9); want = 230; glue = 1 - soft(i / .7);
+            p = {x: port.x * (1 - e) + p.x * e + Math.sin(snake) * wide, y: port.y * (1 - e) + p.y * e + Math.sin(snake * .5) * .2 * Math.sin(Math.PI * u), z: .5 * (1 - e) + p.z * e};
+            b.zoom = 1 / far * (1 - .05 * Math.cos(b.phase) * (1 - u)); b.fx.power = 1 - soft((u - .9) / .1) * .6; b.fx.spin = Math.cos(snake) * wide * 1.1; b.suck = -.22 * Math.sin(Math.PI * clamp(i / 1.6, 0, 1));
+            act.lean = 1.2 * (1 - soft((u - .83) / .1)) - .42 * soft((u - .86) / .07) * (1 - soft((u - .95) / .05));
           }
         }
       }
@@ -254,7 +256,7 @@ function make() {
     b.heading += ((away ? b.side * 2.85 : clamp(b.vx * 1.25, -1.1, 1.1) + env.tiltX * .25 ) - b.heading) * ease(away ? 6 : 5, dt);
     b.climb += (clamp(-b.vy * 1.1, -1, 1) - b.climb) * ease(7, dt);
     /* чем быстрее летит, тем сильнее ложится вперёд; вниз - ныряет головой */
-    b.pose = posing(t, env); b.pitch += (clamp(Math.abs(b.vx) * .75 + Math.max(0, b.vy) * .55 - Math.max(0, -b.vy) * .25 + (away ? .55 : 0), -.35, 1.15) * (mode === 'toss' || mode === 'gag' ? .4 : 1) - b.pitch) * ease(6, dt);
+    b.pose = posing(t, env); b.pitch += (clamp(Math.abs(b.vx) * .75 + Math.max(0, b.vy) * .55 - Math.max(0, -b.vy) * .25 + (away ? .55 : 0), -.35, 1.15) * (mode === 'toss' || mode === 'gag' ? .4 : 1) - b.pitch) * ease(6, dt); if (warp >= WARP.out && warp < WARP.out + WARP.flight) b.pitch += (act.lean - b.pitch) * ease(16, dt);
     var wild = mode === 'toss' ? 1 : mode === 'hold' && act.far > .16 ? .5 : 0, twitch = Math.pow(Math.max(0, Math.sin(t * .83)), 60) * Math.sin(t * 34) * .16 * b.sway, aims = {
       ear: clamp(-b.vx * .16 - b.ax * .012, -.45, .45) + wild * Math.sin(t * 19) * .15,
       earS: clamp(-b.vy * .24, -.22, .5) + Math.cos(b.phase - .8) * b.flap * .09 + b.scared * .22 + b.pet * .16 + twitch,

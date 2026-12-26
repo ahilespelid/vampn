@@ -224,7 +224,7 @@ test('включают VPN, пока он висит: бросает дурач�
   for (const until = t + 3; t < until; t += DT) {
     bat.step(t, DT, HE);
   }
-  for (const until = t + 4; t < until; t += DT) {
+  for (const until = t + 5; t < until; t += DT) {
     bat.step(t, DT, {...HE, busy: true});
   }
   expect(bat.doing()).toBe('');
@@ -244,19 +244,24 @@ test.each([true, false])('полёт в сервер (мальчик: %s): ма�
     step({...NET, guy});
   }
   expect(bat.doing()).toBe('warp');
-  const b = bat.b as unknown as {x: number; y: number; zoom: number; gone: boolean; pose: string; look: number};
+  const b = bat.b as unknown as {x: number; y: number; zoom: number; pitch: number; flap: number; phase: number; gone: boolean; pose: string; look: number};
   const poses = new Set<string>();
   const events: Event[] = [];
   let hidden = 0;
   let back = 1;
   let grown = 0;
   let was = 0;
+  let flat = 0;
+  let flap = 0;
+  let beats = 0;
+  let phase = 0;
   bat.take();
   while (bat.doing() === 'warp') {
     step({...NET, guy});
     poses.add(b.pose);
     events.push(...bat.take());
     if (b.gone) {
+      phase = b.phase;
       hidden += DT;
       expect(Math.hypot(b.x + 0.5, b.y + 0.45)).toBeLessThan(0.02);
       expect(bat.press(b.x, b.y, t)).toBe(false); // спрятался - не схватить
@@ -264,15 +269,25 @@ test.each([true, false])('полёт в сервер (мальчик: %s): ма�
       back = b.look;
     } else {
       grown = Math.max(grown, b.zoom - (was || b.zoom));
-      expect(was || b.zoom).toBeLessThanOrEqual(b.zoom + 0.001);
-      expect(was ? 0 : b.zoom).toBeLessThan(0.06);
+      expect(was || b.zoom).toBeLessThanOrEqual(b.zoom + 0.03);
+      expect(was ? 0 : b.zoom).toBeLessThan(0.075);
       was = b.zoom;
+      if (b.zoom < 0.7) {
+        flat = Math.max(flat, b.pitch);
+        flap = Math.max(flap, b.flap);
+        beats += b.phase - phase;
+        phase = b.phase;
+      }
     }
   }
   expect([...poses]).toEqual(expect.arrayContaining(['wave', 'fly', 'cheer']));
   expect(back).toBeLessThan(0.1); // улетал спиной к нам
   expect(hidden).toBeGreaterThan(1.2);
   expect(grown).toBeLessThan(0.05); // появляется издалека и растёт плавно, а не выскакивает
+  // летит к нам, а не растёт на месте: головой вперёд и с сильными взмахами
+  expect(flat).toBeGreaterThan(1);
+  expect(flap).toBeGreaterThan(0.8);
+  expect(beats / (2 * Math.PI)).toBeGreaterThan(4);
   expect(events.map(e => e.name).filter(n => n === 'dive' || n === 'emerge')).toEqual(['dive', 'emerge']);
   for (const until = t + 1; t < until; ) {
     step({...NET, guy});
@@ -293,7 +308,7 @@ test('включают VPN, пока крылан в сервере: сразу 
   t += DT;
   bat.step(t, DT, {...NET, guy: false, busy: true});
   expect(b.gone).toBe(false);
-  for (const until = t + 4; t < until; t += DT) {
+  for (const until = t + 5; t < until; t += DT) {
     bat.step(t, DT, {...NET, guy: false, busy: true});
   }
   expect(far(bat.b)).toBeLessThan(0.2);
