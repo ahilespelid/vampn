@@ -139,11 +139,9 @@ for f in sorted(os.listdir(I)):
     if f.endswith('.png'):
         save(FLAT.resize(Image.open(I + f).size, L), I + f)
 
-# Кабинет и админка, сайт
+# Кабинет и админка. На сайте vampn.ru свой знак - силуэт крылана (site/logo.svg, site/icon.svg), эту картинку туда не ставить
 ico('server/backend/public/favicon.ico', icon, (16, 32, 48))
-for d in ('server/backend/public/vampn/', 'site/'):
-    save(GIRL.resize((64, 64), L), d + 'favicon.png')
-    save(PAIR.resize((192, 192), L), d + 'icon.png')
-    save(FLAT.resize((180, 180), L), d + 'apple-touch-icon.png')
-if os.path.isdir('site'):
-    ico('site/favicon.ico', icon, (16, 32, 48))
+d = 'server/backend/public/vampn/'
+save(GIRL.resize((64, 64), L), d + 'favicon.png')
+save(PAIR.resize((192, 192), L), d + 'icon.png')
+save(FLAT.resize((180, 180), L), d + 'apple-touch-icon.png')
