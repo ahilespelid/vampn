@@ -31,14 +31,20 @@ var VS = ['attribute vec3 aP, aN; attribute vec2 aU; uniform mat3 uM; uniform ve
 'vec3 T = normalize(2. * i * (uB - uA) + 2. * k * (uC - uB) + vec3(.0001)), X = normalize(cross(abs(T.z) > .9 ? vec3(0., 1., 0.) : vec3(0., 0., 1.), T)), Y = cross(T, X), ring = X * aP.x + Y * aP.y; float s = sqrt(max(0., 1. - e * e));',
 'p = i * i * uA + 2. * i * k * uB + k * k * uC + ring * r * s + T * e * r; n = normalize(ring * s + T * e); vO = vec3(aP.xy * r, k * uR.w); vS = vec3(aP.xy, .001); }',
 'p += (n + uFlow * uH * .9) * uH * uFur * (1. - uShort * smoothstep(3., 13., aP.z)); vN = n; vec3 g = p * uG; g.y += uY; float w = 1. - g.z / 416.; gl_Position = vec4(g.xy / uV, -g.z / 400. * w, w); }'].join('\n');
-var FS = ['precision highp float; varying vec3 vN, vO, vS; varying vec2 vU; uniform sampler2D uNoise, uFace; uniform float uKind, uH, uLit, uGuy; uniform vec3 uInk, uTip, uHot;',
-'void main() { vec3 n = normalize(vN), a = abs(vS); if (uKind > 3.5 && n.z < 0.) n = -n;',
+var FS = ['precision highp float; varying vec3 vN, vO, vS; varying vec2 vU; uniform sampler2D uNoise, uFace; uniform float uKind, uH, uLit, uGuy, uCloth, uFade, uFrost; uniform vec2 uCut; uniform vec3 uInk, uTip, uHot;',
+'void main() { vec3 n = normalize(vN), a = abs(vS); if (uKind > 3.5 && n.z < 0.) n = -n; if (uKind < .5 && (vO.y < uCut.x || vO.y > uCut.y)) discard;',
+/* складки ткани: под поясом глубже */
+'if (uCloth > .9) { float an = atan(vO.x, vO.z), dp = smoothstep(-4., -15., vO.y) + .35 * smoothstep(0., 7., vO.y); n = normalize(n + vec3(cos(an), 0., -sin(an)) * sin(an * 11. + sin(vO.y * .22) * 1.6) * .34 * dp); }',
 'vec2 q = a.z >= a.x && a.z >= a.y ? vO.xy : a.x > a.y ? vO.zy : vO.xz; float s = texture2D(uNoise, q * (uKind > .5 && uKind < 1.5 ? vec2(.062, .020) : vec2(.036))).r, big = texture2D(uNoise, q * .0061 + .3).r * .5 + texture2D(uNoise, q * .0137).r * .5; vec4 f = vec4(0.);',
 'if (uKind > .5 && uKind < 1.5 && vS.z > 0. && vO.z > 2.) { f = texture2D(uFace, vec2((vO.x + 25.) / 50., (24. - vO.y) / 50.)) * smoothstep(.02, .2, vS.z); if (uH > 0. && f.a > .25) discard; }',
-'if (uKind < 1.5 && uH > 0. && s < .27 + .46 * uH) discard;',
+'if (uKind < 1.5 && uCloth < .1 && uH > 0. && s < .27 + .46 * uH) discard;',
 'float key = dot(n, normalize(vec3(-.35, .75, .62))) * .5 + .5, edge = pow(1. - clamp(n.z, 0., 1.), 2.4); vec3 col;',
 'if (uKind < 1.5) { float belly = uKind < .5 ? uLit * smoothstep(1.05, .45, length(vec2(vO.x / 11.5, (vO.y + 4.) / 15.))) * step(0., vS.z) : 0.; vec3 tip = mix(uTip, uHot, belly), ink = mix(uInk, uHot * .55, belly);',
-'  col = mix(ink, tip, .34 + .66 * uH) * (.80 + .40 * big) * (.88 + .24 * s); }',
+'  col = mix(ink, tip, .34 + .66 * uH) * (.80 + .40 * big) * (.88 + .24 * s);',
+/* бархат: сплошной, по краю светлее; у ворота, пояса и подола - тень от опушки */
+'  if (uCloth > .1) { col = mix(uInk, uTip, .55 + .45 * key) * (.82 + .22 * s + .22 * big) + uTip * pow(1. - clamp(n.z, 0., 1.), 1.6) * .55; if (uCloth > .9) col *= 1. - .55 * exp(-max(0., 7.5 - vO.y) * .42) - .45 * exp(-abs(vO.y + 6.5) * .55) - .45 * exp(-max(0., vO.y + 18.) * .42); }',
+/* ветка: к стволу темнее; иней сверху */
+'  col = mix(col, vec3(.80, .78, .88) * (.55 + .45 * uH), uFrost * smoothstep(.25, .85, n.y + s * .3)); col *= mix(1., .16 + .84 * smoothstep(1., 15., vO.z), uFade); }',
 /* ухо изнутри: розовое у корня, сиреневое к краю, по краю - шерсть */
 'else if (uKind < 2.5) { float r = abs(vU.x); col = mix(vec3(.86, .46, .50), vec3(.72, .40, .74), clamp(r * .7 + vU.y * .45, 0., 1.)); col *= .72 + .34 * smoothstep(.0, .75, r) + .06 * sin(vU.y * 26. + r * 5.) * (1. - r); col = mix(col, uTip * .8, smoothstep(.84, 1., max(r, vU.y * .97))); col *= mix(.42, 1., smoothstep(0., .34, vU.y)); }',
 'else if (uKind < 3.5) { col = uTip; float sp = pow(max(0., dot(n, normalize(vec3(-.3, .62, .8)))), 28.); col += sp * uLit; }',
@@ -47,7 +53,7 @@ var FS = ['precision highp float; varying vec3 vN, vO, vS; varying vec2 vU; unif
 /* он графитовый: фиолетовый и розовый уходят в серую сталь */
 'if (uKind > 1.5 && uKind < 2.5) col = mix(col, vec3(dot(col, vec3(.4, .4, .2))) * vec3(.92, .80, .80), uGuy * .8); if (uKind > 3.5) col = mix(col, vec3(dot(col, vec3(.34, .36, .3))) * vec3(.76, .82, .96) + vec3(.028, .008, .022) * sin(3.1416 * vU.x) * vU.y, uGuy);',
 'float wrap = .40 + .78 * key * key; if (uKind > 3.5) wrap = .72 + .36 * abs(n.z); col *= wrap; col = col * (1. - f.a) + f.rgb * (.62 + .46 * key);',
-'float rim = edge * (uKind > 3.5 ? .1 : 1.) * (1. - f.a) * (.35 + .65 * uH + (uKind > 1.5 ? .3 : 0.)); col += mix(vec3(.52, .30, .98), vec3(.62, .70, .90), uGuy) * rim * (.45 + .55 * abs(n.x)); gl_FragColor = vec4(col, 1.); }'].join('\n');
+'float rim = edge * (uKind > 3.5 ? .1 : 1.) * (1. - f.a) * (1. - uFade * .6) * (.35 + .65 * uH + (uKind > 1.5 ? .3 : 0.)); col += mix(vec3(.52, .30, .98), vec3(.62, .70, .90), uGuy) * rim * (.45 + .55 * abs(n.x)); gl_FragColor = vec4(col, 1.); }'].join('\n');
 var prog;
 function build(v, f) { var p = gl.createProgram(); [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(function (q) { var s = gl.createShader(q[0]); gl.shaderSource(s, q[1]); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }); gl.linkProgram(p); return p; }
 
@@ -93,9 +99,9 @@ function init() {
   try { setup(); } catch (e) { dead = true; if (window.console) console.error('puppet', e); }
 }
 function setup() {
-  prog = build(VS, FS); ['uM', 'uT', 'uA', 'uB', 'uC', 'uFlow', 'uR', 'uMode', 'uH', 'uFur', 'uG', 'uY', 'uV', 'uJaw', 'uShort', 'uNoise', 'uFace', 'uKind', 'uLit', 'uInk', 'uTip', 'uHot', 'uGuy'].forEach(function (n) { L[n] = gl.getUniformLocation(prog, n); }); ['aP', 'aN', 'aU'].forEach(function (n) { L[n] = gl.getAttribLocation(prog, n); });
+  prog = build(VS, FS); ['uM', 'uT', 'uA', 'uB', 'uC', 'uFlow', 'uR', 'uMode', 'uH', 'uFur', 'uG', 'uY', 'uV', 'uJaw', 'uShort', 'uNoise', 'uFace', 'uKind', 'uLit', 'uInk', 'uTip', 'uHot', 'uGuy', 'uCloth', 'uFade', 'uFrost', 'uCut'].forEach(function (n) { L[n] = gl.getUniformLocation(prog, n); }); ['aP', 'aN', 'aU'].forEach(function (n) { L[n] = gl.getAttribLocation(prog, n); });
   /* голова: череп, щёки, мордочка, выпуклые глазницы, подбородок */
-  mesh.head = blob(melt([[[0, 0, 0], [24, 21, 20]], [[-14.5, -7.5, 6], [12.5, 10, 11]], [[14.5, -7.5, 6], [12.5, 10, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -13, 7], [10, 7, 9]]], 7), 22);
+  mesh.box = mesh.drift = null; mesh.head = blob(melt([[[0, 0, 0], [24, 21, 20]], [[-14.5, -7.5, 6], [12.5, 10, 11]], [[14.5, -7.5, 6], [12.5, 10, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -13, 7], [10, 7, 9]]], 7), 22);
   /* он: челюсть квадратная, грудь колесом, сзади - две половинки, есть что почесать */
   coatHe = trims(melt(BODY_HE, 5), -20, 9); coatShe = trims(melt(BODY_SHE, 9), -20, 8.5);
   mesh.headHe = blob(melt([[[0, 0, 0], [24, 20.5, 20]], [[-16, -9, 5], [12.5, 10.5, 11]], [[16, -9, 5], [12.5, 10.5, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -14.5, 7], [14.5, 7.5, 9.5]]], 7), 22);
@@ -283,13 +289,36 @@ function solid(name, M, T, jaw) { bind(mesh[name].v, mesh[name].i); gl.uniform1f
 function tube(a, b, c, r0, r1, belly, len) { bind(mesh.tube.v, mesh.tube.i); gl.uniform1f(L.uMode, 1); gl.uniform3fv(L.uA, a); gl.uniform3fv(L.uB, b); gl.uniform3fv(L.uC, c); gl.uniform4f(L.uR, r0, r1, belly || 0, len || 20); return mesh.tube; }
 
 /* опушка: мягкий меховой жгут; pts - точки по кругу или вдоль края, r - толщина */
-var SNOW = [[.70, .68, .75], [1, .985, .97]], RED = [[.34, .012, .035], [.80, .07, .125]], ICE = [[.10, .22, .44], [.46, .70, .97]];
+var SNOW = [[.62, .575, .655], [.93, .905, .925]], RED = [[.15, .006, .018], [.52, .030, .062]], ICE = [[.05, .09, .26], [.27, .41, .76]], GOLD = [.86, .60, .24];
+/* ткань: сплошной слой поверх объёма; far - толщина, body - 1, если это шубка с тенями и складками */
+function cloth(m, far, q, body) { gl.uniform1f(L.uCloth, body || .5); paint(m, 0, far, 1, q[0], q[1], 0, [0, 0, 0]); gl.uniform1f(L.uCloth, 0); }
+/* подарок: коробка в бархатной бумаге, крышка, лента и бант; k - половина ширины / 10, i - обёртка */
+var WRAPS = [RED, [[.012, .06, .045], [.05, .27, .17]], [[.13, .03, .20], [.40, .17, .55]]];
+function box10(p) { var x = Math.abs(p[0]) - 8.4, y = Math.abs(p[1]) - 7, z = Math.abs(p[2]) - 8.4; return Math.hypot(Math.max(x, 0), Math.max(y, 0), Math.max(z, 0)) + Math.min(Math.max(x, y, z), 0) - 1.6; }
+function present(M, T, k, i) {
+  if (!mesh.box) mesh.box = blob(box10, 10); var D = size(M, k), at = function (x, y, z) { return go(D, [x, y, z], T); }, part = function (a, b, c, y) { return solid('box', mul(D, [a, 0, 0, 0, b, 0, 0, 0, c]), at(0, y, 0)); }, q = WRAPS[i % WRAPS.length];
+  cloth(part(1, 1, 1, 0), .1, q); cloth(part(1.07, .24, 1.07, 7.4), .1, q); [[.17, 1.02, 1.03, 0], [1.03, 1.02, .17, 0], [.17, .27, 1.11, 7.4], [1.11, .27, .17, 7.4]].forEach(function (b) { paint(part(b[0], b[1], b[2], b[3]), 3, 0, 0, null, GOLD, .5); });
+  [[1, 0], [-1, 0], [.35, .9], [-.35, -.9]].forEach(function (d) { var x = d[0] * 9, z = d[1] * 9; paint(tube(at(0, 9.6, 0), at(x * .5, 18, z * .5), at(x, 13.5, z), 1.3 * k, 1.9 * k, 0, 8), 3, 0, 0, null, GOLD, .5); paint(tube(at(x, 13.5, z), at(x * .8, 9.4, z * .8), at(0, 9.6, 0), 1.9 * k, 1.2 * k, 0, 8), 3, 0, 0, null, GOLD, .5); });
+  paint(solid('ball', size(D, 2.3), at(0, 10.6, 0)), 3, 0, 0, null, GOLD, .7);
+}
 function half(a, b) { return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]; }
 function fluff(pts, r, fur, n) { for (var i = 1; i < pts.length - 1; i++) paint(tube(half(pts[i - 1], pts[i]), pts[i], half(pts[i], pts[i + 1]), r, r, 0, 12), 0, fur, n, SNOW[0], SNOW[1], 0, [0, -.25, 0]); }
 function strap(pts, r, ink) { for (var i = 1; i < pts.length - 1; i++) paint(tube(half(pts[i - 1], pts[i]), pts[i], half(pts[i], pts[i + 1]), r, r, 0, 12), 3, 0, 0, null, ink, .35); }
 
+function begin(g, y, v) {
+  gl.useProgram(prog); cur = null; [L.aP, L.aN, L.aU].forEach(function (a) { gl.enableVertexAttribArray(a); }); gl.uniform1f(L.uG, g); gl.uniform1f(L.uY, y); gl.uniform1f(L.uV, v); [L.uCloth, L.uFade, L.uFrost, L.uShort].forEach(function (q) { gl.uniform1f(q, 0); }); gl.uniform2f(L.uCut, -99, 99);
+}
+/* вещи из мира крылана (ёлка, снег, подарки) тем же мехом, светом и блеском - один раз в картинку. px - сторона картинки, view - сколько единиц от середины до края, y - сдвиг вверх, paintAll(кисти) */
+function still3d(px, view, y, paintAll) {
+  init(); if (dead) return null; px = Math.min(1000, Math.ceil(px)); if (cv.width < px) cv.width = cv.height = px; shells = 12;
+  gl.viewport(0, cv.height - px, px, px); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  begin(1, y, view); gl.uniform1f(L.uGuy, 1); gl.uniform1i(L.uNoise, 0); gl.uniform1i(L.uFace, 1); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex);
+  paintAll({paint: paint, solid: solid, tube: tube, cloth: cloth, present: present, fade: function (k, frost) { gl.uniform1f(L.uFade, k); gl.uniform1f(L.uFrost, frost || 0); }, mesh: function (name, balls, k, n) { if (!mesh[name]) mesh[name] = blob(melt(balls, k), n); }, size: size, mul: mul, rotX: rotX, rotY: rotY, rotZ: rotZ, SNOW: SNOW, RED: RED, GOLD: GOLD});
+  [L.aP, L.aN, L.aU].forEach(function (a) { gl.disableVertexAttribArray(a); }); var o = document.createElement('canvas'); o.width = o.height = px; o.getContext('2d').drawImage(cv, 0, 0, px, px, 0, 0, px, px); return o;
+}
+
 /* o: t, alive (0 - замер в покое), pose; turn - поворот (0 анфас, 3.14 спина), pitch - наклон вперёд по полёту, climb; flap, phase - взмах; ear, earS, leg - отставание ушей, тельца и лапок; splay - лапки в стороны от удара;
-   gx, gy, shut, happy, big, sad, dizzy, tongue - лицо; tilt - голова вбок; coat - новогодний наряд: он - Дед Мороз, она - Снегурочка; swing, lift - как качается шапка */
+   gx, gy, shut, happy, big, sad, dizzy, tongue - лицо; tilt - голова вбок; coat - новогодний наряд: он - Дед Мороз, она - Снегурочка; swing, lift - как качается шапка; gift 0..1 - подарок в лапах, wrap - какая обёртка */
 function draw(c, o) {
   init(); var P = posture(o.pose || 'rest', o.t, o.alive);
   if (dead) { if (!still && window.BAT_ART) { still = new Image(); still.src = BAT_ART.still; } if (still && still.complete && still.naturalWidth) { c.save(); if (guy) c.filter = 'grayscale(1) brightness(.75)'; c.drawImage(still, -VIEW, -VIEW, VIEW * 2, VIEW * 2); c.restore(); } return; }
@@ -297,17 +326,19 @@ function draw(c, o) {
   if (cv.width < S0) cv.width = cv.height = Math.min(1080, S0 + 60); shells = S0 > 520 ? 14 : S0 > 240 ? 10 : 6; var px = S0 / (VIEW * 2);
   face({gx: clamp(o.gx, -1, 1), gy: clamp(o.gy + P.gy, -1, 1), shut: clamp(Math.max(P.shut, o.shut), 0, 1), happy: Math.max(P.happy, o.happy || 0), big: o.big, sad: o.sad, dizzy: o.dizzy, tongue: o.tongue, open: clamp(P.open, 0, 1), smile: P.smile * (1 - o.sad * 1.5), wide: P.wide, round: clamp(P.round, 0, 1), brow: P.brow, tilt: P.tilt, cheer: clamp(P.cheer, 0, 1), sly: P.sly, wavy: clamp(P.wavy, 0, 1), wink: clamp(P.wink, 0, 1), guy: guy}, o.t);
   gl.viewport(0, cv.height - S0, S0, S0); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.useProgram(prog); cur = null; [L.aP, L.aN, L.aU].forEach(function (a) { gl.enableVertexAttribArray(a); }); gl.uniform1f(L.uG, GS); gl.uniform1f(L.uY, OY); gl.uniform1f(L.uV, VIEW); gl.uniform1f(L.uGuy, guy ? 1 : 0); gl.uniform1i(L.uNoise, 0); gl.uniform1i(L.uFace, 1); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex);
+  begin(GS, OY, VIEW); gl.uniform1f(L.uGuy, guy ? 1 : 0); gl.uniform1i(L.uNoise, 0); gl.uniform1i(L.uFace, 1); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex);
 
   var flip = rotZ(P.flip * Math.PI), B = mul(flip, mul(rotZ(-o.leg * .5), mul(rotY(o.turn + P.twist), rotX(o.pitch)))), O = go(flip, [0, 4 + P.hop - P.flip * 14, 0]), H = mul(flip, mul(rotY(o.turn + o.gx * .32 + P.twist * .3), mul(rotX(o.pitch * .28 + P.nod + o.gy * .22 - (o.climb || 0) * .3), rotZ(-(P.head + o.tilt))))), HO = go(H, [0, 16, 2 + Math.sin(o.pitch) * 7], O), down = go(B, [0, -.7, 0]);
   var puff = 1 + .016 * Math.sin(o.t * 1.6) * clamp(o.alive, 0, 1);
   var CO = guy ? RED : ICE, BC = go(B, [0, -18, 0], O), body = size(B, puff);
   if (!o.coat) paint(solid(guy ? 'bodyHe' : 'body', body, BC), 0, 3.2, 13, null, null, 1, down);
   else {
-    /* шубка: бархат с коротким ворсом, белая опушка по вороту, подолу и спереди; у него - пояс с пряжкой, у неё - две пуговицы-льдинки */
-    var TR = guy ? coatHe : coatShe, put = function (q) { return go(body, q, BC); }, ty; paint(solid(guy ? 'bodyHe' : 'body', body, BC), 0, 1.5, 7, CO[0], CO[1], 0, down);
-    fluff(TR.hem.map(put), 2.1, 1.5, 4); fluff(TR.neck.map(put), 2.5, 1.7, 4); fluff(TR.front.map(put), 1.35, 1.1, 4);
-    if (guy) { strap(TR.belt.map(function (q) { return put([q[0], q[1] + .9, q[2]]); }), 1.25, [.07, .055, .06]); strap(TR.belt.map(function (q) { return put([q[0], q[1] - .9, q[2]]); }), 1.25, [.07, .055, .06]); ty = TR.belt[7]; var bz = Math.hypot(ty[0], ty[2]) + 3.4, k = [[-3.1, -9], [-3.1, -4], [3.1, -4], [3.1, -9], [-3.1, -9]].map(function (q) { return put([q[0], q[1], bz]); }); for (ty = 0; ty < 4; ty++) paint(tube(k[ty], half(k[ty], k[ty + 1]), k[ty + 1], .75, .75, 0, 6), 3, 0, 0, null, [.98, .74, .28], .9); }
+    /* шубка-безрукавка: только на тельце, крылья выходят из своей шерсти. Бархат со складками, белая опушка по вороту, подолу и спереди; у него - пояс с пряжкой, у неё - две пуговицы-льдинки */
+    var TR = guy ? coatHe : coatShe, put = function (q) { return go(body, q, BC); }, ty, bm = solid(guy ? 'bodyHe' : 'body', body, BC);
+    gl.uniform2f(L.uCut, 8.5, 99); paint(bm, 0, 3, 13, null, null, 0, down); gl.uniform2f(L.uCut, -99, -20); paint(bm, 0, 2.4, 13, null, null, 0, down);
+    gl.uniform2f(L.uCut, -20.5, 9.5); cloth(bm, 1.5, CO, 1); gl.uniform2f(L.uCut, -99, 99);
+    fluff(TR.hem.map(put), 1.9, 1.3, 9); fluff(TR.neck.map(put), 2.3, 1.6, 9); fluff(TR.front.map(put), 1.1, .9, 7);
+    if (guy) { strap(TR.belt.map(function (q) { return put([q[0], q[1] + .9, q[2]]); }), 1.25, [.07, .055, .06]); strap(TR.belt.map(function (q) { return put([q[0], q[1] - .9, q[2]]); }), 1.25, [.07, .055, .06]); ty = TR.belt[7]; var bz = Math.hypot(ty[0], ty[2]) + 4.6, k = [[-3.1, -9], [-3.1, -4], [3.1, -4], [3.1, -9], [-3.1, -9]].map(function (q) { return put([q[0], q[1], bz]); }); for (ty = 0; ty < 4; ty++) paint(tube(k[ty], half(k[ty], k[ty + 1]), k[ty + 1], .95, .95, 0, 6), 3, 0, 0, null, GOLD, .8); }
     else [[1, 3.2], [3, 3.2]].forEach(function (q) { var b = TR.front[q[0]]; paint(solid('ball', size(B, 1.35), put([b[0], b[1], b[2] + 2.2])), 3, 0, 0, null, [.62, .84, 1], 1); });
   }
   /* лапки: болтаются с отставанием от тельца, брыкаются по очереди (kick), от испуга и удара растопыриваются (splay) */
@@ -321,6 +352,8 @@ function draw(c, o) {
       paint(tube(heel, pt(l * .6, .5), tip, .85, .62, 0, 5), 3, 0, 0, null, SKIN, .1); paint(tube(tip, pt(l + 1.5, -1.5), pt(l + 1.7, -3.7), .6, .08, 0, 3), 3, 0, 0, null, [.80, .75, .80], .5);
     });
   });
+  /* подарок в лапах */
+  if (o.gift > .02) present(mul(B, mul(rotX(.2), rotY(.55))), go(B, [0, -50 - 9 * o.gift, 3], O), o.gift, o.wrap || 0);
   /* голова, уши, нос */
   gl.uniform1f(L.uShort, .74); paint(solid(guy ? 'headHe' : 'head', H, HO, Math.max(P.open, o.tongue * .4) * 3), 1, 2.8, 12, null, null, 0, go(H, [0, -.55, -.2])); gl.uniform1f(L.uShort, 0);
   [-1, 1].forEach(function (m) {
@@ -328,10 +361,6 @@ function draw(c, o) {
     paint(solid('earIn' + m, E, at), 2, 0, 0); paint(solid('earOut' + m, E, at), 0, 1.1, 7, null, null, 0, go(E, [0, .8, 0]));
   });
   var NT = go(H, [0, -.6, 22.3], HO); paint(solid('nose', H, NT), 3, 0, 0, null, [.80, .42, .46], .35); [-1, 1].forEach(function (m) { paint(solid('ball', mul(H, [.78, 0, 0, 0, 1.05, 0, 0, 0, .7]), go(H, [m * 2.35, -.75, 1.75], NT)), 3, 0, 0, null, [.24, .07, .10], 0); });
-  /* борода Деда Мороза: прядями от щеки до щеки под самым ртом, рот и клыки не закрывает; ходит вместе с челюстью */
-  if (o.coat && guy) [-4, -3, -2, -1, 0, 1, 2, 3, 4].forEach(function (i) {
-    var a = Math.abs(i), jaw = P.open * 3 * (1 - a / 5), sw = o.leg * 3, x = i * 4.7, y0 = -17.5 + a * a * .62 - jaw, z0 = 14.5 - a * a * .5; paint(tube(go(H, [x, y0, z0], HO), go(H, [x * .92 - sw * .3, y0 - 6 + a * .5, z0 + 3.2], HO), go(H, [x * .62 - sw, y0 - 12.5 + a * 1.5, z0 + 1.5], HO), 3.5, .7, .5, 22), 0, 1.5, 5, SNOW[0], SNOW[1], 0, go(H, [0, -.6, .1]));
-  });
   /* чубчик из-под колпака: у него торчит вихрами, у неё - мягкий завиток. Качается вместе с ушами */
   (guy ? [[-3.5, 18.6, 7, -7, 26, 8, -11.5, 27.5, 8, 2.3], [-.5, 19, 8, -2.5, 27.5, 10, -5.5, 30.5, 10.5, 2.5], [-6.5, 17.6, 6, -11, 22.5, 7, -15, 22.5, 7, 1.9]] : [[-1, 18.6, 9, -7, 25, 13, -10.5, 18.5, 17, 2.4], [-2.5, 18.8, 7, -10.5, 24.5, 9, -14, 18, 13, 2]]).forEach(function (q, i) {
     var sw = (o.ear * 5 + Math.sin(o.t * 1.4 + i) * .5 * clamp(o.alive, 0, 1)); paint(tube(go(H, [q[0], q[1], q[2]], HO), go(H, [q[3] - sw * .4, q[4], q[5]], HO), go(H, [q[6] - sw, q[7] - Math.abs(o.ear) * 2, q[8]], HO), q[9], .25, .3, 26), 0, 1.1, 5, null, null, 0, go(H, [0, .1, 0]));
@@ -339,7 +368,7 @@ function draw(c, o) {
   /* колпак: маленький, набекрень, кончик висит и качается */
   if (o.coat) {
     var hb = go(H, [9.5, 18.5 + o.lift * .25, 2], HO), HM = mul(H, mul(rotZ(-.42), rotX(-.08))), HI = CO[0], HT = CO[1], h1 = go(HM, [-1, 15, 0], hb), sw = clamp(o.swing, -1.4, 1.4), h2 = go(HM, [11 + sw * 5, 11, 1], hb); if (P.flip > .5) h2 = [hb[0] + 5, hb[1] - 21, hb[2]];
-    paint(tube(go(HM, [0, -1.5, 0], hb), h1, h2, 8.2, 1.8, .4, 20), 0, .5, 4, HI, HT, 0, [0, 0, 0]); paint(solid('ring', HM, hb), 0, 1.5, 7, [.72, .70, .76], [1, .985, .97], 0, [0, -.3, 0]); paint(solid('ball', size(H, 2.7), h2), 0, .2, 5, [.72, .70, .76], [1, .985, .97], 0, [0, -.3, 0]);
+    cloth(tube(go(HM, [0, -1.5, 0], hb), h1, h2, 8.2, 1.8, .4, 20), .1, [HI, HT]); paint(solid('ring', HM, hb), 0, 1.4, 9, SNOW[0], SNOW[1], 0, [0, -.3, 0]); paint(solid('ball', size(H, 2.5), h2), 0, .75, 9, SNOW[0], SNOW[1], 0, [0, -.3, 0]);
   }
   /* крылья */
   [-1, 1].forEach(function (m) {
@@ -352,8 +381,6 @@ function draw(c, o) {
     cur = null; gl.bindBuffer(gl.ARRAY_BUFFER, wingBuf); gl.bufferData(gl.ARRAY_BUFFER, wingV, gl.DYNAMIC_DRAW); bind(wingBuf, wingI.b); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3fv(L.uT, [0, 0, 0]); gl.uniform1f(L.uJaw, 0); paint(wingI, 4, 0, 0);
     /* рука крыла; у него - с бицепсом */
     paint(tube(at(SH), at([17.6, -2.6, -1]), at(WR), 3.8 * arm, 2.3 * (guy ? 1.25 : 1), guy ? 1.6 : 0, 45), 0, 1.2, 5, null, null, 0, down);
-    /* рукав шубки до запястья, на конце - белый манжет */
-    if (o.coat) { paint(tube(at(SH), at([13.2, -1.6, -.8]), at(bez(SH, [17.6, -2.6, -1], WR, .76)), 4.7 * arm, 3.1 * (guy ? 1.25 : 1), guy ? 1.5 : .4, 45), 0, 1.2, 5, CO[0], CO[1], 0, down); paint(tube(at(bez(SH, [17.6, -2.6, -1], WR, .72)), at(bez(SH, [17.6, -2.6, -1], WR, .78)), at(bez(SH, [17.6, -2.6, -1], WR, .86)), guy ? 5 : 3.6, guy ? 4.6 : 3.6, 0, 8), 0, 1.3, 4, SNOW[0], SNOW[1], 0, down); }
     TIP.forEach(function (q, k) { paint(tube(at(WR), at(CTL[k]), at(q), 1.8, .45, 0, 50), 0, .4, 2, null, BONE, 0, down); }); paint(tube(at(WR), at([32.6, 23.8, 0]), at([30.5, 27, 1]), 1.1, .3, 0, 6), 3, 0, 0, null, [.55, .50, .60], .3);
   });
   [L.aP, L.aN, L.aU].forEach(function (a) { gl.disableVertexAttribArray(a); });
@@ -361,6 +388,6 @@ function draw(c, o) {
 }
 /* who: 'he' или 'she'. У каждого своя память о позе: на экране выбора они рисуются оба, по очереди */
 function be(who) { if ((who === 'he') === guy) return; minds[guy] = {now: now, vel: vel, off: off, offV: offV, was: was, since: since, drag: drag, last: last}; var c = (guy = who === 'he') ? GRAPHITE : HERS; INK = c[0]; TIPC = c[1]; HOT = c[2]; BONE = c[3]; SKIN = c[4]; var m = minds[guy] || {now: null, vel: null, off: null, offV: null, was: null, since: 0, drag: [0, 0], last: -99}; now = m.now; vel = m.vel; off = m.off; offV = m.offV; was = m.was; since = m.since; drag = m.drag; last = m.last; }
-return {draw: draw, be: be, poses: Object.keys(POSES).concat(Object.keys(HIS))};
+return {draw: draw, be: be, still3d: still3d, poses: Object.keys(POSES).concat(Object.keys(HIS))};
 })();
 `;

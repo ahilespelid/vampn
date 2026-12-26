@@ -1,6 +1,5 @@
 import {anticsJs} from './antics';
 import batArt from './batArt';
-import treeArt from './treeArt';
 import {treeJs} from './tree';
 import {festiveJs} from './festive';
 import {flightJs} from './flight';
@@ -16,7 +15,7 @@ import {sparksJs} from './sparks';
 export const skyHtml = String.raw`<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#07020a}canvas{display:block;width:100%;height:100%}</style></head>
-<body><canvas id="sky"></canvas><script>var BAT_ART = ${JSON.stringify(batArt)}, TREE_ART = ${JSON.stringify(treeArt)};${festiveJs}${treeJs}${puppetJs}${anticsJs}${flightJs}${sparksJs}${soundJs}
+<body><canvas id="sky"></canvas><script>var BAT_ART = ${JSON.stringify(batArt)};${festiveJs}${treeJs}${puppetJs}${anticsJs}${flightJs}${sparksJs}${soundJs}
 (function () {
 var cv = document.getElementById('sky'), cx = cv.getContext('2d');
 var calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -177,10 +176,9 @@ function drawBat(X, Y, R, d, t) {
   puppet.draw(cx, {
     t: t, alive: calm ? 0 : bat.sway, pose: bat.pose, turn: bat.heading, pitch: bat.pitch, climb: bat.climb, flap: bat.flap, phase: bat.phase, ear: bat.ear, earS: bat.earS, leg: bat.leg, splay: Math.max(bat.slam, Math.abs(wx), Math.abs(wy)), tilt: bat.headTilt,
     gx: bat.gazeX, gy: clamp(bat.gazeY + tilt.y * .3, -1, 1), shut: bat.blink, happy: fx.happy, big: fx.eye, sad: clamp(hurt * 1.4, 0, 1), dizzy: fx.dizzy, tongue: fx.tongue,
-    coat: festive.on, swing: Math.sin(t * 1.3) * .1 * bat.sway - bat.vx * .5 - bat.roll, lift: fx.hat
+    coat: festive.on, swing: Math.sin(t * 1.3) * .1 * bat.sway - bat.vx * .5 - bat.roll, lift: fx.hat, gift: bat.gift, wrap: tree.count()
   });
-  /* подарок несёт в лапах */
-  if (bat.gift > .02) tree.box(cx, -bat.leg * 9, 70 + 5 * bat.gift, 27 * bat.gift, tree.count(), bat.leg * .4);
+
   cx.translate(0, -8); antics.stars(cx, fx, t);
   cx.restore();
 }
