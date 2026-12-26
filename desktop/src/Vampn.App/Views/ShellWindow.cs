@@ -21,7 +21,8 @@ public sealed class ShellWindow : Window
     private static readonly Color Night = Color.Parse("#07020a");
     private readonly NativeWebView _web = new() { Background = new SolidColorBrush(Night) };
     private readonly UiHost _host;
-    private readonly Uri _page = new(PagePath);
+    // WebKit (macOS) страницу с диска по ссылке может не открыть: ей отдаётся текст страницы, а адрес - условный, как у заставки
+    private readonly Uri _page = OperatingSystem.IsMacOS() ? new Uri("https://app.vampn.local/") : new Uri(PagePath);
     private readonly DispatcherTimer _limit = new() { Interval = TimeSpan.FromSeconds(20) };
     private bool _shown;
     private bool _broken;
@@ -66,7 +67,7 @@ public sealed class ShellWindow : Window
                 }
             }
         };
-        _web.AdapterCreated += (_, _) => _web.Navigate(_page);
+        _web.AdapterCreated += (_, _) => OpenPage();
         _web.NavigationStarted += (_, e) =>
         {
             // окно показывает только свою страницу
@@ -93,7 +94,7 @@ public sealed class ShellWindow : Window
             System.Diagnostics.Trace.WriteLine("vampn: экран сломался: " + text);
             Abort();
         };
-        _host.Restart += () => _web.Navigate(_page);
+        _host.Restart += OpenPage;
         _limit.Tick += (_, _) => Abort();
         Opened += (_, _) =>
         {
@@ -112,6 +113,18 @@ public sealed class ShellWindow : Window
                 _ = RunAsync($"window.vampnHost&&window.vampnHost.visible({(on ? "true" : "false")})");
             }
         };
+    }
+
+    private void OpenPage()
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            _web.NavigateToString(File.ReadAllText(PagePath), _page);
+        }
+        else
+        {
+            _web.Navigate(_page);
+        }
     }
 
     /// <summary>Шапка окна цвета ночи (Windows 11; раньше - обычная).</summary>

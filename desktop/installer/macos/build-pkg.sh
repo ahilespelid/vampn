@@ -10,6 +10,7 @@ CORE=$4
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(cd "$HERE/../.." && pwd)/out
 STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/root/Applications/vampn.app"
 
 mkdir -p "$APP/Contents/MacOS/core" "$APP/Contents/Resources" "$STAGE/root/Library/LaunchDaemons" "$OUT"
@@ -24,6 +25,10 @@ chmod 755 "$HERE/scripts/preinstall" "$HERE/scripts/postinstall"
 # Подпись без сертификата (ad-hoc): без неё macOS на Apple Silicon не запускает программы.
 codesign --force --deep --sign - "$APP"
 
-pkgbuild --root "$STAGE/root" --scripts "$HERE/scripts" --identifier com.vampn.pkg --version "$VERSION" \
+# Ставить всегда в /Applications: иначе установщик, найдя другую копию vampn.app, положит программу поверх неё.
+pkgbuild --analyze --root "$STAGE/root" "$STAGE/parts.plist"
+/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$STAGE/parts.plist"
+
+pkgbuild --root "$STAGE/root" --component-plist "$STAGE/parts.plist" --scripts "$HERE/scripts" --identifier com.vampn.pkg --version "$VERSION" \
   --install-location / "$OUT/vampn-$VERSION-$RID.pkg"
 echo "готово: $OUT/vampn-$VERSION-$RID.pkg"
