@@ -94,9 +94,17 @@ def scan(remote, state, build, preview=False, workers=None, request=None):
                 continue
             version, platforms = parsed
             releases.setdefault(version, {}).setdefault(sha, set()).update(platforms)
-        for version, targets in releases.items():
+        # Pins survive tag deletion. Keep pending platforms and delivery retries eligible.
+        recorded = (state / 'releases').glob('*/commit')
+        highest = max((int(p.parent.name.split('.')[0]) for p in recorded
+                       if re.fullmatch(r'[1-9][0-9]{0,3}\.0\.0', p.parent.name)), default=0)
+        for version in sorted(releases, key=lambda v: int(v.split('.')[0])):
+            targets = releases[version]
             folder = state / 'releases' / version
             pin = folder / 'commit'
+            if not pin.exists() and int(version.split('.')[0]) <= highest:
+                print('skip unregistered older major:', version)
+                continue
             if len(targets) != 1 or (pin.exists() and pin.read_text().strip() not in targets):
                 print('conflicting commits for', version, file=sys.stderr)
                 ok = False

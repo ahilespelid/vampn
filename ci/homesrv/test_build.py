@@ -103,6 +103,38 @@ class Routing(unittest.TestCase):
                     'homesrv-v2.0.0-all-ios', 'homesrv-v2.0.0-android-android', 'homesrv-v2.0.0-linux']:
             self.assertIsNone(parse_tag(tag), tag)
 
+    def test_removed_tag_cannot_lower_major_but_known_release_can_add_ios(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'source'
+            state = Path(tmp) / 'state'
+            repo.mkdir()
+            calls = []
+
+            def git(*args):
+                subprocess.check_call(['git', '-c', 'user.name=CI', '-c', 'user.email=ci@example.org',
+                                       *args], cwd=repo, stdout=subprocess.DEVNULL)
+
+            def build(source, sha, version, platform, output):
+                calls.append((version, platform))
+                (output / 'result').write_bytes(b'build')
+
+            git('init', '-q', '-b', 'master')
+            for name in ['mobile/android/app/build.gradle', 'mobile/ios/Podfile']:
+                file = repo / name
+                file.parent.mkdir(parents=True)
+                file.touch()
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            for major in [2, 10]:
+                git('tag', f'homesrv-v{major}.0.0-android')
+                self.assertTrue(scan(str(repo), state, build))
+            git('tag', '-d', 'homesrv-v10.0.0-android')
+            git('tag', 'homesrv-v9.0.0-android')
+            git('tag', 'homesrv-v2.0.0-ios')
+            self.assertTrue(scan(str(repo), state, build))
+            self.assertEqual(calls, [('2.0.0', 'android'), ('10.0.0', 'android'), ('2.0.0', 'ios')])
+            self.assertFalse((state / 'releases/9.0.0').exists())
+
     def test_only_tagged_master_once_per_platform(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / 'source'
