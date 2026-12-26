@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Filament\Support;
+
+use App\Filament\Resources\UserResource;
+use App\Models\User;
+use App\Support\KeyPool;
+use App\Support\Subs;
+use App\Support\Time;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
+
+/** Человек в админке - это почта: одна строка, сколько бы ключей у него ни было. */
+final class People
+{
+    /** столько дней до конца подписки и меньше - «скоро кончится» */
+    public const SOON_DAYS = 14;
+    public const ONLINE_MINUTES = 3;
+    public const KINDS = ['phone' => 'телефон', 'tablet' => 'планшет', 'laptop' => 'ноутбук', 'tv' => 'телевизор', 'router' => 'роутер'];
+    public const FILTERS = ['all' => 'Все', 'paid' => 'Платят', 'soon' => 'Скоро кончится', 'wait' => 'Ждут оплаты', 'free' => 'Бесплатно',
+        'open' => 'Без срока', 'off' => 'Отключены'];
+
+    private const ALIVE = 'NOT (%1$s.active = 0 AND COALESCE(%1$s.revoked_reason, \'\') IN (\'deleted\', \'replaced\'))';
+
+    private static function alive(string $t): string
+    {
+        return sprintf(self::ALIVE, $t);
+    }
+
+    /** По одной записи users на почту: ключ суперадмина, иначе работающий, иначе самый старый. Удалённые ключи не в счёт. */
+    public static function query(): Builder
+    {
+        $one = DB::table('users as o')->whereRaw(self::alive('o'))
+            ->selectRaw("o.id, ROW_NUMBER() OVER (PARTITION BY COALESCE(o.email, o.name) ORDER BY o.role = 'admin' DESC, o.active DESC, o.id) as n");
+        $keys = fn () => DB::table('users as k')->whereColumn('k.email', 'users.email')->whereRaw(self::alive('k'));
+        return User::query()->joinSub($one, 'one', fn ($j) => $j->on('one.id', '=', 'users.id')->where('one.n', 1))->select('users.*')
+            ->selectSub($keys()->leftJoin('key_prefs as p', fn ($j) => $j->on('p.email', '=', 'k.email')->on('p.key_name', '=', 'k.name'))
+                ->selectRaw("GROUP_CONCAT(COALESCE(p.kind, '-') ORDER BY k.id)"), 'kinds')
+            ->selectSub($keys()->join('key_stats as s', 's.key_name', '=', 'k.name')->selectRaw('MAX(s.last_seen_at)'), 'seen_at')
+            ->selectSub($keys()->selectRaw('MIN(k.created_at)'), 'joined_at');
+    }
+
+    public static function find(string $email): ?User
+    {
+        return self::query()->where('users.email', $email)->first();
+    }
+
+    public static function filter(Builder $q, string $filter): Builder
+    {
+        $now = Time::now();
+        if ($filter === 'all' || ! isset(self::FILTERS[$filter])) {
+            return $q;
+        }
+        $q->where('users.role', '<>', 'admin')->where('users.subscription_exempt', $filter === 'free' ? 1 : 0);
+        return match ($filter) {
+            'paid' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now)),
+            'soon' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now))->where('users.paid_until', '<=', Time::db($now->addDays(self::SOON_DAYS))),
+            'open' => $q->where('users.active', 1)->where(fn ($w) => $w->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', Time::db($now))),
+            'wait' => $q->where('users.active', 0)->where('users.revoked_reason', 'awaiting_payment'),
+            'off' => $q->where('users.active', 0)->whereRaw("COALESCE(users.revoked_reason, '') <> 'awaiting_payment'"),
+            default => $q,
+        };
+    }
+
+    /** Поиск по почте и по имени любого ключа человека. */
+    public static function search(Builder $q, string $text): Builder
+    {
+        $like = '%'.addcslashes(trim($text), '%_\\').'%';
+        return $q->where(fn ($w) => $w->where('users.email', 'like', $like)->orWhereExists(fn ($e) => $e->from('users as f')
+            ->whereColumn('f.email', 'users.email')->where('f.name', 'like', $like)->whereRaw(self::alive('f'))));
+    }
+
+    /** Подписка словами: [главное, подробность, класс цвета]. */
+    public static function subscription(User $u): array
+    {
+        $paid = $u->paid_until ? Time::parse($u->paid_until) : null;
+        return match (UserResource::state($u)) {
+            'admin' => ['Суперадмин', 'подписка не нужна', 'vp-muted'],
+            'exempt' => ['Бесплатно', 'без срока', 'vp-muted'],
+            'pending' => ['Ждёт оплаты', 'ключ включится после оплаты', 'vp-muted'],
+            'active' => ['До '.self::date($paid), 'осталось '.self::days(self::daysLeft($u)), self::soon($u) ? 'vp-warn' : 'vp-muted'],
+            'unpaid' => ['Без срока', $paid ? 'срок кончился '.self::date($paid) : 'ключ работает, срок не задан', 'vp-muted'],
+            default => ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
+        };
+    }
+
+    public static function daysLeft(User $u): int
+    {
+        return $u->paid_until ? max(0, (int) ceil(Time::now()->diffInDays(Time::parse($u->paid_until), false))) : 0;
+    }
+
+    public static function soon(User $u): bool
+    {
+        return UserResource::state($u) === 'active' && self::daysLeft($u) <= self::SOON_DAYS;
+    }
+
+    /** Луна - остаток подписки: полная, пока больше 30 дней, потом убывает. Рядом всегда есть текст. */
+    public static function moon(?User $u, int $size = 28, ?string $state = null, float $lit = 1): HtmlString
+    {
+        $state ??= $u ? UserResource::state($u) : 'suspended';
+        if ($u && $state === 'active') {
+            $lit = max(.08, min(1, self::daysLeft($u) / 30));
+        }
+        $lit = in_array($state, ['active', 'admin', 'exempt', 'unpaid'], true) ? $lit : 0;
+        $color = in_array($state, ['admin', 'exempt'], true) ? 'var(--vp-gold)' : 'var(--vp-moon)';
+        $ring = $state === 'pending' ? 'stroke="var(--vp-gold)" stroke-dasharray="3 3"' : 'stroke="var(--vp-edge)"';
+        $rx = round(abs(1 - 2 * $lit) * 12, 2);
+        return new HtmlString("<svg width=\"{$size}\" height=\"{$size}\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><circle cx=\"14\" cy=\"14\" r=\"12\" fill=\"#22101a\" {$ring} stroke-width=\"1.5\"/>"
+            .($lit > 0 ? "<path fill=\"{$color}\" d=\"M14 2A12 12 0 0 0 14 26A{$rx} 12 0 0 ".($lit > .5 ? 0 : 1).' 14 2Z"/>' : '').'</svg>');
+    }
+
+    /** «2 ключа: телефон, ноутбук» */
+    public static function keys(User $u): string
+    {
+        $kinds = array_filter(explode(',', (string) $u->kinds), fn ($k) => $k !== '');
+        $named = array_unique(array_filter(array_map(fn ($k) => self::KINDS[$k] ?? null, $kinds)));
+        return KeyPool::count(count($kinds)).($named ? ': '.implode(', ', $named) : '');
+    }
+
+    /** Когда подключался: [текст, класс цвета]. */
+    public static function seen(?string $at): array
+    {
+        if (! $at) {
+            return ['ещё не подключался', 'vp-muted'];
+        }
+        $t = Time::parse($at);
+        return $t >= Time::now()->subMinutes(self::ONLINE_MINUTES) ? ['сейчас в сети', 'vp-good'] : [$t->locale('ru')->diffForHumans(Time::now(), ['syntax' => \Carbon\CarbonInterface::DIFF_RELATIVE_TO_NOW]), 'vp-muted'];
+    }
+
+    public static function online(): int
+    {
+        return DB::table('key_stats as s')->join('users as u', 'u.name', '=', 's.key_name')
+            ->where('s.last_seen_at', '>=', Time::db(Time::now()->subMinutes(self::ONLINE_MINUTES)))->distinct()->count('u.email');
+    }
+
+    public static function date(mixed $at): string
+    {
+        $t = Time::parse($at)->setTimezone(config('vampn.admin_tz'))->locale('ru');
+        return $t->isoFormat($t->year === Time::now()->year ? 'D MMMM' : 'D MMMM YYYY');
+    }
+
+    public static function days(int $n): string
+    {
+        return self::plural($n, 'день', 'дня', 'дней');
+    }
+
+    public static function months(int $n): string
+    {
+        return self::plural($n, 'месяц', 'месяца', 'месяцев');
+    }
+
+    public static function rub(int $n): string
+    {
+        return number_format($n, 0, ',', "\u{00A0}")."\u{00A0}₽";
+    }
+
+    public static function plural(int $n, string $one, string $few, string $many): string
+    {
+        $d = $n % 100 > 10 && $n % 100 < 20 ? 0 : $n % 10;
+        return $n.' '.($d === 1 ? $one : ($d >= 2 && $d <= 4 ? $few : $many));
+    }
+
+    /** Открыт ли человеку доступ уже сейчас: тогда новый ключ получает его подписку. */
+    public static function connected(?string $email): ?User
+    {
+        $u = $email ? self::find(mb_strtolower(trim($email))) : null;
+        return $u && $u->active && in_array(UserResource::state($u), Subs::ALLOWED_STATES, true) ? $u : null;
+    }
+}

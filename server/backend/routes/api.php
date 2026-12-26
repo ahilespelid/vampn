@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AdminController as A;
 use App\Http\Controllers\Api\AuthController as Au;
+use App\Http\Controllers\Api\CodesController;
 use App\Http\Controllers\Api\ControlController as C;
 use App\Http\Controllers\Api\JobsController as J;
 use App\Http\Controllers\Api\KeysController as K;
@@ -39,6 +40,7 @@ Route::prefix('v1')->group(function () {
         Route::post('orders', [O::class, 'create']);
         Route::get('orders', [O::class, 'mine']);
         Route::post('orders/{oid}/receipt', [O::class, 'receipt'])->whereNumber('oid');
+        Route::post('codes/redeem', [CodesController::class, 'redeem']);   // код доступа вместо оплаты
 
         Route::get('status', [C::class, 'status']);
         Route::get('server', [C::class, 'server']);

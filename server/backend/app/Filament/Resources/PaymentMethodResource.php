@@ -50,14 +50,14 @@ class PaymentMethodResource extends Resource
             ->paginated(false)
             ->columns([
                 TextColumn::make('id')->label('#'),
-                TextColumn::make('kind')->label('способ')->badge()->color('gray')->formatStateUsing(fn ($state) => $state === 'alipay' ? 'Alipay' : 'перевод'),
-                TextColumn::make('bank')->label('банк'),
-                TextColumn::make('holder_name')->label('получатель'),
-                TextColumn::make('card_number')->label('карта')->formatStateUsing(fn ($state) => self::card($state))->placeholder('-')->copyable(),
+                TextColumn::make('kind')->label('Способ')->badge()->color('gray')->formatStateUsing(fn ($state) => $state === 'alipay' ? 'Alipay' : 'перевод'),
+                TextColumn::make('bank')->label('Банк'),
+                TextColumn::make('holder_name')->label('Получатель'),
+                TextColumn::make('card_number')->label('Карта')->formatStateUsing(fn ($state) => self::card($state))->placeholder('-')->copyable(),
                 TextColumn::make('sbp_phone')->label('СБП')->placeholder('-')->copyable(),
-                TextColumn::make('alipay_account')->label('счёт Alipay')->placeholder('-')->copyable(),
-                IconColumn::make('active')->label('включены')->boolean(),
-                TextColumn::make('last_used_at')->label('последний счёт')->since()->placeholder('ещё не было'),
+                TextColumn::make('alipay_account')->label('Счёт Alipay')->placeholder('-')->copyable(),
+                IconColumn::make('active')->label('Включены')->boolean(),
+                TextColumn::make('last_used_at')->label('Последний счёт')->since()->placeholder('ещё не было'),
             ])
             ->emptyStateHeading('Реквизитов нет')->emptyStateDescription('Без них купить подписку в приложении нельзя: добавьте перевод или Alipay.')
             ->recordActions([self::editAction(), self::toggleAction()]);
@@ -68,24 +68,24 @@ class PaymentMethodResource extends Resource
     {
         $isAlipay = fn (Get $get) => ($kind ?? $get('kind')) === 'alipay';
         return array_values(array_filter([
-            $kind === null ? Radio::make('kind')->label('способ')->options(['transfer' => 'перевод: карта или СБП', 'alipay' => 'Alipay (перевод из Т-Банка или Сбера)'])
+            $kind === null ? Radio::make('kind')->label('Способ')->options(['transfer' => 'перевод: карта или СБП', 'alipay' => 'Alipay (перевод из Т-Банка или Сбера)'])
                 ->default('transfer')->inline()->live()->required() : null,
-            TextInput::make('bank')->label('банк')->maxLength(64)->placeholder('Т-Банк')
+            TextInput::make('bank')->label('Банк')->maxLength(64)->placeholder('Т-Банк')
                 ->visible(fn (Get $get) => ! $isAlipay($get))->required(fn (Get $get) => ! $isAlipay($get)),
-            TextInput::make('holder_name')->label('получатель')->required()->maxLength(128)->placeholder('Иван И.'),
-            TextInput::make('card_number')->label('номер карты')->maxLength(32)->placeholder('2200 0000 0000 0000')
+            TextInput::make('holder_name')->label('Получатель')->required()->maxLength(128)->placeholder('Иван И.'),
+            TextInput::make('card_number')->label('Номер карты')->maxLength(32)->placeholder('2200 0000 0000 0000')
                 ->helperText('карта и/или телефон СБП - хотя бы что-то одно')->visible(fn (Get $get) => ! $isAlipay($get)),
-            TextInput::make('sbp_phone')->label('телефон СБП')->maxLength(32)->placeholder('+7 900 000-00-00')->visible(fn (Get $get) => ! $isAlipay($get)),
-            TextInput::make('alipay_account')->label('счёт Alipay')->maxLength(64)->placeholder('телефон с кодом страны, почта или ID')
+            TextInput::make('sbp_phone')->label('Телефон СБП')->maxLength(32)->placeholder('+7 900 000-00-00')->visible(fn (Get $get) => ! $isAlipay($get)),
+            TextInput::make('alipay_account')->label('Счёт Alipay')->maxLength(64)->placeholder('телефон с кодом страны, почта или ID')
                 ->visible(fn (Get $get) => $isAlipay($get))->required(fn (Get $get) => $isAlipay($get)),
-            Toggle::make('active')->label('включены: приложение показывает их при оплате')->default(true),
+            Toggle::make('active')->label('Включены: приложение показывает их при оплате')->default(true),
         ]));
     }
 
     public static function createAction(): Action
     {
-        return Action::make('create')->label('добавить реквизиты')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
-            ->modalHeading('Новые реквизиты')->modalSubmitActionLabel('добавить')
+        return Action::make('create')->label('Добавить реквизиты')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
+            ->modalHeading('Новые реквизиты')->modalSubmitActionLabel('Добавить')
             ->schema(self::fields(null))
             ->action(fn (array $data) => Admin::run('Реквизиты добавлены', function (AdminOps $ops, string $by) use ($data) {
                 $ops->createMethod($data, $by);
@@ -94,8 +94,8 @@ class PaymentMethodResource extends Resource
 
     public static function editAction(): Action
     {
-        return Action::make('edit')->label('изменить')->icon(Heroicon::OutlinedPencilSquare)->color('gray')
-            ->modalHeading(fn (PaymentMethod $m) => 'Реквизиты #'.$m->id)->modalSubmitActionLabel('сохранить')
+        return Action::make('edit')->label('Изменить')->icon(Heroicon::OutlinedPencilSquare)->color('gray')
+            ->modalHeading(fn (PaymentMethod $m) => 'Реквизиты #'.$m->id)->modalSubmitActionLabel('Сохранить')
             ->fillForm(fn (PaymentMethod $m) => ['bank' => $m->bank, 'holder_name' => $m->holder_name, 'card_number' => self::card($m->card_number),
                 'sbp_phone' => $m->sbp_phone, 'alipay_account' => $m->alipay_account, 'active' => $m->active])
             ->schema(fn (PaymentMethod $m) => self::fields($m->kind ?: 'transfer'))

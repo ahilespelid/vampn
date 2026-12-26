@@ -56,7 +56,7 @@ class AdminPanelTest extends TestCase
             '/admin/users', "/admin/users/$ivan", '/admin/orders', "/admin/orders/$oid"] as $u) {
             $this->get($u)->assertOk();
         }
-        $this->get('/admin')->assertSee('Ночная смена');
+        $this->get('/admin')->assertSee('Требует внимания')->assertSee('Просят: сменить IP');
         Livewire::test(\App\Filament\Widgets\LiveVotes::class)->assertSee('сменить IP')->assertSee('ivan@example.com')
             ->call('decide', $rid, true)->assertOk();
         $this->assertSame('approved', DB::table('vote_rounds')->where('id', $rid)->value('status'));
@@ -81,6 +81,47 @@ class AdminPanelTest extends TestCase
         $this->assertEqualsCanonicalizing(['id', 'cell', 'action', 'title', 'status', 'presses', 'voters', 'active', 'percent', 'last_press_at'], array_keys($r['votes'][0]));
         $this->assertSame(['telegram', 'failed'], [$r['jobs'][0]['sub'], $r['jobs'][0]['status']]);
         $this->assertSame('Telegram', $r['tests'][0]['target']);
-        $this->get('/admin')->assertSee('Пульс ночи')->assertSee('vampn/night.js', false)->assertSee('pulse: "http', false);
+        // город и заставка - только на входе
+        $this->get('/admin')->assertDontSee('vampn/night.js', false);
+        auth()->logout();
+        $this->get('/admin/login')->assertOk()->assertSee('vampn/night.js', false);
+    }
+
+    public function test_menu_has_six_sections_and_tabs(): void
+    {
+        $this->actingAs(User::find($this->user('boss', 'boss@example.com', ['role' => 'admin'])));
+        $html = $this->get('/admin/hosting')->assertOk()->getContent();
+        preg_match_all('~class="fi-sidebar-item-label"\s*>\s*(.*?)\s*</span>~su', $html, $m);
+        $this->assertSame(['Обзор', 'Подключение и ключи', 'Люди', 'Оплаты', 'Серверы', 'Журнал'], array_map('html_entity_decode', $m[1]));
+        preg_match('~<nav class="vp-tabs".*?</nav>~s', $html, $nav);
+        foreach (['Наши серверы', 'Серверы людей', 'Аварийный', 'Хостинг'] as $t) {
+            $this->assertStringContainsString($t, $nav[0]);
+        }
+        $this->assertMatchesRegularExpression('~aria-current="page"\s*>Хостинг~u', $nav[0]);
+        foreach (['/admin', '/admin/connect', '/admin/connect?tab=codes', '/admin/connect?tab=settings', '/admin/people', '/admin/orders?show=all', '/admin/epigraph'] as $u) {
+            $this->get($u)->assertOk();
+        }
+    }
+
+    public function test_overview_shows_what_needs_attention_and_money(): void
+    {
+        $this->actingAs(User::find($this->user('boss', 'boss@example.com', ['role' => 'admin'])));
+        $this->user('boris', 'boris@example.com', ['paid_until' => Time::db(Time::now()->addDays(2))]);
+        $this->user('vera', 'vera@example.com', ['paid_until' => Time::db(Time::now()->addDays(200))]);
+        $order = fn (int $sum, string $st, string $at) => DB::table('orders')->insert(['user_id' => 1 + DB::table('users')->min('id'), 'email' => 'boris@example.com',
+            'months' => 1, 'amount' => $sum, 'status' => $st, 'created_at' => $at]);
+        $order(250, 'receipt_uploaded', '2026-12-03 10:00:00');
+        $order(600, 'verified', '2026-12-05 10:00:00');
+        $order(2160, 'rejected', '2026-12-06 10:00:00');
+        $order(9999, 'created', '2026-12-07 10:00:00');
+        $order(1000, 'verified', '2026-11-30 22:30:00');   // в Москве это уже декабрь
+        $order(100, 'verified', '2026-11-10 10:00:00');
+        $page = Livewire::test(\App\Filament\Pages\Dashboard::class)->assertSee('Проверить чек')->assertSee('Подписка кончится через 2 дня')->assertDontSee('vera@example.com');
+        $money = $page->instance()->money();
+        $this->assertSame([100, 1850, 250], [$money[4]['sum'], $money[5]['sum'], $money[5]['unchecked']]);
+        Livewire::test(\App\Filament\Widgets\RightNow::class)->assertSee('0 из 3')->assertSee('Сервер 2');
+        $this->vampn->fail = ['cells'];
+        \Illuminate\Support\Facades\Cache::flush();
+        Livewire::test(\App\Filament\Widgets\RightNow::class)->assertSee('Серверы не ответили');
     }
 }

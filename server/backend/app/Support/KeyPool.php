@@ -62,9 +62,17 @@ final class KeyPool
         return array_values(array_filter(self::pool($keys), fn ($k) => ! self::isOwnCell($k)));
     }
 
+    /** Сколько ключей человек выпускает сам: KEY_LIMIT, если владелец не поменял в админке; суперадмин - без предела. */
     public static function limitFor(bool $isAdmin): ?int
     {
-        return $isAdmin ? null : self::KEY_LIMIT;
+        return $isAdmin ? null : Settings::int('key_limit');
+    }
+
+    /** «1 ключ», «3 ключа», «5 ключей» */
+    public static function count(int $n): string
+    {
+        $d = $n % 100 > 10 && $n % 100 < 20 ? 0 : $n % 10;
+        return $n.($d === 1 ? ' ключ' : ($d >= 2 && $d <= 4 ? ' ключа' : ' ключей'));
     }
 
     /** @return array{0: bool, 1: ?CarbonImmutable} «без подписки» и срок для нового ключа - как у остальных ключей человека */

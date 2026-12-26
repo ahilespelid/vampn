@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Support\ApiError;
+use App\Support\KeyPool;
+use App\Support\Settings;
 use App\Support\Subs;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
@@ -24,12 +26,15 @@ class Subscriptions
         $this->store->addEvent($userId, 'revoked', null, $reason, 'app');
     }
 
-    /** Включить ключ после оплаты: vampn add (ключ уходит на почту сразу), иначе - пометка в базе для синхронизации. */
-    /** $cell - в какую ячейку завести (без неё vampn add берёт самую свободную). */
+    /**
+     * Включить ключ после оплаты: vampn add (ключ уходит на почту сразу), иначе - пометка в базе для синхронизации.
+     * $cell - в какую ячейку завести; без неё - в выбранную в настройках, а если не выбрана, vampn add берёт самую свободную.
+     */
     public function activate(array $user, CarbonImmutable $now, ?int $cell = null): string
     {
         $note = '';
         if (empty($user['active'])) {
+            $cell ??= Settings::int('new_key_cell') ?: null;
             try {
                 $note = trim($this->vampn->runOk('add', $user['name'].' '.$user['email'].($cell ? ' '.$cell : ''), timeout: 180));
             } catch (ApiError $e) {
@@ -39,6 +44,38 @@ class Subscriptions
             $this->store->addEvent((int) $user['id'], 'restored', null, $user['email'], 'app');
         }
         return $note !== '' ? $note : 'ключ придёт на почту в течение минуты';
+    }
+
+    /**
+     * Открыть доступ человеку: бесплатно ($months = null) или на срок, от конца оплаченного или с этого момента.
+     * Ключи, которые ждали оплаты или отключены за неоплату, включаются; отозванные остаются отозванными.
+     */
+    public function open(string $email, ?int $months, CarbonImmutable $now): string
+    {
+        $keys = KeyPool::pool($this->store->keysByEmail($email));
+        if (! $keys) {
+            throw ApiError::notFound('нет такого человека');
+        }
+        $first = (int) end($keys)['id'];
+        if ($months === null) {
+            $this->store->setExemptEmail($email, true);
+            $this->store->addEvent($first, 'exempt_changed', 'false', 'true', 'app');
+        } else {
+            $paid = null;
+            foreach ($keys as $k) {
+                $paid = $k['paid_until'] && ($paid === null || $k['paid_until'] > $paid) ? $k['paid_until'] : $paid;
+            }
+            $until = Subs::addMonths($paid && $paid > $now ? $paid : $now, $months);
+            $this->store->setPaidUntilEmail($email, $until);
+            $this->store->addEvent($first, 'subscription_changed', null, 'до '.$until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y H:i'), 'app');
+        }
+        $note = '';
+        foreach ($keys as $k) {
+            if (! $k['active'] && in_array($k['revoked_reason'], KeyPool::PAY_REASONS, true)) {
+                $note = $this->activate($this->store->getUserById((int) $k['id']), $now);
+            }
+        }
+        return $note;
     }
 
     private static function byEmail(array $rows): array

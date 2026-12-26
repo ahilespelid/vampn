@@ -69,3 +69,15 @@
 рядом с `vampn_percona`), образ `vampn:image`, сеть проекта `vampn_net` (к ней подключается и `caddy`: `reverse_proxy vampn:8000`),
 секреты в `backend/.env` (образец `.env.example`), каталоги хоста `/var/lib/vampn/jobs` и `/var/lib/vampn-api/receipts`. Миграции: `docker exec vampn php artisan migrate --force`.
 Подписки раз в день: `docker exec vampn php artisan vampn:subscriptions` (вместо `python3 -m vampn_api.subscriptions`).
+
+### Выкладка новой админки (декабрь 2026)
+На бою стоит код от 21.12.2026. Вместе с админкой уедут вход по паролю, устройство ключа и «Свои ячейки людей».
+1. Копия базы `vampn` и прежнего образа: `docker tag vampn:image vampn:before-admin`.
+2. На хосте сначала обновить скрипт `vampn` и `vampnjobs` из этой же ветки: «Своим ячейкам» нужны команды `owncell`, `pin`, `unpin`, `pins`.
+3. Обновить код в `/var/www/vampn/backend` (кроме `.env` и `storage`), собрать `vampn:image`.
+4. Миграции до переключения на новый код, из нового образа: `docker compose run --rm vampn php artisan migrate --force`.
+   Новые: `own_cells`, `passwords`, `key_devices`, `access_codes`.
+5. Перезапустить сервис `vampn`, проверить `/health` и `/admin/login`, затем в админке «Обзор», «Подключение и ключи», «Люди», «Оплаты».
+6. Откат: вернуть образ `vampn:before-admin`. Базу назад не катить: прежний код с новыми таблицами работает.
+
+После выкладки ключ по-прежнему включается сразу по чеку; поменять можно в «Подключение и ключи», вкладка «Настройка».

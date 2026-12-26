@@ -60,24 +60,24 @@ class JobResource extends Resource
             ->poll('5s')
             ->columns([
                 TextColumn::make('id')->label('#')->sortable(),
-                TextColumn::make('created_at')->label('когда')->dateTime('d.m H:i:s')->sortable(),
-                TextColumn::make('sub')->label('команда')->badge()->color('gray')->searchable(),
-                TextColumn::make('cell')->label('ячейка')->placeholder('все')->sortable(),
-                TextColumn::make('arg')->label('аргумент')->limit(40)->getStateUsing(fn (VampnJob $r) => $r->has_stdin ? '(секрет)' : $r->arg)->searchable(),
-                TextColumn::make('source')->label('откуда')->formatStateUsing(fn ($state) => self::SOURCE[$state] ?? $state)->badge()
+                TextColumn::make('created_at')->label('Когда')->dateTime('d.m H:i:s')->sortable(),
+                TextColumn::make('sub')->label('Команда')->badge()->color('gray')->searchable(),
+                TextColumn::make('cell')->label('Ячейка')->placeholder('все')->sortable(),
+                TextColumn::make('arg')->label('Аргумент')->limit(40)->getStateUsing(fn (VampnJob $r) => $r->has_stdin ? '(секрет)' : $r->arg)->searchable(),
+                TextColumn::make('source')->label('Откуда')->formatStateUsing(fn ($state) => self::SOURCE[$state] ?? $state)->badge()
                     ->color(fn ($state) => $state === 'vote' ? 'primary' : 'gray'),
-                TextColumn::make('requested_by')->label('кто')->placeholder('система')->searchable()->toggleable(),
-                TextColumn::make('status')->label('итог')->badge()->color(fn ($state) => self::statusColor($state))->formatStateUsing(fn ($state) => self::statusLabel($state)),
-                TextColumn::make('exit_code')->label('код')->placeholder('-')->toggleable(),
-                TextColumn::make('duration')->label('длилось')->getStateUsing(fn (VampnJob $r) => $r->started_at && $r->finished_at
+                TextColumn::make('requested_by')->label('Кто')->placeholder('система')->searchable()->toggleable(),
+                TextColumn::make('status')->label('Итог')->badge()->color(fn ($state) => self::statusColor($state))->formatStateUsing(fn ($state) => self::statusLabel($state)),
+                TextColumn::make('exit_code')->label('Код')->placeholder('-')->toggleable(),
+                TextColumn::make('duration')->label('Длилось')->getStateUsing(fn (VampnJob $r) => $r->started_at && $r->finished_at
                     ? $r->started_at->diffInSeconds($r->finished_at, true).' с' : null)->placeholder('-'),
             ])
             ->filters([
-                SelectFilter::make('status')->label('итог')->options(self::STATUS),
-                SelectFilter::make('source')->label('откуда')->options(self::SOURCE),
-                SelectFilter::make('sub')->label('команда')->options(fn () => VampnJob::query()->distinct()->orderBy('sub')->pluck('sub', 'sub')->all()),
+                SelectFilter::make('status')->label('Итог')->options(self::STATUS),
+                SelectFilter::make('source')->label('Откуда')->options(self::SOURCE),
+                SelectFilter::make('sub')->label('Команда')->options(fn () => VampnJob::query()->distinct()->orderBy('sub')->pluck('sub', 'sub')->all()),
             ])
-            ->recordActions([ViewAction::make()->label('вывод')]);
+            ->recordActions([ViewAction::make()->label('Вывод')]);
     }
 
     public static function infolist(Schema $schema): Schema
@@ -85,14 +85,14 @@ class JobResource extends Resource
         $pre = fn (?string $state) => new HtmlString('<div class="vp-pre">'.e($state !== null && $state !== '' ? $state : '—').'</div>');
         return $schema->components([
             Section::make(fn (VampnJob $r) => $r->commandLine())->columns(4)->columnSpanFull()->schema([
-                TextEntry::make('status')->label('итог')->badge()->color(fn ($state) => self::statusColor($state))->formatStateUsing(fn ($state) => self::statusLabel($state)),
-                TextEntry::make('exit_code')->label('код выхода')->placeholder('-'),
-                TextEntry::make('source')->label('откуда')->formatStateUsing(fn ($state) => self::SOURCE[$state] ?? $state),
-                TextEntry::make('requested_by')->label('кто')->placeholder('система'),
-                TextEntry::make('created_at')->label('поставлено')->dateTime('d.m.Y H:i:s'),
-                TextEntry::make('started_at')->label('начато')->dateTime('d.m.Y H:i:s')->placeholder('-'),
-                TextEntry::make('finished_at')->label('закончено')->dateTime('d.m.Y H:i:s')->placeholder('-'),
-                TextEntry::make('vote_id')->label('по голосам')->placeholder('-')
+                TextEntry::make('status')->label('Итог')->badge()->color(fn ($state) => self::statusColor($state))->formatStateUsing(fn ($state) => self::statusLabel($state)),
+                TextEntry::make('exit_code')->label('Код выхода')->placeholder('-'),
+                TextEntry::make('source')->label('Откуда')->formatStateUsing(fn ($state) => self::SOURCE[$state] ?? $state),
+                TextEntry::make('requested_by')->label('Кто')->placeholder('система'),
+                TextEntry::make('created_at')->label('Поставлено')->dateTime('d.m.Y H:i:s'),
+                TextEntry::make('started_at')->label('Начато')->dateTime('d.m.Y H:i:s')->placeholder('-'),
+                TextEntry::make('finished_at')->label('Закончено')->dateTime('d.m.Y H:i:s')->placeholder('-'),
+                TextEntry::make('vote_id')->label('По голосам')->placeholder('-')
                     ->url(fn (VampnJob $r) => $r->vote_id ? VoteRoundResource::getUrl('view', ['record' => $r->vote_id]) : null),
             ]),
             // задание ещё идёт (сюда ведут ссылки «вывод в журнале» из админки): страница обновляется сама, пока оно не закончится

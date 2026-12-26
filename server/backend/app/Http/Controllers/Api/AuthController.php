@@ -6,6 +6,7 @@ use App\Services\AuthService;
 use App\Services\Core;
 use App\Support\ApiError;
 use App\Support\Security;
+use App\Support\Settings;
 use App\Support\Subs;
 use App\Support\Time;
 use Illuminate\Http\Request;
@@ -71,10 +72,16 @@ class AuthController extends Base
         return ['plans' => Subs::plansView(), 'currency' => 'RUB', 'methods' => $this->core->store->activePaymentKinds()];
     }
 
+    /** Может ли новый человек завести учётку сам (настройка в админке). */
+    private function signupOpen(): bool
+    {
+        return Settings::get('self_signup') === '1';
+    }
+
     public function buyRequest(Request $r)
     {
         $b = $this->body($r, ['email' => 'required|string|max:255']);
-        return ['ok' => true, 'resend_in' => $this->auth->requestCode($b['email'], $this->clientIp($r), allowUnknown: true)];
+        return ['ok' => true, 'resend_in' => $this->auth->requestCode($b['email'], $this->clientIp($r), allowUnknown: $this->signupOpen())];   // регистрация закрыта: ответ тот же, письмо - только своим
     }
 
     /** Код подтверждён: вход, а для новой почты - учётка с красивым именем, которая ждёт оплаты (ключа пока нет). */
@@ -89,7 +96,8 @@ class AuthController extends Base
             Log::warning("BUY new account {$name}");
             return $store->loginAccountsByEmail($email);
         };
-        [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b), $create, password: $b['password']);
+        [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b),
+            $this->signupOpen() ? $create : null, password: $b['password']);
         return $this->core->loginView($b['email'], $token, $expires, $accounts);
     }
 

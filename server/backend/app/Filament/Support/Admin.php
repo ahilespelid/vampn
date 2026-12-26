@@ -3,12 +3,15 @@
 namespace App\Filament\Support;
 
 use App\Filament\Resources\JobResource;
+use App\Models\User;
 use App\Services\AdminOps;
 use App\Support\ApiError;
 use App\Support\JobPending;
+use App\Support\Settings;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -152,6 +155,16 @@ final class Admin
         $job = is_array($res) ? ($res['job'] ?? null) : null;
         $link = $job ? '<p style="margin-top:.6rem"><a class="vp-link" style="margin:0" href="'.e(self::jobUrl($job)).'" target="_blank">задание #'.$job.' в журнале</a></p>' : '';
         return new HtmlString(self::pre($text, $empty)->toHtml().$link);
+    }
+
+    /** Серверы для выбора без обращения к vampn: окно открывается сразу. */
+    public static function servers(): array
+    {
+        $known = array_column(Cache::get('vampn:cells', []), 'cell');
+        $used = User::query()->where('active', 1)->whereNotNull('cell')->distinct()->pluck('cell')->all();
+        $all = array_unique(array_filter(array_map('intval', [...$known, ...$used, Settings::int('new_key_cell')])));
+        sort($all);
+        return [0 => 'Самый свободный'] + array_combine($all, array_map(fn (int $n) => "Сервер {$n}", $all));
     }
 
     /** Ячейки для выбора: «ячейка 2 · 203.0.113.9 · людей 18 из 1000 · активна»; vampn не ответил - пусто. */

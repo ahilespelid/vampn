@@ -199,6 +199,49 @@ class AdminOps
     }
 
     /**
+     * Выпустить доступ на почту: ключ уходит письмом, доступ бесплатно ($months = null) или на срок.
+     * У кого доступ уже открыт, тот получает ещё один ключ, а подписка остаётся прежней.
+     *
+     * @return array{id: int, note: string, placed: bool, name: string, kept: bool}
+     */
+    public function issueAccess(string $email, ?int $months, ?string $name, int $cell, string $by): array
+    {
+        $store = $this->core->store;
+        $email = Security::normalizeEmail($email);
+        if (! Security::validEmail($email)) {
+            throw ApiError::badRequest('плохая почта');
+        }
+        if ($months !== null && ($months < 1 || $months > self::EXTEND_MAX)) {
+            throw ApiError::badRequest('срок: 1-'.self::EXTEND_MAX.' месяцев');
+        }
+        $now = $this->core->now();
+        $kept = false;
+        foreach (KeyPool::pool($store->keysByEmail($email)) as $k) {
+            $kept = $kept || in_array(Subs::accountState($k, $now), Subs::ALLOWED_STATES, true);
+        }
+        $name = trim((string) $name) ?: ($this->suggestName($email) ?? Subs::prettyName(fn ($n) => $store->nameTaken($n)));
+        try {
+            $r = $this->createUser($name, $email, null, $cell, $by);
+        } catch (JobPending $e) {
+            // vampn не успел ответить, но ключ заведёт: условия доступа записываем сейчас, иначе он заработает без них
+            [$exempt, $paid] = KeyPool::inheritedSubscription($store->keysByEmail($email));
+            if ($u = $store->getUser($name)) {
+                $store->restoreUser($name, $email);
+                $uid = (int) $u['id'];
+            } else {
+                $uid = $store->createUser($name, $email, 'user');
+                $store->addEvent($uid, 'created', null, $email, 'app');
+            }
+            $kept ? $store->setSubscription($uid, $exempt, $paid) : $this->core->subs->open($email, $months, $now);
+            throw $e;
+        }
+        if (! $kept) {
+            $this->core->subs->open($email, $months, $now);
+        }
+        return $r + ['kept' => $kept];
+    }
+
+    /**
      * Изменить человека и его ключ. Поля (любые, можно несколько):
      *   email, role (admin|user), subscription_exempt (bool), active (bool);
      *   срок подписки - одно из: extend_months (1..36, от конца оплаченного или от сейчас), paid_until (дата в будущем;
@@ -264,6 +307,12 @@ class AdminOps
             $store->setExemptEmail($u['email'], (bool) $b['subscription_exempt']);   // отметка про человека: на все его ключи
             $store->addEvent((int) $u['id'], 'exempt_changed', $u['subscription_exempt'] ? 'true' : 'false', $b['subscription_exempt'] ? 'true' : 'false', 'app');
             $notes[] = $b['subscription_exempt'] ? 'без подписки' : 'отметка «без подписки» снята';
+            foreach ($b['subscription_exempt'] ? KeyPool::pool($store->keysByEmail($u['email'])) : [] as $k) {   // ключи, ждавшие оплаты, включаются
+                if (! $k['active'] && in_array($k['revoked_reason'], KeyPool::PAY_REASONS, true)) {
+                    $this->core->subs->activate($store->getUserById((int) $k['id']), $now);
+                    $notes[] = "ключ {$k['name']} включён";
+                }
+            }
         }
 
         $pool = fn () => KeyPool::pool($store->keysByEmail($u['email']));

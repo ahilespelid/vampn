@@ -78,26 +78,26 @@ class EmergencyPage extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('refresh')->label('обновить')->icon(Heroicon::OutlinedArrowPath)->color('gray')->action(fn () => null),
-            Action::make('test')->label('проверить')->icon(Heroicon::OutlinedSignal)->color('gray')
+            Action::make('refresh')->label('Обновить')->icon(Heroicon::OutlinedArrowPath)->color('gray')->action(fn () => null),
+            Action::make('test')->label('Проверить')->icon(Heroicon::OutlinedSignal)->color('gray')
                 ->action(fn () => Admin::run('Проверка аварийного сервера', fn (AdminOps $ops, string $by) => $ops->emergencyTest($by))),
-            Action::make('add')->label('подключить сервер')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
+            Action::make('add')->label('Подключить сервер')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
                 ->modalHeading('Подключить аварийный сервер')
                 ->modalDescription('Нужен root-доступ. Пароль или ключ уходят vampn напрямую и нигде не сохраняются; прежний аварийный сервер отключится. Не больше 5 попыток за 10 минут.')
                 ->schema([
                     TextInput::make('host')->label('IP сервера')->required()->maxLength(15)->placeholder('203.0.113.10'),
-                    TextInput::make('port')->label('порт ssh')->numeric()->minValue(1)->maxValue(65535)->default(22),
-                    Radio::make('auth')->label('вход')->options(['password' => 'пароль root', 'key' => 'ключ ssh (закрытый, без пароля)'])->default('password')->inline()->live(),
-                    TextInput::make('password')->label('пароль root')->password()->revealable()->autocomplete('off')
+                    TextInput::make('port')->label('Порт ssh')->numeric()->minValue(1)->maxValue(65535)->default(22),
+                    Radio::make('auth')->label('Вход')->options(['password' => 'пароль root', 'key' => 'ключ ssh (закрытый, без пароля)'])->default('password')->inline()->live(),
+                    TextInput::make('password')->label('Пароль root')->password()->revealable()->autocomplete('off')
                         ->visible(fn (Get $get) => $get('auth') !== 'key')->required(fn (Get $get) => $get('auth') !== 'key'),
-                    Textarea::make('key')->label('закрытый ключ ssh')->rows(6)->placeholder('-----BEGIN OPENSSH PRIVATE KEY-----')
+                    Textarea::make('key')->label('Закрытый ключ ssh')->rows(6)->placeholder('-----BEGIN OPENSSH PRIVATE KEY-----')
                         ->visible(fn (Get $get) => $get('auth') === 'key')->required(fn (Get $get) => $get('auth') === 'key'),
-                ])->modalSubmitActionLabel('подключить')
+                ])->modalSubmitActionLabel('Подключить')
                 ->action(fn (array $data) => Admin::run('Аварийный сервер '.$data['host'], fn (AdminOps $ops, string $by) => $ops->emergencyAdd($data['host'],
                     $data['port'] ? (int) $data['port'] : null, (string) (($data['auth'] ?? 'password') === 'key' ? $data['key'] : $data['password']), $by))),
-            Action::make('del')->label('отключить')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+            Action::make('del')->label('Отключить')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
                 ->requiresConfirmation()->modalHeading('Отключить аварийный сервер?')
-                ->modalDescription('vampn перестанет им пользоваться; сам сервер у хостинга останется.')->modalSubmitActionLabel('отключить')
+                ->modalDescription('vampn перестанет им пользоваться; сам сервер у хостинга останется.')->modalSubmitActionLabel('Отключить')
                 ->action(fn () => Admin::run('Аварийный сервер отключён', fn (AdminOps $ops, string $by) => $ops->emergencyDel($by))),
         ];
     }

@@ -70,21 +70,21 @@ class HostingPage extends Page implements HasTable
             ->records(fn () => $this->accounts())
             ->paginated(false)
             ->columns([
-                TextColumn::make('name')->label('кабинет')->weight('bold')
+                TextColumn::make('name')->label('Кабинет')->weight('bold')
                     ->description(fn (array $record) => in_array($record['name'], Cells::RESERVED, true) ? ($record['name'] === 'main' ? 'основной' : 'запасной') : null),
-                TextColumn::make('provider')->label('хостинг')->badge()->color('gray'),
-                TextColumn::make('balance')->label('баланс')->placeholder('-')
+                TextColumn::make('provider')->label('Хостинг')->badge()->color('gray'),
+                TextColumn::make('balance')->label('Баланс')->placeholder('-')
                     ->formatStateUsing(fn ($state, array $record) => $state === null ? '-' : number_format((float) $state, 2, ',', ' ').' '.($record['currency'] ?? '')),
-                IconColumn::make('default')->label('по умолчанию')->boolean(),
-                TextColumn::make('status')->label('ключ API')->badge()
+                IconColumn::make('default')->label('По умолчанию')->boolean(),
+                TextColumn::make('status')->label('Ключ API')->badge()
                     ->formatStateUsing(fn ($state) => $state === 'ok' ? 'работает' : ($state === 'denied' ? 'отклонён' : $state))
                     ->color(fn ($state) => $state === 'ok' ? 'success' : 'danger'),
-                TextColumn::make('message')->label('ответ хостинга')->placeholder('-')->wrap(),
+                TextColumn::make('message')->label('Ответ хостинга')->placeholder('-')->wrap(),
             ])
             ->emptyStateHeading(fn () => $this->loadError ? 'vampn не ответил' : 'Кабинетов нет')
             ->emptyStateDescription(fn () => $this->loadError ?? 'Добавьте кабинет по ключу API: без него vampn не сможет арендовать серверы.')
             ->recordActions([
-                Action::make('default')->label('по умолчанию')->icon(\Filament\Support\Icons\Heroicon::OutlinedStar)->color('gray')
+                Action::make('default')->label('По умолчанию')->icon(\Filament\Support\Icons\Heroicon::OutlinedStar)->color('gray')
                     ->visible(fn (array $record) => ! $record['default'])
                     ->requiresConfirmation()->modalHeading(fn (array $record) => 'Кабинет «'.$record['name'].'» - по умолчанию?')
                     ->modalDescription('Аренда без явного кабинета пойдёт в него (если сторож не выберет кабинет дешевле сам).')
@@ -92,11 +92,11 @@ class HostingPage extends Page implements HasTable
                         Admin::run('Кабинет по умолчанию: '.$record['name'], fn (AdminOps $ops, string $by) => $ops->accountDefault($record['name'], $by));
                         $this->accounts(fresh: true);
                     }),
-                Action::make('delete')->label('убрать')->icon(Heroicon::OutlinedTrash)->color('danger')
+                Action::make('delete')->label('Убрать')->icon(Heroicon::OutlinedTrash)->color('danger')
                     ->visible(fn (array $record) => ! in_array($record['name'], Cells::RESERVED, true))
                     ->requiresConfirmation()->modalHeading(fn (array $record) => 'Убрать кабинет «'.$record['name'].'»?')
                     ->modalDescription('vampn забудет его ключ API: серверы в этом кабинете останутся, но продлевать и арендовать там vampn перестанет.')
-                    ->modalSubmitActionLabel('убрать')
+                    ->modalSubmitActionLabel('Убрать')
                     ->action(function (array $record) {
                         Admin::run('Кабинет убран: '.$record['name'], fn (AdminOps $ops, string $by) => $ops->accountDel($record['name'], $by));
                         $this->accounts(fresh: true);
@@ -107,19 +107,19 @@ class HostingPage extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('refresh')->label('обновить')->icon(Heroicon::OutlinedArrowPath)->color('gray')
+            Action::make('refresh')->label('Обновить')->icon(Heroicon::OutlinedArrowPath)->color('gray')
                 ->action(function () {
                     $this->accounts(fresh: true);
                     $this->resetTable();
                 }),
-            Action::make('add')->label('добавить кабинет')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
+            Action::make('add')->label('Добавить кабинет')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
                 ->modalHeading('Добавить кабинет хостинга')
                 ->modalDescription('Timeweb или OneDash - vampn поймёт по ключу. Ключ уходит vampn напрямую (stdin), в базу и журнал не попадает.')
                 ->schema([
-                    TextInput::make('name')->label('имя кабинета')->required()->maxLength(24)->regex(Cells::ACCT_NAME)->placeholder('onedash2')
+                    TextInput::make('name')->label('Имя кабинета')->required()->maxLength(24)->regex(Cells::ACCT_NAME)->placeholder('onedash2')
                         ->helperText('латиница в нижнем регистре, цифры, _ и -; main и spare заняты'),
-                    TextInput::make('token')->label('ключ API')->password()->revealable()->required()->maxLength(4096)->autocomplete('off'),
-                ])->modalSubmitActionLabel('добавить')
+                    TextInput::make('token')->label('Ключ API')->password()->revealable()->required()->maxLength(4096)->autocomplete('off'),
+                ])->modalSubmitActionLabel('Добавить')
                 ->action(function (array $data) {
                     Admin::run('Кабинет добавлен: '.$data['name'], fn (AdminOps $ops, string $by) => $ops->accountAdd($data['name'], $data['token'], $by));
                     $this->accounts(fresh: true);

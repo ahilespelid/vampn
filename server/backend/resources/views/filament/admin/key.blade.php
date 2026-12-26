@@ -3,17 +3,17 @@
     <div class="vp-key-grid">
         <div class="vp-key-qr"><img src="{{ $qr }}" alt="QR-код ключа для AmneziaVPN"></div>
         <div class="vp-key-side">
-            <div class="vp-kicker">профиль в AmneziaVPN</div>
+            <div class="vp-kicker">Профиль в AmneziaVPN</div>
             <div class="vp-title">{{ $k['profile'] ?? $k['name'] }}</div>
             @if ($k['with_friend'])
                 <p class="vp-key-note">Ключ передан: {{ $k['with_friend'] }}. У владельца он не работает, пока его не вернут.</p>
             @endif
-            <div class="vp-kicker" style="margin-top:1rem">ключ (токен)</div>
+            <div class="vp-kicker" style="margin-top:1rem">Ключ (токен)</div>
             <textarea x-ref="link" readonly rows="5" class="vp-pre vp-key-link" x-on:focus="$el.select()">{{ $k['link'] }}</textarea>
             <div class="vp-actions" style="margin-top:.6rem">
                 <button type="button" class="vp-btn"
                         x-on:click="navigator.clipboard.writeText($refs.link.value).then(() => { copied = true; setTimeout(() => copied = false, 1600) })">
-                    <span x-show="!copied">скопировать ключ</span><span x-show="copied" x-cloak>скопировано</span>
+                    <span x-show="!copied">Скопировать ключ</span><span x-show="copied" x-cloak>Скопировано</span>
                 </button>
                 <span class="vp-muted" style="font-size:.8rem">AmneziaVPN: «+» → «Вставить ключ» или «Сканировать QR»</span>
             </div>

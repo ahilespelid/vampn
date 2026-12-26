@@ -6,7 +6,7 @@
                 <div class="vp-card {{ $hot ? 'vp-hot' : '' }}">
                     <div class="vp-row">
                         <div>
-                            <div class="vp-kicker">ячейка {{ $r['cell'] }} · {{ $this->since($r['opened_at']) }}</div>
+                            <div class="vp-kicker">Сервер {{ $r['cell'] }}, {{ $this->since($r['opened_at']) }}</div>
                             <div class="vp-title">{{ $r['title'] }}</div>
                         </div>
                         <div class="vp-right">
@@ -39,7 +39,7 @@
             @empty
                 <div class="vp-empty">
                     <img src="{{ asset('vampn/mark.svg') }}" alt="" width="96">
-                    <div>Сейчас никто ничего не просит. Тихая ночь.</div>
+                    <div>Сейчас никто ничего не просит.</div>
                 </div>
             @endforelse
         </div>

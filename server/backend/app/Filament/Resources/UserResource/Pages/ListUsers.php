@@ -9,9 +9,11 @@ class ListUsers extends ListRecords
 {
     protected static string $resource = UserResource::class;
 
+    protected static ?string $title = 'Все ключи';
+
     public function getSubheading(): ?string
     {
-        return 'Строка - ключ, человек - почта. Кнопка «управление» у ключа; галочки слева - действия сразу со многими.';
+        return 'Каждый ключ отдельной строкой. Отметьте несколько, чтобы продлить, перенести или отключить их разом.';
     }
 
     protected function getHeaderActions(): array

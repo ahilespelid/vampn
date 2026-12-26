@@ -8,4 +8,6 @@ use Filament\Resources\Pages\ListRecords;
 class ListVpnTests extends ListRecords
 {
     protected static string $resource = VpnTestResource::class;
+
+    protected static ?string $title = 'Тесты VPN';
 }

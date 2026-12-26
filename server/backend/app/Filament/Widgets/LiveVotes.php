@@ -18,6 +18,8 @@ class LiveVotes extends Widget
 
     protected static ?int $sort = 3;
 
+    protected static bool $isLazy = false;
+
     public function getRounds(): array
     {
         $votes = app(Votes::class);

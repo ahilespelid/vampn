@@ -42,7 +42,7 @@ class AdminWebTest extends TestCase
         $this->get('/admin/cells')->assertSee('82.97.246.204');
         $this->get('/admin/hosting')->assertSee('OneDash');
         $this->get('/admin/emergency')->assertSee('198.51.100.7');
-        $this->get("/admin/users/{$this->ivan->id}")->assertSee('Ключи человека')->assertSee('ivan@example.com');
+        $this->get("/admin/users/{$this->ivan->id}")->assertSee('Дать доступ')->assertSee('ivan@example.com');
     }
 
     public function test_subscription_role_email_and_access(): void

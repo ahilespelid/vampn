@@ -346,10 +346,20 @@ class Store
         return $this->all($sql, [...$args, $limit]);
     }
 
-    public function setOrderReceipt(int $oid, string $file, string $mime, CarbonImmutable $now, CarbonImmutable $from, CarbonImmutable $until): void
+    public function setOrderReceipt(int $oid, string $file, string $mime, CarbonImmutable $now): void
     {
-        $this->exec("UPDATE orders SET status='receipt_uploaded',receipt_file=?,receipt_mime=?,receipt_at=?,period_from=?,period_until=? WHERE id=?",
-            [$file, $mime, $now, $from, $until, $oid]);
+        $this->exec("UPDATE orders SET status='receipt_uploaded',receipt_file=?,receipt_mime=?,receipt_at=? WHERE id=?", [$file, $mime, $now, $oid]);
+    }
+
+    public function setOrderPeriod(int $oid, CarbonImmutable $from, CarbonImmutable $until): void
+    {
+        $this->exec('UPDATE orders SET period_from=?,period_until=? WHERE id=?', [$from, $until, $oid]);
+    }
+
+    /** Подтвердить чек, если он ещё ждёт: подтверждать могут двое сразу, сработает один. */
+    public function claimOrderVerified(int $oid, string $by, CarbonImmutable $now): bool
+    {
+        return $this->exec("UPDATE orders SET status='verified',checked_by=?,checked_at=? WHERE id=? AND status='receipt_uploaded'", [$by, $now, $oid]) > 0;
     }
 
     public function setOrderChecked(int $oid, string $status, string $by, CarbonImmutable $now, ?string $reason = null): void

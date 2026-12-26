@@ -9,6 +9,8 @@ class ListPaymentMethods extends ListRecords
 {
     protected static string $resource = PaymentMethodResource::class;
 
+    protected static ?string $title = 'Реквизиты';
+
     public function getSubheading(): ?string
     {
         return 'Их видит человек, когда оплачивает подписку в приложении: включённые - по очереди.';

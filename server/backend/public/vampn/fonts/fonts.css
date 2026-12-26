@@ -1,0 +1,5 @@
+/* IBM Plex Sans и Cormorant Garamond, лицензия SIL Open Font License 1.1 */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: normal; font-display: swap; src: url(IBMPlexSans-Regular.ttf) format('truetype'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-style: normal; font-display: swap; src: url(IBMPlexSans-SemiBold.ttf) format('truetype'); }
+@font-face { font-family: 'Cormorant Garamond'; font-weight: 500; font-style: italic; font-display: swap; src: url(CormorantGaramond-MediumItalic.ttf) format('truetype'); }
+@font-face { font-family: 'Cormorant Garamond'; font-weight: 600; font-style: normal; font-display: swap; src: url(CormorantGaramond-SemiBold.ttf) format('truetype'); }

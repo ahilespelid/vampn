@@ -30,7 +30,7 @@ class OwnCellsPage extends Page implements HasTable
     use InteractsWithTable;
 
     protected static ?string $slug = 'owncells';
-    protected static ?string $title = 'Ячейки людей';
+    protected static ?string $title = 'Серверы людей';
     protected static ?string $navigationLabel = 'Ячейки людей';
     protected static string|\UnitEnum|null $navigationGroup = 'Сервер';
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedServerStack;
@@ -87,24 +87,24 @@ class OwnCellsPage extends Page implements HasTable
             })
             ->paginated(false)
             ->columns([
-                TextColumn::make('cell')->label('ячейка')->weight('bold')->description(fn (array $record) => $record['ip'] ?? null),
-                TextColumn::make('owner')->label('владелец')->copyable(),
-                TextColumn::make('state')->label('состояние')->badge()->color(fn ($state) => $state === 'активна' ? 'success' : 'danger'),
-                IconColumn::make('pool')->label('в пуле')->boolean(),
-                TextColumn::make('nopool')->label('пул')->placeholder('-')->wrap()
+                TextColumn::make('cell')->label('Ячейка')->weight('bold')->description(fn (array $record) => $record['ip'] ?? null),
+                TextColumn::make('owner')->label('Владелец')->copyable(),
+                TextColumn::make('state')->label('Состояние')->badge()->color(fn ($state) => $state === 'активна' ? 'success' : 'danger'),
+                IconColumn::make('pool')->label('В пуле')->boolean(),
+                TextColumn::make('nopool')->label('Пул')->placeholder('-')->wrap()
                     ->formatStateUsing(fn ($state, array $record) => $state ?: (! $record['pool'] && $record['pool_at'] ? 'в пул '.self::when((int) $record['pool_at']) : null)),
-                TextColumn::make('keys')->label('свои ключи')->formatStateUsing(fn ($state, array $record) => "{$state} из {$record['keys_max']}"),
-                TextColumn::make('fails_min')->label('без связи, мин')->placeholder('-')
+                TextColumn::make('keys')->label('Свои ключи')->formatStateUsing(fn ($state, array $record) => "{$state} из {$record['keys_max']}"),
+                TextColumn::make('fails_min')->label('Без связи, мин')->placeholder('-')
                     ->formatStateUsing(fn ($state) => (int) $state > 0 ? (string) $state : '-')
                     ->color(fn ($state) => (int) $state > 0 ? 'danger' : null),
-                TextColumn::make('disqualify_at')->label('дисквалификация')->placeholder('-')
+                TextColumn::make('disqualify_at')->label('Дисквалификация')->placeholder('-')
                     ->formatStateUsing(fn ($state) => self::when($state ? (int) $state : null))->color('danger'),
-                TextColumn::make('hoster')->label('хостинг')->placeholder('-')->wrap(),
+                TextColumn::make('hoster')->label('Хостинг')->placeholder('-')->wrap(),
             ])
             ->emptyStateHeading(fn () => $this->loadError ? 'vampn не ответил' : 'Своих ячеек пока ни у кого нет')
             ->emptyStateDescription(fn () => $this->loadError)
             ->recordActions([
-                Action::make('key')->label('ключ владельцу')->icon(Heroicon::OutlinedKey)->color('gray')
+                Action::make('key')->label('Ключ владельцу')->icon(Heroicon::OutlinedKey)->color('gray')
                     ->visible(fn (array $record) => (int) $record['keys'] < (int) $record['keys_max'])
                     ->requiresConfirmation()->modalHeading(fn (array $record) => 'Ключ владельцу в ячейку '.$record['cell'].'?')
                     ->modalDescription(fn (array $record) => 'Свой ключ ячейки для '.$record['owner'].': в счёт трёх не идёт, уйдёт ему на почту.')
@@ -112,10 +112,10 @@ class OwnCellsPage extends Page implements HasTable
                         Admin::run('Ключ в ячейку '.$record['cell'], fn ($ops, string $by) => self::own()->newKey($by, true, (int) $record['cell']));
                         $this->data(fresh: true);
                     }),
-                Action::make('delete')->label('убрать')->icon(Heroicon::OutlinedTrash)->color('danger')
+                Action::make('delete')->label('Убрать')->icon(Heroicon::OutlinedTrash)->color('danger')
                     ->requiresConfirmation()->modalHeading(fn (array $record) => 'Убрать ячейку '.$record['cell'].'?')
                     ->modalDescription(fn (array $record) => 'Ячейка '.$record['ip'].' ('.$record['owner'].') уйдёт из системы, её свои ключи перестанут работать. Сервер человека не трогается.')
-                    ->modalSubmitActionLabel('убрать')
+                    ->modalSubmitActionLabel('Убрать')
                     ->action(function (array $record) {
                         Admin::run('Ячейка '.$record['cell'].' убрана', fn ($ops, string $by) => self::own()->remove($by, true, (int) $record['cell']));
                         $this->data(fresh: true);
@@ -142,21 +142,21 @@ class OwnCellsPage extends Page implements HasTable
         $pins = fn () => implode("\n", array_map(fn ($p) => $p['name'].' → '.$p['pinned'].(($p['current'] ?? null) !== null && $p['current'] !== $p['pinned'] ? ' (сейчас в '.$p['current'].')' : ''),
             $this->data()['pins'])) ?: 'закреплённых ключей нет';
         return [
-            Action::make('refresh')->label('обновить')->icon(Heroicon::OutlinedArrowPath)->color('gray')
+            Action::make('refresh')->label('Обновить')->icon(Heroicon::OutlinedArrowPath)->color('gray')
                 ->action(function () {
                     $this->data(fresh: true);
                     $this->resetTable();
                 }),
-            Action::make('pins')->label('закрепления')->icon(Heroicon::OutlinedMapPin)->color('gray')
+            Action::make('pins')->label('Закрепления')->icon(Heroicon::OutlinedMapPin)->color('gray')
                 ->modalHeading('Ключи, закреплённые за ячейками')->modalDescription($pins)
-                ->modalSubmitAction(false)->modalCancelActionLabel('закрыть'),
-            Action::make('pin')->label('закрепить ключ')->icon(Heroicon::OutlinedLink)->color('primary')
+                ->modalSubmitAction(false)->modalCancelActionLabel('Закрыть'),
+            Action::make('pin')->label('Закрепить ключ')->icon(Heroicon::OutlinedLink)->color('primary')
                 ->modalHeading('Через какую ячейку идёт ключ')
                 ->modalDescription('Любой ключ (свой или любого человека) ходит только через выбранную ячейку, в том числе ячейку человека или вне пула. Лежит - временно через живую ячейку пула, ожила - обратно. Без ячейки - снять закрепление.')
                 ->schema([
-                    TextInput::make('name')->label('имя ключа')->required()->maxLength(32)->regex('/^[A-Za-z0-9._-]{1,32}$/'),
-                    Select::make('cell')->label('ячейка')->options(fn () => self::cellOptions())->placeholder('снять закрепление'),
-                ])->modalSubmitActionLabel('готово')
+                    TextInput::make('name')->label('Имя ключа')->required()->maxLength(32)->regex('/^[A-Za-z0-9._-]{1,32}$/'),
+                    Select::make('cell')->label('Ячейка')->options(fn () => self::cellOptions())->placeholder('снять закрепление'),
+                ])->modalSubmitActionLabel('Готово')
                 ->action(function (array $data) {
                     $cell = $data['cell'] !== null && $data['cell'] !== '' ? (int) $data['cell'] : null;
                     Admin::run('Ключ '.$data['name'].($cell ? ' через ячейку '.$cell : ': закрепление снято'),

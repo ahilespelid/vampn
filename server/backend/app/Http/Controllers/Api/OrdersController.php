@@ -6,7 +6,7 @@ use App\Services\AdminOps;
 use App\Services\Orders;
 use App\Services\Principal;
 use App\Support\ApiError;
-use App\Support\KeyPool;
+use App\Support\Settings;
 use App\Support\Subs;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -66,7 +66,7 @@ class OrdersController extends Base
         return ['orders' => array_map(fn ($o) => $this->core->orderView($o), $this->core->store->listOrders($this->p($r)->ids(), limit: 50))];
     }
 
-    /** Скриншот чека = подтверждение оплаты: ключ выдаётся сразу, админ сверяет чек со счётом потом. */
+    /** Чек: ключ выдаётся сразу, админ сверяет чек со счётом потом; в настройках можно поставить «сначала проверка». */
     public function receipt(Request $r, int $oid)
     {
         $b = $this->body($r, ['image' => 'required|string|max:12000000', 'mime' => 'required|string|max:32']);
@@ -83,31 +83,15 @@ class OrdersController extends Base
         $file = Subs::saveReceipt((string) config('vampn.receipts_dir'), $oid, $data, $ext);
         $now = $this->core->now();
         $user = $store->getUserById((int) $o['user_id']);
-        // подписка одна на человека: срок считается от самого дальнего оплаченного у его работающих ключей
-        $keys = KeyPool::pool($store->keysByEmail($user['email']));
-        $paid = null;
-        foreach ($keys as $k) {
-            if ($k['active'] && $k['paid_until'] && ($paid === null || $k['paid_until'] > $paid)) {
-                $paid = $k['paid_until'];
-            }
-        }
-        $start = ($paid && $paid > $now) ? $paid : $now;
-        $until = Subs::addMonths($start, (int) $o['months']);
-        $store->setOrderReceipt($oid, $file, $mime, $now, $start, $until);
-        $store->setPaidUntilEmail($user['email'], $until);
-        $store->addEvent((int) $user['id'], 'paid', null, sprintf('%d мес, заказ #%d', $o['months'], $oid), 'app');
-        $note = $this->core->subs->activate($store->getUserById((int) $user['id']), $now);
-        foreach ($keys as $k) {   // остальные ключи человека, отключённые за неоплату, включаются тоже
-            if ((int) $k['id'] !== (int) $user['id'] && ! $k['active']) {
-                $this->core->subs->activate($store->getUserById((int) $k['id']), $now);
-            }
-        }
+        $store->setOrderReceipt($oid, $file, $mime, $now);
+        $note = Settings::get('receipt') === 'check' ? 'чек получен: ключ включится, когда мы проверим оплату'
+            : app(Orders::class)->grant($store->getOrder($oid), $now);
         foreach ($store->listUsers() as $a) {
             if ($a['role'] === 'admin' && $a['active']) {
                 $store->addNotification((int) $a['id'], null, 'info', sprintf('Чек на проверку: заказ #%d, %d ₽, %s', $oid, $o['amount'], $user['name']), $now);
             }
         }
-        Log::warning("RECEIPT order #{$oid} {$user['name']} до {$until}");
+        Log::warning("RECEIPT order #{$oid} {$user['name']}: {$note}");
         return ['order' => $this->core->orderView($store->getOrder($oid)), 'note' => $note,
             'user' => $this->core->userView($p->email, $store->loginAccountsByEmail($p->email))];
     }

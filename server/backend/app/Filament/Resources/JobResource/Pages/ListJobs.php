@@ -8,4 +8,6 @@ use Filament\Resources\Pages\ListRecords;
 class ListJobs extends ListRecords
 {
     protected static string $resource = JobResource::class;
+
+    protected static ?string $title = 'Журнал';
 }

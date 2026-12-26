@@ -139,7 +139,7 @@ class KeysController extends Base
         } else {
             $lim = KeyPool::limitFor($p->isAdmin());
             if ($lim !== null && count(KeyPool::counted($keys)) >= $lim) {
-                throw ApiError::conflict("у вас уже {$lim} ключа: выберите, какой из них заменить новым", ['limit' => $lim]);
+                throw ApiError::conflict('у вас уже '.KeyPool::count($lim).': выберите, какой из них заменить новым', ['limit' => $lim]);
             }
         }
         $r = $this->core->issueKey($p->email, $old, $now, $p->email);
