@@ -5,7 +5,13 @@ on:
     # только ветки: теги (выпуски desktop-vX.Y.Z и mobile-vX.Y.Z) эту сборку не запускают
     branches: ['**', '!v_ease_lo']
   workflow_call:
+    outputs:
+      digest:
+        value: ${{ jobs.build.outputs.digest }}
     inputs:
+      team_transfer:
+        type: boolean
+        default: false
       intel_runner:
         type: boolean
         default: false
@@ -18,6 +24,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      digest: ${{ steps.transfer.outputs.digest }}
     name: Build iOS app on macOS
     runs-on: ${{ inputs.intel_runner && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 60
@@ -109,7 +117,15 @@ jobs:
           test "$CLASS" -gt 0
           test "$GOLIB" -gt 0
 
+      - id: transfer
+        if: inputs.team_transfer
+        uses: ./.github/actions/build-file
+        with:
+          mode: save
+          file: mobile/ios/vampn-release.ipa
+
       - name: Upload IPA
+        if: ${{ !inputs.team_transfer }}
         uses: actions/upload-artifact@v4
         with:
           name: vampn-ipa
@@ -135,7 +151,7 @@ jobs:
           fi
 
       - name: Upload xcodebuild log
-        if: failure()
+        if: failure() && !inputs.team_transfer
         uses: actions/upload-artifact@v4
         with:
           name: ios-xcodebuild-log

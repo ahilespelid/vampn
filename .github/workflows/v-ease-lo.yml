@@ -29,21 +29,36 @@ jobs:
     uses: ./.github/workflows/android.yml
     with:
       ease_channel: true
+      team_transfer: ${{ github.event.repository.private && vars.VAMPN_TEAM_BUILDS == 'true' && vars.VAMPN_SIGN_BUILDS == 'true' }}
   ios:
     needs: checks
     uses: ./.github/workflows/ios.yml
     with:
       intel_runner: true
+      team_transfer: ${{ github.event.repository.private && vars.VAMPN_TEAM_BUILDS == 'true' }}
 
   sign:
     needs: android
+    outputs:
+      digest: ${{ steps.signed.outputs.digest }}
     if: github.repository == 'ahilespelid/vampn' && github.event.repository.private && github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted && vars.VAMPN_SIGN_BUILDS == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: ./.github/actions/build-file
+        if: vars.VAMPN_TEAM_BUILDS == 'true'
+        with:
+          mode: restore
+          file: mobile/android/app/build/outputs/apk/release/app-release.apk
+          expected: ${{ needs.android.outputs.digest }}
+      - if: vars.VAMPN_TEAM_BUILDS == 'true'
+        run: |
+          mkdir -p android/release
+          mv mobile/android/app/build/outputs/apk/release/app-release.apk android/release/
       - uses: actions/download-artifact@v4
+        if: vars.VAMPN_TEAM_BUILDS != 'true'
         with:
           name: vampn-apk
           path: android
@@ -55,7 +70,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.VAMPN_KEY_PASSWORD }}
           CERT_SHA256: ${{ vars.VAMPN_CERT_SHA256 }}
         run: bash mobile/delivery/sign.sh
+      - id: signed
+        if: vars.VAMPN_TEAM_BUILDS == 'true'
+        uses: ./.github/actions/build-file
+        with:
+          mode: save
+          file: signed/vampn.apk
       - uses: actions/upload-artifact@v4
+        if: vars.VAMPN_TEAM_BUILDS != 'true'
         with:
           name: vampn-signed
           path: signed/vampn.apk
@@ -71,10 +93,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/build-file
         with:
-          name: vampn-signed
-          path: signed
+          mode: restore
+          file: signed/vampn.apk
+          expected: ${{ needs.sign.outputs.digest }}
       - run: python3 mobile/delivery/delivery.py android
         env:
           DAV_USER: ${{ secrets.VAMPN_DAV_USER }}
@@ -89,17 +112,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/build-file
         with:
-          name: vampn-ipa
-          path: ios
+          mode: restore
+          file: mobile/ios/vampn-release.ipa
+          expected: ${{ needs.ios.outputs.digest }}
+      - run: |
+          mkdir -p ios
+          mv mobile/ios/vampn-release.ipa ios/
       - run: python3 mobile/delivery/delivery.py ios
         env:
           DAV_USER: ${{ secrets.VAMPN_DAV_USER }}
           DAV_PASSWORD: ${{ secrets.VAMPN_DAV_PASSWORD }}
 
-  publish:
+  # A later approval reruns only this gate and its dependent job, even if caches expired.
+  approval:
     needs: team-android
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Team APK verified on WebDAV"
+
+  publish:
+    needs: [approval, sign]
     if: >-
       github.event.repository.private && github.repository == 'ahilespelid/vampn' &&
       github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted &&
@@ -112,12 +146,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: vampn-signed
-          path: signed
       - name: Activate approved Android build
         env:
+          BUILT_APK: ${{ needs.sign.outputs.digest }}
           APPROVED_SHA: ${{ vars.VAMPN_OTA_APPROVED_SHA }}
           APPROVED_APK: ${{ vars.VAMPN_OTA_APPROVED_APK }}
           DAV_USER: ${{ secrets.VAMPN_DAV_USER }}

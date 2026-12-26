@@ -7,7 +7,13 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    outputs:
+      digest:
+        value: ${{ jobs.assemble.outputs.digest }}
     inputs:
+      team_transfer:
+        type: boolean
+        default: false
       ease_channel:
         type: boolean
         default: false
@@ -22,6 +28,8 @@ concurrency:
 
 jobs:
   assemble:
+    outputs:
+      digest: ${{ steps.transfer.outputs.digest }}
     name: Assemble debug and release APKs
     runs-on: ubuntu-latest
     # У Ubuntu уже есть Android SDK. В v_ease_lo не скачиваем его второй раз с образом.
@@ -147,7 +155,15 @@ jobs:
           grep -q 'lib/arm64-v8a/libwg-go.so' apk-list.txt
           grep -q 'lib/armeabi-v7a/libwg-go.so' apk-list.txt
 
+      - id: transfer
+        if: inputs.team_transfer
+        uses: ./.github/actions/build-file
+        with:
+          mode: save
+          file: mobile/android/app/build/outputs/apk/release/app-release.apk
+
       - name: Upload APKs
+        if: ${{ !inputs.team_transfer }}
         uses: actions/upload-artifact@v4
         with:
           name: vampn-apk

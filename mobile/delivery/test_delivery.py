@@ -32,6 +32,23 @@ class Disk:
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_release_from_team_checks_build_and_approval_without_artifacts(self):
+        import delivery
+        disk = Disk()
+        stage(disk, 9, b'signed', None)
+        digest = hashlib.sha256(b'signed').hexdigest()
+        for number, built, approved in [(8, digest, digest), (9, '', digest), (9, digest, '0' * 64)]:
+            with self.assertRaises(RuntimeError):
+                delivery.release_from_team(disk, number, built, approved)
+        path = 'releases/vampn/v_ease_lo/9/vampn.apk'
+        disk.files[path] = b'changed'
+        with self.assertRaises(RuntimeError):
+            delivery.release_from_team(disk, 9, digest, digest)
+        self.assertFalse(any(p.startswith('vampn-ota/') for p in disk.writes))
+        disk.files[path] = b'signed'
+        delivery.release_from_team(disk, 9, digest, digest)
+        self.assertEqual(disk.files['vampn-ota/v_ease_lo/9.apk'], b'signed')
+
     def test_only_exact_approved_team_apk_can_be_released(self):
         import delivery
         disk = Disk()
@@ -39,9 +56,9 @@ class DeliveryTest(unittest.TestCase):
         digest = hashlib.sha256(b'apk').hexdigest()
         for number, apk, approved in [(8, b'apk', digest), (7, b'other', digest), (7, b'apk', '')]:
             with self.assertRaises(RuntimeError):
-                delivery.release(disk, number, apk, approved)
+                delivery.release_from_team(disk, number, hashlib.sha256(apk).hexdigest(), approved)
         self.assertFalse(any(p.startswith('vampn-ota/') for p in disk.writes))
-        delivery.release(disk, 7, b'apk', digest)
+        delivery.release_from_team(disk, 7, digest, digest)
         self.assertIn('vampn-ota/v_ease_lo/latest.json', disk.files)
 
     def test_concurrent_activation_is_not_overwritten(self):

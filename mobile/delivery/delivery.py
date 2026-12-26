@@ -110,11 +110,11 @@ def publish(request, number, apk):
         raise RuntimeError('Manifest verification failed')
 
 
-def release(request, number, apk, approved_digest):
-    if hashlib.sha256(apk).hexdigest() != approved_digest:
-        raise RuntimeError('APK has not been approved')
-    code, _, team_apk = request('GET', f'releases/vampn/v_ease_lo/{number}/vampn.apk')
-    if code != 200 or team_apk != apk:
+def release_from_team(request, number, built_digest, approved_digest):
+    if not re.fullmatch(r'[0-9a-f]{64}', built_digest) or built_digest != approved_digest:
+        raise RuntimeError('Approval does not match the signed build')
+    code, _, apk = request('GET', f'releases/vampn/v_ease_lo/{number}/vampn.apk')
+    if code != 200 or hashlib.sha256(apk).hexdigest() != approved_digest:
         raise RuntimeError('Team APK missing or different')
     publish(request, number, apk)
 
@@ -129,6 +129,6 @@ if __name__ == '__main__':
         stage(dav, number, None, Path('ios/vampn-release.ipa').read_bytes())
     elif (sys.argv[1:] == ['publish'] and os.environ.get('APPROVED_SHA') == os.environ['GITHUB_SHA']
           and int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1):
-        release(dav, number, Path('signed/vampn.apk').read_bytes(), os.environ['APPROVED_APK'])
+        release_from_team(dav, number, os.environ['BUILT_APK'], os.environ['APPROVED_APK'])
     else:
         raise RuntimeError('Missing release approval')

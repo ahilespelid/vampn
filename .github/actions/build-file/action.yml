@@ -1,0 +1,50 @@
+name: Transfer one verified mobile build file
+description: Save or restore one file for this run, with its digest passed separately by job output.
+inputs:
+  file:
+    description: Relative file path in the workspace
+    required: true
+  mode:
+    description: save or restore
+    required: true
+  expected:
+    description: Required SHA-256 on restore
+    default: ''
+outputs:
+  digest:
+    description: SHA-256 of the file
+    value: ${{ steps.check.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@v4
+      if: inputs.mode == 'restore'
+      with:
+        path: ${{ inputs.file }}
+        key: vampn-build-${{ github.run_id }}-${{ inputs.expected }}
+        fail-on-cache-miss: true
+    - id: check
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        FILE: ${{ inputs.file }}
+        MODE: ${{ inputs.mode }}
+        EXPECTED: ${{ inputs.expected }}
+      run: |
+        set -euo pipefail
+        test -s "$FILE" && test -f "$FILE" || exit 1
+        test ! -L "$FILE"
+        digest=$(shasum -a 256 "$FILE" | cut -d' ' -f1)
+        [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+        if [[ "$MODE" == restore ]]; then
+          [[ "$digest" == "$EXPECTED" ]] || { echo "::error::Build digest mismatch"; exit 1; }
+        else
+          [[ "$MODE" == save ]]
+        fi
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        echo "$digest  $FILE"
+    - uses: actions/cache/save@v4
+      if: inputs.mode == 'save'
+      with:
+        path: ${{ inputs.file }}
+        key: vampn-build-${{ github.run_id }}-${{ steps.check.outputs.digest }}
