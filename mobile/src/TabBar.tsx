@@ -4,6 +4,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Defs, LinearGradient, Path, RadialGradient, Rect, Stop} from 'react-native-svg';
 
 import {Icon} from './icons';
+import {useSky} from './sky/Sky';
 import type {TabId, tabsFor} from './tabs';
 import {fontStyle, useTheme} from './theme';
 
@@ -21,6 +22,7 @@ export function TabBar({tabs, active, badges, onOpen}: {
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const sky = useSky();
   const [width, setWidth] = useState(0);
   const x = useRef(new Animated.Value(0)).current;
   const placed = useRef('');
@@ -41,6 +43,12 @@ export function TabBar({tabs, active, badges, onOpen}: {
     move.start();
     return () => move.stop();
   }, [target, tabs.length, width, x]);
+
+  // о меню крылан ударяется, как о пол
+  useEffect(() => {
+    sky.pose({floor: HEIGHT + insets.bottom});
+    return () => sky.pose({floor: 0});
+  }, [sky, insets.bottom]);
 
   return (
     <View

@@ -4,13 +4,14 @@ import {skyHtml} from '../src/sky/skyHtml';
 import {soundJs} from '../src/sky/sound';
 import introHtml from '../src/intro/introHtml';
 
-type Bat = Record<'x' | 'y' | 'z' | 'spin' | 'sq' | 'flap' | 'phase' | 'pet', number>;
-type Event = {name: string; kind?: string; how?: string; n?: number};
+type Bat = Record<'x' | 'y' | 'z' | 'spin' | 'sq' | 'flap' | 'phase' | 'pet' | 'wx' | 'wy', number>;
+type Event = {name: string; kind?: string; how?: string; n?: number; force?: number; nx?: number; ny?: number};
 type Brain = {
   b: Bat;
   reset: (t: number) => void;
   point: (x: number, y: number, t: number) => void;
   press: (x: number, y: number, t: number) => boolean;
+  drag: (x: number, y: number, t: number) => boolean;
   release: (t: number) => void;
   step: (t: number, dt: number, env: object) => void;
   take: () => Event[];
@@ -116,6 +117,62 @@ test('курсор подводят медленно - не убегает, ег
   expect(bat.b.pet).toBeGreaterThan(0.6);
 });
 
+const EDGE = {l: -1.28, r: 1.28, t: -1.3, b: 2.4};
+/** Взяли крылана и тянут в сторону (dx, dy) со скоростью speed, пока не упрутся далеко за край. */
+function pull(dx: number, dy: number, speed: number) {
+  const it = hovering();
+  const {bat, run, now} = it;
+  const from = {x: bat.b.x, y: bat.b.y, t: now()};
+  bat.press(from.x, from.y, from.t);
+  let most = 0;
+  run(2.6 / speed + 0.3, t => {
+    const way = Math.min(2.6, (t - from.t) * speed);
+    bat.drag(from.x + dx * way, from.y + dy * way, t);
+    most = Math.max(most, Math.abs(dx) ? bat.b.wx : bat.b.wy);
+  });
+  return {...it, most: () => most, walls: it.seen.filter(e => e.name === 'wall')};
+}
+
+test.each([[1, 0], [-1, 0], [0, 1], [0, -1]])('тянут к краю экрана (%s, %s): бьётся о него и дальше не уходит', (dx, dy) => {
+  const {bat, run, walls, most, now} = pull(dx, dy, 7);
+  expect(walls).toHaveLength(1);
+  expect(walls[0]).toMatchObject({nx: dx, ny: dy});
+  expect(most()).toBeGreaterThan(0.35);
+  expect(bat.b.x).toBeGreaterThan(EDGE.l);
+  expect(bat.b.x).toBeLessThan(EDGE.r);
+  expect(bat.b.y).toBeGreaterThan(EDGE.t);
+  expect(bat.b.y).toBeLessThan(EDGE.b);
+  // подержали у края и отпустили - расправился и вернулся домой
+  run(0.3);
+  bat.release(now());
+  run(6);
+  expect(far(bat.b)).toBeLessThan(0.2);
+  expect(Math.abs(bat.b.wx) + Math.abs(bat.b.wy)).toBeLessThan(0.02);
+});
+
+test('чем быстрее тянут, тем сильнее удар; медленно - просто прижимается', () => {
+  const slow = pull(1, 0, 3).walls[0]?.force ?? 0;
+  const fast = pull(1, 0, 9).walls[0].force ?? 0;
+  expect(fast).toBeGreaterThan(slow + 0.2);
+  expect(pull(1, 0, 0.8).walls).toHaveLength(0);
+});
+
+test('бросили с размаху: отскакивает от краёв экрана и возвращается', () => {
+  const {bat, run, seen, now} = hovering();
+  const start = now();
+  bat.press(bat.b.x, bat.b.y, start);
+  run(0.09, t => bat.drag((t - start) * 9, 0, t));
+  bat.release(now());
+  let most = 0;
+  run(1.6, () => {
+    most = Math.max(most, Math.abs(bat.b.x));
+  });
+  expect(seen.some(e => e.name === 'wall' && e.nx === 1)).toBe(true);
+  expect(most).toBeLessThan(EDGE.r);
+  run(6);
+  expect(far(bat.b)).toBeLessThan(0.2);
+});
+
 test('на медленном телефоне (10 кадров в секунду) не раскачивается', () => {
   const bat = make();
   bat.reset(0);
@@ -130,7 +187,7 @@ test('на медленном телефоне (10 кадров в секунд�
 test('сам по себе vampn молчит: звуки только в ответ на нажатие, заставка без звука', () => {
   const win = {document: {addEventListener: () => undefined}};
   const {names} = new Function('window', 'document', `${soundJs}; return sound;`)(win, win.document) as {names: string[]};
-  expect([...names].sort()).toEqual(['bad', 'charge', 'discharge', 'globe', 'off', 'on', 'press', 'tick', 'toss']);
+  expect([...names].sort()).toEqual(['bad', 'charge', 'discharge', 'globe', 'off', 'on', 'press', 'splat', 'tick', 'toss']);
   // всё, что шар просит сыграть, существует, и других просьб нет
   const asked = [...skyHtml.matchAll(/sound\.play\(([^{};]*)/g)].flatMap(m => [...m[1].matchAll(/'(\w+)'/g)].map(q => q[1]));
   expect([...new Set(asked)].sort()).toEqual(names.filter(n => n !== 'tick').sort());

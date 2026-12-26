@@ -32,7 +32,7 @@ export type Cue = 'tap' | 'tick';
 type Mark = {tag?: string; tone?: ThreadTone};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
-type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]};
+type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
 /** Общее для всего приложения: quiet - приложение свёрнуто, sound - настройка звука. */
 type Rest = {dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
@@ -58,13 +58,15 @@ type Sky = {
   /** Включён ли звук; null - настройка ещё не прочитана. */
   sound: boolean | null;
   setSound: (on: boolean) => void;
+  /** Крылан сейчас в руке: экран под пальцем не прокручивается. */
+  holding: () => boolean;
   /** Прокрутка экрана: шар едет вместе с ним. */
   scroll: Animated.Value;
 };
 
 const SkyContext = createContext<Sky | null>(null);
 const nothing = new Animated.Value(0);
-const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, sound: null, setSound: () => undefined, scroll: nothing};
+const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, sound: null, setSound: () => undefined, holding: () => false, scroll: nothing};
 
 export function useSky(): Sky {
   return useContext(SkyContext) ?? NO_SKY;
@@ -75,6 +77,7 @@ export function SkyHost({children}: {children: ReactNode}) {
   const t = useTheme();
   const web = useRef<WebHandle>(null);
   const ready = useRef(false);
+  const held = useRef(false);
   const state = useRef<Pose & Rest>({});
   const onPlace = useRef<((place: Place) => void) | null>(null);
   const scroll = useRef(new Animated.Value(0)).current;
@@ -211,12 +214,15 @@ export function SkyHost({children}: {children: ReactNode}) {
     [pose, send],
   );
 
+  const holding = useCallback(() => held.current, []);
+
   const revive = () => {
+    held.current = false;
     ready.current = false;
     setRound(r => r + 1);
   };
 
-  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, sound, setSound, scroll}), [pose, send, hold, node, measure, rest, locate, sound, setSound, scroll]);
+  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, sound, setSound, holding, scroll}), [pose, send, hold, node, measure, rest, locate, sound, setSound, holding, scroll]);
 
   return (
     <SkyContext.Provider value={value}>
@@ -236,6 +242,8 @@ export function SkyHost({children}: {children: ReactNode}) {
               if (e.nativeEvent.data === 'sky:ready') {
                 ready.current = true;
                 send(state.current);
+              } else if (e.nativeEvent.data === 'bat:held' || e.nativeEvent.data === 'bat:free') {
+                held.current = e.nativeEvent.data === 'bat:held';
               }
             }}
             onShouldStartLoadWithRequest={req => req.url.startsWith('https://sky.vampn.local') || req.url.startsWith('about:') || req.url.startsWith('data:')}
@@ -261,7 +269,7 @@ export function SkyHost({children}: {children: ReactNode}) {
 
 /**
  * Место экрана, отведённое шару. Его можно крутить пальцем, от касания по точкам расходится волна;
- * крылана можно нажать, погладить, потянуть и бросить.
+ * крылана можно нажать, погладить, потянуть и бросить, в том числе с размаху о край экрана.
  * goal - насколько полна луна (0…1), busy - идёт работа (дышит, сигналы чаще), lens - шар притушен под камерой.
  * flow - куда идёт работа: 1 - шар раскручивается и точки загораются снизу вверх, -1 - наоборот; live - VPN включён, вокруг шара защитный круг.
  */
@@ -306,6 +314,8 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, lens = fal
         sky.act({drag: g.dx - last, pointer: [e.nativeEvent.pageX, e.nativeEvent.pageY]});
         last = g.dx;
       },
+      // крылан в руке - вверх и вниз летит он, а не экран
+      onPanResponderTerminationRequest: () => !sky.holding(),
       onPanResponderRelease: () => sky.act({drop: true}),
       onPanResponderTerminate: () => sky.act({drop: true}),
     });

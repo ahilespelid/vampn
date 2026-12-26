@@ -14,12 +14,15 @@ function ease(rate, dt) { return 1 - Math.exp(-rate * dt); }
 function way(s, path) { for (var i = 1; i < path.length; i++) if (s <= path[i][0]) { var a = path[i - 1], b = path[i], k = soft((s - a[0]) / (b[0] - a[0])); return {x: a[1] + (b[1] - a[1]) * k, y: a[2] + (b[2] - a[2]) * k, z: a[3] + (b[3] - a[3]) * k}; } var e = path[path.length - 1]; return {x: e[1], y: e[2], z: e[3]}; }
 
 /* части тела на своих пружинах: имя, жёсткость, трение. Каждая догоняет полёт по-своему, поэтому движение живое */
+/* края экрана, если шар их ещё не сказал; BODY - сколько от середины крылана до бока, до ушей и до когтей: этим он и бьётся */
+var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
 var LIMBS = [['ear', 150, 9], ['earS', 130, 10], ['leg', 60, 5.5]];
 function make() {
-  var b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor;
+  var b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor, hits;
   function say(name, more) { var e = more || {}; e.name = name; e.x = b.x; e.y = b.y; e.z = b.z; events.push(e); }
   function reset(t) {
     b.x = b.y = b.vx = b.vy = b.vz = b.ax = b.ay = b.az = 0; b.z = 1;
+    b.wx = b.wy = b.wxV = b.wyV = b.sideX = b.sideY = b.slam = 0; hits = {x: -9, y: -9};
     b.yaw = b.roll = b.spin = b.spinV = b.sq = b.sqV = b.beat = b.phase = b.flap = b.turn = 0; b.look = 1;
     b.heading = b.climb = b.pitch = 0; b.side = 1; b.pose = 'rest'; mood = null; bag = []; nextMood = t + rnd(3, 4.5); liveWas = null; LIMBS.forEach(function (q) { b[q[0]] = b[q[0] + 'V'] = 0; });
     b.headX = b.headY = b.headTilt = b.gazeX = b.gazeY = b.pet = b.dizzy = b.scared = b.blink = 0; b.sway = 0; b.fx = antics.calm();
@@ -56,7 +59,7 @@ function make() {
     var fast = t - ptr.at < .12 ? Math.hypot(ptr.vx, ptr.vy) : 0, held = t - act.t0, dx = act.gx, dy = act.gy, l;
     combo.at = t; b.sqV -= 9;
     /* бросили рукой: летит, куда бросили */
-    if (act.far > .16) { l = Math.min(1, 5.2 / (fast || 1)); toss(t, ptr.vx * l, ptr.vy * l, 'throw'); return; }
+    if (act.far > .16) { l = Math.min(1, 8.5 / (fast || 1)); toss(t, ptr.vx * l, ptr.vy * l, 'throw'); return; }
     /* погладили, подержав: никуда не улетает */
     if (held > .7) { mode = 'hover'; act = null; say('content'); return; }
     /* обычное нажатие: иногда выходка, чаще отлетает от пальца. Подряд - всегда отлетает, чтобы игрушка отвечала сразу */
@@ -65,7 +68,7 @@ function make() {
     var v = rnd(3, 3.8) + Math.min(6, combo.n) * .13; toss(t, dx / l * v, dy / l * v * .8 - .9, combo.n > 1 ? 'bounce' : Math.random() < .5 ? 'bounce' : Math.random() < .62 ? 'around' : 'far');
   }
   function toss(t, vx, vy, how) {
-    mode = 'toss'; act = {t0: t, how: how, d: vx < 0 ? -1 : 1, len: how === 'throw' ? .75 : .5, bumps: 0}; gag = null;
+    mode = 'toss'; act = {t0: t, how: how, d: vx < 0 ? -1 : 1, len: how === 'throw' ? .75 + Math.min(.5, Math.hypot(vx, vy) * .06) : .5, bumps: 0}; gag = null;
     b.vx = vx; b.vy = vy; b.spinV = (vx < 0 ? -1 : 1) * (5 + Math.hypot(vx, vy) * 1.7); b.scared = 1; say('toss', {n: combo.n, how: how});
   }
   /* курсор пролетает рядом: крылан пропускает его, как тореадор. Медленный курсор не пугает - можно подвести и погладить */
@@ -82,6 +85,18 @@ function make() {
     var how = ['slip', 'bow', 'back', 'roll'][Math.floor(Math.random() * 4)];
     act = {t0: t, how: how, d: ptr.vx < 0 ? -1 : 1, x: clamp(b.x + nx * (how === 'back' ? .34 : rnd(.62, .78)), -1, 1), y: clamp(b.y + ny * (how === 'back' ? .3 : rnd(.55, .7)), -.95, .8), z: how === 'back' ? .15 : how === 'bow' ? 1.25 : 1};
     if (how === 'roll') b.spinV += act.d * 13; mode = 'dodge'; b.scared = Math.max(b.scared, .45); say('dodge', {how: how, d: nx < 0 ? -1 : 1});
+  }
+  /* между какими местами может быть середина крылана, чтобы он касался края экрана, а не вылезал за него */
+  function span(c, env) { var w = env.walls || WALLS, k = size(); return c === 'x' ? [Math.min(-.05, w.l + BODY.x * k), Math.max(.05, w.r - BODY.x * k)] : [Math.min(-.05, w.t + BODY.t * k), Math.max(.05, w.b - BODY.b * k)]; }
+  /* врезался в край экрана: чем быстрее летел, тем сильнее сплющило. Брошенный прилипает на миг и отскакивает, в руке - остаётся прижат */
+  function crash(c, t, env) {
+    var lim = span(c, env), side = b[c] > lim[1] ? 1 : b[c] < lim[0] ? -1 : 0, v = b['v' + c] * side; if (!side) return;
+    b[c] = lim[side > 0 ? 1 : 0]; if (v <= 0) return;
+    var held = mode === 'hold', C = c.toUpperCase(), force = clamp((v - .8) / 7, 0, 1); b['side' + C] = side; b['v' + c] = -v * (held ? .12 : .62);
+    if (v < 1.3 || t - hits[c] < .16) return;
+    hits[c] = t; b['w' + c + 'V'] += 4 + 12 * force; b.slam = Math.max(b.slam, force); b.scared = 1; if (force > .3) b.dizzy = 1;
+    if (!held) { act.bumps++; act.stuck = t + .04 + .16 * force; act.press = {c: c, k: .2 + .35 * force}; b.spinV *= -.7; }
+    say('wall', {force: force, nx: c === 'x' ? side : 0, ny: c === 'y' ? side : 0, cx: b.x + (c === 'x' ? side * BODY.x * size() : 0), cy: b.y + (c === 'y' ? side * (side > 0 ? BODY.b : BODY.t) * size() : 0)});
   }
   function home(t) { return {x: (Math.sin(t * .47) * .05 + Math.sin(t * .83) * .025) * b.sway, y: (Math.sin(t * .9) * .03 + bout * -.03 + .012) * b.sway, z: 1 + Math.sin(t * .39) * .1 * b.sway}; }
 
@@ -108,7 +123,7 @@ function make() {
   function step(t, dt, env) {
     if (!(dt > 0)) return;
     b.sway = Math.min(1, b.sway + dt * .6);
-    var p = home(t), want = 46, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true; b.fx = antics.calm();
+    var p = home(t), want = 46, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false; b.fx = antics.calm();
     dodge(t); s = act ? t - act.t0 : 0;
     if (mode === 'fly') {
       k = s / act.dur; d = act.d; want = 120;
@@ -123,9 +138,10 @@ function make() {
       if (s >= antics.DUR[gag.kind]) { gag = null; mode = 'hover'; nextFly = t + rnd(9, 17); }
       else { b.fx = antics.step(gag.kind, Math.max(0, s), gag.d); p = {x: p.x + b.fx.x, y: p.y + b.fx.y, z: p.z + b.fx.z - 1}; if (gag.kind === 'hide' && s > .55 && !gag.gone) { gag.gone = true; say('dash'); } }
     } else if (mode === 'hold') {
-      /* тянется за пальцем, как резиновый, но далеко от шара не уходит */
-      var hx = ptr.x + act.gx, hy = ptr.y + act.gy, far = Math.hypot(hx, hy), lim = far > .8 ? (.8 + (1 - Math.exp(-(far - .8) * 1.1)) * .5) / far : 1;
-      p = {x: hx * lim, y: hy * lim + .02, z: 1.12}; want = 330;
+      /* летит за пальцем до самых краёв экрана; тянут дальше края - вдавливается в него */
+      p = {x: ptr.x + act.gx, y: ptr.y + act.gy + .02, z: 1.12}; want = 330;
+      ['x', 'y'].forEach(function (c) { var q = span(c, env), over = p[c] > q[1] ? p[c] - q[1] : p[c] < q[0] ? p[c] - q[0] : 0; if (!over) return;
+        push[c] = Math.min(.34, Math.abs(over) * .8); p[c] = q[over > 0 ? 1 : 0] + clamp(over, -.35, .35); });
       if (s > .7 && act.far < .16) b.pet += (1 - b.pet) * ease(3, dt);
     } else if (mode === 'dodge') {
       p = {x: act.x, y: act.y, z: act.z}; want = 210;
@@ -145,10 +161,11 @@ function make() {
 
     var ox = b.vx, oy = b.vy, oz = b.vz;
     if (mode === 'toss') {
-      /* кувыркается по инерции: воздух тормозит, вниз тянет; о край шара отскакивает */
-      b.vx *= Math.exp(-dt * 1.5); b.vy = b.vy * Math.exp(-dt * 1.5) + 2.6 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += (1 - b.z) * ease(4, dt);
+      /* кувыркается по инерции: воздух тормозит, вниз тянет. От нажатия отскакивает о край шара, брошенный рукой - о края экрана */
+      stuck = act.stuck > t; if (stuck) { push[act.press.c] = act.press.k; act.t0 += dt; }
+      else { b.vx *= Math.exp(-dt * 1.5); b.vy = b.vy * Math.exp(-dt * 1.5) + 2.6 * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (act.how === 'throw') { crash('x', t, env); crash('y', t, env); } } b.z += (1 - b.z) * ease(4, dt);
       var rim = Math.hypot(b.x, b.y), nx = b.x / (rim || 1), ny = b.y / (rim || 1), out = b.vx * nx + b.vy * ny;
-      if (rim > .9 && out > 0 && (act.how === 'bounce' || act.how === 'throw')) { b.vx -= 1.72 * out * nx; b.vy -= 1.72 * out * ny; b.x = nx * .9; b.y = ny * .9; b.spinV *= -.7; b.sqV += 3 + out * 2; act.bumps++; say('bump', {force: out}); }
+      if (rim > .9 && out > 0 && act.how === 'bounce') { b.vx -= 1.72 * out * nx; b.vy -= 1.72 * out * ny; b.x = nx * .9; b.y = ny * .9; b.spinV *= -.7; b.sqV += 3 + out * 2; act.bumps++; say('bump', {force: out}); }
       spinHome = false;
       if (s > act.len) {
         b.dizzy = Math.abs(b.spinV) > 9 || act.bumps ? 1 : 0; d = act.d;
@@ -161,15 +178,17 @@ function make() {
       /* пружина ведёт к цели, жёсткость меняется плавно: ни рывков, ни остановок по линейке */
       stiff += (want - stiff) * ease(want > stiff ? (mode === 'hover' ? 1.6 : 26) : 9, dt);
       var damp = Math.sqrt(stiff) * 1.75, n = Math.max(1, Math.ceil(dt / .01)), h = dt / n;
-      for (i = 0; i < n; i++) ['x', 'y', 'z'].forEach(function (c) { b['v' + c] += ((p[c] - b[c]) * stiff - b['v' + c] * damp) * h; b[c] += b['v' + c] * h; });
+      for (i = 0; i < n; i++) ['x', 'y', 'z'].forEach(function (c) { b['v' + c] += ((p[c] - b[c]) * stiff - b['v' + c] * damp) * h; b[c] += b['v' + c] * h; if (mode === 'hold' && c !== 'z') crash(c, t, env); });
     }
     k = ease(14, dt); b.ax += ((b.vx - ox) / dt - b.ax) * k; b.ay += ((b.vy - oy) / dt - b.ay) * k; b.az += ((b.vz - oz) / dt - b.az) * k;
 
     /* ---- тело ---- */
     if (spinHome) { var near = Math.round(b.spin / TAU) * TAU; b.spinV += ((near - b.spin) * 46 - b.spinV * 9) * Math.min(dt, .03); } else b.spinV *= Math.exp(-dt * .9);
-    b.spin += b.spinV * dt; if (Math.abs(b.spin) > 60 * TAU) b.spin %= TAU;
+    if (!stuck) b.spin += b.spinV * dt; if (Math.abs(b.spin) > 60 * TAU) b.spin %= TAU;
     var sub = Math.max(1, Math.ceil(dt / .008)), g = dt / sub, press0 = mode === 'hold' ? .3 : 0;
     for (i = 0; i < sub; i++) { b.sqV += ((press0 - b.sq) * 430 - b.sqV * 12) * g; b.sq += b.sqV * g; } b.sq = clamp(b.sq, -.42, .6);
+    /* сплющен о край: wx - о боковой, wy - о пол или потолок; отлипнув, дрожит, как желе */
+    ['x', 'y'].forEach(function (c) { var n = 'w' + c; for (var j = 0; j < sub; j++) { b[n + 'V'] += ((push[c] - b[n]) * 420 - b[n + 'V'] * 12) * g; b[n] = clamp(b[n] + b[n + 'V'] * g, -.2, .5); } }); b.slam *= Math.exp(-dt * 1.4);
     var speed = Math.hypot(b.vx, b.vy, b.vz), f = ease(7, dt), away = b.vz < -.35 && b.z < 1.05 && mode !== 'gag' || gag && gag.kind === 'hide' && b.vz < -.35;
     b.look += ((away ? 0 : 1) - b.look) * f;
     b.yaw += (clamp(b.vx * .5, -.95, .95) + env.tiltX * .4 - b.yaw) * f;
@@ -208,14 +227,14 @@ function make() {
     b.headTilt += (clamp(b.gazeX * .1 - b.roll * .55 + b.pet * Math.sin(t * 1.9) * .16, -.45, .45) - b.headTilt) * ease(6, dt);
     b.scared *= Math.exp(-dt * 1.5); b.dizzy *= mode === 'toss' ? 1 : Math.exp(-dt * .75); if (b.dizzy < .25) b.dizzy *= Math.exp(-dt * 6);
     if (Math.random() < dt * .24) b.blink = 1; b.blink *= Math.exp(-dt * 10);
-    var x = b.fx; x.dizzy = Math.max(x.dizzy, mode === 'back' && b.look < .5 ? 0 : clamp(b.dizzy * 1.6, 0, 1)); x.eye = Math.max(x.eye, clamp(mode === 'toss' ? .8 : mode === 'hold' && b.pet < .3 ? .55 : (b.scared - .3) * .9, 0, 1)); if (mode === 'toss') x.dizzy = 0;
+    var x = b.fx; x.dizzy = Math.max(x.dizzy, mode === 'back' && b.look < .5 ? 0 : clamp(b.dizzy * 1.6, 0, 1)); x.eye = Math.max(x.eye, clamp(mode === 'toss' ? .8 : mode === 'hold' && b.pet < .3 ? .55 : (b.scared - .3) * .9, 0, 1)); if (mode === 'toss') x.dizzy = 0; x.tongue = Math.max(x.tongue, clamp(b.slam * 2 - .4, 0, 1));
     x.happy = b.pet; x.mouth = clamp(mode === 'toss' ? 1 : mode === 'hold' ? .5 : b.scared - .5, 0, 1) * (1 - b.pet); x.sx *= 1 + b.sq * .85; x.sy *= 1 - b.sq; x.hat += clamp(-b.sq * 26 + b.ay * .35, 0, 26);
     if (b.pet > .6 && Math.random() < dt * 1.6) say('heart');
   }
 
   /* тело ходит навстречу крыльям: крылья вниз - его подбрасывает */
   function bob() { return -Math.cos(b.phase) * b.flap * 8.5; }
-  return {b: b, reset: reset, start: start, point: point, press: press, drag: drag, release: release, step: step, bob: bob, size: size, hit: hit,
+  return {b: b, body: BODY, reset: reset, start: start, point: point, press: press, drag: drag, release: release, step: step, bob: bob, size: size, hit: hit,
     take: function () { var e = events; events = []; return e; }, mode: function () { return mode; }, gag: function () { return gag; }, combo: function () { return combo.n; }};
 }
 return {make: make, moods: ['wave', 'laugh', 'proud', 'yawn', 'think', 'cheer', 'dance', 'shy', 'nap']};

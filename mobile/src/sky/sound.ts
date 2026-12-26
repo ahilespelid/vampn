@@ -2,7 +2,7 @@
  * Звук vampn: всё синтезируется на месте (Web Audio), файлов и сети нет.
  *
  * Правило: сам по себе vampn молчит. Звук бывает только в ответ на нажатие: кнопка VPN (заряд и чем кончилось), касание крылана
- * или шара, переключатель звука. Каждое нажатие подряд - следующая нота, поэтому игра складывается в мелодию.
+ * или шара, удар крылана о край экрана, когда его тянут или бросили, переключатель звука. Каждое нажатие подряд - следующая нота, поэтому игра складывается в мелодию.
  *
  * В skyHtml.ts вставляется при запуске. Обратных кавычек и ${} внутри быть не должно.
  */
@@ -48,6 +48,12 @@ function squeak(at, gain, pan, hi) { var f = (hi || 1) * rnd(1650, 1950); tone('
 var PLAY = {
   press: function (o) { tone('sine', [250, 120], 0, .1, .28, o.pan); air(900, 300, 0, .07, .07, o.pan, .8, 'lowpass', .004); },
   toss: function (o) { var n = Math.min(13, o.n + 2); tone('sine', [190, 520 + n * 22], 0, .16, .22, o.pan); bell(note(n), .012, .17, o.pan, .9 + n * .03); if (o.n % 3 === 1) squeak(.05, .07, o.pan); if (o.n > 3) bell(note(n + 2), .07, .07, -o.pan, .7); air(500, 1900, .02, .24, .06, o.pan, 1.2); },
+  /* шмяк о край экрана: шлепок, пружина «бо-йо-йонг» и писк; чем сильнее удар, тем ниже шлепок и дольше пружина */
+  splat: function (o) {
+    var f = o.force, k = rnd(.92, 1.1), w = [], i; for (i = 0; i < 9; i++) w.push(k * (210 + f * 60 + (i % 2 ? 1 : -1) * (120 + f * 40) * (1 - i / 9) + i * 16));
+    tone('sine', [230 - f * 60, 58], 0, .13, .2 + f * .12, o.pan); air(1500 + f * 900, 260, 0, .1, .07 + f * .07, o.pan, .8, 'lowpass', .004);
+    tone('triangle', w, .05, .26 + f * .34, .07 + f * .06, o.pan, true); if (f > .25) squeak(.03, .04 + f * .04, o.pan, .85); if (f > .6) tone('triangle', [1500 * k, 520 * k], .3, .22, .035, o.pan, true);
+  },
   globe: function (o) { bell(note(o.n), 0, .12, o.pan, 1.2); air(1400, 500, 0, .1, .025, o.pan, .8, 'lowpass', .004); },
   charge: function () { tone('triangle', [110, 880], 0, .56, .07, 0, true); air(240, 2600, 0, .58, .06, 0, 2.2, 'bandpass', .4); tone('sine', [82, 55], .55, .3, .3, 0); },
   discharge: function () { tone('triangle', [660, 130], .05, .6, .055, 0, true); air(2200, 240, .05, .6, .05, 0, 2); },
@@ -57,9 +63,9 @@ var PLAY = {
   tick: function () { tone('sine', [440, 680], 0, .06, .08, 0); bell(note(8), .03, .03, 0, .5); }
 };
 /* одинаковые звуки не чаще */
-var GAP = {press: .03, toss: .03, globe: .035};
+var GAP = {press: .03, toss: .03, splat: .07, globe: .035};
 /* выравнивание на слух: глухие звуки сами по себе тише колокольчиков */
-var GAIN = {press: 4, toss: 1.5, globe: 2.4, discharge: 4, tick: 4.5};
+var GAIN = {press: 4, toss: 1.5, splat: 4, globe: 2.4, discharge: 4, tick: 4.5};
 function sing(name, o) { mul = (GAIN[name] || 1) * (o.vol === undefined ? 1 : o.vol); try { PLAY[name](o); } finally { mul = 1; } }
 function play(name, o) {
   if (!PLAY[name] || !wake()) return false; var t = cx.currentTime; if (t - (lastAt[name] === undefined ? -9 : lastAt[name]) < (GAP[name] || .05)) return false; lastAt[name] = t;

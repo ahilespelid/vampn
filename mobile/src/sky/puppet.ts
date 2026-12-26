@@ -1,6 +1,6 @@
 /**
  * Крылан: объёмная фигурка на WebGL. Голова, пушистое тельце, уши и крылья - настоящие объёмы с шерстью, поэтому его видно с любой
- * стороны, а позы и лицо живые. Рук и ног нет: машет, обнимает и прячется он крыльями. Глаза и рот рисуются на холсте и натягиваются на мордочку.
+ * стороны, а позы и лицо живые. Рук нет: машет, обнимает и прячется он крыльями; снизу болтаются две тонкие когтистые лапки. Глаза и рот рисуются на холсте и натягиваются на мордочку.
  * Один на живой шар и на заставку: последний кадр заставки должен совпасть с шаром под ней (покой: alive = 0, поза rest).
  * Обратных кавычек и ${} внутри быть не должно.
  *
@@ -165,23 +165,23 @@ function face(F, t) {
 }
 
 /* ---- позы ---- крыло: [поднято (рад), обнимает вперёд 0..1, сложено 0..1]; L - левое от нас, R - правое */
-var REST = {L: [0, 0, 0], R: [0, 0, 0], open: .78, smile: 1, wide: 1, round: 0, brow: .2, tilt: 0, happy: 0, shut: 0, cheer: .3, sly: 0, wavy: 0, head: 0, nod: 0, flip: 0, twist: 0, hop: 0, gy: 0};
+var REST = {L: [0, 0, 0], R: [0, 0, 0], open: .78, smile: 1, wide: 1, round: 0, brow: .2, tilt: 0, happy: 0, shut: 0, cheer: .3, sly: 0, wavy: 0, head: 0, nod: 0, flip: 0, twist: 0, hop: 0, gy: 0, splay: .1, kick: 0};
 function S(t, w, p) { return Math.sin(t * w + (p || 0)); }
 var POSES = {
-  rest: function (t, k) { var talk = soft(-.2, .5, S(t, .53) + S(t, .29, 1) * .6); return {L: [S(t, 1.1) * .03 * k, 0, 0], R: [S(t, 1.1) * .03 * k, 0, 0], open: mix(.78, .82 * talk, k), wide: mix(1, .8 + .2 * talk, k), head: S(t, .7) * .06 * k}; },
-  fly: function () { return {open: .35, brow: -.1, tilt: .25, sly: .5}; },
+  rest: function (t, k) { var talk = soft(-.2, .5, S(t, .53) + S(t, .29, 1) * .6); return {L: [S(t, 1.1) * .03 * k, 0, 0], R: [S(t, 1.1) * .03 * k, 0, 0], open: mix(.78, .82 * talk, k), wide: mix(1, .8 + .2 * talk, k), head: S(t, .7) * .06 * k, kick: .08 * k}; },
+  fly: function () { return {open: .35, brow: -.1, tilt: .25, sly: .5, splay: .02, kick: .2}; },
   wave: function (t) { return {R: [.95 + S(t, 10) * .24, .06, .30], L: [-.12, 0, .12], open: .75, brow: .9, head: -.14 + S(t, 5) * .04}; },
-  laugh: function (t) { var h = Math.abs(S(t, 9)); return {L: [-.25 + h * .1, .62, .25], R: [-.25 + h * .1, .62, .25], open: .7 + .3 * h, happy: 1, brow: .8, nod: -.22 + h * .08, hop: h * 3}; },
+  laugh: function (t) { var h = Math.abs(S(t, 9)); return {L: [-.25 + h * .1, .62, .25], R: [-.25 + h * .1, .62, .25], open: .7 + .3 * h, happy: 1, brow: .8, nod: -.22 + h * .08, hop: h * 3, splay: .3, kick: .8}; },
   proud: function (t) { return {L: [-.5, .1, .5], R: [-.5, .1, .5], open: 0, sly: 1, tilt: .5, wide: .8, nod: -.12, twist: S(t, 1.8) * .3}; },
   yawn: function (t) { return {L: [.62 + S(t, 3) * .03, 0, 0], R: [.62, 0, 0], open: 1, round: .85, smile: 0, shut: 1, brow: .9, nod: -.28, hop: 2}; },
   think: function (t) { return {R: [.18, .95, .35], L: [-.3, .3, .4], open: 0, smile: .35, wide: .55, brow: .6, tilt: .15, sly: .3, gy: -.8, head: .16 + S(t, 1.1) * .04}; },
-  cheer: function (t) { var h = Math.abs(S(t, 7)); return {L: [.35 + h * .55, 0, 0], R: [.35 + h * .55, 0, 0], open: 1, brow: 1, cheer: 1, hop: h * 7}; },
-  dance: function (t) { var a = S(t, 6.5); return {L: [a * .55, .1, .1], R: [-a * .55, .1, .1], twist: a * .45, head: a * .14, hop: Math.abs(a) * 4, open: .6, happy: 1, brow: .6}; },
+  cheer: function (t) { var h = Math.abs(S(t, 7)); return {L: [.35 + h * .55, 0, 0], R: [.35 + h * .55, 0, 0], open: 1, brow: 1, cheer: 1, hop: h * 7, splay: .15 + h * .6}; },
+  dance: function (t) { var a = S(t, 6.5); return {L: [a * .55, .1, .1], R: [-a * .55, .1, .1], twist: a * .45, head: a * .14, hop: Math.abs(a) * 4, open: .6, happy: 1, brow: .6, splay: .25, kick: .7}; },
   shy: function (t) { return {L: [.10, .92, .2], R: [.10, .92, .2], open: 0, smile: .8, wide: .7, brow: .9, tilt: -.5, head: .2, nod: .2, gy: -.2, twist: S(t, 2.2) * .2}; },
   bliss: function (t) { return {L: [-.15, .4, .2], R: [-.15, .4, .2], open: .25, happy: 1, brow: .7, tilt: -.3, head: S(t, 1.9) * .16}; },
   nap: function (t) { return {L: [-.05, 1, 0], R: [-.05, 1, 0], open: .10 + .10 * S(t, 1.4), smile: .6, wide: .5, shut: 1, flip: 1, nod: S(t, 1.4) * .05}; },
-  flail: function (t) { return {L: [.35 + S(t, 23) * .4, 0, .1], R: [.35 + S(t, 21, 1) * .4, 0, .1], open: 1, round: .55, smile: .1, brow: 1.2, tilt: -.6}; },
-  shock: function () { return {L: [.55, 0, 0], R: [.55, 0, 0], open: .9, round: 1, smile: 0, brow: 1.6, tilt: -.3}; },
+  flail: function (t) { return {L: [.35 + S(t, 23) * .4, 0, .1], R: [.35 + S(t, 21, 1) * .4, 0, .1], open: 1, round: .55, smile: .1, brow: 1.2, tilt: -.6, splay: .5, kick: 1}; },
+  shock: function () { return {L: [.55, 0, 0], R: [.55, 0, 0], open: .9, round: 1, smile: 0, brow: 1.6, tilt: -.3, splay: .9}; },
   dizzy: function (t) { return {L: [-.45 + S(t, 4) * .12, 0, .3], R: [-.45 + S(t, 4, 2) * .12, 0, .3], open: 0, wavy: 1, smile: 0, brow: .5, tilt: -.5, head: S(t, 4) * .24}; },
   tease: function (t) { return {L: [.95 + S(t, 16) * .12, .1, .45], R: [.95 + S(t, 16) * .12, .1, .45], open: .4, wide: .9, sly: .8, brow: .8, head: S(t, 9) * .18}; },
   reach: function () { return {L: [.1, .28, 0], R: [.1, .28, 0], open: 1, brow: 1, cheer: .8}; },
@@ -215,7 +215,7 @@ function wingAt(m, o, w) {
 }
 
 /* ---- рисование частей ---- */
-var cur = null, INK = [.105, .092, .125], TIPC = [.305, .275, .335], HOT = [.60, .54, .67], shells = 12;
+var cur = null, INK = [.105, .092, .125], TIPC = [.305, .275, .335], HOT = [.60, .54, .67], SKIN = [.40, .33, .43], shells = 12;
 function bind(v, idx) { if (cur === v) return; cur = v; gl.bindBuffer(gl.ARRAY_BUFFER, v); gl.vertexAttribPointer(L.aP, 3, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(L.aN, 3, gl.FLOAT, false, 32, 12); gl.vertexAttribPointer(L.aU, 2, gl.FLOAT, false, 32, 24); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx); }
 function paint(m, kind, fur, n, ink, tip, lit, flow) {
   gl.uniform1f(L.uKind, kind); gl.uniform1f(L.uFur, fur); gl.uniform3fv(L.uInk, ink || INK); gl.uniform3fv(L.uTip, tip || TIPC); gl.uniform3fv(L.uHot, HOT); gl.uniform1f(L.uLit, lit || 0); gl.uniform3fv(L.uFlow, flow || [0, -.6, 0]);
@@ -224,7 +224,7 @@ function paint(m, kind, fur, n, ink, tip, lit, flow) {
 function solid(name, M, T, jaw) { bind(mesh[name].v, mesh[name].i); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, M); gl.uniform3fv(L.uT, T); gl.uniform1f(L.uJaw, jaw || 0); return mesh[name]; }
 function tube(a, b, c, r0, r1, belly, len) { bind(mesh.tube.v, mesh.tube.i); gl.uniform1f(L.uMode, 1); gl.uniform3fv(L.uA, a); gl.uniform3fv(L.uB, b); gl.uniform3fv(L.uC, c); gl.uniform4f(L.uR, r0, r1, belly || 0, len || 20); return mesh.tube; }
 
-/* o: t, alive (0 - замер в покое), pose; turn - поворот (0 анфас, 3.14 спина), pitch - наклон вперёд по полёту, climb; flap, phase - взмах; ear, earS, leg - отставание ушей и тельца;
+/* o: t, alive (0 - замер в покое), pose; turn - поворот (0 анфас, 3.14 спина), pitch - наклон вперёд по полёту, climb; flap, phase - взмах; ear, earS, leg - отставание ушей, тельца и лапок; splay - лапки в стороны от удара;
    gx, gy, shut, happy, big, sad, dizzy, tongue - лицо; tilt - голова вбок; hat - надет ли колпак, swing, lift - как он качается; bulbs, lit, run - гирлянда */
 function draw(c, o) {
   init(); var P = posture(o.pose || 'rest', o.t, o.alive);
@@ -237,6 +237,17 @@ function draw(c, o) {
 
   var flip = rotZ(P.flip * Math.PI), B = mul(flip, mul(rotZ(-o.leg * .5), mul(rotY(o.turn + P.twist), rotX(o.pitch)))), O = go(flip, [0, 4 + P.hop - P.flip * 14, 0]), H = mul(flip, mul(rotY(o.turn + o.gx * .32 + P.twist * .3), mul(rotX(o.pitch * .28 + P.nod + o.gy * .22 - (o.climb || 0) * .3), rotZ(-(P.head + o.tilt))))), HO = go(H, [0, 16, 2 + Math.sin(o.pitch) * 7], O), down = go(B, [0, -.7, 0]);
   paint(solid('body', B, go(B, [0, -18, 0], O)), 0, 3.2, 13, null, null, 1, down);
+  /* лапки: болтаются с отставанием от тельца, брыкаются по очереди (kick), от испуга и удара растопыриваются (splay) */
+  [-1, 1].forEach(function (m) {
+    var sp = clamp(P.splay + (o.splay || 0), -.2, 1.1), run = Math.sin(o.t * 17 + m * 1.57) * P.kick, sway = Math.sin(o.t * 1.7 + m) * .07 * o.alive, LG = mul(B, mul(rotZ(m * (.08 + sp * .8) + o.leg * .8 + sway), rotX(-run * .7 + o.pitch * .5))), hip = go(B, [m * 7.5, -35, 3], O);
+    var heel = go(LG, [m * .5, -11.5, 1], hip); paint(tube(hip, go(LG, [m * 1.1, -6, 2], hip), heel, 1.9, .95, 0, 12), 0, .35, 2, null, SKIN, 0, down);
+    /* три пальца веером вперёд и один назад; каждый загнут вниз и кончается острым когтем */
+    var FT = mul(LG, mul(rotY(m * .2), rotX(.35 - sp * .9 + run * .5))), fan = .42 + sp * .3;
+    [-1, 0, 1, 2].forEach(function (k) {
+      var back = k > 1, a = back ? Math.PI : k * fan, l = back ? 1.6 : 3.1 - Math.abs(k) * .3, x = Math.sin(a), z = Math.cos(a), pt = function (r, y) { return go(FT, [x * r, y, z * r], heel); }, tip = pt(l, -1.3);
+      paint(tube(heel, pt(l * .6, .5), tip, .85, .62, 0, 5), 3, 0, 0, null, SKIN, .1); paint(tube(tip, pt(l + 1.5, -1.5), pt(l + 1.7, -3.7), .6, .08, 0, 3), 3, 0, 0, null, [.80, .75, .80], .5);
+    });
+  });
   /* голова, уши, нос */
   gl.uniform1f(L.uShort, .74); paint(solid('head', H, HO, Math.max(P.open, o.tongue * .4) * 3), 1, 2.8, 12, null, null, 0, go(H, [0, -.55, -.2])); gl.uniform1f(L.uShort, 0);
   [-1, 1].forEach(function (m) {
