@@ -2,13 +2,13 @@ import {useEffect, useRef, useState} from 'react';
 import {Pressable, Text, View} from 'react-native';
 
 import {useAuth} from './auth';
+import {Chip} from './Chip';
 import {choices, loadPlaces, placesOf, savePlaces, type Place} from './countries';
 import {confList} from './failover';
 import {Flag} from './Flag';
 import {describeError} from './format';
 import {Icon} from './icons';
 import {loadKeyCells, onKeyCellChange, saveKeyCell} from './keyCells';
-import {frameBg} from './keys/Frame';
 import {fontStyle, useTheme} from './theme';
 import {Body, Notice, Sheet} from './ui';
 
@@ -120,30 +120,7 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
 
   return (
     <>
-      <Pressable
-        testID="home-country"
-        accessibilityRole="button"
-        accessibilityLabel={`Страна: ${title}. Выбрать другую`}
-        onPress={show}
-        hitSlop={9}
-        style={({pressed}) => ({
-          alignSelf: 'flex-end',
-          marginRight: 12,
-          maxWidth: '60%',
-          minHeight: 28,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-          paddingHorizontal: 8,
-          borderWidth: 1,
-          borderColor: t.goldLine,
-          borderRadius: 9,
-          backgroundColor: `${frameBg(t)}d9`,
-          opacity: pressed ? 0.7 : 1,
-        })}>
-        <Mark country={now?.country ?? null} width={18} />
-        <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 12.5, lineHeight: 17}}>{title}</Text>
-      </Pressable>
+      <Chip testID="home-country" mark={<Mark country={now?.country ?? null} width={18} />} title={title} label={`Страна: ${title}. Выбрать другую`} onPress={show} />
 
       <Sheet visible={open} onClose={() => setOpen(false)} title="Страна">
         <View accessibilityRole="radiogroup">

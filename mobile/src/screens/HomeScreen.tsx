@@ -1,8 +1,9 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Pressable, RefreshControl, ScrollView, Text, View} from 'react-native';
+import {RefreshControl, ScrollView, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from '../auth';
+import {Chip} from '../Chip';
 import {CountryPicker} from '../CountryPicker';
 import {DesktopUpdate} from '../DesktopUpdate';
 import {FangBtn} from '../FangBtn';
@@ -15,7 +16,7 @@ import {fontStyle, useTheme} from '../theme';
 import {formatBytes, tunnelAvailable} from '../tunnel';
 import {PowerButton, useTunnelPower} from '../TunnelPower';
 import {takeConnect} from '../tunnelSession';
-import {Body, Heading, Label, Notice, Pill, Row, Sheet, TextBtn} from '../ui';
+import {Body, Heading, Notice, Pill, Row, Sheet, TextBtn} from '../ui';
 import {useReconnect} from '../useReconnect';
 
 const TITLE = {off: 'VPN выключен', starting: 'Подключаем', on: 'VPN включён', stopping: 'Отключаем'} as const;
@@ -109,7 +110,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
   const titleOf = (name: string) => keyTitle(known.find(k => k.name === name) ?? {name});
   const held = receivedKeys(user).find(k => k.name === power.keyName && k.status === 'accepted');
   const several = keys.names.length > 1;
-  const keyLine = power.keyName ? `Ключ ${titleOf(power.keyName)}${power.server.startsWith('запасной') ? ' · запасной сервер' : ''}` : '';
+  const keyLine = power.keyName ? titleOf(power.keyName) : '';
 
   const title = !power.visible
     ? !tunnelAvailable()
@@ -119,7 +120,6 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
     ? 'Нет связи с сервером'
     : TITLE[phase];
   const trouble = power.visible && (!!power.error || power.stalled || (serverDown && phase !== 'on'));
-  const country = power.visible && !!power.keyName;
 
   return (
     <View style={{flex: 1}} onLayout={e => setHeight(e.nativeEvent.layout.height)}>
@@ -137,10 +137,17 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             progressViewOffset={insets.top}
           />
         }>
-        {/* шар начинается ниже кнопки страны: она его не закрывает при любом названии */}
-        {country ? (
-          <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -26, zIndex: 1}}>
-            <CountryPicker name={power.keyName!} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />
+        {/* ключ слева, страна справа; шар начинается ниже: они его не закрывают при любых названиях */}
+        {power.keyName ? (
+          <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -26, zIndex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingHorizontal: 12}}>
+            <Chip
+              testID="home-key"
+              mark={<Icon name="key" size={15} color={t.gold} />}
+              title={keyLine}
+              label={several ? `Ключ ${keyLine}. Выбрать другой` : `Ключ ${keyLine}`}
+              onPress={several ? () => setChoosing(true) : undefined}
+            />
+            {power.visible ? <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} /> : null}
           </View>
         ) : null}
         <SkyStage
@@ -150,7 +157,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           live={phase === 'on'}
           style={{flexGrow: 1, minHeight: 210}}>
           {serverDown && phase !== 'on' ? (
-            <View pointerEvents="none" style={{paddingTop: country ? 32 : insets.top + 18, alignItems: 'center'}}>
+            <View pointerEvents="none" style={{paddingTop: power.keyName ? 32 : insets.top + 18, alignItems: 'center'}}>
               <View>
                 <Pill text="Сервер сейчас не отвечает" tone="signal" />
               </View>
@@ -166,18 +173,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             </Heading>
           </View>
 
-          {keyLine ? (
-            <Pressable
-              testID="home-key"
-              disabled={!several}
-              accessibilityRole={several ? 'button' : 'text'}
-              accessibilityLabel={several ? `${keyLine}. Выбрать другой` : keyLine}
-              onPress={() => setChoosing(true)}
-              style={({pressed}) => ({minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.6 : 1})}>
-              <Label>{keyLine}</Label>
-              {several ? <Icon name="next" size={16} color={t.muted} /> : null}
-            </Pressable>
-          ) : null}
+          {power.server.startsWith('запасной') ? <Body muted>Запасной сервер</Body> : null}
 
           {/* место под трафик занято всегда: при включении кнопка и шар не прыгают */}
           {power.visible ? <View style={{minHeight: 46}}>{phase === 'on' && power.rx + power.tx > 0 ? <Traffic down={power.rx} up={power.tx} /> : null}</View> : null}

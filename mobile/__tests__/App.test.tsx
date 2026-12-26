@@ -575,11 +575,11 @@ test('главная: несколько ключей - выбор по нажа
   try {
     const renderer = await mount();
     await signIn(renderer);
-    expect(textOf(renderer.toJSON())).toContain('Ключ griga');
+    expect(textOf(renderer.toJSON())).toContain('griga');
     await press(renderer, 'home-key');
     await press(renderer, 'choose-second');
     await flush();
-    expect(textOf(renderer.toJSON())).toContain('Ключ ноутбук');
+    expect(textOf(renderer.toJSON())).toContain('ноутбук');
     expect(hasTestId(renderer, 'home-help')).toBe(false);
     await press(renderer, 'tunnel-power-off');
     await flush();
