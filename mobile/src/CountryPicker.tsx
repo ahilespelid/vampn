@@ -120,7 +120,7 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
 
   return (
     <>
-      <Chip testID="home-country" mark={now?.country ? <Flag code={now.country} width={31} plump /> : <ToyIcon name="globe" />} title={title} label={`Страна: ${title}. Выбрать другую`} onPress={show} />
+      <Chip testID="home-country" mark={now?.country ? <Flag code={now.country} width={21} plump /> : <ToyIcon name="globe" size={22} />} title={title} label={`Страна: ${title}. Выбрать другую`} onPress={show} />
 
       <Sheet visible={open} onClose={() => setOpen(false)} title="Страна">
         <View accessibilityRole="radiogroup">

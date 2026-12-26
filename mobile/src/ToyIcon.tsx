@@ -4,7 +4,7 @@ import Svg, {Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rec
 import type {BatKind} from './sky/batPrefs';
 
 /** home - крылан на экране, в каске, готов работать; away - он уже в сервере, наружу торчат уши. */
-export type ToyName = 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe';
+export type ToyName = 'power' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe';
 
 /** Мех, край меха, ухо внутри и глаза - те же, что у самого крылана (sky/puppet.ts). */
 const FUR = {
@@ -12,9 +12,10 @@ const FUR = {
   she: {top: '#62507e', low: '#231a30', rim: '#a678f0', ear: '#f08bb0', eye: '#c79bff', iris: '#6a35b4'},
 };
 const INK = '#0d0d12';
+const POWER = 'M24 13.500v9M17 17.500a10.300 10.300 0 1 0 14 0';
 
 /** Объёмные значки верхней строки: пухлые, с бликом, из того же мультфильма, что и крылан. Сетка 48. */
-export function ToyIcon({name, size = 32, bat = 'he'}: {name: ToyName; size?: number; bat?: BatKind}) {
+export function ToyIcon({name, size = 32, bat = 'he', dull = false}: {name: ToyName; size?: number; bat?: BatKind; /** Не выбран: тот же значок, но серый. */ dull?: boolean}) {
   const id = useId().replace(/\W/g, '');
   const f = FUR[bat];
   const fill = (key: string) => `url(#${id}${key})`;
@@ -37,14 +38,14 @@ export function ToyIcon({name, size = 32, bat = 'he'}: {name: ToyName; size?: nu
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48" pointerEvents="none">
       <Defs>
-        {down('gold', '#ffe489', '#e08a1c')}
+        {dull ? down('gold', '#a5a5b2', '#5c5c69') : down('gold', '#ffe489', '#e08a1c')}
         {down('grey', '#a99db0', '#5d5266')}
         {down('fur', f.top, f.low)}
-        {down('box', '#a99ae0', '#51437f')}
+        {dull ? down('box', '#8d8d9b', '#494955') : down('box', '#a99ae0', '#51437f')}
         <RadialGradient id={id + 'ball'} cx="0.35" cy="0.28" r="0.85">
-          <Stop offset="0" stopColor="#ff9db0" />
-          <Stop offset="0.5" stopColor="#d8345c" />
-          <Stop offset="1" stopColor="#6d0f2c" />
+          <Stop offset="0" stopColor={dull ? '#b4b4c0' : '#ff9db0'} />
+          <Stop offset="0.5" stopColor={dull ? '#7a7a88' : '#d8345c'} />
+          <Stop offset="1" stopColor={dull ? '#40404b' : '#6d0f2c'} />
         </RadialGradient>
       </Defs>
 
@@ -52,9 +53,54 @@ export function ToyIcon({name, size = 32, bat = 'he'}: {name: ToyName; size?: nu
         <G transform="rotate(42 24 24)">
           <Path d="M22 20.200h20.500a3.800 3.800 0 0 1 3.800 3.800v7.200a2.400 2.400 0 0 1-2.400 2.400h-1.800a2.400 2.400 0 0 1-2.400-2.400v-3.400h-3v2a2.400 2.400 0 0 1-2.400 2.400h-1.800a2.400 2.400 0 0 1-2.400-2.400v-2H22z" fill={fill('gold')} {...edge} />
           <Path d="M13 11.500a12.500 12.500 0 1 0 .01 0zM13 19.500a4.500 4.500 0 1 1-.01 0z" fillRule="evenodd" fill={fill('gold')} {...edge} />
-          <Path d="M5.500 20a8.800 8.800 0 0 1 6-5" stroke="#fff6d6" strokeWidth={2.4} fill="none" {...round} />
+          <Path d="M5.500 20a8.800 8.800 0 0 1 6-5" stroke={dull ? '#dcdce4' : '#fff6d6'} strokeWidth={2.4} fill="none" {...round} />
         </G>
       ) : null}
+
+      {name === 'power' ? (
+        <>
+          <Circle cx={24} cy={24} r={20} fill={fill('ball')} {...edge} />
+          <Path d="M9.500 18.500C11.500 13 15.500 9.500 20 8.300" stroke="#fff" strokeOpacity={0.65} strokeWidth={2.6} fill="none" {...round} />
+          <Path d={POWER} stroke={INK} strokeWidth={8} fill="none" {...round} />
+          <Path d={POWER} stroke={dull ? '#e4e4ea' : '#fff3dc'} strokeWidth={4.600} fill="none" {...round} />
+        </>
+      ) : null}
+
+      {name === 'sliders'
+        ? [[14, 32], [34, 17]].map(([y, x]) => (
+            <G key={y}>
+              <Rect x={4} y={y - 3.500} width={40} height={7} rx={3.500} fill={fill('grey')} {...edge} />
+              <Circle cx={x} cy={y} r={8.500} fill={fill('gold')} {...edge} />
+              <Path d={`M${x - 4.800} ${y - 1.500}a5 5 0 0 1 4-3.600`} stroke="#fff" strokeOpacity={0.75} strokeWidth={2.2} fill="none" {...round} />
+            </G>
+          ))
+        : null}
+
+      {name === 'users'
+        ? ['translate(18 1) scale(0.62)', 'translate(-1 10) scale(0.78)'].map(place => (
+            <G key={place} transform={place}>
+              {ears('M13.500 23C6 20 1.500 11.500 3 4.500 10 6 15.500 11 17.500 17z', 'M12.500 18.500C8.500 16.500 6 12.500 5.800 8.500c3.700 1.500 6.700 4.500 8.200 8z')}
+              <Ellipse cx={24} cy={29} rx={17} ry={16} fill={fill('fur')} stroke={f.rim} strokeWidth={1.6} />
+              {[17, 31].map(x => (
+                <G key={x}>
+                  <Ellipse cx={x} cy={29} rx={5.800} ry={6} fill={dull ? '#d5d5dd' : '#fff'} />
+                  <Circle cx={x} cy={29.500} r={3.400} fill={dull ? '#3a3a45' : f.iris} />
+                </G>
+              ))}
+            </G>
+          ))
+        : null}
+
+      {name === 'server'
+        ? [7, 25].map(y => (
+            <G key={y}>
+              <Rect x={3.500} y={y} width={41} height={16} rx={6} fill={fill('box')} {...edge} />
+              <Path d={`M9.500 ${y + 3}h29`} stroke="#fff" strokeOpacity={0.5} strokeWidth={2} {...round} />
+              <Path d={`M10.500 ${y + 9.5}h12`} stroke="#1d1833" strokeWidth={3.600} {...round} />
+              <Circle cx={36} cy={y + 9} r={3.200} fill={dull ? '#c9c9d3' : '#6dffa5'} stroke={INK} strokeWidth={1.2} />
+            </G>
+          ))
+        : null}
 
       {name === 'sound' || name === 'mute' ? (
         <>
@@ -87,7 +133,7 @@ export function ToyIcon({name, size = 32, bat = 'he'}: {name: ToyName; size?: nu
           <Path d="M10.500 22.500C10.500 12.500 16 7.500 24 7.500s13.500 5 13.500 15z" fill={fill('gold')} {...edge} />
           <Rect x={21} y={5} width={6} height={13} rx={3} fill={fill('gold')} {...edge} />
           <Rect x={7} y={20.500} width={34} height={5.600} rx={2.800} fill={fill('gold')} {...edge} />
-          <Path d="M14.500 17.500c.6-3 2-4.800 4-5.800" stroke="#fff6d6" strokeWidth={2.2} fill="none" {...round} />
+          <Path d="M14.500 17.500c.6-3 2-4.800 4-5.800" stroke={dull ? '#dcdce4' : '#fff6d6'} strokeWidth={2.2} fill="none" {...round} />
         </>
       ) : null}
 
@@ -118,6 +164,44 @@ export function ToyIcon({name, size = 32, bat = 'he'}: {name: ToyName; size?: nu
           <Path d="M10.500 16.500C12.500 12 16 9 20 8" stroke="#fff" strokeOpacity={0.7} strokeWidth={2.4} fill="none" {...round} />
         </>
       ) : null}
+    </Svg>
+  );
+}
+
+/** Большая кнопка VPN: обод из меха крылана и глянцевый купол, голубой - выключено, красный - включено. busy - вместо знака крутится ожидание. */
+export function PowerToy({size, on, pressed, busy, bat = 'he'}: {size: number; on: boolean; pressed: boolean; busy: boolean; bat?: BatKind}) {
+  const id = useId().replace(/\W/g, '');
+  const f = FUR[bat];
+  const [light, mid, deep] = on ? ['#ff8da2', '#dc2f55', '#7a1230'] : ['#d3e2ff', '#7ca4fa', '#2f52b4'];
+  const round = {strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none'};
+  return (
+    <Svg width={size} height={size} viewBox="0 0 120 120" pointerEvents="none">
+      <Defs>
+        <LinearGradient id={id + 'rim'} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={f.top} />
+          <Stop offset="1" stopColor={f.low} />
+        </LinearGradient>
+        <RadialGradient id={id + 'dome'} cx="0.42" cy="0.26" r="0.8">
+          <Stop offset="0" stopColor={light} />
+          <Stop offset="0.48" stopColor={mid} />
+          <Stop offset="1" stopColor={deep} />
+        </RadialGradient>
+      </Defs>
+      <Circle cx={60} cy={60} r={58} fill={`url(#${id}rim)`} stroke={f.rim} strokeWidth={2.4} />
+      <Circle cx={60} cy={61.500} r={50.500} fill={INK} />
+      <G transform={`translate(${-4.8} ${pressed ? -2 : -5}) scale(1.08)`}>
+        <Circle cx={60} cy={59} r={44.500} fill={`url(#${id}dome)`} />
+        {/* отсвет снизу и блик сверху, как на глазах крылана */}
+        <Path d="M28 80a38.500 38.500 0 0 0 64 0" stroke={light} strokeOpacity={0.4} strokeWidth={4} {...round} />
+        <Path d="M25 47C29 34 38 25.500 50 22.500" stroke="#fff" strokeOpacity={0.8} strokeWidth={6.500} {...round} />
+        <Circle cx={62} cy={21.500} r={3.400} fill="#fff" fillOpacity={0.8} />
+        {busy ? null : (
+          <>
+            <Path d="M60 39v20M45.500 47a21.500 21.500 0 1 0 29 0" stroke={INK} strokeWidth={15} {...round} />
+            <Path d="M60 39v20M45.500 47a21.500 21.500 0 1 0 29 0" stroke="#fff3dc" strokeWidth={8.500} {...round} />
+          </>
+        )}
+      </G>
     </Svg>
   );
 }

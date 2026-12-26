@@ -141,7 +141,7 @@ export function Flag({code, width = 30, plump = false}: {code: string; width?: n
   const height = plump ? width * 0.78 : (width * 2) / 3;
   const art = picture(code);
   return (
-    <View testID={`flag-${code}`} style={{width, height, borderRadius: plump ? 8 : 4, overflow: 'hidden', borderWidth: 1, borderColor: t.dark ? '#ffffff2e' : '#0000002e', alignItems: 'center', justifyContent: 'center'}}>
+    <View testID={`flag-${code}`} style={{width, height, borderRadius: plump ? 5 : 4, overflow: 'hidden', borderWidth: 1, borderColor: t.dark ? '#ffffff2e' : '#0000002e', alignItems: 'center', justifyContent: 'center'}}>
       {art ? (
         <Svg width={width} height={height} viewBox="0 0 30 20" preserveAspectRatio="xMidYMid slice" pointerEvents="none">
           {art}
@@ -149,7 +149,7 @@ export function Flag({code, width = 30, plump = false}: {code: string; width?: n
       ) : (
         <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 11, lineHeight: 14}}>{code}</Text>
       )}
-      {plump ? <View style={{position: 'absolute', left: 4, right: 4, top: 2, height: 5, borderRadius: 3, backgroundColor: '#ffffff59'}} /> : null}
+      {plump ? <View style={{position: 'absolute', left: 3, right: 3, top: 1.5, height: 3, borderRadius: 2, backgroundColor: '#ffffff59'}} /> : null}
     </View>
   );
 }

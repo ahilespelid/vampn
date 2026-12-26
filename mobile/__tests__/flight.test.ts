@@ -569,12 +569,18 @@ describe('пока VPN выключен, крылан сонный', () => {
   });
 
   test('нажали на спящего: просыпается в руке, потом сам летит на кнопку', () => {
-    const {bat, run, now} = asleep(false);
-    run(0.5);
-    expect(bat.press(bat.b.x, bat.b.y, now())).toBe(true);
-    run(0.1);
-    bat.release(now());
-    run(16);
-    expect(bat.doing()).toBe('sit');
+    // от пальца он уходит по-разному (выходка, прыжок, круг): на кнопку должен сесть после любого
+    for (let n = 0; n < 30; n++) {
+      const {bat, env, run, now} = asleep(false);
+      run(0.5);
+      expect(bat.press(bat.b.x, bat.b.y, now())).toBe(true);
+      run(0.1);
+      bat.release(now());
+      let sat = false;
+      run(20, env, () => {
+        sat = sat || bat.doing() === 'sit';
+      });
+      expect(sat).toBe(true);
+    }
   });
 });

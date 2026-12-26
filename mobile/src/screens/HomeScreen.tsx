@@ -144,7 +144,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             <BatSpot name="perchKey">
               <Chip
                 testID="home-key"
-                mark={<ToyIcon name="key" />}
+                mark={<ToyIcon name="key" size={22} />}
                 title={keyLine}
                 label={several ? `Ключ ${keyLine}. Выбрать другой` : `Ключ ${keyLine}`}
                 onPress={several ? () => setChoosing(true) : undefined}

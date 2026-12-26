@@ -3,7 +3,7 @@ import {Pressable, Text} from 'react-native';
 
 import {fontStyle, useTheme} from './theme';
 
-/** Маленькая кнопка над шаром: слева ключ, справа работа крылана, звук и страна. Почти всё место занимает значок (ToyIcon, 32). Без onPress - просто подпись. */
+/** Маленькая кнопка над шаром: слева ключ, справа работа крылана, звук и страна. Без названия почти всё место занимает значок (ToyIcon, 32), рядом с названием он мельче (22). Без onPress - просто подпись. */
 export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; title?: string; label: string; onPress?: () => void; testID: string}) {
   const t = useTheme();
   return (
@@ -21,8 +21,8 @@ export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; ti
         justifyContent: 'center',
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 5,
-        paddingLeft: title ? 4 : 3,
+        gap: 6,
+        paddingLeft: title ? 9 : 3,
         paddingRight: title ? 11 : 3,
         borderRadius: 15,
         backgroundColor: t.dark ? '#212128eb' : '#ffffffe6',

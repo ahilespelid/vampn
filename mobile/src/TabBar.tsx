@@ -3,10 +3,10 @@ import {Animated, Easing, Pressable, StyleSheet, Text, View} from 'react-native'
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Defs, LinearGradient, Path, RadialGradient, Rect, Stop} from 'react-native-svg';
 
-import {Icon} from './icons';
 import {useSkyHands} from './sky/Sky';
 import type {TabId, tabsFor} from './tabs';
 import {fontStyle, useTheme} from './theme';
+import {ToyIcon} from './ToyIcon';
 
 const HEIGHT = 70;
 /** Свет с клыками над выбранным разделом. */
@@ -106,8 +106,8 @@ export function TabBar({tabs, active, badges, onOpen}: {
             accessibilityState={{selected: on}}
             onPress={() => onOpen(item.id)}
             style={({pressed}) => ({flex: 1, height: HEIGHT, paddingTop: 10, alignItems: 'center', justifyContent: 'center', gap: 4, transform: [{scale: pressed ? 0.94 : 1}]})}>
-            <View style={{width: 48, height: 26, alignItems: 'center', justifyContent: 'center'}}>
-              <Icon name={item.icon} size={on ? 24 : 21} color={on ? t.signalSoft : t.muted} knob={t.bg} />
+            <View style={{width: 48, height: 28, alignItems: 'center', justifyContent: 'center'}}>
+              <ToyIcon name={item.icon} size={on ? 28 : 25} dull={!on} />
               {badge > 0 ? (
                 <View
                   style={{

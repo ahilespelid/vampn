@@ -161,7 +161,7 @@ var FRAG = [
 '  float x=(q.x-uMoon.x)/(uR*(.30+k*.75));float gl=ns(vec2(q.x/uU*17.+r1*2.,ln*34.-uT*1.1))*ns(vec2(q.x/uU*41.-uT*.5,ln*52.+uT*.6));',
 '  c+=vec3(1.,.74,.56)*(smoothstep(.34,.62,gl)*1.15+.10)*exp(-x*x)*(1.-.35*k);c+=vec3(1.,.62,.52)*exp(-dp/uU*90.)*.35;}',
 ' c*=1.+uFlash*.5;c=mix(c,c*vec3(.30,.24,.34),uDim);vec2 vg=q/uSize-.5;c*=1.-dot(vg,vg)*.55;c=c*(1.03+.12*c)/(1.+.13*c*c);',
-' float d=length(q-uMoon)/uR;vec3 n=vec3(.027,.008,.039);n=mix(n,vec3(.878,.157,.290),.19*(1.-smoothstep(.6,1.9,d)));',
+' float d=length(q-uMoon)/uR;vec3 n=vec3(.031,.031,.043);n=mix(n,vec3(.463,.478,.557),.2*(1.-smoothstep(.6,1.9,d)));',
 ' c=mix(c,n,uOut);c*=smoothstep(0.,.8,uOpen+.0);c+=(h1(gl_FragCoord.xy+fract(uT)*7.)-.5)/150.;gl_FragColor=vec4(c,1.);}'
 ].join('\n');
 
@@ -247,7 +247,7 @@ function along(t) {
 /* где на экране под заставкой стоит шар: к нему сходятся луна и крылан */
 /* bed - под кнопкой страны, где он спит, пока VPN выключен: улетает туда, закутывается и засыпает; nest - куда решил лететь, уходя */
 var stage = null, nest = null, globe = moon;
-window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .39, o.h * .4)), goal: o.goal === undefined ? .26 : o.goal, bed: o.bed}; };
+window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .39, o.h * .4)), goal: o.goal === undefined ? .26 : o.goal, live: !!o.live, bed: o.bed}; };
 var tilt = {x: 0, y: 0, gx: 0, gy: 0, at: -9}, zero = null;
 addEventListener('deviceorientation', function (e) { if (e.gamma === null || e.beta === null) return; if (!zero) zero = {b: e.beta, g: e.gamma}; tilt.gx = clamp((e.gamma - zero.g) / 22, -1, 1); tilt.gy = clamp((e.beta - zero.b) / 22, -1, 1); tilt.at = T; });
 addEventListener('pointermove', function (e) { tilt.gx = clamp((e.clientX / W - .5) * 2, -1, 1); tilt.gy = clamp((e.clientY / H - .5) * 2, -1, 1); tilt.at = T; });
@@ -290,7 +290,7 @@ function step(dt) {
   /* к выходу крылан замирает в той же позе, в какой его ждёт экран входа */
   if (out > 0) { bat.flap *= 1 - e; bat.pitch *= 1 - e; bat.amp *= 1 - e; bat.lift *= 1 - e; bat.yaw *= 1 - e; bat.climb *= 1 - e; bat.roll *= 1 - e; }
   /* гирлянда горит в полёте; на шаре под заставкой - только при включённом VPN */
-  bat.lit = mix(1, stage && stage.goal >= 1 ? 1 : 0, e);
+  bat.lit = mix(1, stage && stage.live ? 1 : 0, e);
   /* пыльца летит с крыльев, чем быстрее - тем гуще */
   if (t > .9 && out < .2) { var many = (fast * 38 + 3) * dt * (.4 + size), ss = size * U; for (i = 0; i < many; i++) if (many - i > Math.random()) { var side = rnd(-.46, .46); emit(fx + side * ss * Math.cos(bat.roll), fy + side * ss * Math.sin(bat.roll) + rnd(-.03, .12) * ss, -vx * U * .13 + rnd(-.05, .05) * U, -vy * U * .10 + rnd(-.05, .03) * U, U * (.006 + size * .013)); } }
   if (titleAt > 0 && t - titleAt < 1.1 && t > titleAt) for (i = 0; i < 1; i++) emit(sign.x + rnd(-.5, .5) * sign.w, sign.y + rnd(-.1, .1) * sign.w, rnd(-.08, .08) * U, rnd(-.14, .02) * U, U * .015);
@@ -310,7 +310,7 @@ function paint(t, dt, st, out) {
   for (var i = 0; i < 6; i++) { var fx = moon.x + (-.62 + t * .075 + (i % 3) * .055 + i * .02) * U, fy = moon.y + (.17 + Math.sin(i * 2.1) * .045 - t * .012) * U, fs = U * (.010 + (i % 3) * .003), fl = Math.sin(t * 9 + i * 1.9) * fs * .7; cx.beginPath(); cx.moveTo(fx - fs * 1.7, fy - fl); cx.quadraticCurveTo(fx - fs * .7, fy - fs * .5 - fl * .4, fx, fy); cx.quadraticCurveTo(fx + fs * .7, fy - fs * .5 - fl * .4, fx + fs * 1.7, fy - fl); cx.quadraticCurveTo(fx + fs * .6, fy + fs * .25, fx, fy + fs * .55); cx.quadraticCurveTo(fx - fs * .6, fy + fs * .25, fx - fs * 1.7, fy - fl); cx.fill(); }
   /* луна становится точечным шаром */
   if (st.out > 0) {
-    var rot = (1 - st.out) * -1.2, c = Math.cos(rot), s = Math.sin(rot), ang = Math.PI * (1 - (stage ? stage.goal : .26)), lx = Math.sin(ang), lz = Math.cos(ang), low = [104, 28, 46], mid = [224, 40, 74], top = [255, 226, 196];
+    var rot = (1 - st.out) * -1.2, c = Math.cos(rot), s = Math.sin(rot), ang = Math.PI * (1 - (stage ? stage.goal : .26)), lx = Math.sin(ang), lz = Math.cos(ang), low = [48, 49, 58], mid = [132, 134, 148], top = [246, 240, 230];
     cx.globalAlpha = st.out;
     pts.forEach(function (p) {
       var x = p[0] * c + p[2] * s, z = p[2] * c - p[0] * s; if (z < .02) return;

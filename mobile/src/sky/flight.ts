@@ -59,7 +59,7 @@ function make() {
     b.x = q.x; b.y = q.y; b.z = 1; b.vx = b.vy = b.vz = b.sway = 0; b.pose = 'doze'; gag = null; mode = 'fly'; act = {kind: 'sleep', t0: t, dur: 1e9, d: 1, at: 0, len: NAP.first, near: true, wake: -1, snap: true}; return true;
   }
   function start(kind, t) {
-    if (act && act.kind !== 'orbit') return;
+    if (mode !== 'hover' && act && act.kind !== 'orbit') return; /* в покое act - только пауза после прыжка: лететь она не мешает */
     if (mode === 'hold') return;
     var dur = {'in': 3.8, orbit: rnd(7, 8.6), swoop: 3.4, scare: 1.1, hang: 9, tug: 8.2, warp: WARP.end, tree: TREE.end, power: POWER.end, sit: SIT.leave + 1.6, sleep: 1e9}[kind]; if (!dur) return;
     gag = null; mode = 'fly'; act = {kind: kind, t0: t, dur: dur, d: Math.random() < .5 ? 1 : -1, r: rnd(.98, 1.1), lift: rnd(-.4, .4)};
