@@ -58,7 +58,7 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    /// <summary>Запуск: сначала заставка (крылан, стих, vampn), затем окно; заставка выключена или нет браузера системы - сразу окно.</summary>
+    /// <summary>Запуск: сначала заставка (крылан и vampn), затем окно; заставка выключена или нет браузера системы - сразу окно.</summary>
     private void ShowIntroThenMain()
     {
         var c = AppController.Instance;
@@ -66,7 +66,6 @@ public partial class App : Application
         if (html is null || _window is null)
         {
             ShowMain();
-            _ = RefreshVerseAsync(null);
             return;
         }
         ShowIntro(html, onDone: ShowMain);
@@ -134,9 +133,8 @@ public partial class App : Application
 
     private void ShowIntro(string html, Action? onDone)
     {
-        var c = AppController.Instance;
         var size = _window is null ? new PixelSize(1040, 720) : new PixelSize((int)_window.Width, (int)_window.Height);
-        var intro = new IntroWindow(html, c.State.IntroVerse, size);
+        var intro = new IntroWindow(html, null, size);
         intro.Finished += () =>
         {
             if (onDone is not null)
@@ -145,27 +143,6 @@ public partial class App : Application
             }
         };
         intro.Show();
-        _ = RefreshVerseAsync(intro);
-    }
-
-    /// <summary>Свежий стих с сервера: подставляется, пока крылан летит, и запоминается на следующий запуск.</summary>
-    private static async Task RefreshVerseAsync(IntroWindow? intro)
-    {
-        var c = AppController.Instance;
-        try
-        {
-            var verse = await c.Api.EpigraphAsync();
-            if (IntroWindow.VerseJson(verse) != IntroWindow.VerseJson(c.State.IntroVerse))
-            {
-                c.State.IntroVerse = verse;
-                c.Save();
-                intro?.SetVerse(verse);
-            }
-        }
-        catch (Exception)
-        {
-            // нет связи или старый сервер: остаётся стих из памяти
-        }
     }
 
     public static void ApplyTheme(string theme)

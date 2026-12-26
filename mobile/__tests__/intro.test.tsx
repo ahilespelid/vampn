@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {Animated, Text} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 
-import type {ApiClient, Epigraph} from '../src/api';
+import type {Epigraph} from '../src/api';
 import introHtml from '../src/intro/introHtml';
 import {INTRO_DONE} from '../src/intro/IntroOverlay';
 import {introWithEpigraph, loadIntroPrefs, sameEpigraph} from '../src/intro/introPrefs';
@@ -19,15 +19,6 @@ const flush = () =>
   act(async () => {
     await new Promise(resolve => setTimeout(() => resolve(undefined), 0));
   });
-
-function api(epigraph: Epigraph | null | Error) {
-  return {epigraph: jest.fn(async () => {
-    if (epigraph instanceof Error) {
-      throw epigraph;
-    }
-    return epigraph;
-  })} as unknown as ApiClient;
-}
 
 let control: ReturnType<typeof useIntroControl> | null = null;
 function Probe() {
@@ -59,20 +50,16 @@ test('заставка: та же страница, что на сайте; ст
   expect(sameEpigraph(verse, null)).toBe(false);
 });
 
-test('заставка при запуске: стих из памяти, свежий с сервера запоминается; конец - заставка уходит', async () => {
+test('заставка при запуске: без стиха, даже если он остался в памяти; конец - заставка уходит', async () => {
   await AsyncStorage.setItem('@vampn/intro', JSON.stringify({enabled: true, epigraph: verse}));
-  const fresh = {...verse, lines: ['новый стих']};
-  const client = api(fresh);
   let r!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
-    r = ReactTestRenderer.create(<IntroHost api={client} ready><Probe /></IntroHost>);
+    r = ReactTestRenderer.create(<IntroHost><Probe /></IntroHost>);
   });
   await flush();
   const web = ids(r, 'intro-web');
   expect(web).toHaveLength(1);
-  expect(web[0].props.source.html).toContain('"lines":["первая","","последняя');
-  expect(client.epigraph).toHaveBeenCalledTimes(1);
-  expect((await loadIntroPrefs()).epigraph?.lines).toEqual(['новый стих']);
+  expect(web[0].props.source.html).not.toContain('первая');
   await act(async () => web[0].props.onMessage({nativeEvent: {data: INTRO_DONE}}));
   await flush();
   expect(ids(r, 'intro-web')).toHaveLength(0);
@@ -80,18 +67,18 @@ test('заставка при запуске: стих из памяти, све
   await act(async () => control?.replay());
   expect(ids(r, 'intro-web')).toHaveLength(1);
   const again = ids(r, 'intro-web')[0];
-  expect(again.props.source.html).toContain('новый стих');
+  expect(again.props.source.html).not.toContain('первая');
   expect(again.props.onShouldStartLoadWithRequest({url: 'vampn-intro://done'})).toBe(false);
   await flush();
   expect(ids(r, 'intro-web')).toHaveLength(0);
   await act(async () => r.unmount());
 });
 
-test('заставка выключена в настройках - сразу приложение; сервер недоступен - не мешает', async () => {
+test('заставка выключена в настройках - сразу приложение', async () => {
   await AsyncStorage.setItem('@vampn/intro', JSON.stringify({enabled: false, epigraph: null}));
   let r!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
-    r = ReactTestRenderer.create(<IntroHost api={api(new Error('нет связи'))} ready><Probe /></IntroHost>);
+    r = ReactTestRenderer.create(<IntroHost><Probe /></IntroHost>);
   });
   await flush();
   expect(ids(r, 'intro-web')).toHaveLength(0);

@@ -20,9 +20,9 @@ function Root() {
     <ThemeContext.Provider value={theme}>
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
       <UpdateProvider api={auth.api}>
-        {/* заставка при запуске (крылан, стих, vampn) - поверх всего; заканчивается на шаре, который лежит под ней */}
+        {/* заставка при запуске (крылан и vampn) - поверх всего; заканчивается на шаре, который лежит под ней */}
         <SkyHost>
-          <IntroHost api={auth.api} ready={auth.ready}>
+          <IntroHost>
             {!auth.ready ? (
               <View style={{flex: 1, alignItems: 'center', justifyContent: 'center'}}>
                 <ActivityIndicator color={theme.muted} />

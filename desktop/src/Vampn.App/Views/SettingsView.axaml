@@ -29,7 +29,7 @@
                            IsChecked="{Binding ThemeIndex, Converter={x:Static v:IntEqualsConverter.Instance}, ConverterParameter=1}" />
             </UniformGrid>
           </Border>
-          <CheckBox IsChecked="{Binding Intro}" Content="Заставка при запуске: крылан, стих и надпись vampn, как на сайте" />
+          <CheckBox IsChecked="{Binding Intro}" Content="Заставка при запуске: крылан и надпись vampn" />
           <Button Classes="ghost mini" Content="Показать заставку" Command="{Binding ReplayIntroCommand}" HorizontalAlignment="Left" />
         </StackPanel>
       </Border>

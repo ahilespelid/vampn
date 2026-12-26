@@ -69,7 +69,7 @@ namespace Vampn.Setup
 
     internal sealed class Options
     {
-        public readonly string Setup = "", State = "start", Shot;
+        public readonly string Setup = "", State = "start", Version = "", Shot;
         public readonly bool Show, Update, Fail;
         public readonly int At = 2500;
         public readonly double Scale = 1;
@@ -84,6 +84,7 @@ namespace Vampn.Setup
                 switch (name)
                 {
                     case "--setup": Setup = value; break;
+                    case "--version": Version = value; break;
                     case "--show": Show = true; if (value != "") { State = value; } break;
                     case "--update": Update = true; break;
                     case "--fail": Fail = true; break;
@@ -407,6 +408,11 @@ namespace Vampn.Setup
             var help = Line("Закройте vampn, если он открыт, и попробуйте ещё раз.", 15, 21, FontWeights.Normal, Look.Muted);
             help.Width = 320;
             Put(Pane("fail"), help, (W - 320) / 2, Low + 63 + 12 + 31 + 6);
+
+            if (o.Version != "")
+            {
+                Put(_root, Line("Версия " + o.Version, 13, 18, FontWeights.Normal, Look.Muted), 0, H - 34);
+            }
 
             _folder = new TextBlock { FontSize = 14, Foreground = Look.Muted, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280 };
             _set.Children.Add(TunePanel());

@@ -95,6 +95,10 @@ export const Linking = {
   addEventListener: () => ({remove: () => undefined}),
 };
 
+// рамка вокруг выбранной кнопки (index.html) видна, только пока по экрану ходят клавишей Tab
+window.addEventListener('keydown', e => e.key === 'Tab' && document.documentElement.classList.add('keys'), true);
+window.addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'), true);
+
 // Escape работает как кнопка «назад» на телефоне
 const back = [];
 export const BackHandler = {
