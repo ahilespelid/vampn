@@ -2,13 +2,31 @@ name: vampn mobile · v_ease_lo
 on:
   push:
     branches: [v_ease_lo]
+    paths: ['mobile/delivery/major.version']
 
 permissions:
   contents: read
 
 jobs:
+  major:
+    if: github.repository == 'ahilespelid/vampn' && github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted && !github.event.created && !github.event.forced
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout: mobile/delivery
+      - id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 mobile/delivery/major.py
+
   checks:
-    if: github.repository == 'ahilespelid/vampn' && github.ref == 'refs/heads/v_ease_lo' && !github.event.deleted
+    needs: major
+    if: needs.major.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
