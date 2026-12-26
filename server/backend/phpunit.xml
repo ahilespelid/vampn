@@ -33,6 +33,7 @@
         <env name="DB_URL" value=""/>
         <env name="DB_COLLATION" value="utf8mb4_unicode_ci"/>
         <env name="API_SECRET" value="test-secret"/>
+        <env name="COUNTRY_URL" value=""/>
         <env name="LOG_CHANNEL" value="null"/>
         <env name="JOBS_POLL_MS" value="50"/>
         <env name="MAIL_MAILER" value="array"/>
