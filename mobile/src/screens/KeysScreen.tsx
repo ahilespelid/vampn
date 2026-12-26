@@ -426,7 +426,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         {asList ? null : panel}
 
         <View style={{marginTop: 24}}>
-          {full ? <Row title="Новый ключ" value={`${mine?.count} из ${limit}`} onPress={() => Alert.alert('Все ключи заняты', 'Удалите ненужный ключ или замените его новым.')} testID="key-full" /> : null}
+          {full ? <Row title="Новый ключ" value={pool.length > (mine?.count ?? 0) ? 'Все заняты' : `${mine?.count} из ${limit}`} onPress={() => Alert.alert('Все ключи заняты', 'Удалите ненужный ключ или замените его новым.')} testID="key-full" /> : null}
           {legacy ? null : <Row title="Вставить ключ" onPress={() => setAdding(true)} disabled={!!busy} testID="key-scan" />}
           <Row title="История" onPress={() => setHistory(true)} testID="key-history" />
         </View>
