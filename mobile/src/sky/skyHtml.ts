@@ -367,11 +367,11 @@ window.vampnSky = function (o) {
   if (o.pointer && !calm) fl.drag(q[0], q[1], now());
   if (o.drag !== undefined && fl.mode() !== 'hold') { dragging = true; spin += o.drag * .007; spinV = o.drag * .35; }
   if (o.drop) { tell('bat:free'); dragging = false; fl.release(now()); }
-  /* нажали: попали в крылана - он в руке, мимо - отзывается сам шар, нотой по высоте */
+  /* нажали: попали в крылана - он в руке, мимо - по шару идёт волна, молча */
   if (o.press || o.tap) {
     var m = q[0] * q[0] + q[1] * q[1], held = !calm && !S.rest && !S.lens && fl.press(q[0], q[1], now());
     if (held && o.press) tell('bat:held');
-    if (!held && m < 1.02) { wave([q[0], q[1], Math.sqrt(Math.max(0, 1 - m))], 1); sound.play('globe', {n: 6 - q[1] * 5 + q[0] * 1.5, pan: q[0] * .7}); if (!calm) { sparks.ring(q[0], q[1], .2, pal.sig); sparks.burst(festive.on ? 'flake' : 'glint', q[0], q[1], 6, .8); sparks.gust(q[0], q[1], .5); bat.scared = Math.max(bat.scared, .32); } }
+    if (!held && m < 1.02) { wave([q[0], q[1], Math.sqrt(Math.max(0, 1 - m))], 1); if (!calm) { sparks.ring(q[0], q[1], .2, pal.sig); sparks.burst(festive.on ? 'flake' : 'glint', q[0], q[1], 6, .8); sparks.gust(q[0], q[1], .5); bat.scared = Math.max(bat.scared, .32); } }
     if (o.tap) fl.release(now());
   }
   wake();
