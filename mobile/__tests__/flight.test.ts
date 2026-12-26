@@ -307,7 +307,7 @@ test.each([true, false])('полёт в сервер (мальчик: %s): ма�
   }
   expect([...poses]).toEqual(expect.arrayContaining(['wave', 'fly', 'cheer']));
   expect(back).toBeLessThan(0.1); // улетал спиной к нам
-  expect(hidden).toBeGreaterThan(1.2);
+  expect([3, 5, 7].some(n => Math.abs(hidden - n) < 0.1)).toBe(true); // успели соскучиться
   expect(grown).toBeLessThan(0.05); // появляется издалека и растёт плавно, а не выскакивает
   // летит к нам, а не растёт на месте: головой вперёд и с сильными взмахами
   expect(flat).toBeGreaterThan(1);
@@ -319,6 +319,23 @@ test.each([true, false])('полёт в сервер (мальчик: %s): ма�
   }
   expect(b.zoom).toBeCloseTo(1, 2);
   expect(far(bat.b)).toBeLessThan(0.2);
+});
+
+test('пропадает в сервере случайно на 3, 5 или 7 секунд', () => {
+  const lost = [0, 0.6, 0.95].map(chance => {
+    jest.spyOn(Math, 'random').mockReturnValue(chance);
+    const bat = make() as unknown as Brain & {start: (kind: string, t: number) => void; b: Bat & {gone: boolean}};
+    bat.reset(0);
+    bat.start('warp', 0);
+    let hidden = 0;
+    for (let t = DT; t < 20; t += DT) {
+      bat.step(t, DT, NET);
+      hidden += bat.b.gone ? DT : 0;
+    }
+    expect(bat.doing()).not.toBe('warp');
+    return Math.round(hidden);
+  });
+  expect(lost).toEqual([3, 5, 7]);
 });
 
 test('включают VPN, пока крылан в сервере: сразу вылетает и возвращается', () => {
@@ -507,7 +524,7 @@ describe('пока VPN выключен, крылан сонный', () => {
   test.each([true, false])('по кругу: сидит, улетает в сервер дважды, через минуту с лишним снова спит (мальчик: %s)', guy => {
     const {bat, run} = asleep(guy);
     const acts: string[] = [];
-    run(105, undefined, () => bat.doing() && acts[acts.length - 1] !== bat.doing() && acts.push(bat.doing()));
+    run(125, undefined, () => bat.doing() && acts[acts.length - 1] !== bat.doing() && acts.push(bat.doing()));
     expect(acts.slice(0, guy ? 7 : 6)).toEqual(guy ? ['sleep', 'sit', 'warp', 'sit', 'tug', 'warp', 'sleep'] : ['sleep', 'sit', 'warp', 'sit', 'warp', 'sleep']);
     expect(acts).not.toContain('tree');
   });

@@ -20,6 +20,8 @@ var FEET = .43;
 var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
 /* полёт в точку-сервер (warp): помахал - развернулся - нырнул - сидит внутри - вылетел - дома */
 var WARP = {turn: 1.7, go: 2.25, 'in': 3.5, out: 5, flight: 4.2, end: 10.6};
+/* на сколько секунд пропадает в точке: чтобы успели соскучиться; 7 - изредка */
+var AWAY = [3, 3, 3, 5, 5, 7];
 /* он живёт сразу за стеклом экрана: у ёлки и на кнопке VPN такой же большой, как всегда.
    tree: взял подарок - бросил под ёлку - ударил крылом, она загорелась - два широких круга вокруг (справа вылетает за край экрана) - плюхнулся на макушку позади звезды: ёлка гнётся под ним,
    а он колотит крыльями и стряхивает снег (SHAKES) - домой */
@@ -202,7 +204,9 @@ function make() {
             p = {x: port.x + dx * Math.cos(a) - dy * Math.sin(a), y: port.y + dx * Math.sin(a) + dy * Math.cos(a), z: 1.3 - e * .8};
             b.zoom = Math.max(.03, 1 - Math.pow(u, 1.35) * .97); b.fx.power = 1; b.suck = e; b.pull = soft((u - .45) / .5); b.pullA = Math.atan2(port.y - b.y, port.x - b.x);
           } else if (s < WARP.out) {
-            if (!act.dove) { act.dove = true; b.x = port.x; b.y = port.y; say('dive'); }
+            if (!act.dove) { act.dove = true; act.away = AWAY[Math.floor(Math.random() * AWAY.length)] - (WARP.out - WARP['in']); b.x = port.x; b.y = port.y; say('dive'); }
+            /* вспышка отгорела - время полёта стоит, пока он внутри */
+            if (s > WARP.out - .2 && act.away > 0) { act.away -= dt; act.t0 += dt; s = t - act.t0; }
             u = s - WARP['in']; b.gone = true; b.zoom = .03; glue = 1; p = {x: port.x, y: port.y, z: .5}; /* сверхновая: точки сначала разлетаются, потом их стягивает обратно */ b.suck = -.9 * soft(u / .08) * (1 - soft((u - .12) / .3)) + soft((u - .4) / .45) * (1 - soft((u - .95) / .25));
           } else {
             if (!act.out) { act.out = true; b.x = port.x; b.y = port.y; b.vx = b.vy = b.vz = 0; b.heading = b.headingS = 0; say('emerge'); }
