@@ -11,12 +11,12 @@ import {
   type ReactNode,
   type RefAttributes,
 } from 'react';
-import {Animated, AppState, PanResponder, StyleSheet, View, type StyleProp, type ViewStyle} from 'react-native';
+import {Animated, AppState, PanResponder, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle} from 'react-native';
 import {WebView, type WebViewMessageEvent} from 'react-native-webview';
 import type {AndroidWebViewProps, IOSWebViewProps} from 'react-native-webview/lib/WebViewTypes';
 
 import {useTheme} from '../theme';
-import {loadBat, saveBat, type BatKind} from './batPrefs';
+import {BATS, loadBat, saveBat, type BatKind} from './batPrefs';
 import {skyHtml} from './skyHtml';
 import {loadSound, saveSound} from './soundPrefs';
 
@@ -34,21 +34,21 @@ type Mark = {tag?: string; tone?: ThreadTone};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
 type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
-/** Общее для всего приложения: quiet - приложение свёрнуто, sound - настройка звука. */
+/** Общее для всего приложения: duo - экран выбора персонажа, на месте шара они оба; quiet - приложение свёрнуто, sound - настройка звука. */
 /** За что мальчик хватается на экране: perch - кнопка страны (висит на ней), word - надпись под кнопкой VPN (дёргает). */
 type SpotName = 'perch' | 'word';
 type Spot = {x: number; y: number; w: number; h: number};
-type Rest = {bat?: BatKind; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
+type Rest = {duo?: boolean; bat?: BatKind; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
 export type Place = {y: number; h: number; goal?: number};
 /**
  * Разовое: полёт, вспышка, волна по точкам, поворот пальцем, касание; charge - заряд от кнопки в шар (1) или обратно (-1),
  * shield - от шара расходится защитный круг. to - заряд только по нити с этим tag, ping - по ней пробегает огонёк.
  */
-type Act = {to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; press?: [number, number]; pointer?: [number, number]; /** Сыграть звук приложения. */ sound?: Cue};
+type Act = {to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; press?: [number, number]; pointer?: [number, number]; /** Сыграть звук приложения. */ sound?: Cue; /** Покрутить персонажа на экране выбора: кто, сдвиг пальца; третьим - с какой скоростью отпустили. */ twirl?: [BatKind, number] | [BatKind, number, number]};
 
 type Sky = {
-  pose: (next: Pose) => void;
+  pose: (next: Pose & {duo?: boolean}) => void;
   act: (what: Act) => void;
   /** Экран со своим шаром на виду: пока таких нет, шар спит и батарею не тратит. */
   hold: () => () => void;
@@ -76,7 +76,7 @@ type Sky = {
 
 const SkyContext = createContext<Sky | null>(null);
 const nothing = new Animated.Value(0);
-const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, bat: 'she', setBat: () => undefined, spot: () => undefined, onBat: () => () => undefined, sound: null, setSound: () => undefined, holding: () => false, scroll: nothing};
+const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, bat: 'he', setBat: () => undefined, spot: () => undefined, onBat: () => () => undefined, sound: null, setSound: () => undefined, holding: () => false, scroll: nothing};
 
 export function useSky(): Sky {
   return useContext(SkyContext) ?? NO_SKY;
@@ -424,6 +424,70 @@ export function BatSpot({name, children}: {name: SpotName; children: ReactNode})
   );
 }
 
+/** Половина экрана выбора: персонажа крутят пальцем вбок, нажатие выбирает его. */
+function BatHalf({kind, label}: {kind: BatKind; label: string}) {
+  const t = useTheme();
+  const sky = useSky();
+  const chosen = sky.bat === kind;
+  const choose = useRef(() => undefined as void);
+  choose.current = () => {
+    sky.act({sound: 'tick'});
+    sky.setBat(kind);
+  };
+  const act = sky.act;
+  const pan = useMemo(() => {
+    let last = 0;
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        last = 0;
+        act({twirl: [kind, 0]});
+      },
+      onPanResponderMove: (_e, g) => {
+        act({twirl: [kind, g.dx - last]});
+        last = g.dx;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: (_e, g) => {
+        act({twirl: [kind, 0, g.vx]});
+        if (Math.hypot(g.dx, g.dy) < 8) {
+          choose.current();
+        }
+      },
+      onPanResponderTerminate: () => act({twirl: [kind, 0, 0]}),
+    });
+  }, [act, kind]);
+  return (
+    <View testID={`bat-half-${kind}`} style={styles.half} {...pan.panHandlers}>
+      <Pressable
+        testID={`bat-${kind}`}
+        accessibilityRole="radio"
+        accessibilityState={{checked: chosen}}
+        accessibilityLabel={label}
+        onPress={() => choose.current()}
+        style={[styles.name, {borderColor: chosen ? t.signal : t.goldLine, backgroundColor: chosen ? t.signal : t.bg}]}>
+        <Text style={{color: chosen ? '#fff' : t.text, fontFamily: t.font.sans, fontSize: 16, lineHeight: 22}}>{label}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** Выбор персонажа поверх места шара: девочка сверху, мальчик снизу. */
+export function BatPick() {
+  const {pose} = useSky();
+  useEffect(() => {
+    pose({duo: true});
+    return () => pose({duo: false});
+  }, [pose]);
+  return (
+    <View testID="login-bat" accessibilityRole="radiogroup" style={styles.fill}>
+      {BATS.map(b => (
+        <BatHalf key={b.value} kind={b.value} label={b.label[0].toUpperCase() + b.label.slice(1)} />
+      ))}
+    </View>
+  );
+}
+
 let nextNode = 1;
 
 /** Точка, к которой от шара тянется нить: ставится вокруг кнопки или устройства. tag - имя нити, tone - её вид. */
@@ -450,4 +514,4 @@ export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; st
   );
 }
 
-const styles = StyleSheet.create({fill: {flex: 1}, spot: {flexShrink: 1}});
+const styles = StyleSheet.create({fill: {flex: 1}, spot: {flexShrink: 1}, half: {flex: 1, alignItems: 'flex-start', justifyContent: 'flex-end', paddingHorizontal: 20, paddingBottom: 14}, name: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, borderWidth: 1}});

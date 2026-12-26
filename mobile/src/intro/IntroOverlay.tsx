@@ -34,7 +34,7 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
   const finished = useRef(false);
 
   const sky = useSky();
-  const bat = sky.bat ?? 'she';
+  const bat = sky.bat ?? 'he';
   const html = useMemo(() => introWithEpigraph(introWithBat(introHtml, bat), epigraph), [bat, epigraph]);
   const place = useRef<Place | null>(null);
   const tellPlace = useCallback(() => {

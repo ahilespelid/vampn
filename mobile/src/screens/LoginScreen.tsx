@@ -7,11 +7,10 @@ import {useAuth} from '../auth';
 import {cleanCode, describeError, passwordProblem, validEmail} from '../format';
 import {Icon} from '../icons';
 import {ServerUrlEditor} from '../ServerUrlEditor';
-import {BATS} from '../sky/batPrefs';
-import {useSky} from '../sky/Sky';
+import {BatPick, useSky} from '../sky/Sky';
 import {Ask, Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
 import {fontStyle, useTheme} from '../theme';
-import {Body, Segmented, Sheet, TextBtn} from '../ui';
+import {Body, Sheet, TextBtn} from '../ui';
 import {FangBtn} from '../FangBtn';
 
 const CODE_LENGTH = 4;
@@ -100,7 +99,7 @@ const PASSWORD_HINT = {fresh: 'Придумайте пароль', enter: 'Па�
 const waitText = (s: number) => (s < 60 ? `${s} с` : `${Math.ceil(s / 60)} мин`);
 
 /**
- * Новый человек первым делом выбирает, кто будет жить на шаре: девочка или мальчик (шаг who).
+ * Встречает всех мальчик. Новый человек первым делом выбирает своего персонажа (шаг who): девочка сверху, мальчик снизу, обоих можно покрутить.
  * Вход - почта и пароль, без письма. Регистрация и «Забыли пароль?» - почта, новый пароль и код из письма.
  * Код нужен ещё в двух случаях: суперадмину после пароля и на старом сервере, который пароля не знает.
  */
@@ -270,6 +269,7 @@ export function LoginScreen() {
     <StepFrame
       goal={step !== 'code' ? 0.26 : 0.36 + code.length * 0.16}
       busy={busy}
+      stage={step === 'who' ? <BatPick /> : undefined}
       back={step === 'start' ? undefined : busy ? () => undefined : back}
       left={step === 'start' ? undefined : {title: 'Назад', onPress: back, disabled: busy, testID: 'login-prev'}}
       head={step === 'start' ? (
@@ -277,7 +277,11 @@ export function LoginScreen() {
         <Pressable testID="login-hello" accessible={false} delayLongPress={1200} onLongPress={() => setServerOpen(true)}>
           <StepHead title="Добро пожаловать" size={30} />
         </Pressable>
-      ) : step === 'invite' || step === 'who' ? undefined : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
+      ) : step === 'who' ? (
+        <View style={{paddingTop: 44, paddingHorizontal: 20}}>
+          <Ask title="Выберите своего персонажа" note="Покрутите пальцем и нажмите на того, кто нравится" />
+        </View>
+      ) : step === 'invite' ? undefined : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
       right={
         // обычному человеку адрес сервера ни к чему; кнопка видна только тому, кто уже перешёл на свой сервер, чтобы было как вернуться
         auth.apiUrl === DEFAULT_API_URL ? undefined : <Pressable
@@ -317,13 +321,7 @@ export function LoginScreen() {
         </>
       ) : step === 'who' ? (
         <>
-          <Ask title="Кто будет с вами?" note="Поменять можно в «Настройках»" />
-          <View testID="login-bat" style={{marginTop: 14}}>
-            <Segmented value={sky.bat ?? 'she'} onChange={sky.setBat} options={BATS} />
-          </View>
-          <View style={{marginTop: 26}}>
-            <FangBtn testID="login-who-next" title="Дальше" onPress={() => setStep('form')} />
-          </View>
+          <FangBtn testID="login-who-next" title="Дальше" onPress={() => setStep('form')} />
         </>
       ) : step === 'form' ? (
         <>

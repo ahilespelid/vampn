@@ -18,6 +18,8 @@ function way(s, path) { for (var i = 1; i < path.length; i++) if (s <= path[i][0
 var FEET = .43;
 /* края экрана, если шар их ещё не сказал; BODY - сколько от середины крылана до бока, до ушей и до когтей: этим он и бьётся */
 var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
+/* полёт в точку-сервер (warp): помахал - развернулся - нырнул - сидит внутри - вылетел - дома */
+var WARP = {turn: 1.7, go: 2.25, 'in': 3.5, out: 5, end: 9.6};
 var LIMBS = [['ear', 150, 9], ['earS', 130, 10], ['leg', 60, 5.5]];
 function make() {
   var b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor, hits, trick, greet = '';
@@ -27,17 +29,17 @@ function make() {
     b.wx = b.wy = b.wxV = b.wyV = b.sideX = b.sideY = b.slam = 0; hits = {x: -9, y: -9};
     b.yaw = b.roll = b.spin = b.spinV = b.sq = b.sqV = b.beat = b.phase = b.flap = b.turn = 0; b.look = 1;
     b.heading = b.climb = b.pitch = 0; b.side = 1; b.pose = 'rest'; mood = null; bag = []; nextMood = t + rnd(3, 4.5); liveWas = null; LIMBS.forEach(function (q) { b[q[0]] = b[q[0] + 'V'] = 0; });
-    b.headX = b.headY = b.headTilt = b.gazeX = b.gazeY = b.pet = b.dizzy = b.scared = b.blink = 0; b.sway = 0; b.fx = antics.calm();
+    b.headX = b.headY = b.headTilt = b.gazeX = b.gazeY = b.pet = b.dizzy = b.scared = b.blink = 0; b.sway = 0; b.zoom = 1; b.pull = b.pullA = b.open = b.suck = 0; b.gone = false; b.fx = antics.calm();
     mode = 'hover'; act = gag = null; stiff = 60; nextFly = t + 9; dodges = []; combo = {n: 0, at: -9}; petFor = 0; bout = 0; calmFor = 0; events.length = 0;
   }
   reset(0);
-  function size() { return 1 / (1 - (b.z - 1) * .32); }
+  function size() { return b.zoom / (1 - (b.z - 1) * .32); }
   /* попали ли в крылана: с запасом, чтобы по игрушке было легко попасть */
-  function hit(x, y, wide) { var s = size() * (wide || 1), dx = (x - b.x) / s, dy = (y - b.y) / s; return b.z > -.6 && (dx * dx) / .46 + (dy * dy) / .2 < 1; }
+  function hit(x, y, wide) { var s = size() * (wide || 1), dx = (x - b.x) / s, dy = (y - b.y) / s; return !b.gone && b.z > -.6 && (dx * dx) / .46 + (dy * dy) / .2 < 1; }
   function start(kind, t) {
     if (act && act.kind !== 'orbit') return;
     if (mode === 'hold') return;
-    var dur = {'in': 3.4, orbit: rnd(5.6, 7), swoop: 2.6, scare: 1.1, hang: 9, tug: 8.2}[kind]; if (!dur) return;
+    var dur = {'in': 3.4, orbit: rnd(5.6, 7), swoop: 2.6, scare: 1.1, hang: 9, tug: 8.2, warp: WARP.end}[kind]; if (!dur) return;
     gag = null; mode = 'fly'; act = {kind: kind, t0: t, dur: dur, d: Math.random() < .5 ? 1 : -1, r: rnd(.98, 1.1), lift: rnd(-.4, .4)};
     if (kind === 'in') { b.x = Math.sin(5) * 1.15 * act.d; b.y = -.75; b.z = -1.6; b.vx = b.vy = b.vz = 0; }
     say(kind === 'in' ? 'flyin' : kind === 'scare' ? 'scare' : 'takeoff');
@@ -112,6 +114,7 @@ function make() {
     if (at === 'toss') return 'flail'; if (at === 'back') return s < .5 ? 'flail' : 'fly'; if (at === 'dodge') return act.how === 'roll' || act.how === 'back' ? 'shock' : 'ole';
     if (at === 'fly' && act.kind === 'hang') return s > 1.15 && s < act.dur - 1.35 ? 'hang' : 'fly';
     if (at === 'fly' && act.kind === 'tug') return s > 1.3 && s < 5.85 ? 'tug' : s >= 5.85 && s < 6.7 ? 'flail' : 'fly';
+    if (at === 'fly' && act.kind === 'warp') return s < WARP.turn ? 'wave' : s < WARP.out ? 'fly' : s < WARP.out + 2.9 ? 'fly' : 'cheer';
     if (at === 'fly') return act.kind === 'swoop' ? 'reach' : act.kind === 'scare' ? 'sad' : 'fly';
     if (at === 'gag') return gag.kind === 'bonk' ? (g < .5 ? 'shock' : 'dizzy') : gag.kind === 'spin' ? (g < 1.15 ? 'flail' : 'dizzy') : gag.kind === 'pop' ? 'shock' : gag.kind === 'tease' ? 'tease' : b.fx.peek > .3 ? 'wave' : 'fly';
     if (b.pet > .3) return 'bliss'; if (b.dizzy > .3) return 'dizzy'; if (b.scared > .45) return 'shock';
@@ -131,7 +134,7 @@ function make() {
   function step(t, dt, env) {
     if (!(dt > 0)) return;
     b.sway = Math.min(1, b.sway + dt * .6);
-    var p = home(t), want = 46, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false; b.fx = antics.calm();
+    var p = home(t), want = 46, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false, glue = 0, port = env.port; b.fx = antics.calm(); b.gone = false; b.pull = b.open = b.suck = 0;
     dodge(t); s = act ? t - act.t0 : 0;
     if (mode === 'fly') {
       k = s / act.dur; d = act.d; want = 120;
@@ -153,6 +156,31 @@ function make() {
           /* сорвался: кувырок назад и звёздочки */
           if (s > 5.75) { u = clamp((s - 5.75) / .8, 0, 1); b.fx.spin = TAU * (1 - Math.pow(1 - u, 2)); tx += Math.sin(Math.PI * u) * .12; ty -= Math.sin(Math.PI * u) * .22; if (!act.slip) { act.slip = true; b.dizzy = 1; b.scared = .8; say('slip'); } }
           p = {x: p.x * (1 - e) + tx * e, y: p.y * (1 - e) + ty * e, z: 1}; want = 190;
+        }
+      }
+      /* warp: закручивается в точку-сервер на шаре, пропадает в ней и вылетает из неё же прямо на нас */
+      else if (act.kind === 'warp') {
+        /* включают VPN: до нырка - бросает затею, из точки - вылетает сразу */
+        if (env.busy && s < WARP.go || !port && s > WARP.turn) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
+        else {
+          if (env.busy && s < WARP.out) { act.t0 = t - WARP.out; s = WARP.out; }
+          b.open = soft((s - .3) / 1.2) * (1 - soft((s - WARP.out - .6) / 1.6));
+          if (s < WARP.go) { e = soft((s - WARP.turn) / .5); b.suck = .3 * soft((s - .5) / 1.2); if (port) p = {x: p.x - port.x * .12 * e, y: p.y - port.y * .12 * e, z: p.z + .3 * e}; }
+          else if (s < WARP['in']) {
+            u = (s - WARP.go) / (WARP['in'] - WARP.go); e = Math.pow(u, 1.7); a = d * TAU * .8 * u * u;
+            var dx = (p.x - port.x * 1.12) * (1 - e), dy = (p.y - port.y * 1.12) * (1 - e); want = 240; glue = soft(u * 1.15);
+            p = {x: port.x + dx * Math.cos(a) - dy * Math.sin(a), y: port.y + dx * Math.sin(a) + dy * Math.cos(a), z: 1.3 - e * .8};
+            b.zoom = Math.max(.03, 1 - Math.pow(u, 1.35) * .97); b.fx.power = 1; b.suck = .3 + .7 * e; b.pull = soft((u - .45) / .5); b.pullA = Math.atan2(port.y - b.y, port.x - b.x);
+          } else if (s < WARP.out) {
+            if (!act.dove) { act.dove = true; b.x = port.x; b.y = port.y; say('dive'); }
+            u = s - WARP['in']; b.gone = true; b.zoom = .03; glue = 1; p = {x: port.x, y: port.y, z: .5}; b.suck = Math.exp(-u * 4) * Math.cos(u * 16);
+          } else {
+            if (!act.out) { act.out = true; b.x = port.x; b.y = port.y; b.vx = b.vy = b.vz = 0; b.heading = 0; say('emerge'); }
+            /* сначала - крошечный вдалеке у самой точки, потом плавно подлетает и растёт, как из глубины */
+            i = s - WARP.out; u = soft(i / 3.1); e = soft((i - .35) / 2.9); want = 130; glue = 1 - soft(i / .8);
+            p = {x: port.x * (1 - e) + p.x * e + Math.sin(i * 2.6) * .07 * (1 - e) * soft(i), y: port.y * (1 - e) + p.y * e - Math.sin(Math.PI * e) * .1, z: .5 * (1 - e) + p.z * e};
+            b.zoom = Math.pow(.045, 1 - u); b.fx.power = .6 * (1 - u); b.suck = -.22 * Math.sin(Math.PI * clamp(i / 1.6, 0, 1));
+          }
         }
       }
       else if (act.kind === 'in') { a = 1 - soft(k); p = {x: p.x + Math.sin(a * 5) * a * 1.15 * d, y: p.y - a * .75, z: 1 - a * 2.6}; }
@@ -182,7 +210,7 @@ function make() {
     var over = t - ptr.at < 1.2 && hit(ptr.x, ptr.y, .95), slow = Math.hypot(ptr.vx, ptr.vy);
     if (mode === 'hover' && over && t - ptr.at < .25 && slow > .04 && slow < 2.4) petFor += dt; else petFor = Math.max(0, petFor - dt * .8);
     if (mode !== 'hold') b.pet += ((petFor > .45 && mode === 'hover' ? 1 : 0) - b.pet) * ease(petFor > .45 ? 3.5 : 1.8, dt); petFor = Math.min(petFor, 1.4);
-    if (mode === 'hover') { if (over) { p.x += clamp(ptr.x - b.x, -.3, .3) * .22; p.y += clamp(ptr.y - b.y, -.3, .3) * .18; nextFly = Math.max(nextFly, t + 3); } if (t > nextFly && !env.lens) { trick = (trick || 0) + 1; start(env.guy && !env.busy ? (trick % 3 === 1 && env.perch ? 'hang' : trick % 3 === 2 && env.word ? 'tug' : 'orbit') : 'orbit', t); } }
+    if (mode === 'hover') { if (over) { p.x += clamp(ptr.x - b.x, -.3, .3) * .22; p.y += clamp(ptr.y - b.y, -.3, .3) * .18; nextFly = Math.max(nextFly, t + 3); } if (t > nextFly && !env.lens) { trick = (trick || 0) + 1; i = env.busy ? 0 : trick % (env.guy ? 4 : 3); start(env.guy ? (i === 1 && env.perch ? 'hang' : i === 2 && env.servers ? 'warp' : i === 3 && env.word ? 'tug' : 'orbit') : i === 1 && env.servers ? 'warp' : 'orbit', t); } }
 
     var ox = b.vx, oy = b.vy, oz = b.vz;
     if (mode === 'toss') {
@@ -204,7 +232,9 @@ function make() {
       stiff += (want - stiff) * ease(want > stiff ? (mode === 'hover' ? 1.6 : 26) : 9, dt);
       var damp = Math.sqrt(stiff) * 1.75, n = Math.max(1, Math.ceil(dt / .01)), h = dt / n;
       for (i = 0; i < n; i++) ['x', 'y', 'z'].forEach(function (c) { b['v' + c] += ((p[c] - b[c]) * stiff - b['v' + c] * damp) * h; b[c] += b['v' + c] * h; if (mode === 'hold' && c !== 'z') crash(c, t, env); });
+      if (glue) ['x', 'y', 'z'].forEach(function (c) { b[c] += (p[c] - b[c]) * glue; if (b.gone) b['v' + c] = 0; });
     }
+    var warp = mode === 'fly' && act && act.kind === 'warp' ? t - act.t0 : -1; if (warp < WARP.go) b.zoom += (1 - b.zoom) * ease(9, dt);
     k = ease(14, dt); b.ax += ((b.vx - ox) / dt - b.ax) * k; b.ay += ((b.vy - oy) / dt - b.ay) * k; b.az += ((b.vz - oz) / dt - b.az) * k;
 
     /* ---- тело ---- */
@@ -214,7 +244,7 @@ function make() {
     for (i = 0; i < sub; i++) { b.sqV += ((press0 - b.sq) * 430 - b.sqV * 12) * g; b.sq += b.sqV * g; } b.sq = clamp(b.sq, -.42, .6);
     /* сплющен о край: wx - о боковой, wy - о пол или потолок; отлипнув, дрожит, как желе */
     ['x', 'y'].forEach(function (c) { var n = 'w' + c; for (var j = 0; j < sub; j++) { b[n + 'V'] += ((push[c] - b[n]) * 420 - b[n + 'V'] * 12) * g; b[n] = clamp(b[n] + b[n + 'V'] * g, -.2, .5); } }); b.slam *= Math.exp(-dt * 1.4);
-    var speed = Math.hypot(b.vx, b.vy, b.vz), f = ease(7, dt), away = b.vz < -.35 && b.z < 1.05 && mode !== 'gag' || gag && gag.kind === 'hide' && b.vz < -.35;
+    var speed = Math.hypot(b.vx, b.vy, b.vz), f = ease(7, dt), away = b.vz < -.35 && b.z < 1.05 && mode !== 'gag' || gag && gag.kind === 'hide' && b.vz < -.35; if (warp > WARP.turn) away = warp < WARP.out;
     b.look += ((away ? 0 : 1) - b.look) * f;
     b.yaw += (clamp(b.vx * .5, -.95, .95) + env.tiltX * .4 - b.yaw) * f;
     b.roll += (clamp(b.vx * .2 + b.ax * .02, -.6, .6) + env.tiltX * .08 - b.roll) * f;
@@ -244,10 +274,12 @@ function make() {
     var before = b.phase, rate = (4.3 + 2 * bout + b.beat * 15) * (env.guy ? .8 : 1);
     /* вниз крыло бьёт быстрее, чем поднимается */
     b.phase += dt * rate * (1 - .28 * Math.cos(b.phase) * Math.min(1, b.flap * 2));
-    if (Math.floor((b.phase - Math.PI / 2) / TAU) > Math.floor((before - Math.PI / 2) / TAU)) say('flap', {force: b.flap});
+    if (Math.floor((b.phase - Math.PI / 2) / TAU) > Math.floor((before - Math.PI / 2) / TAU) && !b.gone) say('flap', {force: b.flap});
 
     /* ---- голова ---- держится ровнее тела и смотрит за курсором; глаза успевают раньше головы */
     var see = t - ptr.at < 2.6 && Math.hypot(ptr.x - b.x, ptr.y - b.y) < 3, gx = see ? clamp((ptr.x - b.x) * 1.5, -1, 1) : Math.sin(t * .31) * Math.sin(t * .13) * .9, gy = see ? clamp((ptr.y - b.y + .1) * 1.5, -1, 1) : Math.sin(t * .23 + 2) * .4;
+    /* перед отлётом косится на свою точку */
+    if (port && warp > 1.05 && warp < WARP.go) { gx = clamp(port.x * 1.8, -1, 1); gy = clamp(port.y * 1.8, -1, 1); }
     gx *= b.sway; gy *= b.sway; b.gazeX += (gx - b.gazeX) * ease(16, dt); b.gazeY += (gy - b.gazeY) * ease(16, dt);
     b.headX += (b.gazeX * 1.5 - b.vx * .5 - b.headX) * ease(6, dt); b.headY += (b.gazeY * 1.1 - b.headY) * ease(6, dt);
     b.headTilt += (clamp(b.gazeX * .1 - b.roll * .55 + b.pet * Math.sin(t * 1.9) * .16, -.45, .45) - b.headTilt) * ease(6, dt);

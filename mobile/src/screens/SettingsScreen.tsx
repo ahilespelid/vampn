@@ -127,7 +127,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
         />
         <View testID="bat-choice" style={{marginTop: 18}}>
           <Label>персонаж</Label>
-          <Segmented value={sky.bat ?? 'she'} onChange={sky.setBat} options={BATS} />
+          <Segmented value={sky.bat ?? 'he'} onChange={sky.setBat} options={BATS} />
         </View>
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, marginTop: 8}}>
           <Body style={{flex: 1, fontSize: 16}}>Звуки</Body>

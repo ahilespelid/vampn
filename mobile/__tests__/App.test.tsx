@@ -3046,13 +3046,16 @@ test('ключи v2: закрепить, подписать, удалить св
   await act(async () => renderer.unmount());
 });
 
-test('персонаж: выбор при регистрации запоминается и виден шару', async () => {
+test('персонаж: по умолчанию мальчик, девочку выбирают при регистрации, и выбор запоминается', async () => {
   mockServer('user');
   const renderer = await mount();
   await press(renderer, 'login-new');
-  expect(textOf(renderer.toJSON())).toContain('Кто будет с вами?');
-  const boy = renderer.root.findAll(n => n.props.testID === 'login-bat')[0].findAll(n => n.props.accessibilityRole === 'tab' && typeof n.props.onPress === 'function').slice(-1)[0];
-  await act(async () => boy.props.onPress());
-  expect(await AsyncStorage.getItem('@vampn/bat')).toBe('he');
+  expect(textOf(renderer.toJSON())).toContain('Выберите своего персонажа');
+  const checked = (id: string) => renderer.root.findAll(n => n.props.testID === id && n.props.accessibilityState)[0].props.accessibilityState.checked;
+  expect([checked('bat-she'), checked('bat-he')]).toEqual([false, true]);
+  expect(await AsyncStorage.getItem('@vampn/bat')).toBeNull();
+  await press(renderer, 'bat-she');
+  expect([checked('bat-she'), checked('bat-he')]).toEqual([true, false]);
+  expect(await AsyncStorage.getItem('@vampn/bat')).toBe('she');
   await act(async () => renderer.unmount());
 });

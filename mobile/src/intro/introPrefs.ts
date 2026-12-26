@@ -41,7 +41,7 @@ export function sameEpigraph(a: Epigraph | null, b: Epigraph | null): boolean {
 
 /** HTML заставки с тем персонажем, которого выбрал человек. */
 export function introWithBat(html: string, bat: BatKind): string {
-  return html.replace("/*BAT*/'she'/*BAT*/", () => `'${bat}'`);
+  return html.replace("/*BAT*/'he'/*BAT*/", () => `'${bat}'`);
 }
 
 /** HTML заставки со стихом внутри (метки EPIGRAPH из resources/night/intro.html). */

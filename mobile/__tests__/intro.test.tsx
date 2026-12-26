@@ -75,8 +75,8 @@ test('заставка при запуске: без стиха, даже есл
 });
 
 test('в заставке прилетает тот, кого выбрали', () => {
-  expect(introHtml).toContain("window.VAMPN_BAT = /*BAT*/'she'/*BAT*/;");
-  expect(introWithBat(introHtml, 'he')).toContain("window.VAMPN_BAT = 'he';");
+  expect(introHtml).toContain("window.VAMPN_BAT = /*BAT*/'he'/*BAT*/;");
+  expect(introWithBat(introHtml, 'she')).toContain("window.VAMPN_BAT = 'she';");
   expect(introHtml).toContain('puppet.be(window.VAMPN_BAT)');
 });
 

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-/** Кто живёт на шаре: she - фиолетовая девочка, he - графитовый мальчик. Выбирают при регистрации и в «Настройках». */
+/** Кто живёт на шаре: he - графитовый мальчик, он главный и стоит по умолчанию; she - фиолетовая девочка. Выбирают при регистрации и в «Настройках». */
 export type BatKind = 'she' | 'he';
 
 export const BATS: {value: BatKind; label: string}[] = [
@@ -12,9 +12,9 @@ const KEY = '@vampn/bat';
 
 export async function loadBat(): Promise<BatKind> {
   try {
-    return (await AsyncStorage.getItem(KEY)) === 'he' ? 'he' : 'she';
+    return (await AsyncStorage.getItem(KEY)) === 'she' ? 'she' : 'he';
   } catch {
-    return 'she';
+    return 'he';
   }
 }
 

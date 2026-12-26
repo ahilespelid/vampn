@@ -228,7 +228,7 @@ var HIS = {
 /* её: подмигнула и поправила ушко */
 POSES.flirt = function (t) { return {R: [.98 + S(t, 5) * .06, .10, .42], L: [-.30, .25, .30], open: .35, smile: 1, wide: .85, brow: .8, head: -.26 + S(t, 2.5) * .04, twist: S(t, 2.5) * .22, wink: S(t, 1.9, 1.2) > .1 ? 1 : 0, splay: 0}; };
 /* каждое число позы идёт к цели на пружине: переходы мягкие, с лёгким перелётом */
-var now = null, vel = null, last = -99;
+var now = null, vel = null, last = -99, minds = {};
 function flatten(p) { var o = []; Object.keys(REST).forEach(function (k) { var v = p[k] === undefined ? REST[k] : p[k]; if (v.length) o.push(v[0], v[1], v[2]); else o.push(v); }); return o; }
 function lift(a) { var o = {}, i = 0; Object.keys(REST).forEach(function (k) { if (REST[k].length) { o[k] = a.slice(i, i + 3); i += 3; } else o[k] = a[i++]; }); return o; }
 function posture(name, t, alive) {
@@ -325,8 +325,8 @@ function draw(c, o) {
   }
   c.imageSmoothingQuality = 'high'; c.drawImage(cv, 0, 0, S0, S0, -VIEW, -VIEW, VIEW * 2, VIEW * 2);
 }
-/* who: 'he' или 'she' */
-function be(who) { var c = (guy = who === 'he') ? GRAPHITE : HERS; INK = c[0]; TIPC = c[1]; HOT = c[2]; BONE = c[3]; SKIN = c[4]; now = null; }
+/* who: 'he' или 'she'. У каждого своя память о позе: на экране выбора они рисуются оба, по очереди */
+function be(who) { if ((who === 'he') === guy) return; minds[guy] = {now: now, vel: vel, last: last}; var c = (guy = who === 'he') ? GRAPHITE : HERS; INK = c[0]; TIPC = c[1]; HOT = c[2]; BONE = c[3]; SKIN = c[4]; var m = minds[guy] || {now: null, vel: null, last: -99}; now = m.now; vel = m.vel; last = m.last; }
 return {draw: draw, be: be, poses: Object.keys(POSES).concat(Object.keys(HIS))};
 })();
 `;

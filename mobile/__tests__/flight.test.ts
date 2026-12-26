@@ -231,6 +231,74 @@ test('включают VPN, пока он висит: бросает дурач�
   expect(far(bat.b)).toBeLessThan(0.2);
 });
 
+const NET = {...HE, servers: true, port: {x: -0.5, y: -0.45}};
+test.each([true, false])('полёт в сервер (мальчик: %s): машет, ныряет точно в точку, пропадает и вылетает из неё же домой', guy => {
+  const bat = make();
+  bat.reset(0);
+  let t = 0;
+  const step = (env: object) => {
+    t += DT;
+    bat.step(t, DT, env);
+  };
+  while (bat.doing() !== 'warp' && t < 120) {
+    step({...NET, guy});
+  }
+  expect(bat.doing()).toBe('warp');
+  const b = bat.b as unknown as {x: number; y: number; zoom: number; gone: boolean; pose: string; look: number};
+  const poses = new Set<string>();
+  const events: Event[] = [];
+  let hidden = 0;
+  let back = 1;
+  let grown = 0;
+  let was = 0;
+  bat.take();
+  while (bat.doing() === 'warp') {
+    step({...NET, guy});
+    poses.add(b.pose);
+    events.push(...bat.take());
+    if (b.gone) {
+      hidden += DT;
+      expect(Math.hypot(b.x + 0.5, b.y + 0.45)).toBeLessThan(0.02);
+      expect(bat.press(b.x, b.y, t)).toBe(false); // спрятался - не схватить
+    } else if (hidden === 0) {
+      back = b.look;
+    } else {
+      grown = Math.max(grown, b.zoom - (was || b.zoom));
+      expect(was || b.zoom).toBeLessThanOrEqual(b.zoom + 0.001);
+      expect(was ? 0 : b.zoom).toBeLessThan(0.06);
+      was = b.zoom;
+    }
+  }
+  expect([...poses]).toEqual(expect.arrayContaining(['wave', 'fly', 'cheer']));
+  expect(back).toBeLessThan(0.1); // улетал спиной к нам
+  expect(hidden).toBeGreaterThan(1.2);
+  expect(grown).toBeLessThan(0.05); // появляется издалека и растёт плавно, а не выскакивает
+  expect(events.map(e => e.name).filter(n => n === 'dive' || n === 'emerge')).toEqual(['dive', 'emerge']);
+  for (const until = t + 1; t < until; ) {
+    step({...NET, guy});
+  }
+  expect(b.zoom).toBeCloseTo(1, 2);
+  expect(far(bat.b)).toBeLessThan(0.2);
+});
+
+test('включают VPN, пока крылан в сервере: сразу вылетает и возвращается', () => {
+  const bat = make();
+  bat.reset(0);
+  let t = 0;
+  const b = bat.b as unknown as {gone: boolean};
+  while (!b.gone && t < 120) {
+    t += DT;
+    bat.step(t, DT, {...NET, guy: false});
+  }
+  t += DT;
+  bat.step(t, DT, {...NET, guy: false, busy: true});
+  expect(b.gone).toBe(false);
+  for (const until = t + 4; t < until; t += DT) {
+    bat.step(t, DT, {...NET, guy: false, busy: true});
+  }
+  expect(far(bat.b)).toBeLessThan(0.2);
+});
+
 test('все позы обоих нарисованы', () => {
   const {poses} = new Function(`${puppetJs}; return puppet;`)() as {poses: string[]};
   for (const name of [...live(HE, 240).poses, ...live({...HE, guy: false}, 200).poses]) {
