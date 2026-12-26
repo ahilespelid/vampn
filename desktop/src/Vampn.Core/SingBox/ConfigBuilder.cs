@@ -50,7 +50,7 @@ public static class ConfigBuilder
     /// Поколение конфига. Растёт, когда меняется то, как он собирается: окно по нему видит, что включённый VPN работает
     /// на конфиге прежней сборки (например, после обновления), и собирает его заново.
     /// </summary>
-    public const int Revision = 5;
+    public const int Revision = 6;
 
     /// <summary>Сколько ключей могут участвовать в режимах DNS (режимов - два в этой степени). Остальным DNS не переключается.</summary>
     public const int MaxDnsBits = 6;
@@ -394,7 +394,26 @@ public static class ConfigBuilder
         // Имена программам отдаёт общий DNS, по программе их не разделить, поэтому IPv6-адреса они получают и так.
         var noIpv6Apps = rules.Where(x => x.Rule.Kind == RuleKind.App && x.Target.Kind == TargetKind.Key && !serversOf[x.Target.KeyId!].All(HasIpv6))
             .Select(x => x.Value).Distinct().ToList();
-        if (noIpv6Apps.Count > 0)
+        if (other.Kind == TargetKind.Key && !serversOf[other.KeyId!].All(HasIpv6))
+        {
+            // Всё остальное идёт через ключ без IPv6. Имена программа может узнать и мимо нашего DNS (macOS спрашивает роутер сама,
+            // браузер - свой DNS) и получить IPv6-адрес. Без отказа ядро такое соединение принимает, программа считает его удавшимся,
+            // на IPv4 не переходит, и сайты не открываются. DNS-запросы не трогаем: на них отвечает само ядро.
+            bool KeepsIpv6(Target t) => t.Kind == TargetKind.Direct || (t.Kind == TargetKind.Key && serversOf[t.KeyId!].All(HasIpv6));
+            var also = new List<JsonObject> { new() { ["port"] = 53, ["invert"] = true } };
+            var apps = Distinct(rules.Where(x => x.Rule.Kind == RuleKind.App && KeepsIpv6(x.Target)).Select(x => x.Value));
+            if (apps.Count > 0)
+            {
+                also.Add(new JsonObject { ["process_path_regex"] = Arr(apps), ["invert"] = true });
+            }
+            var addresses = Distinct(rules.Where(x => x.Rule.Kind == RuleKind.Address && x.Value.Contains(':') && KeepsIpv6(x.Target)).Select(x => x.Value));
+            if (addresses.Count > 0)
+            {
+                also.Add(new JsonObject { ["ip_cidr"] = Arr(addresses), ["invert"] = true });
+            }
+            routeRules.Insert(0, RejectIpv6([.. also]));
+        }
+        else if (noIpv6Apps.Count > 0)
         {
             routeRules.Insert(0, RejectIpv6(new JsonObject { ["process_path_regex"] = Arr(noIpv6Apps) }));
         }

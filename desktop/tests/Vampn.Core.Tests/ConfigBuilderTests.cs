@@ -385,6 +385,30 @@ public class ConfigBuilderTests
         Assert.Equal(before, Rules(viaKey).Count);
     }
 
+    /// <summary>macOS узнаёт имена у роутера, мимо ядра, и идёт на IPv6-адреса: ключ без IPv6 должен отказать сразу, а не принять и оборвать.</summary>
+    [Fact]
+    public void EverythingViaKeyWithoutIpv6_RejectsIpv6First()
+    {
+        var profile = new RoutingProfile
+        {
+            MainKeyId = "acc:anna",
+            Rules =
+            [
+                new RouteRule { Kind = RuleKind.App, Value = @"C:\Games\game.exe", ViaVpn = false },
+                new RouteRule { Kind = RuleKind.Address, Value = "2001:db8::/32", ViaVpn = false },
+            ],
+        };
+        foreach (var windows in new[] { true, false })
+        {
+            var rules = Rules(ConfigBuilder.Build([Account()], profile, new BuildOptions { Windows = windows }));
+            Assert.True(IsIpv6Reject(rules[0]));
+            var parts = rules[0]!["rules"]!.AsArray();
+            Assert.Contains(parts, p => (int?)p!["port"] == 53 && (bool?)p["invert"] == true);
+            Assert.Contains(parts, p => p!["process_path_regex"] is not null && (bool?)p["invert"] == true);
+            Assert.Contains(parts, p => (string?)p!["ip_cidr"]?[0] == "2001:db8::/32" && (bool?)p["invert"] == true);
+        }
+    }
+
     [Fact]
     public void LanNames_GoToNetworkDns_WhenLanIsDirect()
     {
