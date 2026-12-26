@@ -27,6 +27,9 @@ on:
         type: string
         default: ''
 
+permissions:
+  contents: write
+
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
