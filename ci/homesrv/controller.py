@@ -10,9 +10,11 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import zipfile
+import circle
 
 from transfer import unpack
-from storage import deliver, webdav
+from storage import deliver, webdav, local_share, SHARE
 
 REMOTE = 'git@github.com:ahilespelid/vampn.git'
 SOURCES = {
@@ -70,7 +72,7 @@ def dispatch(repo, sha, version, platform, output, command=worker_command):
         unpack(result, output, platform)
 
 
-def scan(remote, state, build, preview=False, workers=None, request=None, approve=None):
+def scan(remote, state, build, preview=False, workers=None, request=None, approve=None, cloud=None):
     state.mkdir(parents=True, exist_ok=True)
     with (state / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -93,7 +95,9 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                 print('skip outside master:', tag)
                 continue
             version, platforms = parsed
-            releases.setdefault(version, {}).setdefault(sha, set()).update(platforms)
+            selected = releases.setdefault(version, {}).setdefault(sha, {})
+            for platform in platforms:
+                selected.setdefault(platform, tag)
         # Pins survive tag deletion. Keep pending platforms and delivery retries eligible.
         recorded = (state / 'releases').glob('*/commit')
         highest = max((int(p.parent.name.split('.')[0]) for p in recorded
@@ -123,7 +127,7 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     if preview or sent.exists():
                         continue
                     if request is None:
-                        print('waiting for WebDAV:', output)
+                        print('waiting for storage:', output)
                         continue
                     try:
                         deliver(request, version, sha, output)
@@ -155,7 +159,12 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     with tempfile.TemporaryDirectory(dir=folder) as tmp:
                         stage = Path(tmp) / 'files'
                         stage.mkdir()
-                        build(repo, sha, version, platform, stage)
+                        if cloud and platform in ('ios', 'macos'):
+                            if not git(repo, 'ls-tree', '--name-only', sha, '--', 'ci/homesrv/circle.yml'):
+                                raise ValueError('missing CircleCI config in tagged master')
+                            cloud.build(folder, selected[platform], sha, version, platform, stage)
+                        else:
+                            build(repo, sha, version, platform, stage)
                         files = sorted(stage.iterdir())
                         if not files or any(not f.is_file() or not f.stat().st_size for f in files):
                             raise ValueError('missing build output')
@@ -168,11 +177,28 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                                 print(digest.hexdigest(), file.name, sep='  ', file=sums)
                         stage.rename(output)
                         print('saved locally; delivery on next check:', output)
-                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                except circle.Pending:
+                    pending.write_text(sha + '\n')
+                    print('waiting for CircleCI:', platform)
+                except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException,
+                        zipfile.BadZipFile, KeyError, TypeError) as error:
                     failed.write_text(str(error) + '\n')
                     print(platform, error, file=sys.stderr)
                     ok = False
         return ok
+
+
+def executors(keys, preview):
+    workers = {name for name in SOURCES if (keys / (name + '.enabled')).is_file()}
+    cloud = None
+    config = keys / 'circle.json'
+    if not preview and config.exists() and workers.intersection({'ios', 'macos'}):
+        try:
+            cloud = circle.load(config)
+        except (OSError, ValueError, KeyError, TypeError):
+            print('invalid CircleCI config; Apple workers paused', file=sys.stderr)
+            workers.difference_update({'ios', 'macos'})
+    return workers, cloud
 
 
 if __name__ == '__main__':
@@ -187,7 +213,13 @@ if __name__ == '__main__':
         ssh.extend(['-oIdentitiesOnly=yes', '-oIdentityAgent=none', '-i', str(keys / 'github'),
                     '-oUserKnownHostsFile=' + str(keys / 'known_hosts')])
     os.environ['GIT_SSH_COMMAND'] = shlex.join(ssh)
-    workers = {name for name in SOURCES if (keys / (name + '.enabled')).is_file()}
+    workers, cloud = executors(keys, args.preview)
     credentials = keys / 'webdav'
-    request = webdav(credentials) if not args.preview and credentials.exists() else None
-    sys.exit(0 if scan(REMOTE, args.state.resolve(), dispatch, args.preview, workers, request) else 1)
+    request = None
+    if not args.preview:
+        if (keys / 'share.local').is_file():
+            if os.access(SHARE, os.W_OK | os.X_OK):
+                request = local_share()
+        elif credentials.exists():
+            request = webdav(credentials)
+    sys.exit(0 if scan(REMOTE, args.state.resolve(), dispatch, args.preview, workers, request, cloud=cloud) else 1)

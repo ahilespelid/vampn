@@ -4,8 +4,75 @@ import hashlib
 import http.client
 import os
 import re
+import stat
+import secrets
+from pathlib import Path
 
 from transfer import OUTPUTS
+
+SHARE = Path('/srv/share/v_easy_lo/releases/vampn/master')
+
+
+def local_share(root=SHARE):
+    """Same protocol as WebDAV, with atomic create-only writes on the share."""
+    names = set().union(*OUTPUTS.values())
+    allowed = names | {n + '.sha256' for n in names} | {'commit.txt'}
+    base = '/releases/vampn/master/'
+
+    def request(method, path, body=None, headers=None):
+        if root.resolve(strict=True) != root.absolute():
+            raise ValueError('unexpected share location')
+        if path == base and method == 'MKCOL':
+            return 405, b''
+        version, _, name = path[len(base):].partition('/')
+        if (not path.startswith(base) or not re.fullmatch(r'[1-9][0-9]{0,3}\.0\.0', version)
+                or not (method == 'MKCOL' and not name or method in ('GET', 'PUT') and name in allowed)):
+            raise ValueError('invalid share path')
+        folder = root / version
+        created = False
+        if method == 'MKCOL':
+            try:
+                folder.mkdir(mode=0o755)
+                created = True
+            except FileExistsError:
+                pass
+        fd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            if method == 'MKCOL':
+                if created:
+                    os.fchmod(fd, 0o755)
+                return (201 if created else 405), b''
+            if method == 'GET':
+                try:
+                    src = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                except FileNotFoundError:
+                    return 404, b''
+                with os.fdopen(src, 'rb') as f:
+                    info = os.fstat(src)
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > 2 * 1024**3:
+                        raise ValueError('invalid stored file')
+                    return 200, f.read()
+            if (headers or {}).get('If-None-Match') != '*':
+                raise ValueError('conditional write required')
+            tmp = '.partial-' + secrets.token_hex(16)
+            dest = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+            try:
+                with os.fdopen(dest, 'wb') as f:
+                    f.write(body)
+                    f.flush()
+                    os.fchmod(dest, 0o644)
+                    os.fsync(dest)
+                try:
+                    os.link(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+                except FileExistsError:
+                    return 412, b''
+                os.fsync(fd)
+                return 201, b''
+            finally:
+                os.unlink(tmp, dir_fd=fd)
+        finally:
+            os.close(fd)
+    return request
 
 
 def webdav(credentials):
