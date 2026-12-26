@@ -1,7 +1,7 @@
 /**
  * Новогодняя ёлка главного экрана: стоит в глубине, справа за кнопкой VPN, в сугробе. Вставляется в skyHtml.ts.
- * Слеплена по фотографии владельца (плетёная корзина, шары, жёлуди, бусы, бородатый гномик на макушке), но из того же, из чего крылан:
- * мех, бархат, блеск и свет берутся у puppet.still3d. Объёмы рисуются один раз в картинки, дальше они только качаются и светятся.
+ * Из того же мультфильма, что крылан: три пухлых меховых яруса с круглыми лапами, загнутая макушка, крупные блестящие шары, звезда. Мелочи и
+ * фотографической хвои нет намеренно: владелец просил стиль самого персонажа. Ворс той же толщины, что у него (FINE), мех, бархат, блеск и свет берутся у puppet.still3d. Объёмы рисуются один раз в картинки, дальше они только качаются и светятся.
  * VPN выключен - ёлка в полумраке и огоньки тлеют, включён - горит. Крылан носит к ней подарки (flight.ts, затея tree).
  * Обратных кавычек и ${} внутри быть не должно.
  */
@@ -13,36 +13,37 @@ var TV = 62, GV = 92, UP = 54, ID = [1, 0, 0, 0, 1, 0, 0, 0, 1], seed = 11, lamp
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function soft(k) { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); }
 function rnd(a, b) { seed = seed * 16807 % 2147483647; return a + (b - a) * seed / 2147483647; }
-function wide(y) { return 32 * Math.pow(clamp((95 - y) / 82, 0, 1), .86) + 1.5; }
-function onto(y, a, k) { var r = wide(y) * (k || .92); return [Math.sin(a) * r, y, Math.cos(a) * r]; }
 
-/* ---- сама ёлка ---- hot - вариант в свете своих огоньков */
+/* ---- сама ёлка ---- как персонаж: несколько больших пухлых форм, его ворс, его блеск. hot - вариант в свете своих огоньков */
+/* ярус - меховая юбка с круглыми лапами: x - сдвиг, y - край, R - радиус, H - высота, n - сколько лап, bend - куда загнута верхушка */
+var FINE = 2.3, TIERS = [{x: 0, y: 17, R: 28, H: 44, n: 8, ph: .16, bend: 0}, {x: -1, y: 41, R: 22, H: 38, n: 7, ph: .5, bend: 1.5}, {x: .4, y: 64, R: 14.5, H: 35, n: 6, ph: -.12, bend: 12}];
+function at(T, a, v) {
+  var rr = T.R * .15, k = clamp(v / .62, 0, 1), q = clamp((v - .62) / .38, 0, 1), th = .9 - q * 3.3, r, y;
+  if (v < .62) { r = (T.R + rr * Math.cos(.9)) * (k * .82 + .18 * k * k); y = T.H + (rr * Math.sin(.9) - T.H) * k; } else { r = (T.R + rr * Math.cos(th)) * (1 - soft((q - .72) / .28) * .8); y = rr * Math.sin(th); }
+  var L = Math.pow(Math.abs(Math.cos(T.n * (a - T.ph) / 2)), .6), w = soft(k * 1.05 - .1), up = clamp(y / T.H, 0, 1); r = r * (1 + .20 * (L - .62) * w) + .35; y -= T.R * .17 * L * w;
+  return [T.x + Math.sin(a) * r + T.bend * up * up, T.y + y, Math.cos(a) * r];
+}
 function fir(q, hot) {
-  seed = 11; lamps = []; var i, j, y, a, ink = hot ? [.10, .075, .012] : [.008, .030, .022], tip = hot ? [.52, .40, .11] : [.060, .190, .105];
-  function ball(p, r, col, gloss) { q.paint(q.solid('ball', q.size(ID, r), p), 3, 0, 0, null, hot ? col.map(function (v, n) { return v * 1.15 + [.10, .06, .01][n]; }) : col, gloss); }
-  /* корзина: ряды прутьев, переплетённые через один */
-  for (j = 0; j < 6; j++) for (i = 0; i < 20; i++) { var R0 = 12.2 + j * .55, A = function (k) { var g = (i + k) / 20 * TAU, rr = R0 + ((i + j) % 2 ? .75 : -.15) * (k === .5 ? 1 : 0); return [Math.sin(g) * rr, 1 + j * 1.75, Math.cos(g) * rr]; }; if (Math.cos((i + .5) / 20 * TAU) > -.2) q.paint(q.tube(A(-.08), A(.5), A(1.08), 1, 1, 0, 6), 3, 0, 0, null, (i + j) % 2 ? [.40, .27, .17] : [.29, .185, .12], .12); }
-  /* тёмная сердцевина и ветки ярусами: каждая от ствола наружу и вниз, с двумя боковыми */
-  q.paint(q.tube([0, 25, 0], [0, 60, 0], [0, 96, 0], 14, 1, 0, 60), 0, 3, 5, [.004, .012, .012], [.016, .05, .036], 0, [0, -.5, 0]);
-  for (j = 0; j < 17; j++) { y = 20 + 72 * Math.pow(j / 16, .92); var n = Math.round(8 + 10 * (1 - j / 16)); for (i = 0; i < n; i++) {
-    a = (i + (j % 2) * .5 + rnd(-.22, .22)) / n * TAU; if (Math.cos(a) < -.45) continue; var r = wide(y) * rnd(.92, 1.10), s = Math.sin(a), c = Math.cos(a), th = .6 + .7 * (1 - j / 16), dip = r * rnd(.20, .30), at = function (k, side, dy) { return [s * r * k + c * side, y + r * .26 * (1 - k) - dip * k * k + dy, c * r * k - s * side]; }, tone = rnd(.8, 1.22), T = tip.map(function (v) { return v * tone; }), fr = rnd(0, 1) < .3 ? rnd(.2, .5) : .04, flow = [s * .8, -.12, c * .8];
-    q.fade(1, hot ? 0 : fr); q.paint(q.tube(at(.05, 0, 0), at(.55, 0, .8), at(1, 0, 0), th, .25, 0, 20), 0, 2.7, 10, ink, T, 0, flow);
-    if (j < 15) [[.34, .60, .80, .25], [.58, .78, .97, .17]].forEach(function (e) { [-1, 1].forEach(function (m) { q.paint(q.tube(at(e[0], 0, 0), at(e[1], m * r * e[3] * .5, .3), at(e[2], m * r * e[3], -.7), th * .7, .2, 0, 30), 0, 2.1, 8, ink, T, 0, flow); }); });
-  } }
-  q.fade(0);
-  /* игрушки с его фотографии: красное, вишнёвое и бутылочное стекло, золото, жёлуди в бархатных шапочках, бархатные цветы, бусы */
-  var RUBY = [.60, .035, .075], WINE = [.26, .02, .075], GLASS = [.025, .17, .085], GILT = [.74, .52, .22];
-  for (i = 0; i < 52; i++) { y = 18 + 70 * Math.pow((i + .5) / 52, 1.2); a = Math.sin(i * 2.399) * 1.45 + rnd(-.12, .12); var p = onto(y - 2, a, 1.03), b = rnd(2.3, 3.3) * (1 - y / 230), k = i % 7;
-    if (k === 3) { ball(p, b * .85, GILT, .5); q.cloth(q.solid('ball', q.mul(q.size(ID, b * .95), [1, 0, 0, 0, .62, 0, 0, 0, 1]), [p[0], p[1] + b * .55, p[2] + .1]), .1, [[.10, .01, .03], WINE]); }
-    else if (k === 5 && y < 74) { for (j = 0; j < 7; j++) { var g = j / 7 * TAU, C = q.mul(q.rotY(a), q.mul(q.rotZ(g), q.rotX(-.35))), o = [C[3] * b * .95, C[4] * b * .95, C[5] * b * .95]; q.cloth(q.solid('ball', q.mul(q.size(C, b), [.42, 0, 0, 0, 1, 0, 0, 0, .2]), [p[0] + o[0], p[1] + o[1], p[2] + o[2]]), .05, [[.16, .005, .02], [.50, .02, .06]]); } ball([p[0] + Math.sin(a) * .8, p[1], p[2] + Math.cos(a) * .8], .6, GILT, .6); }
-    else { ball(p, b, [RUBY, GILT, WINE, null, GLASS, null, RUBY][k] || RUBY, .75); ball([p[0], p[1] + b * 1.02, p[2]], b * .26, GILT, .5); } }
-  [[-.55, 62], [.10, 47], [.62, 40], [-.28, 30]].forEach(function (d) { for (j = 0; j < 11; j++) { y = d[1] - j * 1.75; ball(onto(y, d[0] + Math.sin(j * .5) * .02, 1.07), .8, [.62, .03, .06], .5); } });
-  /* гномик на макушке */
-  var G = [.4, 96, 2], ivory = [[.40, .34, .30], [.90, .82, .70]]; q.cloth(q.solid('ball', q.mul(q.size(ID, 4), [.82, 0, 0, 0, 1, 0, 0, 0, .8]), G), .1, ivory); ball([G[0], G[1] + 5, G[2] + 1.6], 2.9, [.80, .50, .42], .15);
-  q.paint(q.tube([G[0], G[1] + 2.6, G[2] + 3], [G[0], G[1] + .5, G[2] + 4.4], [G[0] - .3, G[1] - 2.6, G[2] + 3.6], 1.7, .3, .3, 8), 0, .6, 8, q.SNOW[0], q.SNOW[1], 0, [0, -.6, 0]);
-  q.cloth(q.tube([G[0], G[1] + 7, G[2] + .4], [G[0], G[1] + 11.5, G[2]], [G[0] + 3.4, G[1] + 11, G[2]], 2.9, .5, 0, 8), .05, q.RED); q.paint(q.tube([G[0] - 2.4, G[1] + 7, G[2] + 1.8], [G[0], G[1] + 6.9, G[2] + 5], [G[0] + 2.4, G[1] + 7, G[2] + 1.8], .7, .7, 0, 5), 0, .5, 6, q.SNOW[0], q.SNOW[1]); q.paint(q.solid('ball', ID, [G[0] + 3.6, G[1] + 10.6, G[2]]), 0, .5, 6, q.SNOW[0], q.SNOW[1]);
-  /* лампочки: где стоят - помним, сияние рисуется поверх */
-  for (i = 0; i < 64; i++) { y = 17 + 75 * Math.pow((i + .5) / 64, 1.2); p = onto(y, Math.sin(i * 2.399 + 1) * 1.5, 1.04); ball(p, .5, hot ? [1.7, 1.35, .75] : [.72, .52, .26], .4); var w = 1 - p[2] / 416; lamps.push([p[0] / w, (p[1] - UP) / w + UP, rnd(0, TAU), rnd(.8, 1.9)]); }
+  seed = 11; lamps = []; var i, ink = hot ? [.16, .12, .02] : [.010, .055, .056], tip = hot ? [.62, .50, .16] : [.062, .345, .265], RUBY = [.62, .035, .075], GILT = [.86, .58, .20], PLUM = [.36, .13, .62], CREAM = [.86, .78, .74];
+  function warm(c) { return hot ? c.map(function (v, n) { return v * 1.2 + [.12, .07, .01][n]; }) : c; }
+  function ball(p, r, col, gloss) { q.paint(q.solid('ball', q.size(ID, r), p), 3, 0, 0, null, warm(col), gloss); }
+  /* толстый короткий ствол */
+  q.paint(q.tube([0, 5, 0], [0, 12, 0], [0, 26, 0], 7.6, 5.8, 0, 30), 0, .9, 7, hot ? [.16, .08, .03] : [.060, .030, .036], hot ? [.42, .24, .10] : [.215, .125, .115], 0, [0, -.5, 0]);
+  TIERS.forEach(function (T, n) {
+    q.skin('fir' + n, 18 * T.n, 30, function (a, v) { var p = at(T, a, v); return [p[0] * FINE, (p[1] - T.y) * FINE, p[2] * FINE]; }); q.fade(n < 2 ? -1 : -.2);
+    q.paint(q.solid('fir' + n, q.size(ID, 1 / FINE), [0, T.y, 0]), 0, 2.1, 14, ink, tip.map(function (v) { return v * (.92 + n * .07); }), 0, [0, -.75, 0]); q.fade(0);
+    /* снег на лапах: белый мех, как опушка на шубке; шапка сползает по лапе */
+    for (i = 0; i < T.n; i++) { var a = T.ph + i / T.n * TAU; if (Math.cos(a) < -.2) continue; var p = at(T, a, .555), z = T.R * .0195 * [1, .62, .84, .7][(i * 3 + n) % 4]; q.mesh('firSnow', [[[0, 0, 0], [12, 4.6, 9]], [[-7, -1, 4], [6.5, 4, 7]], [[6, -1, 5], [7, 4, 8]], [[0, .8, -4], [8, 4, 6]]], 5, 16); q.paint(q.solid('firSnow', q.size(q.mul(q.rotY(a), q.rotX(.72)), z), [p[0] + Math.sin(a) * .3, p[1] + .6, p[2] + Math.cos(a) * .3]), 0, 1, 10, q.SNOW[0], q.SNOW[1], 0, [0, -.4, 0]); }
+  });
+  /* крупные шары висят между лапами, блеск как у его носа */
+  [[0, 0, RUBY, 4.7], [0, -1, GILT, 4.3], [0, 1, PLUM, 4.4], [0, -2, PLUM, 3.8], [1, 0, GILT, 4], [1, -1, RUBY, 4.2], [1, 1, CREAM, 3.5], [1, -2, CREAM, 3.4], [2, 0, RUBY, 3.4], [2, -1, PLUM, 3.2]].forEach(function (e) {
+    var T = TIERS[e[0]], a = T.ph + (e[1] + .5) / T.n * TAU, p = at(T, a, .70), r = e[3], c = [p[0] + Math.sin(a) * r * .55, p[1] - r * .55, p[2] + Math.cos(a) * r * .55]; ball(c, r, e[2], .9); ball([c[0], c[1] + r * .98, c[2]], r * .3, GILT, .6);
+  });
+  /* пухлая звезда на загнутой макушке */
+  var U = TIERS[2], O = at(U, 0, 0), g; O = [O[0] + 2.6, O[1] + 3.4, 1.5]; for (i = 0; i < 5; i++) { g = i / 5 * TAU + .34; q.paint(q.tube([O[0], O[1], O[2]], [O[0] + Math.sin(g) * 3, O[1] + Math.cos(g) * 3, O[2] + .4], [O[0] + Math.sin(g) * 6.6, O[1] + Math.cos(g) * 6.6, O[2]], 3.7, 1.1, 0, 8), 3, 0, 0, null, warm([.98, .68, .22]), .8); }
+  lamps.push([O[0], O[1], 0, .7, 3.4]);
+  /* лампочки: немного и крупные; где стоят - помним, сияние рисуется поверх */
+  TIERS.forEach(function (T, n) { for (i = 0; i < 7 - n * 2; i++) { var a = (i - (6 - n * 2) / 2) * (2.5 / (7 - n * 2)) + (n % 2 ? .2 : -.12), p = at(T, a, n < 2 ? .46 + .05 * (i % 2) : .26 + .16 * (i % 2)); p = [p[0] + Math.sin(a) * 1.6, p[1] + .8, p[2] + Math.cos(a) * 1.6]; q.paint(q.solid('ball', q.mul(q.size(ID, 1.6), [.85, 0, 0, 0, 1.2, 0, 0, 0, .85]), p), 3, 0, 0, null, hot ? [1.7, 1.35, .75] : [.80, .56, .28], .6); var w = 1 - p[2] / 416; lamps.push([p[0] / w, (p[1] - UP) / w + UP, rnd(0, TAU), rnd(.8, 1.9), 1.7]); } });
 }
 /* ---- снег ---- бугры, пологие к краям; front - ближний гребень, он прикрывает низ корзины */
 function drift(q, front) {
@@ -60,7 +61,7 @@ function build(k) {
   if (todo === 1) { art.fir = P.still3d(S, TV, -UP, function (q) { fir(q, false); }); if (!art.fir) { todo = 99; return; }
     art.dim = sheet(art.fir.width); c = art.dim.getContext('2d'); c.drawImage(art.fir, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = '#0d0410'; c.fillRect(0, 0, S, S); }
   else if (todo === 2) { /* свет огоньков: та же ёлка, освещённая ими, но только вокруг каждого */
-    art.hot = P.still3d(S, TV, -UP, function (q) { fir(q, true); }); var m = sheet(art.hot.width); c = m.getContext('2d'); units(c, TV, UP); c.globalCompositeOperation = 'lighter'; lamps.forEach(function (q) { patch(c, q[0], -q[1], 9, 9, [[0, '255,255,255,.62'], [.25, '255,255,255,.26'], [1, '255,255,255,0']]); });
+    art.hot = P.still3d(S, TV, -UP, function (q) { fir(q, true); }); var m = sheet(art.hot.width); c = m.getContext('2d'); units(c, TV, UP); c.globalCompositeOperation = 'lighter'; lamps.forEach(function (q) { patch(c, q[0], -q[1], 8 + q[4] * 2, 8 + q[4] * 2, [[0, '255,255,255,.62'], [.25, '255,255,255,.26'], [1, '255,255,255,0']]); });
     c = art.hot.getContext('2d'); c.globalCompositeOperation = 'destination-in'; c.drawImage(m, 0, 0); }
   else if (todo === 3) { S = Math.min(1000, k * GV * 2 * 1.2); art.snow = P.still3d(S, GV, 0, function (q) { drift(q, false); }); c = art.snow.getContext('2d'); units(c, GV, 0);
     /* дальний снег: тот же сугроб без теней, растянутый вдоль всей земли */
@@ -72,9 +73,9 @@ function build(k) {
   else { art.box = [0, 1, 2].map(function (i) { return P.still3d(Math.max(64, k * 100 * .15 * 3), 20, 2, function (q) { q.present(q.mul(q.rotX(.24), q.rotY([.5, -.45, .3][i])), [0, 0, 0], 1, i); }); });
     art.spark = sheet(32); c = art.spark.getContext('2d'); patch(c, 16, 16, 16, 16, [[0, '255,250,225,1'], [.14, '255,224,150,.7'], [.4, '255,190,100,.18'], [1, '255,170,80,0']]); }
 }
-/* где стоит: x - середина, y - земля, h - высота. n - кнопка VPN, ground - верх нижнего меню: ёлка растёт с него, справа от надписи под кнопкой, верхушка - рядом с кнопкой */
+/* где стоит: x - середина, y - земля, h - высота. n - кнопка VPN, ground - верх нижнего меню: ёлка растёт с него, справа от надписи под кнопкой, верхушка - рядом с кнопкой; 126 - край счётчика «Отправлено» */
 function spot(n, w, ground) {
-  if (!n) return null; var edge = n.x + n.r * 1.84, y = Math.min(ground - 9, n.y + n.r * 2 + 125), h = clamp(Math.min((w - edge) / .63, y - n.y - n.r * .4), 88, 190); return {x: Math.min(edge + h * .27, w - h * .33), y: y, h: h};
+  if (!n) return null; var edge = n.x + n.r * 1.84, y = Math.min(ground - 9, n.y + n.r * 2 + 125), h = clamp(Math.min((w - edge) / .63, y - n.y - n.r * .4), 88, 190); return {x: Math.min(Math.max(edge + h * .27, n.x + 126 + h * .32), w - h * .33), y: y, h: h};
 }
 
 /* o: t, dt, on - стоит ли сейчас, lit 0..1, night - тёмная тема, still - без движения, guest - крылан рядом {x, y, w}: от него тень на снегу */
@@ -88,9 +89,9 @@ function draw(c, T, o) {
   c.globalAlpha = base * .62; c.drawImage(art.far, -GV * 3.1, -GV * .8 + 3, GV * 4.6, GV * 1.6); c.globalAlpha = base; put(art.snow, GV, 0); c.globalCompositeOperation = o.night ? 'lighter' : 'source-over'; patch(c, 0, 3, 40, 7, [[0, '255,176,90,' + (.05 + glow * .26)], [1, '255,150,70,0']]); c.globalCompositeOperation = 'source-over';
   if (o.guest) patch(c, o.guest.x / T.h * 100, 4, o.guest.w / T.h * 100, o.guest.w / T.h * 14, [[0, '14,2,18,' + .5 * o.guest.a], [1, '14,2,18,0']]);
   /* качается от корзины: верхушка сильнее */
-  var sway = lean + (o.still ? 0 : Math.sin(o.t * .9) * .006); c.save(); c.transform(1, 0, -sway, 1, 0, 0); put(art.fir, TV, UP); if (o.night) { c.globalAlpha = base * (.36 - .26 * Math.min(1, glow)); put(art.dim, TV, UP); }
+  var sway = lean + (o.still ? 0 : Math.sin(o.t * .9) * .006); c.save(); c.transform(1, 0, -sway, 1, 0, 0); put(art.fir, TV, UP); if (o.night) { c.globalAlpha = base * (.18 - .16 * Math.min(1, glow)); put(art.dim, TV, UP); }
   c.globalCompositeOperation = 'lighter'; c.globalAlpha = base * clamp((.08 + glow * .66), 0, 1); put(art.hot, TV, UP);
-  lamps.forEach(function (q) { var b = o.still ? .7 : .5 + .5 * Math.sin(o.t * q[3] + q[2]), r = (1.3 + 1.5 * b) * (.75 + glow * .5); c.globalAlpha = base * clamp((.16 + glow * .8) * (.3 + .7 * b), 0, 1); c.drawImage(art.spark, q[0] - r, -q[1] - r, r * 2, r * 2); });
+  lamps.forEach(function (q) { var b = o.still ? .7 : .5 + .5 * Math.sin(o.t * q[3] + q[2]), r = (1.3 + 1.5 * b) * (.75 + glow * .5) * q[4]; c.globalAlpha = base * clamp((.16 + glow * .8) * (.3 + .7 * b), 0, 1); c.drawImage(art.spark, q[0] - r, -q[1] - r, r * 2, r * 2); });
   c.restore(); c.globalAlpha = base * .8; put(art.lip, GV, 0); c.globalAlpha = base;
   /* подарки под ёлкой: упал, подпрыгнул, лёг и чуть утонул в снегу */
   gifts.map(function (q, i) { return [q, i]; }).sort(function (a, b) { return SLOTS[a[1]][1] - SLOTS[b[1]][1]; }).forEach(function (e) {
