@@ -6,6 +6,7 @@ import {
   lockMessage,
   notificationStatus,
   parseDay,
+  pasteUntil,
   validEmail,
   validName,
 } from '../src/format';
@@ -97,4 +98,10 @@ test('parseDay: срок подписки, который вводит супе�
   expect(parseDay('20.12.2026', now)).toBeNull();
   expect(parseDay('30.02.2027', now)).toBeNull();
   expect(parseDay('2027-01-31', now)).toBeNull();
+});
+
+test('срок передачи: дата словами, в последний день - время', () => {
+  const now = new Date(2026, 11, 26, 12, 0).getTime();
+  expect(pasteUntil(new Date(2027, 0, 2, 21, 53).toISOString(), now)).toBe('Вставьте до 2 января, потом работает без срока');
+  expect(pasteUntil(new Date(2026, 11, 26, 21, 5).toISOString(), now)).toBe('Вставьте до 21:05, потом работает без срока');
 });

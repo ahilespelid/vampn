@@ -3,13 +3,13 @@ import {Pressable, View} from 'react-native';
 
 import type {IncomingKey, KeyStats, MyKey} from '../api';
 import {FangBtn} from '../FangBtn';
-import {dayLabel, formatBytes, formatDate} from '../format';
+import {dayLabel, formatBytes, pasteUntil} from '../format';
 import {Icon} from '../icons';
 import {useKeyToken} from '../KeyActions';
 import {KeyCellButton} from '../KeyCellSheet';
 import {isPaused, keyTitle, usableByOwner} from '../keysModel';
 import {useTheme} from '../theme';
-import {Heading, Notice, Row, TextBtn} from '../ui';
+import {Body, Heading, Notice, Row, TextBtn} from '../ui';
 import {Fact, Frame} from './Frame';
 import {liveShare, sinceLabel} from './model';
 
@@ -96,7 +96,7 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
       {bare ? null : <Name title={title} onPress={onName ? () => onName(item) : undefined} testID={`label-${name}`} />}
       {notice}
       {lent ? <Fact k="Передан" v={share?.to_email ?? '—'} /> : null}
-      {share && !lent ? <Fact k="Передаётся" v={share.to_email ?? (share.expires_at ? `до ${formatDate(share.expires_at)}` : 'ждём ответа')} /> : null}
+      {share && !lent ? share.expires_at && !share.to_email ? <Body muted style={{marginVertical: 11}}>{pasteUntil(share.expires_at)}</Body> : <Fact k="Передаётся" v={share.to_email ?? 'ждём ответа'} /> : null}
       <Facts bare={bare} here={here && !lent} device={lent ? null : item.device} stats={stats} since={item.created_at} sinceWord="Создан" />
       {item.own_cell ? <Fact k="Сервер" v="Свой" /> : null}
       {token.message ? <Notice kind={token.message.kind} text={token.message.text} /> : null}

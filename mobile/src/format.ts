@@ -29,6 +29,14 @@ export function formatDate(iso?: string | null): string {
   )}`;
 }
 
+/** Срок, за который скопированный ключ надо вставить. Это не срок работы ключа, поэтому сразу говорим и про «потом». */
+export function pasteUntil(iso: string, now: number = Date.now()): string {
+  const date = new Date(iso);
+  const today = localDayKey(date) === localDayKey(new Date(now));
+  const day = today ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : `${date.getDate()} ${MONTHS_GENITIVE[date.getMonth()]}`;
+  return `Вставьте до ${day}, потом работает без срока`;
+}
+
 /** Только время: «14:05». */
 export function formatTime(iso?: string | null): string {
   const date = iso ? new Date(iso) : null;

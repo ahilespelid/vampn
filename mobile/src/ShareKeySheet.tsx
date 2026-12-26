@@ -5,7 +5,7 @@ import {View} from 'react-native';
 import type {VampnFile} from './api';
 import {useAuth} from './auth';
 import {FangBtn} from './FangBtn';
-import {describeError, formatDate, validEmail} from './format';
+import {describeError, pasteUntil, validEmail} from './format';
 import {Body, Field, Notice, Sheet, TextBtn} from './ui';
 
 /**
@@ -133,7 +133,7 @@ export function ShareKeySheet({
           {made ? (
             <>
               <Body mono selectable testID="share-key-text">{made.code}</Body>
-              <Body muted>Подойдёт один раз{made.expires_at ? `, до ${formatDate(made.expires_at)}` : ''}</Body>
+              {made.expires_at ? <Body muted>{pasteUntil(made.expires_at)}</Body> : null}
             </>
           ) : null}
           <FangBtn loose title={made ? 'Скопировать ещё раз' : 'Скопировать ключ'} onPress={copy} busy={busy} disabled={busy} testID="share-copy" />
