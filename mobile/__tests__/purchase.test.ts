@@ -1,4 +1,4 @@
-import {canPay, formatCard, formatPhone, monthsLabel, mustPayFirst, rub, subscriptionLabel} from '../src/purchase';
+import {canPay, DEFAULT_PLANS, formatCard, formatPhone, monthsLabel, mustPayFirst, planNote, rub, subscriptionInfo, subscriptionLabel} from '../src/purchase';
 
 const acc = (state: string, paid: string | null = null) =>
   ({name: 'k', role: 'user', subscription: {state, paid_until: paid, exempt: state === 'exempt'}}) as never;
@@ -33,3 +33,29 @@ test('приложение закрыто оплатой только для н�
   expect(mustPayFirst({email: 'a', role: 'user', accounts: []})).toBe(false);
 });
 
+
+describe('подписка человека словами', () => {
+  const now = new Date('2026-12-27T09:00:00Z').getTime();
+  const user = (...accounts: never[]) => ({email: 'a', role: 'user', accounts}) as never;
+
+  test('бесплатный доступ и суперадмин: платить нечего', () => {
+    expect(subscriptionInfo(user(acc('exempt'), acc('exempt')), now)).toEqual({state: 'exempt', title: 'Бесплатный доступ', note: 'Без срока, платить ничего не нужно', due: false});
+    expect(subscriptionInfo(user(acc('admin')), now)?.pay).toBeUndefined();
+    expect(subscriptionInfo(null, now)).toBeNull();
+  });
+
+  test('оплачена: до какого числа, сколько осталось, когда пора платить', () => {
+    expect(subscriptionInfo(user(acc('active', '2027-03-15T09:00:00Z')), now)).toMatchObject({title: 'Оплачена до 15 марта 2027', note: 'Осталось 78 дней', pay: 'k', due: false});
+    expect(subscriptionInfo(user(acc('active', '2026-12-30T09:00:00Z')), now)).toMatchObject({note: 'Осталось 3 дня', due: true});
+    expect(subscriptionInfo(user(acc('active', '2026-12-27T15:00:00Z')), now)?.note).toBe('Заканчивается сегодня');
+  });
+
+  test('главным показывается ключ, который требует оплаты', () => {
+    expect(subscriptionInfo(user(acc('active', '2027-03-15T09:00:00Z'), acc('suspended')), now)).toMatchObject({title: 'Ключи отключены', due: true});
+    expect(subscriptionInfo(user(acc('unpaid', '2026-12-01T09:00:00Z')), now)).toMatchObject({title: 'Срок закончился', note: 'Была оплачена до 1 декабря 2026'});
+  });
+
+  test('выгода срока против помесячной оплаты', () => {
+    expect(DEFAULT_PLANS.map(p => planNote(p, DEFAULT_PLANS))).toEqual([undefined, '200 ₽ в месяц, дешевле на 150 ₽', '180 ₽ в месяц, дешевле на 840 ₽']);
+  });
+});

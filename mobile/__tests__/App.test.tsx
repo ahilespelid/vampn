@@ -2243,7 +2243,7 @@ test('после покупки «Подключиться» открывает 
 
 test('ключ без подписки: ответ 402 открывает окно выбора подписки и оплаты', async () => {
   const unpaid = {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user', subscription: {state: 'suspended', paid_until: null, exempt: false}}]};
-  mockServer('user', {
+  const log = mockServer('user', {
     'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: unpaid}},
     'GET /v1/me': {body: unpaid},
     'POST /v1/keys/griga/link': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
@@ -2279,6 +2279,14 @@ test('ключ без подписки: ответ 402 открывает окн
     byTestId(renderer, 'pay-griga', 'onPress').props.onPress();
   });
   expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
+  await press(renderer, 'purchase-close');
+  // экран «Подписка»: выбрал срок - второй раз его не спрашивают, счёт выставляется сразу
+  await press(renderer, 'open-subscription');
+  await press(renderer, 'subscribe-3');
+  await flush();
+  const orders = log.filter(c => c.method === 'POST' && c.path === '/v1/orders');
+  expect(orders).toHaveLength(1);
+  expect(JSON.parse(orders[0].body as string)).toEqual({months: 3, account: 'griga', kind: 'transfer'});
   await act(async () => renderer.unmount());
 });
 

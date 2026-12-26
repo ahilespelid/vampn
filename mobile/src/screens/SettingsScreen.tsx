@@ -8,7 +8,7 @@ import {FangBtn} from '../FangBtn';
 import {describeError} from '../format';
 import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
 import {phoneRoutes} from '../phoneRoutes';
-import {canPay, subscriptionLabel} from '../purchase';
+import {DEFAULT_PLANS, rub, subscriptionInfo} from '../purchase';
 import {BATS} from '../sky/batPrefs';
 import {useSky} from '../sky/Sky';
 import type {SubId} from '../tabs';
@@ -17,7 +17,7 @@ import {Body, Label, Notice, Page, Row, Segmented, TextBtn, Toggle} from '../ui'
 import {UpdateCard} from '../UpdateCard';
 import {VersionLine} from '../VersionLine';
 
-const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const CHEAPEST = Math.min(...DEFAULT_PLANS.map(p => p.per_month));
 
 /** Ключ друга у человека без своей подписки: чей он и как его вернуть. */
 function FriendKey({held}: {held: IncomingKey}) {
@@ -65,6 +65,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
   const auth = useAuth();
   const user = auth.user;
   const guest = isGuest(user);
+  const sub = guest ? null : subscriptionInfo(user);
   const sky = useSky();
   const desktop = getNativeVampnDesktop();
 
@@ -75,24 +76,24 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
     ]);
 
   return (
-    <Page title="Настройки">
+    <Page>
       <UpdateCard onlyReady />
 
       <View style={{gap: 14}}>
-        <Label>{user?.role === 'admin' ? 'подписка · вы суперадмин' : 'подписка'}</Label>
-        {(user?.accounts ?? []).map(a => (
-          <View key={a.name} testID={`sub-${a.name}`} style={{flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48}}>
-            <View style={{flex: 1}}>
-              <Body style={{fontSize: 16}}>{keyTitle(a)}</Body>
-              {a.subscription ? <Body muted>{upper(subscriptionLabel(a.subscription))}</Body> : null}
-            </View>
-            {canPay(a) ? (
-              <TextBtn title={a.subscription?.state === 'active' ? 'Продлить' : 'Оплатить'} onPress={() => auth.openPaywall(a.name)} testID={`pay-${a.name}`} />
+        {sub ? (
+          <View>
+            <Label>подписка</Label>
+            <Row title={sub.title} note={sub.note} onPress={() => onOpen('subscription')} testID="open-subscription" />
+            {sub.pay ? (
+              <View style={{marginTop: 18}}>
+                <FangBtn loose side={!sub.due} title={sub.state === 'active' ? 'Продлить' : 'Оплатить'} note={`от ${rub(CHEAPEST)} в месяц`} onPress={() => auth.openPaywall(sub.pay)} testID={`pay-${sub.pay}`} />
+              </View>
             ) : null}
           </View>
-        ))}
+        ) : null}
         {guest ? (
           <>
+            <Label>ключ от друга</Label>
             {pinnedFirst(receivedKeys(user).filter(k => k.status === 'accepted')).map(held => (
               <FriendKey key={held.id} held={held} />
             ))}

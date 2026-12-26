@@ -64,6 +64,69 @@ export function subscriptionLabel(sub: Subscription | undefined): string {
   }
 }
 
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+/** «14 марта 2027» */
+function longDay(d: Date): string {
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function daysLabel(n: number): string {
+  const word = n % 10 === 1 && n % 100 !== 11 ? 'день' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'дня' : 'дней';
+  return `${n} ${word}`;
+}
+
+export type SubscriptionInfo = {
+  state: Subscription['state'];
+  title: string;
+  note: string;
+  /** Ключ, на который выставить счёт; нет - платить не нужно. */
+  pay?: string;
+  /** Пора платить: кнопка главная. */
+  due: boolean;
+};
+
+/** Сначала то, что требует внимания: подписка одна на человека, но новый ключ может ещё ждать оплаты. */
+const URGENCY: Subscription['state'][] = ['suspended', 'unpaid', 'pending', 'active', 'exempt', 'admin'];
+
+/** Подписка человека словами: одна на все его ключи. */
+export function subscriptionInfo(user: SessionUser | null, now: number = Date.now()): SubscriptionInfo | null {
+  const account = (user?.accounts ?? []).filter(a => a.subscription).sort((a, b) => URGENCY.indexOf(a.subscription!.state) - URGENCY.indexOf(b.subscription!.state))[0];
+  const sub = account?.subscription;
+  if (!user || !sub) {
+    return null;
+  }
+  const many = user.accounts.length > 1;
+  const until = sub.paid_until ? new Date(sub.paid_until) : null;
+  const pay = canPay(account) ? account.name : undefined;
+  switch (sub.state) {
+    case 'admin':
+      return {state: 'admin', title: 'Доступ без оплаты', note: 'Вы суперадмин, подписка не нужна', due: false};
+    case 'exempt':
+      return {state: 'exempt', title: 'Бесплатный доступ', note: 'Без срока, платить ничего не нужно', due: false};
+    case 'active': {
+      const left = until ? Math.max(0, Math.ceil((until.getTime() - now) / 86400000)) : 0;
+      return {state: 'active', title: until ? `Оплачена до ${longDay(until)}` : 'Оплачена', note: until ? (left > 1 ? `Осталось ${daysLabel(left)}` : 'Заканчивается сегодня') : '', pay, due: left <= 14};
+    }
+    case 'pending':
+      return {state: 'pending', title: 'Осталось оплатить', note: 'Ключ появится сразу после оплаты', pay, due: true};
+    case 'suspended':
+      return {state: 'suspended', title: many ? 'Ключи отключены' : 'Ключ отключён', note: many ? 'Оплатите подписку, и они снова заработают' : 'Оплатите подписку, и он снова заработает', pay, due: true};
+    default:
+      return {state: 'unpaid', title: until ? 'Срок закончился' : 'Подписка не оплачена', note: until ? `Была оплачена до ${longDay(until)}` : many ? 'Ключи пока работают' : 'Ключ пока работает', pay, due: true};
+  }
+}
+
+/** Под сроком: сколько выходит в месяц и насколько это дешевле помесячной оплаты. */
+export function planNote(plan: Plan, plans: Plan[]): string | undefined {
+  const single = plans.find(p => p.months === 1);
+  if (plan.months === 1) {
+    return undefined;
+  }
+  const saved = single ? single.total * plan.months - plan.total : 0;
+  return `${rub(plan.per_month)} в месяц${saved > 0 ? `, дешевле на ${rub(saved)}` : ''}`;
+}
+
 /** Нужна ли кнопка «оплатить / продлить» для этого ключа. */
 export function canPay(account: Account): boolean {
   const state = account.subscription?.state;

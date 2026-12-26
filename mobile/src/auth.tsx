@@ -37,8 +37,9 @@ type AuthValue = {
   /** Пользователь, которого вернул сервер (после загрузки чека ключ уже выдан). */
   applyUser: (user: SessionUser) => void;
   /** Окно выбора подписки и оплаты: открывается само при ответе 402 и из личного кабинета. */
-  paywall: {account: string} | null;
-  openPaywall: (account?: string) => void;
+  /** months - срок уже выбран: окно сразу выставляет счёт. */
+  paywall: {account: string; months?: number} | null;
+  openPaywall: (account?: string, months?: number) => void;
   closePaywall: () => void;
   setApiUrl: (raw: string) => Promise<string>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
@@ -66,7 +67,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const [ready, setReady] = useState(false);
   const [link, setLink] = useState<LinkState>('ok');
   const [reconnects, setReconnects] = useState(0);
-  const [paywall, setPaywall] = useState<{account: string} | null>(null);
+  const [paywall, setPaywall] = useState<{account: string; months?: number} | null>(null);
   const linkRef = useRef<LinkState>('ok');
   const stateRef = useRef<AppState>(defaultAppState);
 
@@ -224,7 +225,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
     [commit],
   );
 
-  const openPaywall = useCallback((account?: string) => setPaywall({account: account ?? ''}), []);
+  const openPaywall = useCallback((account?: string, months?: number) => setPaywall({account: account ?? '', months}), []);
   const closePaywall = useCallback(() => setPaywall(null), []);
 
   const refreshUser = useCallback(async () => {

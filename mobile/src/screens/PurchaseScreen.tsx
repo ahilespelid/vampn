@@ -31,6 +31,9 @@ type Way = 'sbp' | 'card' | 'alipay' | 'transfer';
 const WAY_LABEL: Record<Way, string> = {sbp: 'СБП', card: 'Карта', alipay: 'Alipay', transfer: 'Карта или СБП'};
 const MOON: Record<Step, number> = {pick: 1, plans: 1, code: 1, pay: 0.5, shot: 0.75, done: 1, friend: 1, paste: 1, got: 1};
 
+/** Переводом платить нельзя - сразу другой способ. */
+const payKind = (methods: PayKind[]): PayKind => (methods.length && !methods.includes('transfer') ? methods[0] : 'transfer');
+
 /** Реквизит: нажатие копирует. */
 function Requisite({value, copy, testID}: {value: string; copy: string; testID: string}) {
   const t = useTheme();
@@ -62,7 +65,7 @@ function Requisite({value, copy, testID}: {value: string; copy: string; testID: 
   );
 }
 
-export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: string; onClose?: () => void}) {
+export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; account?: string; /** Срок выбран до открытия окна. */ term?: number; onClose?: () => void}) {
   const t = useTheme();
   const auth = useAuth();
   const sky = useSky();
@@ -70,7 +73,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
   const [methods, setMethods] = useState<PayKind[]>([]);
   const [step, setStep] = useState<Step>(heldCode() ? 'code' : mode === 'forced' ? 'pick' : 'plans');
-  const [months, setMonths] = useState<number | null>(null);
+  const [months, setMonths] = useState<number | null>(term ?? null);
   const [way, setWay] = useState<Way>('sbp');
   const [transferWays, setTransferWays] = useState<Way[]>([]);
   const [order, setOrder] = useState<Order | null>(null);
@@ -79,7 +82,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   const [code, setCode] = useState(heldCode);
   const [codeFrom, setCodeFrom] = useState<Step>(mode === 'forced' ? 'pick' : 'plans');
   const [offers, setOffers] = useState<IncomingKey[]>([]);
-  const [busy, setBusy] = useState<'' | 'order' | 'pick' | 'upload' | 'redeem' | 'accept' | 'open'>('');
+  const [busy, setBusy] = useState<'' | 'order' | 'pick' | 'upload' | 'redeem' | 'accept' | 'open'>(term ? 'order' : '');
   const [error, setError] = useState('');
   const offered = user?.offers ?? 0;
 
@@ -88,7 +91,10 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     setStep(next);
   }, []);
 
+  const orderNow = useRef<(m: number, kind: PayKind) => void>(() => undefined);
+  const wanted = useRef(term);
   useEffect(() => {
+    let kind: PayKind = 'transfer';
     api
       .plans()
       .then(out => {
@@ -96,8 +102,16 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
           setPlans(out.plans);
         }
         setMethods(out.methods ?? []);
+        kind = payKind(out.methods ?? []);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .then(() => {
+        // срок выбрали на экране подписки: второй раз не спрашиваем
+        if (wanted.current) {
+          orderNow.current(wanted.current, kind);
+          wanted.current = undefined;
+        }
+      });
   }, [api]);
 
   // ключ, который друг передал на эту почту
@@ -144,8 +158,9 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     }
   };
 
-  // переводом платить нельзя - сразу другой способ
-  const firstKind: PayKind = methods.length && !methods.includes('transfer') ? methods[0] : 'transfer';
+  orderNow.current = makeOrder;
+
+  const firstKind = payKind(methods);
 
   const switchWay = (next: Way) => {
     const kind: PayKind = next === 'alipay' ? 'alipay' : 'transfer';

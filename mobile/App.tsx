@@ -49,7 +49,7 @@ function Root() {
                       {/* окно поверх приложения: у него свой шар, общий остался под ним */}
                       {auth.paywall ? (
                         <SkyHost>
-                          <PurchaseScreen mode="renew" account={auth.paywall.account} onClose={auth.closePaywall} />
+                          <PurchaseScreen mode="renew" account={auth.paywall.account} term={auth.paywall.months} onClose={auth.closePaywall} />
                         </SkyHost>
                       ) : null}
                     </ThemeContext.Provider>

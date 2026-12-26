@@ -22,7 +22,7 @@ import Svg, {Circle, Defs, RadialGradient, Stop} from 'react-native-svg';
 import {NETWORK_MESSAGE, TIMEOUT_MESSAGE} from './api';
 import {useAuth} from './auth';
 import {Icon, type IconName} from './icons';
-import {BatMark, NightBackdrop} from './night';
+import {NightBackdrop} from './night';
 import {ThreadEnd} from './sky/Sky';
 import {fontStyle, useTheme, type FontWeight} from './theme';
 import type {Tone} from './format';
@@ -497,7 +497,7 @@ export function DayDivider({label, testID}: {label: string; testID?: string}) {
 
 /**
  * Экран со своей прокруткой, отступом под вырез и вытягиванием для обновления.
- * Сверху название экрана и знак vampn. back - экран внутри раздела: слева стрелка, системная «назад» ведёт туда же.
+ * Сверху название экрана; без title - сразу содержимое (раздел и так подписан в нижнем меню). back - экран внутри раздела: слева стрелка, системная «назад» ведёт туда же.
  */
 export function Page({
   title,
@@ -507,7 +507,7 @@ export function Page({
   refreshing,
   onRefresh,
 }: {
-  title: string;
+  title?: string;
   right?: ReactNode;
   back?: () => void;
   children: ReactNode;
@@ -532,7 +532,7 @@ export function Page({
         contentContainerStyle={styles.pageBody}
         keyboardShouldPersistTaps="handled"
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.muted} /> : undefined}>
-        <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, minHeight: 72, marginBottom: 20}}>
+        {title ? <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, minHeight: 72, marginBottom: 20}}>
           {back ? (
             <View style={{flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: -14}}>
               <Pressable testID="page-back" onPress={back} accessibilityRole="button" accessibilityLabel="Назад" style={({pressed}) => ({width: 44, height: 48, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1})}>
@@ -543,8 +543,8 @@ export function Page({
           ) : (
             <Heading>{title}</Heading>
           )}
-          {right ?? (back ? null : <BatMark width={50} />)}
-        </View>
+          {right}
+        </View> : <View style={{height: 28}} />}
         <View style={{gap: 28}}>{children}</View>
       </ScrollView>
     </View>

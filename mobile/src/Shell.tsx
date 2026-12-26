@@ -14,6 +14,7 @@ import {RoutesScreen} from './screens/RoutesScreen';
 import {ServerScreen} from './screens/ServerScreen';
 import {SettingsScreen} from './screens/SettingsScreen';
 import {StatsScreen} from './screens/StatsScreen';
+import {SubscriptionScreen} from './screens/SubscriptionScreen';
 import {UsersScreen} from './screens/UsersScreen';
 import {ServerLogBar} from './ServerLogBar';
 import {TabBar} from './TabBar';
@@ -57,7 +58,7 @@ export function Shell() {
           {tab === 'keys' ? <KeysScreen notes={notes} /> : null}
           {tab === 'users' ? <UsersScreen /> : null}
           {tab === 'server' ? <ServerScreen /> : null}
-          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'stats' ? <StatsScreen onBack={back} /> : sub === 'advanced' ? <AdvancedScreen onBack={back} /> : sub === 'routes' ? <RoutesScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
+          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'stats' ? <StatsScreen onBack={back} /> : sub === 'advanced' ? <AdvancedScreen onBack={back} /> : sub === 'routes' ? <RoutesScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
         </View>
 
         {link !== 'ok' ? <OfflineBar link={link} busy={checking} onRetry={retry} /> : null}
