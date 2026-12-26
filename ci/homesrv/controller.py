@@ -39,8 +39,8 @@ def git(repo, *args):
 
 def worker_command(repo, platform, version):
     root = repo.parent.parent
-    if platform == 'android' and (root / 'keys/android.local').is_file():
-        return ['/bin/sh', str(root / 'bin/android.sh'), version]
+    if platform in ('android', 'windows') and (root / 'keys' / (platform + '.local')).is_file():
+        return ['/bin/sh', str(root / 'bin' / (platform + '.sh')), version]
     return ['ssh', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
             '-oConnectTimeout=15', 'vampn-' + platform,
             'python3 vampn-ci/worker.py', platform, version]
@@ -58,19 +58,19 @@ def source_paths(repo, sha, platform):
     return paths
 
 
-def dispatch(repo, sha, version, platform, output):
+def dispatch(repo, sha, version, platform, output, command=worker_command):
     # SSH aliases are local configuration, never supplied by a tag.
     with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as result:
         subprocess.run(['git', '-C', repo, 'archive', '--format=zip', sha, *source_paths(repo, sha, platform)],
                        stdout=source, check=True, timeout=120)
         source.seek(0)
-        subprocess.run(worker_command(repo, platform, version),
+        subprocess.run(command(repo, platform, version),
                        stdin=source, stdout=result, check=True, timeout=7200)
         result.seek(0)
         unpack(result, output, platform)
 
 
-def scan(remote, state, build, preview=False, workers=None, request=None):
+def scan(remote, state, build, preview=False, workers=None, request=None, approve=None):
     state.mkdir(parents=True, exist_ok=True)
     with (state / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -144,7 +144,8 @@ def scan(remote, state, build, preview=False, workers=None, request=None):
                     continue
                 if preview:
                     continue
-                if workers is not None and platform not in workers:
+                if ((workers is not None and platform not in workers)
+                        or (approve is not None and not approve(version, sha, platform))):
                     if not pending.exists():
                         pending.write_text(sha + '\n')
                     print('waiting for worker:', platform)

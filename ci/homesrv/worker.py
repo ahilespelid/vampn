@@ -69,9 +69,12 @@ def mobile(root, platform, version):
     return {'vampn-unsigned.ipa': root / 'vampn-unsigned.ipa'}
 
 
-def wintun(core):
-    with urllib.request.urlopen('https://www.wintun.net/builds/wintun-0.14.1.zip', timeout=60) as response:
-        data = response.read(16 * 1024**2)
+def wintun(core, cached=None):
+    if cached is not None and cached.is_file():
+        data = cached.read_bytes()
+    else:
+        with urllib.request.urlopen('https://www.wintun.net/builds/wintun-0.14.1.zip', timeout=60) as response:
+            data = response.read(16 * 1024**2)
     if hashlib.sha256(data).hexdigest() != WINTUN_SHA:
         raise ValueError('unexpected Wintun hash')
     archive = core.parent / 'wintun.zip'
@@ -110,8 +113,21 @@ def check_screens(page, publish):
             raise ValueError('desktop UI missing or changed after dotnet publish')
 
 
+def cross_setup(app, compiler):
+    (app / 'out/setup-ui').mkdir(parents=True, exist_ok=True)
+    refs = 'mscorlib System System.Core System.Xml PresentationCore PresentationFramework WindowsBase System.Xaml System.Windows.Forms'
+    fonts = ['IBMPlexSans-Regular.ttf', 'IBMPlexSans-SemiBold.ttf', 'CormorantGaramond-SemiBold.ttf']
+    run(app, 'dotnet', compiler, '-noconfig', '-nostdlib+', '-target:winexe', '-platform:x64',
+        '-optimize+', '-warnaserror+', '-out:out/setup-ui/vampn-setup-ui.exe',
+        '-win32icon:src/Vampn.App/Assets/vampn.ico', '-win32manifest:installer/windows/ui/app.manifest',
+        *['-r:/tools/net48/' + ref + '.dll' for ref in refs.split()],
+        *[f'-resource:src/Vampn.App/Assets/Fonts/{font},{font}' for font in fonts],
+        'installer/windows/ui/SetupWindow.cs', 'installer/windows/ui/Sky.cs')
+
+
 def desktop(root, platform, version):
     windows = platform == 'windows'
+    cross = windows and sys.platform == 'linux'
     app = root / 'desktop'
     page = build_screens(root)
     out = app / 'out'
@@ -129,24 +145,35 @@ def desktop(root, platform, version):
             '-o', binary, './cmd/sing-box', CGO_ENABLED='0', GOOS='windows' if windows else 'darwin',
             GOARCH='arm64' if rid == 'osx-arm64' else 'amd64', GOWORK='off', GOTOOLCHAIN='local')
         if windows or rid == 'osx-arm64':
-            run(app, 'dotnet', 'test', 'tests/Vampn.Core.Tests', '-c', 'Release', VAMPN_SINGBOX=str(binary))
+            test_core = binary
+            if cross:
+                test_core = out / 'linux-test-core'
+                run(src, 'go', 'build', '-trimpath', '-tags', TAGS, '-o', test_core, './cmd/sing-box',
+                    CGO_ENABLED='0', GOOS='linux', GOARCH='amd64', GOWORK='off', GOTOOLCHAIN='local')
+            run(app, 'dotnet', 'test', 'tests/Vampn.Core.Tests', '-c', 'Release', VAMPN_SINGBOX=str(test_core))
         publish = out / 'app' if windows else out / rid / 'publish'
         run(app, 'dotnet', 'publish', 'src/Vampn.App', '-c', 'Release', '-r', rid,
             '--self-contained', 'true', '-p:Version=' + version, '-o', publish)
         check_screens(page, publish)
         if windows:
-            wintun(core)
+            wintun(core, Path('/tools/wintun-0.14.1.zip') if cross else None)
             shutil.copyfile(src / 'LICENSE', core / 'LICENSE-amnezia-box.txt')
             (core / 'SOURCE.txt').write_text(f'https://github.com/amnezia-vpn/amnezia-box/tree/{CORE}\n')
             shutil.copytree(core, publish / 'core', dirs_exist_ok=True)
             setup = app / 'installer/windows/ui/build.ps1'
             if setup.is_file():
-                run(root, 'pwsh', '-NoProfile', '-NonInteractive', '-File', setup)
+                if cross:
+                    cross_setup(app, next(Path('/tools/dotnet/sdk').glob('*/Roslyn/bincore/csc.dll')))
+                else:
+                    run(root, 'pwsh', '-NoProfile', '-NonInteractive', '-File', setup)
                 window = out / 'setup-ui/vampn-setup-ui.exe'
                 if not window.is_file() or not window.stat().st_size:
                     raise ValueError('installer UI was not built')
-            run(app, Path(os.environ['ProgramFiles(x86)']) / 'Inno Setup 6/ISCC.exe',
-                '/Qp', '/DAppVersion=' + version, 'installer/windows/vampn.iss')
+            if cross:
+                run(app, '/bin/sh', '/ci/inno.sh', version)
+            else:
+                run(app, Path(os.environ['ProgramFiles(x86)']) / 'Inno Setup 6/ISCC.exe',
+                    '/Qp', '/DAppVersion=' + version, 'installer/windows/vampn.iss')
             results['vampn-setup.exe'] = out / f'vampn-setup-{version}.exe'
             results['vampn-portable.zip'] = Path(shutil.make_archive(str(out / 'portable'), 'zip', publish))
         else:
@@ -171,7 +198,7 @@ if __name__ == '__main__':
         sys.exit('invalid target')
     if platform in ('ios', 'macos') and sys.platform != 'darwin':
         sys.exit('macOS worker required')
-    if platform == 'windows' and sys.platform != 'win32':
+    if platform == 'windows' and sys.platform not in ('win32', 'linux'):
         sys.exit('Windows worker required')
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as source:
         root = Path(tmp)

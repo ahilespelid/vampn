@@ -11,7 +11,10 @@ from transfer import OUTPUTS
 def webdav(credentials):
     if credentials.is_symlink() or credentials.stat().st_mode & 0o077 or credentials.stat().st_uid != os.getuid():
         raise ValueError('WebDAV credentials must be private')
-    raw = credentials.read_bytes().rstrip(b'\r\n')
+    return authenticated(credentials.read_bytes().rstrip(b'\r\n'))
+
+
+def authenticated(raw):
     user, _, password = raw.partition(b':')
     if not user or not password or b'\n' in raw or b'\r' in raw:
         raise ValueError('invalid WebDAV credentials')
