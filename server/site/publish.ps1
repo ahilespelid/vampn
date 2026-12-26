@@ -11,6 +11,7 @@ $ProgressPreference = 'SilentlyContinue' # полоса загрузки зам�
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 switch -Regex ([IO.Path]::GetFileName($File)) {
   '^vampn-setup-(\d+(?:\.\d+){2,3})\.exe$' { $os = 'windows'; $last = 'vampn-setup.exe'; $version = $Matches[1] }
+  '^vampn-(\d+(?:\.\d+){2,3})\.pkg$' { $os = 'macos'; $last = 'vampn.pkg'; $version = $Matches[1] }
   '^vampn-(\d+(?:\.\d+){2,3})\.apk$' { $os = 'android'; $last = 'vampn.apk'; $version = $Matches[1] }
   default { throw "не похоже на сборку vampn: $File" }
 }
