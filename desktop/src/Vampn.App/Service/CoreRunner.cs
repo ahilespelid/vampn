@@ -59,11 +59,16 @@ internal sealed class CoreRunner : IAsyncDisposable
     private JsonObject? _baseConfig;
     private bool _ipv6;
     private int _restarts;
+
+    /// <summary>DNS системы на время VPN; только Mac. _networkDns - DNS самой сети, который сейчас стоит в конфиге ядра.</summary>
+    private readonly MacDns? _macDns;
+    private string? _networkDns;
     private string? _coreVersion;
 
     public CoreRunner(ILogger<CoreRunner> log)
     {
         _log = log;
+        _macDns = OperatingSystem.IsMacOS() ? new MacDns(ServicePaths.MacDnsFile, RunSystemAsync, Line) : null;
         _status.ServiceVersion = typeof(CoreRunner).Assembly.GetName().Version?.ToString(3);
         _status.Autostart = File.Exists(ServicePaths.BootFile);
         try
@@ -131,6 +136,7 @@ internal sealed class CoreRunner : IAsyncDisposable
                 },
             };
             _baseConfig = config;
+            _networkDns = _macDns is null ? null : await _macDns.NetworkServerAsync();
             WriteConfig(NetworkIpv6());
             var check = await CheckFileAsync(ServicePaths.ConfigFile, ct);
             if (check is not null)
@@ -164,6 +170,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             _desired = true;
             _restarts = 0;
             await LaunchAsync(ct);
+            await SetMacDnsAsync();
             _loopCts = new CancellationTokenSource();
             _loop = Task.Run(() => LoopAsync(_loopCts.Token));
         }
@@ -223,6 +230,7 @@ internal sealed class CoreRunner : IAsyncDisposable
     /// </summary>
     public async Task StartFromBootAsync(CancellationToken ct)
     {
+        await RestoreMacDnsAsync(); // прошлую службу прервали, не дав вернуть настройки
         if (await StartFromResumeAsync(ct))
         {
             return;
@@ -383,11 +391,72 @@ internal sealed class CoreRunner : IAsyncDisposable
             }
             await Task.Delay(300, ct);
         }
-        var tail = string.Join(" | ", _lines.Tail(6).Select(l => l.Text));
-        SetState("error", p.HasExited ? $"Ядро сразу завершилось (код {p.ExitCode}): {tail}" : "Ядро не ответило за 20 секунд.");
+        // подробности - в журнале: человеку они не помогут
+        Line(p.HasExited ? $"ядро сразу завершилось (код {p.ExitCode})" : "ядро не ответило за 20 секунд");
+        SetState("error", "VPN не включился. Попробуйте ещё раз.");
         if (p.HasExited)
         {
             throw new InvalidOperationException(_status.Error);
+        }
+    }
+
+    /// <summary>Адреса сайтов - через VPN. Только когда ядро отвечает: иначе спрашивать было бы не у кого.</summary>
+    private async Task SetMacDnsAsync()
+    {
+        if (_macDns is null || !_status.Running)
+        {
+            return;
+        }
+        try
+        {
+            await _macDns.ApplyAsync();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Line("DNS: " + e.Message);
+        }
+    }
+
+    private async Task RestoreMacDnsAsync()
+    {
+        if (_macDns is null)
+        {
+            return;
+        }
+        try
+        {
+            await _macDns.RestoreAsync();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Line("DNS: " + e.Message);
+        }
+    }
+
+    /// <summary>Системная команда macOS. Не запустилась или зависла - ненулевой код, без исключения.</summary>
+    private static async Task<(int Code, string Output)> RunSystemAsync(string file, string[] args)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var psi = new ProcessStartInfo(file, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            using var p = Process.Start(psi) ?? throw new IOException("команда не запустилась");
+            try
+            {
+                var stdout = p.StandardOutput.ReadToEndAsync(limit.Token);
+                var stderr = p.StandardError.ReadToEndAsync(limit.Token);
+                await p.WaitForExitAsync(limit.Token);
+                return (p.ExitCode, await stdout + await stderr);
+            }
+            catch (OperationCanceledException)
+            {
+                p.Kill(entireProcessTree: true);
+                return (-1, "нет ответа");
+            }
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            return (-1, e.Message);
         }
     }
 
@@ -410,6 +479,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             _loopCts.Dispose();
             _loopCts = null;
         }
+        await RestoreMacDnsAsync();
         var p = _proc;
         _proc = null;
         if (p is not null && !p.HasExited)
@@ -477,9 +547,13 @@ internal sealed class CoreRunner : IAsyncDisposable
                     _probed.Clear();
                     _traffic.Forget();
                     Line("сеть изменилась: проверяю серверы ключей");
-                    if (NetworkIpv6() is var ipv6 && ipv6 != _ipv6)
+                    await SetMacDnsAsync();
+                    var ipv6 = NetworkIpv6();
+                    var dns = _macDns is null ? null : await _macDns.NetworkServerAsync() ?? _networkDns;
+                    if (ipv6 != _ipv6 || dns != _networkDns)
                     {
-                        Line(ipv6 ? "в сети появился IPv6: перезапускаю ядро" : "в сети нет IPv6: перезапускаю ядро");
+                        Line(ipv6 == _ipv6 ? "у сети другой DNS: перезапускаю ядро" : ipv6 ? "в сети появился IPv6: перезапускаю ядро" : "в сети нет IPv6: перезапускаю ядро");
+                        _networkDns = dns;
                         WriteConfig(ipv6);
                         if (_proc is { HasExited: false } old)
                         {
@@ -518,6 +592,7 @@ internal sealed class CoreRunner : IAsyncDisposable
     {
         var config = (JsonObject)_baseConfig!.DeepClone();
         ConfigBuilder.ForNetwork(config, ipv6);
+        ConfigBuilder.UseNetworkDns(config, _networkDns);
         WriteSecret(ServicePaths.ConfigFile, config.ToJsonString());
         _ipv6 = ipv6;
     }

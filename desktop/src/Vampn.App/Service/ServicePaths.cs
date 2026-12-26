@@ -24,6 +24,9 @@ internal static class ServicePaths
     /// <summary>Подключение, которое было включено перед установкой обновления: новая служба подключается так же и удаляет файл.</summary>
     public static string ResumeFile => Path.Combine(DataDir, "resume.json");
 
+    /// <summary>Настройки DNS на Mac, какими они были до включения VPN (см. MacDns): пока файл есть, их надо вернуть.</summary>
+    public static string MacDnsFile => Path.Combine(DataDir, "dns.json");
+
     /// <summary>Скачанные установщики, сценарий установки и его журнал (в каталоге службы: писать туда могут только система и администраторы).</summary>
     public static string UpdateDir => Path.Combine(DataDir, "update");
 

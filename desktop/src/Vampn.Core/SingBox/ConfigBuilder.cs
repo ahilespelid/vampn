@@ -50,7 +50,7 @@ public static class ConfigBuilder
     /// Поколение конфига. Растёт, когда меняется то, как он собирается: окно по нему видит, что включённый VPN работает
     /// на конфиге прежней сборки (например, после обновления), и собирает его заново.
     /// </summary>
-    public const int Revision = 6;
+    public const int Revision = 7;
 
     /// <summary>Сколько ключей могут участвовать в режимах DNS (режимов - два в этой степени). Остальным DNS не переключается.</summary>
     public const int MaxDnsBits = 6;
@@ -312,6 +312,11 @@ public static class ConfigBuilder
         {
             new JsonObject { ["domain"] = new JsonArray(options.ApiHost), ["server"] = DnsDirectTag, ["strategy"] = bothFamilies },
         };
+        if (!options.Windows)
+        {
+            // macOS ищет у DNS его зашифрованный вариант и ушла бы к нему мимо ядра (см. MacDns)
+            dnsRules.Add(new JsonObject { ["domain_suffix"] = new JsonArray("resolver.arpa"), ["action"] = "reject" });
+        }
         var blockedSites = Distinct(siteRules.Where(x => x.Target.Kind == TargetKind.Block).Select(x => x.Value));
         if (blockedSites.Count > 0)
         {
@@ -510,6 +515,19 @@ public static class ConfigBuilder
         rules.Insert(0, viaKey.Count > 0
             ? RejectIpv6(new JsonObject { ["process_path_regex"] = Arr(viaKey), ["invert"] = true })
             : RejectIpv6());
+    }
+
+    /// <summary>
+    /// На Mac системный DNS на время VPN наш (см. MacDns), поэтому «DNS этой сети» ядру называется адресом. Свой адрес из настроек не трогается.
+    /// </summary>
+    public static void UseNetworkDns(JsonObject config, string? server)
+    {
+        if (server is not null && config["dns"]?["servers"] is JsonArray servers
+            && servers.OfType<JsonObject>().FirstOrDefault(s => (string?)s["tag"] == DnsDirectTag && (string?)s["type"] == "local") is { } direct)
+        {
+            direct["type"] = "udp";
+            direct["server"] = server;
+        }
     }
 
     /// <summary>Отклонить IPv6 наружу. Правило стоит до sniff: только так отказ приходит до установки соединения и программа пробует IPv4.</summary>
