@@ -50,6 +50,15 @@ public class ConfigBuilderTests
         Assert.Empty(r.Warnings);
     }
 
+    /// <summary>На macOS имя «vampn» ядро не принимает («bad tun name») и VPN не запускается: имя utunN оно выбирает само.</summary>
+    [Fact]
+    public void TunName_OnlyOnWindows()
+    {
+        JsonNode Tun(bool windows) => ConfigBuilder.Build([Account()], new RoutingProfile { MainKeyId = "acc:anna" }, new BuildOptions { Windows = windows }).Config["inbounds"]![0]!;
+        Assert.Equal("vampn", (string?)Tun(true)["interface_name"]);
+        Assert.Null(Tun(false)["interface_name"]);
+    }
+
     [Fact]
     public void Checkbox_Off_MeansDirect_On_MeansKey()
     {

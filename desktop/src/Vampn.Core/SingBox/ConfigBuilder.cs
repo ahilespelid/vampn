@@ -41,6 +41,7 @@ public sealed record BuildResult(JsonObject Config, List<CoreGroup> Groups, List
 /// </summary>
 public static class ConfigBuilder
 {
+    /// <summary>Имя сетевого адаптера в Windows. macOS своих имён не разрешает (только utunN): там его выбирает ядро.</summary>
     public const string TunName = "vampn";
     public const string DirectTag = "direct";
     public const string DnsDirectTag = "dns-direct";
@@ -49,7 +50,7 @@ public static class ConfigBuilder
     /// Поколение конфига. Растёт, когда меняется то, как он собирается: окно по нему видит, что включённый VPN работает
     /// на конфиге прежней сборки (например, после обновления), и собирает его заново.
     /// </summary>
-    public const int Revision = 4;
+    public const int Revision = 5;
 
     /// <summary>Сколько ключей могут участвовать в режимах DNS (режимов - два в этой степени). Остальным DNS не переключается.</summary>
     public const int MaxDnsBits = 6;
@@ -447,7 +448,6 @@ public static class ConfigBuilder
             {
                 ["type"] = "tun",
                 ["tag"] = "tun-in",
-                ["interface_name"] = TunName,
                 ["address"] = new JsonArray("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
                 ["mtu"] = 1500,
                 ["auto_route"] = true,
@@ -463,6 +463,10 @@ public static class ConfigBuilder
                 ["default_domain_resolver"] = new JsonObject { ["server"] = DnsDirectTag, ["strategy"] = bothFamilies },
             },
         };
+        if (options.Windows)
+        {
+            config["inbounds"]![0]!["interface_name"] = TunName;
+        }
         if (endpoints.Count > 0)
         {
             config["endpoints"] = endpoints;
