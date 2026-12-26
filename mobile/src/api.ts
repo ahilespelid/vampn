@@ -709,6 +709,11 @@ export class ApiClient {
     return this.request<Order>('POST', '/v1/orders', {body: account ? {months, account, kind} : {months, kind}});
   }
 
+  /** Код доступа вместо оплаты. Сервер сразу включает ключ - это может занять до трёх минут. months null - бесплатно, без срока. */
+  redeemCode(code: string) {
+    return this.request<{months: number | null; note: string; user: SessionUser}>('POST', '/v1/codes/redeem', {body: {code}, timeoutMs: 240000});
+  }
+
   myOrders() {
     return this.request<{orders: Order[]}>('GET', '/v1/orders');
   }

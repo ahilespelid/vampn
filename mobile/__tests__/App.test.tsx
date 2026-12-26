@@ -2008,6 +2008,58 @@ test('покупка с экрана входа: тариф, код на поч�
   await act(async () => renderer.unmount());
 });
 
+const loggedPending = (redeem: unknown, opened: () => boolean) => ({
+  'POST /v1/auth/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: pending}},
+  'GET /v1/me': () => ({body: opened() ? paidUser : pending}),
+  'POST /v1/codes/redeem': redeem,
+});
+
+test('код доступа вместо оплаты: ошибка видна и код остаётся в поле, верный код открывает приложение', async () => {
+  let opened = false;
+  const log = mockServer('user', loggedPending((body: unknown) => {
+    if ((body as {code: string}).code !== 'VAMP-7K2M-9QXD') {
+      return {status: 404, body: {error: 'not_found', message: 'такого кода нет: проверьте, как он написан'}};
+    }
+    opened = true;
+    return {body: {months: null, note: 'ключ отправлен на почту', user: paidUser}};
+  }, () => opened) as never);
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'pick-code');
+  await typeInto(renderer, 'access-code', 'VAMP-0000-0000');
+  await press(renderer, 'access-code-send');
+  await flush();
+  expect(textOf(renderer.toJSON()).toLowerCase()).toContain('такого кода нет');
+  expect(propOf(renderer, 'access-code', 'value')).toBe('VAMP-0000-0000');
+  await typeInto(renderer, 'access-code', ' VAMP-7K2M-9QXD ');
+  expect(textOf(renderer.toJSON()).toLowerCase()).not.toContain('такого кода нет');
+  await press(renderer, 'access-code-send');
+  await flush();
+  expect(log.filter(c => c.path === '/v1/codes/redeem').map(c => c.body)).toEqual([JSON.stringify({code: 'VAMP-0000-0000'}), JSON.stringify({code: 'VAMP-7K2M-9QXD'})]);
+  expect(textOf(renderer.toJSON())).toContain('Ключ готов');
+  await press(renderer, 'purchase-done');
+  await flush();
+  expect(hasTestId(renderer, 'tab-settings')).toBe(true);
+  expect(log.some(c => c.path === '/v1/orders')).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+test('код доступа: с тарифов «Назад» возвращает к тарифам; прежний сервер без кодов объясняет причину', async () => {
+  mockServer('user', loggedPending({status: 404, body: {error: 'http_404', message: 'Not Found'}}, () => false) as never);
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'pick-plans');
+  await press(renderer, 'plans-code');
+  await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
+  await press(renderer, 'access-code-send');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('Этот сервер пока не принимает коды доступа');
+  await press(renderer, 'purchase-back');
+  expect(hasTestId(renderer, 'plan-3')).toBe(true);
+  expect(textOf(renderer.toJSON())).not.toContain('не принимает коды');
+  await act(async () => renderer.unmount());
+});
+
 test('старый свой сервер без входа для новых людей: код уходит прежним путём', async () => {
   const missing = {status: 404, body: {error: 'http_404', message: 'Not Found'}};
   const log = mockServer('user', {'POST /v1/buy/request': missing, 'POST /v1/buy/verify': missing, 'POST /v1/auth/login': missing});

@@ -3,7 +3,7 @@ import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
 import {Image, Linking, Pressable, Text, TextInput, View} from 'react-native';
 
 import {qrTitle} from '../../specs/NativeVampnDesktop';
-import type {IncomingKey, Order, PayKind, Plan, SessionUser} from '../api';
+import {ApiError, type IncomingKey, type Order, type PayKind, type Plan, type SessionUser} from '../api';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
 import {Icon} from '../icons';
@@ -24,12 +24,12 @@ import {FangBtn} from '../FangBtn';
  * renew - вошедший человек продлевает (из настроек или после ответа 402).
  */
 type Mode = 'forced' | 'renew';
-type Step = 'pick' | 'plans' | 'pay' | 'shot' | 'done' | 'friend' | 'scan' | 'got';
+type Step = 'pick' | 'plans' | 'code' | 'pay' | 'shot' | 'done' | 'friend' | 'scan' | 'got';
 /** Как платить: по телефону, на карту или на Alipay. transfer - перевод, реквизиты которого ещё не знаем. */
 type Way = 'sbp' | 'card' | 'alipay' | 'transfer';
 
 const WAY_LABEL: Record<Way, string> = {sbp: 'СБП', card: 'Карта', alipay: 'Alipay', transfer: 'Карта или СБП'};
-const MOON: Record<Step, number> = {pick: 1, plans: 1, pay: 0.5, shot: 0.75, done: 1, friend: 1, scan: 1, got: 1};
+const MOON: Record<Step, number> = {pick: 1, plans: 1, code: 1, pay: 0.5, shot: 0.75, done: 1, friend: 1, scan: 1, got: 1};
 
 /** Реквизит: нажатие копирует. */
 function Requisite({value, copy, testID}: {value: string; copy: string; testID: string}) {
@@ -75,9 +75,11 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   const [transferWays, setTransferWays] = useState<Way[]>([]);
   const [order, setOrder] = useState<Order | null>(null);
   const [picked, setPicked] = useState<PickedReceipt | null>(null);
-  const [paid, setPaid] = useState<{user: SessionUser; note: string} | null>(null);
+  const [paid, setPaid] = useState<{user: SessionUser; note: string; free?: boolean} | null>(null);
+  const [code, setCode] = useState('');
+  const [codeFrom, setCodeFrom] = useState<Step>('plans');
   const [offers, setOffers] = useState<IncomingKey[]>([]);
-  const [busy, setBusy] = useState<'' | 'order' | 'pick' | 'upload' | 'accept' | 'open'>('');
+  const [busy, setBusy] = useState<'' | 'order' | 'pick' | 'upload' | 'redeem' | 'accept' | 'open'>('');
   const [error, setError] = useState('');
   const offered = user?.offers ?? 0;
 
@@ -187,6 +189,31 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
     }
   };
 
+  const askCode = () => {
+    setCodeFrom(step);
+    go('code');
+  };
+
+  const redeem = async () => {
+    if (busy || !code.trim()) {
+      return;
+    }
+    setBusy('redeem');
+    setError('');
+    try {
+      const result = await api.redeemCode(code.trim());
+      setPaid({user: result.user, note: result.note, free: result.months === null});
+      sky.act({flash: true, fly: 'swoop'});
+      setStep('done');
+    } catch (e) {
+      // сервер без кодов доступа отвечает «нет такого адреса», а не «нет такого кода»
+      const old = e instanceof ApiError && e.status === 404 && e.code !== 'not_found';
+      setError(old ? 'Этот сервер пока не принимает коды доступа' : describeError(e));
+    } finally {
+      setBusy('');
+    }
+  };
+
   const accept = async (item: IncomingKey) => {
     setBusy('accept');
     setError('');
@@ -229,6 +256,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
 
   const backTo: Partial<Record<Step, Step>> = {
     ...(mode === 'forced' ? {plans: 'pick'} : {}),
+    code: codeFrom,
     pay: 'plans',
     shot: 'pay',
     friend: 'pick',
@@ -236,7 +264,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   };
   const previous = busy ? undefined : backTo[step];
   const left =
-    busy === 'upload' || step === 'done' || step === 'got'
+    busy === 'upload' || busy === 'redeem' || step === 'done' || step === 'got'
       ? undefined
       : backTo[step]
       ? {title: 'Назад', onPress: () => go(backTo[step] as Step), disabled: !!busy, testID: 'purchase-back'}
@@ -260,7 +288,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
   return (
     <StepFrame
       testID="purchase-screen"
-      goal={busy === 'upload' ? 0.85 : MOON[step]}
+      goal={busy === 'upload' || busy === 'redeem' ? 0.85 : MOON[step]}
       busy={!!busy || friend.busy}
       lens={step === 'scan'}
       stage={lens}
@@ -282,6 +310,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
             />
           </View>
           <StepError text={error} />
+          <TextBtn title="Ввести код доступа" onPress={askCode} testID="pick-code" />
         </>
       ) : null}
 
@@ -305,7 +334,40 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
             ))}
           </View>
           <StepError text={error} />
+          <TextBtn title="Ввести код доступа" onPress={askCode} disabled={!!busy} testID="plans-code" />
         </>
+      ) : null}
+
+      {step === 'code' ? (
+        busy === 'redeem' ? (
+          <View style={{paddingBottom: 60}}>
+            <Ask title="Открываем доступ" note="Это может занять до трёх минут" />
+          </View>
+        ) : (
+          <>
+            <Ask title="Введите код доступа" note="Его даёт тот, кто вас пригласил" />
+            <TextInput
+              testID="access-code"
+              accessibilityLabel="Код доступа"
+              value={code}
+              onChangeText={v => {
+                setCode(v);
+                setError('');
+              }}
+              onSubmitEditing={redeem}
+              placeholder="VAMP-XXXX-XXXX"
+              placeholderTextColor={t.dark ? '#8f7377' : '#9a838b'}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoComplete="off"
+              returnKeyType="done"
+              maxLength={32}
+              style={{color: t.text, fontFamily: t.font.sans, fontSize: 23, height: 58, padding: 0, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.goldLine}}
+            />
+            <StepError text={error} />
+            {node(<FangBtn testID="access-code-send" title="Открыть доступ" onPress={redeem} disabled={!code.trim()} />)}
+          </>
+        )
       ) : null}
 
       {step === 'pay' && order ? (
@@ -358,7 +420,7 @@ export function PurchaseScreen({mode, account, onClose}: {mode: Mode; account?: 
 
       {step === 'done' ? (
         <>
-          <Ask title={mode === 'forced' ? 'Ключ готов' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
+          <Ask title={mode === 'forced' ? 'Ключ готов' : paid?.free ? 'Доступ открыт, платить не нужно' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
           {node(
             <FangBtn
               testID="purchase-done"

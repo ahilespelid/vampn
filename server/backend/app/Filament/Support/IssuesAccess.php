@@ -39,7 +39,7 @@ trait IssuesAccess
                 return [
                     Radio::make('how')->label('Как отдать')->live()->visible(empty($arguments['email']))
                         ->options(['mail' => 'Ключ на почту', 'code' => 'Код доступа'])
-                        ->descriptions(['mail' => 'Человек сразу подключён, письмо с ключом уйдёт само', 'code' => 'Почту знать не нужно: отправьте код в любом мессенджере. Поля для кода в приложениях пока нет']),
+                        ->descriptions(['mail' => 'Человек сразу подключён, письмо с ключом уйдёт само', 'code' => 'Почту знать не нужно: отправьте код в любом мессенджере. Нужна новая версия приложения']),
                     TextInput::make('email')->label('Почта')->email()->required()->maxLength(255)->placeholder('chelovek@mail.ru')->autocomplete('off')
                         ->live(onBlur: true)->readOnly(! empty($arguments['email']))->visible($mail),
                     TextInput::make('note')->label('Для кого')->maxLength(60)->placeholder('Например, Лёша с работы')->helperText('Видите только вы')->autocomplete('off')

@@ -61,6 +61,11 @@ class AccessCodes
         if ($until = $this->store->getLock($scope, $now)) {
             throw ApiError::locked('слишком много попыток, повторите позже', ['retry_after' => (int) $now->diffInSeconds($until)]);
         }
+        // ответ на прошлый ввод мог не дойти: свой же код второй раз ничего не меняет и не пугает ошибкой
+        $own = DB::table('access_codes')->where('code', self::normalize($text))->where('used_by', $email)->first();
+        if ($own) {
+            return ['months' => $own->months !== null ? (int) $own->months : null, 'note' => ''];
+        }
         foreach ($this->store->loginAccountsByEmail($email) as $a) {
             if ($a['role'] === 'admin' || $a['subscription_exempt']) {
                 throw ApiError::conflict('код не нужен: у вас и так доступ без оплаты');

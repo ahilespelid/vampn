@@ -72,6 +72,18 @@ class AccessCodeTest extends TestCase
         $this->codes()->cancel($c['id']);   // использованный не отменяется
     }
 
+    public function test_same_person_may_repeat_own_code_without_getting_more(): void
+    {
+        $h = $this->newcomer('again@example.com');
+        foreach ([1, null] as $months) {
+            $c = app(AccessCodes::class)->issue(null, $months, 'boss@example.com');
+            $this->as($h)->postJson('/v1/codes/redeem', ['code' => $c['code']])->assertOk();
+            $until = $this->person('again@example.com')->paid_until;
+            $this->as($h)->postJson('/v1/codes/redeem', ['code' => $c['code']])->assertOk()->assertJsonPath('months', $months);
+            $this->assertSame($until, $this->person('again@example.com')->paid_until);
+        }
+    }
+
     public function test_wrong_codes_are_limited(): void
     {
         $h = $this->newcomer('guess@example.com');
