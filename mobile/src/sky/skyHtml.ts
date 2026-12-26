@@ -195,7 +195,7 @@ function drawDuo(w, t, dt) {
     g.addColorStop(0, 'rgba(' + ink + ',' + (.08 + q.sel * .3) + ')'); g.addColorStop(1, 'rgba(' + ink + ',0)'); cx.fillStyle = g; cx.fillRect(0, i ? top + hh / 2 : top - 60, w, hh / 2 + 60);
     cx.save(); cx.globalAlpha = duo * (.72 + q.sel * .28); cx.translate(x, q.y + (calm ? 0 : Math.sin(t * 1.5 + i * 2) * 4)); cx.scale(k, k); puppet.be(who);
     puppet.draw(cx, {t: t, alive: calm ? 0 : 1, pose: calm ? 'rest' : q.mood, turn: q.turn, pitch: 0, climb: 0, flap: calm ? 0 : .13, phase: t * 5 + i, ear: clamp(-q.v * .05, -.4, .4), earS: 0, leg: clamp(q.v * .06, -.6, .6), splay: 0, tilt: 0,
-      gx: Math.sin(t * .7 + i) * .4, gy: 0, shut: Math.sin(t * 1.1 + i * 2) > .992 ? 1 : 0, happy: 0, big: 0, sad: 0, dizzy: clamp((Math.abs(q.v) - 9) / 6, 0, 1), tongue: 0, hat: festive.on, swing: clamp(-q.v * .12, -1.2, 1.2), lift: 0, bulbs: festive.on && festive.bulbs, lit: q.sel, run: 0});
+      gx: Math.sin(t * .7 + i) * .4, gy: 0, shut: soft(clamp((Math.sin(t * 1.1 + i * 2) - .985) / .011, 0, 1)), happy: 0, big: 0, sad: 0, dizzy: clamp((Math.abs(q.v) - 9) / 6, 0, 1), tongue: 0, hat: festive.on, swing: clamp(-q.v * .12, -1.2, 1.2), lift: 0, bulbs: festive.on && festive.bulbs, lit: q.sel, run: 0});
     cx.restore();
   });
   cx.restore(); puppet.be(S.bat);
