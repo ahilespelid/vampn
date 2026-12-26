@@ -17,6 +17,18 @@ const face = [
   .join('\n');
 let html = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
 html = put(html, '/*FONTS*/', face);
+// крылан рисуется на WebGL; если его нет, вместо фигурки - снимок design/bat/still.webp. Строкой для живого шара (batArt.js) и для заставки
+const art = JSON.stringify({still: 'data:image/webp;base64,' + fs.readFileSync(path.join(mobile, 'design/bat/still.webp')).toString('base64')});
+fs.writeFileSync(path.join(mobile, 'src/sky/batArt.js'), '// Снимок крылана на случай без WebGL - собран mobile/design/intro/build.js, руками не править.\nexport default ' + art + ';\n');
+html = put(html, '/*ART*/', 'var BAT_ART = ' + art + ';');
+// наряд, крылан и звук лежат в приложении (src/sky): они общие с живым шаром
+for (const [mark, file] of [['/*FESTIVE*/', 'festive.ts'], ['/*PUPPET*/', 'puppet.ts'], ['/*SOUND*/', 'sound.ts']]) {
+  const code = /String\.raw`([\s\S]*?)`;/.exec(fs.readFileSync(path.join(mobile, 'src/sky', file), 'utf8'));
+  if (!code) {
+    throw new Error('нет скрипта в ' + file);
+  }
+  html = put(html, mark, code[1]);
+}
 html = put(html, '/*SCENE*/', fs.readFileSync(path.join(__dirname, 'scene.js'), 'utf8').replace(/<\/script/gi, '<\\/script'));
 fs.writeFileSync(
   path.join(mobile, 'src/intro/introHtml.js'),

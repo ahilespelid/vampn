@@ -10,6 +10,12 @@ namespace Vampn.Core.Platform;
 public static partial class WebViewGuard
 {
     /// <summary>
+    /// Звук заставки и живого шара - без ожидания первого нажатия (WebView2). У всех окон одинаково: с общей папкой данных и разными
+    /// параметрами второе окно не откроется.
+    /// </summary>
+    public const string BrowserArguments = "--autoplay-policy=no-user-gesture-required";
+
+    /// <summary>
     /// Папка данных браузера заставки в профиле человека (%LOCALAPPDATA%\vampn\WebView2). null - создать её или писать в неё нельзя:
     /// тогда заставка пропускается.
     /// </summary>

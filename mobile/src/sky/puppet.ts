@@ -1,0 +1,276 @@
+/**
+ * Крылан: объёмная фигурка на WebGL. Голова, пушистое тельце, уши и крылья - настоящие объёмы с шерстью, поэтому его видно с любой
+ * стороны, а позы и лицо живые. Рук и ног нет: машет, обнимает и прячется он крыльями. Глаза и рот рисуются на холсте и натягиваются на мордочку.
+ * Один на живой шар и на заставку: последний кадр заставки должен совпасть с шаром под ней (покой: alive = 0, поза rest).
+ * Обратных кавычек и ${} внутри быть не должно.
+ *
+ * Оси фигурки: x - вправо, y - вверх, z - на нас. Единицы - как у контура на шаре: размах около 220. Начало - основание шеи.
+ */
+export const puppetJs = String.raw`
+var puppet = (function () {
+var TAU = Math.PI * 2, VIEW = 150, GS = 1.32, OY = -15, cv = null, gl = null, L = {}, mesh = {}, dead = false, faceCv, fc, faceTex, noiseTex, wingBuf, dotBuf, still = null;
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function mix(a, b, k) { return a + (b - a) * k; }
+function soft(a, b, v) { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); }
+/* ---- векторы и повороты (матрица 3x3 по столбцам) ---- */
+function mul(a, b) { var o = []; for (var c = 0; c < 3; c++) for (var r = 0; r < 3; r++) o.push(a[r] * b[c * 3] + a[r + 3] * b[c * 3 + 1] + a[r + 6] * b[c * 3 + 2]); return o; }
+function rotX(a) { var c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, s, 0, -s, c]; }
+function rotY(a) { var c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 1, 0, s, 0, c]; }
+function rotZ(a) { var c = Math.cos(a), s = Math.sin(a); return [c, s, 0, -s, c, 0, 0, 0, 1]; }
+function size(m, k) { return m.map(function (v) { return v * k; }); }
+function go(m, p, o) { return [m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + (o ? o[0] : 0), m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + (o ? o[1] : 0), m[2] * p[0] + m[5] * p[1] + m[8] * p[2] + (o ? o[2] : 0)]; }
+function bez(a, b, c, k) { var v = 1 - k; return [0, 1, 2].map(function (i) { return v * v * a[i] + 2 * v * k * b[i] + k * k * c[i]; }); }
+
+/* ---- шейдеры ---- */
+var VS = ['attribute vec3 aP, aN; attribute vec2 aU; uniform mat3 uM; uniform vec3 uT, uA, uB, uC, uFlow; uniform vec4 uR; uniform float uMode, uH, uFur, uG, uY, uV, uJaw, uShort;',
+'varying vec3 vN, vO, vS; varying vec2 vU;',
+'void main() { vec3 p, n; vU = aU;',
+'if (uMode < .5) { vec3 q = aP; q.y -= uJaw * smoothstep(-7., -15., aP.y) * smoothstep(0., 8., aP.z); p = uM * q + uT; n = normalize(uM * aN); vO = aP; vS = aN; }',
+'else { float v = aP.z, e = v < .14 ? (v - .14) / .14 : v > .86 ? (v - .86) / .14 : 0., k = clamp((v - .14) / .72, 0., 1.), i = 1. - k, r = mix(uR.x, uR.y, k) + uR.z * sin(3.1416 * k);',
+'vec3 T = normalize(2. * i * (uB - uA) + 2. * k * (uC - uB) + vec3(.0001)), X = normalize(cross(abs(T.z) > .9 ? vec3(0., 1., 0.) : vec3(0., 0., 1.), T)), Y = cross(T, X), ring = X * aP.x + Y * aP.y; float s = sqrt(max(0., 1. - e * e));',
+'p = i * i * uA + 2. * i * k * uB + k * k * uC + ring * r * s + T * e * r; n = normalize(ring * s + T * e); vO = vec3(aP.xy * r, k * uR.w); vS = vec3(aP.xy, .001); }',
+'p += (n + uFlow * uH * .9) * uH * uFur * (1. - uShort * smoothstep(3., 13., aP.z)); vN = n; vec3 g = p * uG; g.y += uY; float w = 1. - g.z / 416.; gl_Position = vec4(g.xy / uV, -g.z / 400. * w, w); }'].join('\n');
+var FS = ['precision highp float; varying vec3 vN, vO, vS; varying vec2 vU; uniform sampler2D uNoise, uFace; uniform float uKind, uH, uLit; uniform vec3 uInk, uTip, uHot;',
+'void main() { vec3 n = normalize(vN), a = abs(vS); if (uKind > 3.5 && n.z < 0.) n = -n;',
+'vec2 q = a.z >= a.x && a.z >= a.y ? vO.xy : a.x > a.y ? vO.zy : vO.xz; float s = texture2D(uNoise, q * (uKind > .5 && uKind < 1.5 ? vec2(.062, .020) : vec2(.036))).r, big = texture2D(uNoise, q * .0061 + .3).r * .5 + texture2D(uNoise, q * .0137).r * .5; vec4 f = vec4(0.);',
+'if (uKind > .5 && uKind < 1.5 && vS.z > 0. && vO.z > 2.) { f = texture2D(uFace, vec2((vO.x + 25.) / 50., (24. - vO.y) / 50.)) * smoothstep(.02, .2, vS.z); if (uH > 0. && f.a > .25) discard; }',
+'if (uKind < 1.5 && uH > 0. && s < .27 + .46 * uH) discard;',
+'float key = dot(n, normalize(vec3(-.35, .75, .62))) * .5 + .5, edge = pow(1. - clamp(n.z, 0., 1.), 2.4); vec3 col;',
+'if (uKind < 1.5) { float belly = uKind < .5 ? uLit * smoothstep(1.05, .45, length(vec2(vO.x / 11.5, (vO.y + 4.) / 15.))) * step(0., vS.z) : 0.; vec3 tip = mix(uTip, uHot, belly), ink = mix(uInk, uHot * .55, belly);',
+'  col = mix(ink, tip, .34 + .66 * uH) * (.80 + .40 * big) * (.88 + .24 * s); }',
+/* ухо изнутри: розовое у корня, сиреневое к краю, по краю - шерсть */
+'else if (uKind < 2.5) { float r = abs(vU.x); col = mix(vec3(.86, .46, .50), vec3(.72, .40, .74), clamp(r * .7 + vU.y * .45, 0., 1.)); col *= .72 + .34 * smoothstep(.0, .75, r) + .06 * sin(vU.y * 26. + r * 5.) * (1. - r); col = mix(col, uTip * .8, smoothstep(.84, 1., max(r, vU.y * .97))); col *= mix(.42, 1., smoothstep(0., .34, vU.y)); }',
+'else if (uKind < 3.5) { col = uTip; float sp = pow(max(0., dot(n, normalize(vec3(-.3, .62, .8)))), 28.); col += sp * uLit; }',
+/* перепонка: светится фиолетовым, у пальцев темнее */
+'else { float m = sin(3.1416 * vU.x); float vein = smoothstep(.80, 1., sin(vU.y * 21. + sin(vU.x * 9.) * 1.3)) * .10 + smoothstep(.9, 1., sin(vU.x * 31.)) * .06; col = mix(vec3(.13, .085, .20), vec3(.45, .27, .66), pow(m, .8) * (.30 + .70 * vU.y)); col *= .94 + .12 * big - vein * (1. - vU.y * .5); col += vec3(.42, .24, .72) * pow(vU.y, 12.) * .55; }',
+'float wrap = .40 + .78 * key * key; if (uKind > 3.5) wrap = .72 + .36 * abs(n.z); col *= wrap; col = col * (1. - f.a) + f.rgb * (.62 + .46 * key);',
+'float rim = edge * (uKind > 3.5 ? .1 : 1.) * (1. - f.a) * (.35 + .65 * uH + (uKind > 1.5 ? .3 : 0.)); col += vec3(.52, .30, .98) * rim * (.45 + .55 * abs(n.x)); gl_FragColor = vec4(col, 1.); }'].join('\n');
+/* огоньки гирлянды */
+var PVS = 'attribute vec4 aD; attribute vec4 aI; uniform float uG, uY, uV, uPx; varying vec4 vI; void main() { vec3 g = aD.xyz * uG; g.y += uY; float w = 1. - g.z / 416.; vI = aI; gl_Position = vec4(g.xy / uV, -g.z / 400. * w - .004, w); gl_PointSize = aD.w * uPx / w; }';
+var PFS = 'precision mediump float; varying vec4 vI; void main() { float d = length(gl_PointCoord - .5) * 2., core = 1. - smoothstep(.20, .30, d), glow = pow(max(0., 1. - d), 2.2) * vI.a * .75; vec3 c = mix(vI.rgb * (.45 + .55 * vI.a), vec3(1.), (1. - smoothstep(0., .16, d)) * vI.a) * core + vI.rgb * glow; gl_FragColor = vec4(c, max(core, glow * .5)); }';
+var prog, dots, DL = {};
+function build(v, f) { var p = gl.createProgram(); [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(function (q) { var s = gl.createShader(q[0]); gl.shaderSource(s, q[1]); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }); gl.linkProgram(p); return p; }
+
+/* ---- объёмы ---- */
+function ball(p, c, r) { var x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2], k = Math.hypot(x / r[0], y / r[1], z / r[2]), g = Math.hypot(x / r[0] / r[0], y / r[1] / r[1], z / r[2] / r[2]); return g < 1e-6 ? -r[0] : k * (k - 1) / g; }
+function melt(list, k) { return function (p) { var d = 1e3; list.forEach(function (q) { var e = ball(p, q[0], q[1]), h = Math.max(0, k - Math.abs(d - e)) / k; d = Math.min(d, e) - h * h * k * .25; }); return d; }; }
+/* объём, видный из своей середины целиком: куб, раздутый до поверхности */
+function blob(f, n) {
+  var P = [], N = [], U = [], I = [];
+  for (var s = 0; s < 6; s++) { var at = P.length / 3; for (var j = 0; j <= n; j++) for (var i = 0; i <= n; i++) {
+    var a = Math.tan((i / n * 2 - 1) * .7854), b = Math.tan((j / n * 2 - 1) * .7854), d = [[a, b, 1], [-a, b, -1], [1, b, -a], [-1, b, a], [a, 1, -b], [a, -1, b]][s], l = Math.hypot(d[0], d[1], d[2]), r = 60, k, p, e = .05;
+    for (k = 0; k < 40; k++) { p = [d[0] / l * r, d[1] / l * r, d[2] / l * r]; var v = f(p); if (Math.abs(v) < .01) break; r -= v * .8; }
+    var g = [f([p[0] + e, p[1], p[2]]) - f([p[0] - e, p[1], p[2]]), f([p[0], p[1] + e, p[2]]) - f([p[0], p[1] - e, p[2]]), f([p[0], p[1], p[2] + e]) - f([p[0], p[1], p[2] - e])]; l = Math.hypot(g[0], g[1], g[2]) || 1;
+    P.push(p[0], p[1], p[2]); N.push(g[0] / l, g[1] / l, g[2] / l); U.push(i / n, j / n);
+    if (i < n && j < n) { var q = at + j * (n + 1) + i; I.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1); }
+  } }
+  return pack(P, N, U, I);
+}
+function sheetOf(nu, nv, f) { var P = [], N = [], U = [], I = []; for (var j = 0; j <= nv; j++) for (var i = 0; i <= nu; i++) { var q = f(i / nu, j / nv); P.push(q[0], q[1], q[2]); N.push(q[3], q[4], q[5]); U.push(q[6], q[7]); if (i < nu && j < nv) { var a = j * (nu + 1) + i; I.push(a, a + 1, a + nu + 1, a + 1, a + nu + 2, a + nu + 1); } } return pack(P, N, U, I); }
+function pack(P, N, U, I) {
+  var V = new Float32Array(P.length / 3 * 8); for (var i = 0; i < P.length / 3; i++) V.set([P[i * 3], P[i * 3 + 1], P[i * 3 + 2], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], U[i * 2], U[i * 2 + 1]], i * 8);
+  var m = {v: gl.createBuffer(), i: gl.createBuffer(), n: I.length}; gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.bufferData(gl.ARRAY_BUFFER, V, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW); return m;
+}
+/* ухо: лист, свёрнутый желобком; side 1 - внутренность, -1 - спинка */
+function earOf(m, side) {
+  function at(u, v) { var w = 15 * Math.pow(Math.sin(Math.PI * Math.min(1, .20 + .80 * v)), .98); return [u * w + m * (6.5 * v * v), 41 * v, 5.5 * u * u * (1 - v * .4) - 4.5 * v * v + 2]; }
+  return sheetOf(14, 16, function (a, b) { var u = a * 2 - 1, v = Math.min(b, .99), p = at(u, v), x = at(u + .02, v), y = at(u, v + .004), A = [x[0] - p[0], x[1] - p[1], x[2] - p[2]], B = [y[0] - p[0], y[1] - p[1], y[2] - p[2]], n = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]], l = Math.hypot(n[0], n[1], n[2]) || 1, t = side > 0 ? .35 : 1.1; n = n.map(function (q) { return q / l * side; }); return [p[0] + n[0] * t, p[1] + n[1] * t, p[2] + n[2] * t, n[0], n[1], n[2], u, b]; });
+}
+var WU = 8, WV = 10, wingI = null, wingV = new Float32Array(3 * (WU + 1) * (WV + 1) * 8);
+function init() {
+  if (cv) return; cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  try { gl = cv.getContext('webgl', {alpha: true, antialias: true, premultipliedAlpha: true}); } catch (e) { gl = null; }
+  if (!gl) { dead = true; return; }
+  cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); dead = true; }); cv.addEventListener('webglcontextrestored', function () { setup(); dead = false; });
+  try { setup(); } catch (e) { dead = true; if (window.console) console.error('puppet', e); }
+}
+function setup() {
+  prog = build(VS, FS); ['uM', 'uT', 'uA', 'uB', 'uC', 'uFlow', 'uR', 'uMode', 'uH', 'uFur', 'uG', 'uY', 'uV', 'uJaw', 'uShort', 'uNoise', 'uFace', 'uKind', 'uLit', 'uInk', 'uTip', 'uHot'].forEach(function (n) { L[n] = gl.getUniformLocation(prog, n); }); ['aP', 'aN', 'aU'].forEach(function (n) { L[n] = gl.getAttribLocation(prog, n); });
+  dots = build(PVS, PFS); ['uG', 'uY', 'uV', 'uPx'].forEach(function (n) { DL[n] = gl.getUniformLocation(dots, n); }); ['aD', 'aI'].forEach(function (n) { DL[n] = gl.getAttribLocation(dots, n); });
+  /* голова: череп, щёки, мордочка, выпуклые глазницы, подбородок */
+  mesh.head = blob(melt([[[0, 0, 0], [24, 21, 20]], [[-14.5, -7.5, 6], [12.5, 10, 11]], [[14.5, -7.5, 6], [12.5, 10, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -13, 7], [10, 7, 9]]], 7), 22);
+  /* тельце: пушистая груша, книзу сходит на нет */
+  mesh.body = blob(melt([[[0, 8, 0], [15, 12, 12.5]], [[0, -4, 1.5], [17.5, 14, 14.5]], [[0, -15, 0], [10.5, 9, 9.5]]], 9), 18);
+  mesh.ball = blob(melt([[[0, 0, 0], [1, 1, 1]]], .01), 8);
+  mesh.nose = blob(melt([[[-2.3, -.2, 0], [2.7, 2.6, 2.2]], [[2.3, -.2, 0], [2.7, 2.6, 2.2]], [[0, .6, .2], [3.4, 2.5, 2.4]]], 1.6), 8);
+  mesh.ring = sheetOf(28, 10, function (a, b) { var A = a * TAU, B = b * TAU, r = 8.4 + Math.cos(B) * 2.1; return [Math.cos(A) * r, Math.sin(B) * 2, Math.sin(A) * r, Math.cos(A) * Math.cos(B), Math.sin(B), Math.sin(A) * Math.cos(B), a, b]; });
+  mesh.tube = sheetOf(14, 22, function (a, b) { return [Math.cos(a * TAU), Math.sin(a * TAU), b, 0, 0, 1, a, b]; });
+  [-1, 1].forEach(function (m) { mesh['earIn' + m] = earOf(m, 1); mesh['earOut' + m] = earOf(m, -1); });
+  var I = [], w = WU + 1; for (var p = 0; p < 3; p++) for (var j = 0; j < WV; j++) for (var i = 0; i < WU; i++) { var a = p * w * (WV + 1) + j * w + i; I.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
+  wingI = {b: gl.createBuffer(), n: I.length}; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wingI.b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW); wingBuf = gl.createBuffer(); dotBuf = gl.createBuffer();
+  /* шерсть: пятнышки, каждое - кончик волоска */
+  var N = 128, px = new Uint8Array(N * N * 4), seed = 9; for (var k = 0; k < N * N; k++) { seed = seed * 16807 % 2147483647; px[k * 4] = px[k * 4 + 1] = px[k * 4 + 2] = seed % 256; px[k * 4 + 3] = 255; }
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  noiseTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  faceCv = document.createElement('canvas'); faceCv.width = faceCv.height = 512; fc = faceCv.getContext('2d'); faceTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, faceTex); [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(function (q) { gl.texParameteri(gl.TEXTURE_2D, q, gl.CLAMP_TO_EDGE); }); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+}
+
+/* ---- лицо ---- единицы головы, y вниз, начало - середина головы */
+/* глаз: сверху круглый, снизу подпёрт щекой; наружный угол ниже. u - наружу от носа */
+function socket(c, x, y, m, lift) { c.beginPath(); c.moveTo(x - m * 6.7, y + 3.4 - lift); c.bezierCurveTo(x - m * 7.5, y - 2, x - m * 4.8, y - 7.1, x - m * .2, y - 7.2); c.bezierCurveTo(x + m * 4.6, y - 7.2, x + m * 7.7, y - 1.6, x + m * 7.3, y + 5); c.bezierCurveTo(x + m * 4, y + 3.7 - lift, x - m * 2, y + 2.9 - lift, x - m * 6.7, y + 3.4 - lift); c.closePath(); }
+function eye(c, m, F, t) {
+  var x = m * 11.7, y = -4.7, lift = F.cheer * 1.6 - .1, shut = clamp(Math.max(F.shut, F.sad * .4), 0, 1), k = 1 - F.big * .32, gx = x - m * 2 + F.gx * 2.4, gy = y - .2 + F.gy * 1.9 + F.sad * .8, g, i;
+  c.save(); c.translate(x, y); c.scale(1.13 + F.big * .03, 1.13 + F.big * .1); c.translate(-x, -y); c.lineCap = c.lineJoin = 'round';
+  /* жмурится от удовольствия - дужка вверх; спит или моргнул до конца - ресницы вниз, шерсть на веке видна */
+  if (F.happy > .5 || shut > .9) {
+    var d = F.happy > .5 ? -1 : 1; c.strokeStyle = '#0c0910'; c.lineWidth = 1.7; c.beginPath(); c.moveTo(x - 6.2, y + (d < 0 ? 2.8 : .8)); c.quadraticCurveTo(x, y + (d < 0 ? -7.4 : 6.6), x + 6.2, y + (d < 0 ? 2.8 : .8)); c.stroke(); c.restore(); return;
+  }
+  c.save(); socket(c, x, y, m, lift); c.clip(); g = c.createLinearGradient(0, y - 7, 0, y + 5); g.addColorStop(0, '#8f88b4'); g.addColorStop(.26, '#dcd8ee'); g.addColorStop(.55, '#ffffff'); g.addColorStop(1, '#f4f1fb'); c.fillStyle = g; c.fillRect(x - 11, y - 11, 22, 22);
+  if (F.dizzy > .3) { c.strokeStyle = '#5a2aa8'; c.lineWidth = 1.05; c.beginPath(); for (i = 0; i < 48; i++) { var a = i * .36 + t * 7 * m, r = i * .14; c.lineTo(x + Math.cos(a) * r, y - 1 + Math.sin(a) * r); } c.stroke(); }
+  else {
+    /* радужка: внизу светлее, к краю темнее, с тонкими лучиками */
+    var R = 5.5 * k; g = c.createLinearGradient(0, gy - R, 0, gy + R); g.addColorStop(0, '#3c1a78'); g.addColorStop(.55, '#6a35b4'); g.addColorStop(1, '#9a5ce2'); c.fillStyle = g; c.beginPath(); c.arc(gx, gy, R, 0, TAU); c.fill();
+    c.lineWidth = .22; for (i = 0; i < 44; i++) { var v = i * TAU / 44, q = .66 + .2 * Math.abs(Math.sin(i * 7.3)); c.strokeStyle = i % 2 ? 'rgba(200,150,255,.26)' : 'rgba(30,8,70,.30)'; c.beginPath(); c.moveTo(gx + Math.cos(v) * R * q, gy + Math.sin(v) * R * q); c.lineTo(gx + Math.cos(v) * R * .96, gy + Math.sin(v) * R * .96); c.stroke(); }
+    c.strokeStyle = 'rgba(28,12,58,.85)'; c.lineWidth = .55; c.beginPath(); c.arc(gx, gy, R - .2, 0, TAU); c.stroke();
+    c.fillStyle = '#06030a'; c.beginPath(); c.arc(gx, gy, 3.55 * k, 0, TAU); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(gx - m * 1.7, gy - 2, 1.05, 0, TAU); c.fill(); c.fillStyle = 'rgba(225,200,255,.5)'; c.beginPath(); c.arc(gx + m * 1.8, gy + 2.3, .5, 0, TAU); c.fill();
+  }
+  /* тень от века на белке, само веко - только когда оно опускается */
+  if (shut > .02 || F.sly > .1 || F.sad > .1) { var ly = y - 7.6 + Math.max(shut * .93, F.sly * .20) * 13.6, tip = F.sad * 2.2 * m - F.sly * 1.5 * m; g = c.createLinearGradient(0, ly - 10, 0, ly); g.addColorStop(0, '#332e39'); g.addColorStop(1, '#433c4b'); c.fillStyle = g; c.strokeStyle = '#0c0910'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(x - 11, ly - 22); c.lineTo(x + 11, ly - 22); c.lineTo(x + 11, ly + tip); c.quadraticCurveTo(x, ly + 1.2 - shut, x - 11, ly - tip); c.closePath(); c.fill(); c.stroke(); }
+  c.restore(); c.strokeStyle = '#0c0910'; c.lineWidth = .34; socket(c, x, y, m, lift); c.stroke();
+  /* тёмный край века: сверху толще */
+  c.lineWidth = .95; c.beginPath(); c.moveTo(x - m * 6.9, y + 1); c.bezierCurveTo(x - m * 7.2, y - 3, x - m * 4.8, y - 7.3, x - m * .2, y - 7.4); c.bezierCurveTo(x + m * 4.7, y - 7.4, x + m * 7.8, y - 1.6, x + m * 7.5, y + 4.8); c.stroke(); c.restore();
+}
+function mouth(c, F, t) {
+  var w = mix(14.2, 4.8, F.round) * (.66 + .34 * F.wide), open = Math.max(F.open, F.tongue * .45), y = 6.9 - F.round * 1.4, s = F.smile * (1 - F.round), cy = y - s * 3.3, i;
+  /* верхняя губа: посередине почти ровная, к уголкам поднимается; u от -1 до 1 */
+  function lip(u) { var a = Math.abs(u); return mix(y - s * 3.6 * Math.pow(a, 2.1) + F.round * 2.6 * a * a, y + Math.sin(u * 11 + t * 7) * 1.5, clamp(F.wavy, 0, 1)); }
+  function upper() { c.moveTo(-w, lip(-1)); for (i = 1; i <= 24; i++) c.lineTo(-w + w * i / 12, lip(i / 12 - 1)); }
+  var deep = y + open * (9 + F.round * 1.4) + s * .4, edge = lip(1);
+  function lower() { c.bezierCurveTo(w * mix(.84, 1.05, F.round), mix(edge, deep, .66), w * .60, deep, 0, deep); c.bezierCurveTo(-w * .60, deep, -w * mix(.84, 1.05, F.round), mix(edge, deep, .66), -w, edge); }
+  c.lineCap = c.lineJoin = 'round';
+  if (open > .06) {
+    c.save(); c.beginPath(); upper(); lower(); c.closePath();
+    var g = c.createLinearGradient(0, y - 3, 0, deep); g.addColorStop(0, '#16050a'); g.addColorStop(.6, '#3d0d16'); g.addColorStop(1, '#5e1823'); c.fillStyle = g; c.fill(); c.clip();
+    /* язык: мягкий, с ложбинкой посередине */
+    var tw = w * mix(.56, .7, F.round), th = open * mix(6, 4, F.round), top = deep - th; g = c.createLinearGradient(0, top, 0, deep); g.addColorStop(0, '#ef9a9f'); g.addColorStop(.5, '#d97a84'); g.addColorStop(1, '#b85a68'); c.fillStyle = g;
+    c.beginPath(); c.moveTo(-tw, deep + 2); c.bezierCurveTo(-tw * 1.12, top + th * .1, -tw * .5, top - th * .16, 0, top + th * .16); c.bezierCurveTo(tw * .5, top - th * .16, tw * 1.12, top + th * .1, tw, deep + 2); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(140,50,68,.45)'; c.lineWidth = .5; c.beginPath(); c.moveTo(0, top + th * .2); c.quadraticCurveTo(.25, top + th * .5, 0, top + th * .8); c.stroke(); c.restore();
+    c.strokeStyle = '#0f080d'; c.lineWidth = .7; c.beginPath(); upper(); lower(); c.closePath(); c.stroke();
+  } else { c.save(); c.translate(0, 1.1); c.strokeStyle = 'rgba(150,136,160,.55)'; c.lineWidth = 1; c.beginPath(); upper(); c.stroke(); c.restore(); c.strokeStyle = '#0b070e'; c.lineWidth = 1.4; c.beginPath(); upper(); c.stroke(); }
+  /* ямочки у уголков улыбки */
+  if (s > .15 && F.wavy < .3) { c.strokeStyle = 'rgba(12,8,16,.75)'; c.lineWidth = .85; [-1, 1].forEach(function (m) { c.beginPath(); c.moveTo(m * (w - .3), edge + .1); c.quadraticCurveTo(m * (w + .8), edge - .3, m * (w + 1), edge - 1.2 * s); c.stroke(); }); }
+  /* клычки: крепкие, скруглённые, цвета слоновой кости; растут из верхней губы и чуть смотрят наружу */
+  var at = mix(.50, .46, F.round), fw = mix(1.4, 1.05, F.round) * (open > .06 ? 1 : .72), fl = open > .06 ? 2.3 + open * .4 : 1.6;
+  [-1, 1].forEach(function (m) { var fx = m * w * at, a = lip(m * (at - fw / w)) - .15, b = lip(m * (at + fw / w)) - .15, g = c.createLinearGradient(0, a, 0, a + fl); g.addColorStop(0, '#e6dcd8'); g.addColorStop(.4, '#fffdf8'); g.addColorStop(1, '#ffffff'); c.fillStyle = g; c.strokeStyle = 'rgba(50,20,34,.6)'; c.lineWidth = .3;
+    c.beginPath(); c.moveTo(fx - m * fw, a); c.bezierCurveTo(fx - m * fw * .8, a + fl * .55, fx - m * fw * .1, a + fl * .96, fx + m * fw * .22, a + fl); c.bezierCurveTo(fx + m * fw * .55, a + fl * .96, fx + m * fw * .95, a + fl * .5, fx + m * fw, b); c.closePath(); c.fill(); c.stroke(); });
+  if (F.tongue > .05) { var l = 6.5 * F.tongue; c.fillStyle = '#e4838d'; c.strokeStyle = '#8b3346'; c.lineWidth = .5; c.beginPath(); c.moveTo(-3.4, deep - 2.4); c.lineTo(-3.5, deep - 2 + l * .7); c.quadraticCurveTo(0, deep - 1 + l * 1.4, 3.5, deep - 2 + l * .7); c.lineTo(3.4, deep - 2.4); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.moveTo(0, deep - 2); c.lineTo(0, deep - 2 + l * .8); c.stroke(); }
+}
+function face(F, t) {
+  var c = fc, k = 512 / 50; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 512, 512); c.setTransform(k, 0, 0, k, 256, 24 * k);
+  eye(c, -1, F, t); eye(c, 1, F, t); mouth(c, F, t);
+  c.strokeStyle = '#15111a'; c.lineCap = 'round'; c.lineWidth = 1.9; [-1, 1].forEach(function (m) { var y = -14.6 - F.brow * 1.7 - F.big * .8, a = [m * 4.4, y + F.tilt * 2.4 + .6], b = [m * 10, y - 2.8], d = [m * 16, y - F.tilt * 1.8 + 2.6]; c.fillStyle = '#17121c'; c.beginPath(); c.moveTo(a[0], a[1] + .5); c.quadraticCurveTo(b[0] - m, b[1] - .7, d[0], d[1]); c.quadraticCurveTo(b[0] - m, b[1] + 2.4, a[0], a[1] + .5); c.closePath(); c.fill(); });
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, faceTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, faceCv);
+}
+
+/* ---- позы ---- крыло: [поднято (рад), обнимает вперёд 0..1, сложено 0..1]; L - левое от нас, R - правое */
+var REST = {L: [0, 0, 0], R: [0, 0, 0], open: .78, smile: 1, wide: 1, round: 0, brow: .2, tilt: 0, happy: 0, shut: 0, cheer: .3, sly: 0, wavy: 0, head: 0, nod: 0, flip: 0, twist: 0, hop: 0, gy: 0};
+function S(t, w, p) { return Math.sin(t * w + (p || 0)); }
+var POSES = {
+  rest: function (t, k) { var talk = soft(-.2, .5, S(t, .53) + S(t, .29, 1) * .6); return {L: [S(t, 1.1) * .03 * k, 0, 0], R: [S(t, 1.1) * .03 * k, 0, 0], open: mix(.78, .82 * talk, k), wide: mix(1, .8 + .2 * talk, k), head: S(t, .7) * .06 * k}; },
+  fly: function () { return {open: .35, brow: -.1, tilt: .25, sly: .5}; },
+  wave: function (t) { return {R: [.95 + S(t, 10) * .24, .06, .30], L: [-.12, 0, .12], open: .75, brow: .9, head: -.14 + S(t, 5) * .04}; },
+  laugh: function (t) { var h = Math.abs(S(t, 9)); return {L: [-.25 + h * .1, .62, .25], R: [-.25 + h * .1, .62, .25], open: .7 + .3 * h, happy: 1, brow: .8, nod: -.22 + h * .08, hop: h * 3}; },
+  proud: function (t) { return {L: [-.5, .1, .5], R: [-.5, .1, .5], open: 0, sly: 1, tilt: .5, wide: .8, nod: -.12, twist: S(t, 1.8) * .3}; },
+  yawn: function (t) { return {L: [.62 + S(t, 3) * .03, 0, 0], R: [.62, 0, 0], open: 1, round: .85, smile: 0, shut: 1, brow: .9, nod: -.28, hop: 2}; },
+  think: function (t) { return {R: [.18, .95, .35], L: [-.3, .3, .4], open: 0, smile: .35, wide: .55, brow: .6, tilt: .15, sly: .3, gy: -.8, head: .16 + S(t, 1.1) * .04}; },
+  cheer: function (t) { var h = Math.abs(S(t, 7)); return {L: [.35 + h * .55, 0, 0], R: [.35 + h * .55, 0, 0], open: 1, brow: 1, cheer: 1, hop: h * 7}; },
+  dance: function (t) { var a = S(t, 6.5); return {L: [a * .55, .1, .1], R: [-a * .55, .1, .1], twist: a * .45, head: a * .14, hop: Math.abs(a) * 4, open: .6, happy: 1, brow: .6}; },
+  shy: function (t) { return {L: [.10, .92, .2], R: [.10, .92, .2], open: 0, smile: .8, wide: .7, brow: .9, tilt: -.5, head: .2, nod: .2, gy: -.2, twist: S(t, 2.2) * .2}; },
+  bliss: function (t) { return {L: [-.15, .4, .2], R: [-.15, .4, .2], open: .25, happy: 1, brow: .7, tilt: -.3, head: S(t, 1.9) * .16}; },
+  nap: function (t) { return {L: [-.05, 1, 0], R: [-.05, 1, 0], open: .10 + .10 * S(t, 1.4), smile: .6, wide: .5, shut: 1, flip: 1, nod: S(t, 1.4) * .05}; },
+  flail: function (t) { return {L: [.35 + S(t, 23) * .4, 0, .1], R: [.35 + S(t, 21, 1) * .4, 0, .1], open: 1, round: .55, smile: .1, brow: 1.2, tilt: -.6}; },
+  shock: function () { return {L: [.55, 0, 0], R: [.55, 0, 0], open: .9, round: 1, smile: 0, brow: 1.6, tilt: -.3}; },
+  dizzy: function (t) { return {L: [-.45 + S(t, 4) * .12, 0, .3], R: [-.45 + S(t, 4, 2) * .12, 0, .3], open: 0, wavy: 1, smile: 0, brow: .5, tilt: -.5, head: S(t, 4) * .24}; },
+  tease: function (t) { return {L: [.95 + S(t, 16) * .12, .1, .45], R: [.95 + S(t, 16) * .12, .1, .45], open: .4, wide: .9, sly: .8, brow: .8, head: S(t, 9) * .18}; },
+  reach: function () { return {L: [.1, .28, 0], R: [.1, .28, 0], open: 1, brow: 1, cheer: .8}; },
+  ole: function () { return {L: [.4, 0, 0], R: [-.3, .75, .2], open: .2, sly: 1, tilt: .4, brow: .4, head: -.2}; },
+  sad: function () { return {L: [-.4, .3, .4], R: [-.4, .3, .4], open: 0, smile: -.7, wide: .7, brow: .6, tilt: -1, nod: .25}; }
+};
+/* каждое число позы идёт к цели на пружине: переходы мягкие, с лёгким перелётом */
+var now = null, vel = null, last = -99;
+function flatten(p) { var o = []; Object.keys(REST).forEach(function (k) { var v = p[k] === undefined ? REST[k] : p[k]; if (v.length) o.push(v[0], v[1], v[2]); else o.push(v); }); return o; }
+function lift(a) { var o = {}, i = 0; Object.keys(REST).forEach(function (k) { if (REST[k].length) { o[k] = a.slice(i, i + 3); i += 3; } else o[k] = a[i++]; }); return o; }
+function posture(name, t, alive) {
+  var aim = flatten(POSES[name in POSES ? name : 'rest'](t, alive)), dt = t - last; last = t;
+  if (!now || dt < 0 || dt > .6 || !(alive > 0)) { now = aim; vel = aim.map(function () { return 0; }); return lift(now); }
+  var n = Math.max(1, Math.ceil(dt / .012)), h = dt / n; for (var j = 0; j < n; j++) for (var i = 0; i < aim.length; i++) { vel[i] += ((aim[i] - now[i]) * 120 - vel[i] * 16) * h; now[i] += vel[i] * h; }
+  return lift(now);
+}
+
+/* ---- крыло ---- точки от плеча: наружу, вверх, вперёд */
+var small = function (p) { return p.map(function (v) { return v * .88; }); };
+var ELB = [22, 0, -1], WR = [38, 23, -2], TIP = [[90, 0, -5], [68, -31, -3], [41, -39, 0]], CTL = [[74, 33, -4], [66, 4, -3], [46, -4, -1]], HIP = [2, -32, 5];
+ELB = small(ELB); WR = small(WR); TIP = TIP.map(small); CTL = CTL.map(small);
+function wingAt(m, o, w) {
+  var F = o.flap * (1 - .85 * Math.min(1, Math.max(0, w[1]) + Math.abs(w[0]) * .35)), ph = o.phase, up = Math.max(0, Math.cos(ph - .35)), a1 = F * (.10 + .74 * Math.sin(ph)), a2 = a1 + F * (.70 * Math.sin(ph - 1.05) - .10 - .22 * up), cp = Math.cos(o.pitch), sp = Math.sin(o.pitch), hug = clamp(w[1], 0, 1), fold = clamp(w[2], 0, 1);
+  return function (p, billow) {
+    var r = Math.hypot(p[0], p[1]), u = clamp(r / 90, 0, 1), k = soft(18, 74, r), a = (mix(a1, a2, k) + w[0] * (.75 + .25 * k)) * soft(0, 14, p[0]), x = p[0] * (1 - .34 * F * up * u) * (1 - .42 * fold * u), y = p[1] - 8 * F * up * u - fold * u * 5, z = p[2] - (billow || 0) * (5 + 13 * F * Math.cos(ph - .5)), X, Y, Z;
+    /* обнимает: крыло сворачивается вперёд вокруг тельца */
+    if (hug > .01) { var q = mix(170, 21, Math.pow(hug, .45)), b = Math.min(3.75, x / q); x = q * Math.sin(b); z += q * (1 - Math.cos(b)) * (1 + .25 * hug) + m * hug * .9; }
+    var ca = Math.cos(a), sa = Math.sin(a); X = x * ca - y * sa * cp; Y = y * (1 - (1 - ca) * cp) + (hug > .01 ? Math.min(60, p[0]) * sa : x * sa * cp); Z = z - x * sa * sp;
+    return [m * X, Y, Z];
+  };
+}
+
+/* ---- рисование частей ---- */
+var cur = null, INK = [.105, .092, .125], TIPC = [.305, .275, .335], HOT = [.60, .54, .67], shells = 12;
+function bind(v, idx) { if (cur === v) return; cur = v; gl.bindBuffer(gl.ARRAY_BUFFER, v); gl.vertexAttribPointer(L.aP, 3, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(L.aN, 3, gl.FLOAT, false, 32, 12); gl.vertexAttribPointer(L.aU, 2, gl.FLOAT, false, 32, 24); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx); }
+function paint(m, kind, fur, n, ink, tip, lit, flow) {
+  gl.uniform1f(L.uKind, kind); gl.uniform1f(L.uFur, fur); gl.uniform3fv(L.uInk, ink || INK); gl.uniform3fv(L.uTip, tip || TIPC); gl.uniform3fv(L.uHot, HOT); gl.uniform1f(L.uLit, lit || 0); gl.uniform3fv(L.uFlow, flow || [0, -.6, 0]);
+  n = Math.round(n * shells / 12); for (var i = 0; i <= n; i++) { gl.uniform1f(L.uH, n ? i / n : 0); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0); }
+}
+function solid(name, M, T, jaw) { bind(mesh[name].v, mesh[name].i); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, M); gl.uniform3fv(L.uT, T); gl.uniform1f(L.uJaw, jaw || 0); return mesh[name]; }
+function tube(a, b, c, r0, r1, belly, len) { bind(mesh.tube.v, mesh.tube.i); gl.uniform1f(L.uMode, 1); gl.uniform3fv(L.uA, a); gl.uniform3fv(L.uB, b); gl.uniform3fv(L.uC, c); gl.uniform4f(L.uR, r0, r1, belly || 0, len || 20); return mesh.tube; }
+
+/* o: t, alive (0 - замер в покое), pose; turn - поворот (0 анфас, 3.14 спина), pitch - наклон вперёд по полёту, climb; flap, phase - взмах; ear, earS, leg - отставание ушей и тельца;
+   gx, gy, shut, happy, big, sad, dizzy, tongue - лицо; tilt - голова вбок; hat - надет ли колпак, swing, lift - как он качается; bulbs, lit, run - гирлянда */
+function draw(c, o) {
+  init(); var P = posture(o.pose || 'rest', o.t, o.alive);
+  if (dead) { if (!still && window.BAT_ART) { still = new Image(); still.src = BAT_ART.still; } if (still && still.complete && still.naturalWidth) c.drawImage(still, -VIEW, -VIEW, VIEW * 2, VIEW * 2); return; }
+  var tr = c.getTransform(), scale = Math.sqrt(Math.abs(tr.a * tr.d - tr.b * tr.c)), S0 = Math.max(48, Math.min(1080, Math.ceil(VIEW * 2 * scale * (scale > 2 ? 1.15 : 1.7)))); if (!(scale > .01)) return;
+  if (cv.width < S0) cv.width = cv.height = Math.min(1080, S0 + 60); shells = S0 > 520 ? 14 : S0 > 240 ? 10 : 6; var px = S0 / (VIEW * 2);
+  face({gx: clamp(o.gx, -1, 1), gy: clamp(o.gy + P.gy, -1, 1), shut: clamp(Math.max(P.shut, o.shut), 0, 1), happy: Math.max(P.happy, o.happy), big: o.big, sad: o.sad, dizzy: o.dizzy, tongue: o.tongue, open: clamp(P.open, 0, 1), smile: P.smile * (1 - o.sad * 1.5), wide: P.wide, round: clamp(P.round, 0, 1), brow: P.brow, tilt: P.tilt, cheer: clamp(P.cheer, 0, 1), sly: P.sly, wavy: clamp(P.wavy, 0, 1)}, o.t);
+  gl.viewport(0, cv.height - S0, S0, S0); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(prog); cur = null; [L.aP, L.aN, L.aU].forEach(function (a) { gl.enableVertexAttribArray(a); }); gl.uniform1f(L.uG, GS); gl.uniform1f(L.uY, OY); gl.uniform1f(L.uV, VIEW); gl.uniform1i(L.uNoise, 0); gl.uniform1i(L.uFace, 1); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex);
+
+  var flip = rotZ(P.flip * Math.PI), B = mul(flip, mul(rotZ(-o.leg * .5), mul(rotY(o.turn + P.twist), rotX(o.pitch)))), O = go(flip, [0, 4 + P.hop - P.flip * 14, 0]), H = mul(flip, mul(rotY(o.turn + o.gx * .32 + P.twist * .3), mul(rotX(o.pitch * .28 + P.nod + o.gy * .22 - (o.climb || 0) * .3), rotZ(-(P.head + o.tilt))))), HO = go(H, [0, 16, 2 + Math.sin(o.pitch) * 7], O), down = go(B, [0, -.7, 0]);
+  paint(solid('body', B, go(B, [0, -18, 0], O)), 0, 3.2, 13, null, null, 1, down);
+  /* голова, уши, нос */
+  gl.uniform1f(L.uShort, .74); paint(solid('head', H, HO, Math.max(P.open, o.tongue * .4) * 3), 1, 2.8, 12, null, null, 0, go(H, [0, -.55, -.2])); gl.uniform1f(L.uShort, 0);
+  [-1, 1].forEach(function (m) {
+    var E = mul(H, mul(rotZ(-m * (.40 + o.earS) - o.ear), mul(rotX(-.10 - o.pitch * .25), rotY(m * .16)))), at = go(H, [m * 14, 10, -1], HO);
+    paint(solid('earIn' + m, E, at), 2, 0, 0); paint(solid('earOut' + m, E, at), 0, 1.1, 7, null, null, 0, go(E, [0, .8, 0]));
+  });
+  var NT = go(H, [0, -.6, 22.3], HO); paint(solid('nose', H, NT), 3, 0, 0, null, [.80, .42, .46], .35); [-1, 1].forEach(function (m) { paint(solid('ball', mul(H, [.78, 0, 0, 0, 1.05, 0, 0, 0, .7]), go(H, [m * 2.35, -.75, 1.75], NT)), 3, 0, 0, null, [.24, .07, .10], 0); });
+  /* колпак: маленький, набекрень, кончик висит и качается */
+  if (o.hat) {
+    var hb = go(H, [9.5, 18.5 + o.lift * .25, 2], HO), HM = mul(H, mul(rotZ(-.42), rotX(-.08))), RED = [.80, .07, .13], h1 = go(HM, [-1, 15, 0], hb), sw = clamp(o.swing, -1.4, 1.4), h2 = go(HM, [11 + sw * 5, 11, 1], hb); if (P.flip > .5) h2 = [hb[0] + 5, hb[1] - 21, hb[2]];
+    paint(tube(go(HM, [0, -1.5, 0], hb), h1, h2, 8.2, 1.8, .4, 20), 0, .5, 4, [.45, .02, .06], RED, 0, [0, 0, 0]); paint(solid('ring', HM, hb), 0, 1.5, 7, [.72, .70, .76], [1, .985, .97], 0, [0, -.3, 0]); paint(solid('ball', size(H, 2.7), h2), 0, .2, 5, [.72, .70, .76], [1, .985, .97], 0, [0, -.3, 0]);
+  }
+  /* крылья */
+  var D0 = [];
+  [-1, 1].forEach(function (m) {
+    var w = wingAt(m, o, m < 0 ? P.L : P.R), root = go(B, [m * 7, -7, -7], O), at = function (p, b) { return go(B, w(p, b), root); }, SH = [0, 0, 0], i, j, n = 0;
+    function finger(k, b) { return bez(WR, CTL[k], TIP[k], b); }
+    function inner(b) { return b < .62 ? bez(WR, ELB, SH, b / .62) : [0, 1, 2].map(function (q) { return mix(SH[q], HIP[q], (b - .62) / .38); }); }
+    for (var p = 0; p < 3; p++) { var G = []; for (j = 0; j <= WV; j++) for (i = 0; i <= WU; i++) { var a = i / WU, b = j / WV, s = Math.sin(Math.PI * a), bb = b * (1 - .20 * s), A = finger(p, bb), Z = p < 2 ? finger(p + 1, bb) : inner(bb); G.push(at([0, 1, 2].map(function (q) { return mix(A[q], Z[q], a); }), s * b)); }
+      for (j = 0; j <= WV; j++) for (i = 0; i <= WU; i++) { var g0 = G[j * (WU + 1) + i], x0 = G[j * (WU + 1) + Math.max(0, i - 1)], x1 = G[j * (WU + 1) + Math.min(WU, i + 1)], y0 = G[Math.max(0, j - 1) * (WU + 1) + i], y1 = G[Math.min(WV, j + 1) * (WU + 1) + i], ax = x1[0] - x0[0], ay = x1[1] - x0[1], az = x1[2] - x0[2], bx = y1[0] - y0[0], by = y1[1] - y0[1], bz = y1[2] - y0[2];
+        wingV.set([g0[0], g0[1], g0[2], ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx + .0001, i / WU, j / WV], n); n += 8; } }
+    cur = null; gl.bindBuffer(gl.ARRAY_BUFFER, wingBuf); gl.bufferData(gl.ARRAY_BUFFER, wingV, gl.DYNAMIC_DRAW); bind(wingBuf, wingI.b); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3fv(L.uT, [0, 0, 0]); gl.uniform1f(L.uJaw, 0); paint(wingI, 4, 0, 0);
+    var BONE = [.25, .215, .29]; paint(tube(at(SH), at([17.6, -2.6, -1]), at(WR), 3.8, 2.3, 0, 45), 0, 1.2, 5, null, null, 0, down);
+    TIP.forEach(function (q, k) { paint(tube(at(WR), at(CTL[k]), at(q), 1.8, .45, 0, 50), 0, .4, 2, null, BONE, 0, down); }); paint(tube(at(WR), at([32.6, 23.8, 0]), at([30.5, 27, 1]), 1.1, .3, 0, 6), 3, 0, 0, null, [.55, .50, .60], .3);
+    /* гирлянда по верхней кромке: висит вниз, куда бы крыло ни повернуло */
+    if (o.bulbs) for (i = 0; i < 12; i++) { var v = (i + .7) / 12, e = v < .42 ? bez(SH, ELB, WR, .35 + v / .42 * .65) : finger(0, (v - .42) / .58), pt = at(e), ink = o.bulbs[(i + (m > 0 ? 1 : 0)) % o.bulbs.length], on = o.lit * (.62 + .38 * Math.sin(o.t * 2.6 + i * 2.1 + m)), ch = o.run * Math.pow(.5 + .5 * Math.sin(o.t * 9 - i * .8), 4); D0.push(pt[0], pt[1] - [2.6, 4.2, 3.2][i % 3], pt[2] + 2.4, 7.6, ink[0] / 255, ink[1] / 255, ink[2] / 255, clamp(Math.max(on, ch), 0, 1)); }
+  });
+  [L.aP, L.aN, L.aU].forEach(function (a) { gl.disableVertexAttribArray(a); });
+  if (D0.length) {
+    gl.useProgram(dots); gl.bindBuffer(gl.ARRAY_BUFFER, dotBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(D0), gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(DL.aD); gl.enableVertexAttribArray(DL.aI); gl.vertexAttribPointer(DL.aD, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(DL.aI, 4, gl.FLOAT, false, 32, 16);
+    gl.uniform1f(DL.uG, GS); gl.uniform1f(DL.uY, OY); gl.uniform1f(DL.uV, VIEW); gl.uniform1f(DL.uPx, px * GS); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.POINTS, 0, D0.length / 8); gl.depthMask(true); gl.disable(gl.BLEND); gl.disableVertexAttribArray(DL.aD); gl.disableVertexAttribArray(DL.aI);
+  }
+  c.imageSmoothingQuality = 'high'; c.drawImage(cv, 0, 0, S0, S0, -VIEW, -VIEW, VIEW * 2, VIEW * 2);
+}
+return {draw: draw, poses: Object.keys(POSES)};
+})();
+`;

@@ -1,18 +1,26 @@
+import {anticsJs} from './antics';
+import batArt from './batArt';
+import {festiveJs} from './festive';
+import {flightJs} from './flight';
+import {puppetJs} from './puppet';
+import {soundJs} from './sound';
+import {sparksJs} from './sparks';
+
 /**
  * Страница с живым шаром и крыланом: точки, нити между ними, редкие сигналы, наклон телефона, полёт.
  * Рисуется на canvas внутри WebView под экраном; управляет ею SkyHost через window.vampnSky(...).
- * К сети не обращается. Внутри нет обратных кавычек и ${}: весь скрипт лежит в String.raw.
+ * К сети не обращается. Внутри нет обратных кавычек и ${}, кроме вставок: festive (наряд), puppet (сам крылан), antics (выходки), flight (полёт), sparks (искры), sound (звук): весь скрипт лежит в String.raw.
  */
 export const skyHtml = String.raw`<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#07020a}canvas{display:block;width:100%;height:100%}</style></head>
-<body><canvas id="sky"></canvas><script>
+<body><canvas id="sky"></canvas><script>var BAT_ART = ${JSON.stringify(batArt)};${festiveJs}${puppetJs}${anticsJs}${flightJs}${sparksJs}${soundJs}
 (function () {
 var cv = document.getElementById('sky'), cx = cv.getContext('2d');
 var calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 var PAL = {
-  dark: {bg: '#07020a', bat: '#07020a', low: [104, 28, 46], mid: [224, 40, 74], top: [255, 226, 196], line: '255,150,140', sig: '255,196,172', glow: '224,40,74', dust: '255,190,170', thread: '161,60,80'},
-  light: {bg: '#f3eef0', bat: '#1b0710', low: [214, 178, 188], mid: [206, 52, 84], top: [122, 12, 40], line: '150,30,60', sig: '150,20,50', glow: '224,40,74', dust: '160,60,80', thread: '176,70,96'}
+  dark: {bg: '#07020a', bat: '#07020a', low: [104, 28, 46], mid: [224, 40, 74], top: [255, 226, 196], line: '255,150,140', sig: '255,196,172', glow: '224,40,74', dust: '255,190,170', thread: '161,60,80', snow: '255,246,242', bone: '96,34,50', safe: '242,182,92'},
+  light: {bg: '#f3eef0', bat: '#1b0710', low: [214, 178, 188], mid: [206, 52, 84], top: [122, 12, 40], line: '150,30,60', sig: '150,20,50', glow: '224,40,74', dust: '160,60,80', thread: '176,70,96', snow: '170,128,146', bone: '96,44,62', safe: '176,112,28'}
 };
 var pal = PAL.dark;
 var N = 1500, pts = [];
@@ -22,23 +30,6 @@ function soft(k) { return k * k * (3 - 2 * k); }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 function mix(a, b, k) { return [Math.round(a[0] + (b[0] - a[0]) * k), Math.round(a[1] + (b[1] - a[1]) * k), Math.round(a[2] + (b[2] - a[2]) * k)]; }
-
-/* контур крыла точками: в полёте крыло гнётся от плеча к кончику */
-var WING = 'M110 52C96 40 84 26 70 20C52 18 26 26 6 40C18 44 26 52 30 64C38 58 46 60 50 70C58 62 66 64 72 76C84 66 96 66 106 74L120 60';
-var wing = [];
-(function () {
-  var at = [0, 0], re = /([MCL])([^MCL]*)/g, m;
-  while ((m = re.exec(WING))) {
-    var n = m[2].trim().split(/\s+/).map(Number);
-    if (m[1] !== 'C') { at = [n[0], n[1]]; wing.push(at); continue; }
-    for (var i = 0; i < n.length; i += 6) {
-      for (var k = 1; k <= 7; k++) { var u = k / 7, v = 1 - u;
-        wing.push([v * v * v * at[0] + 3 * v * v * u * n[i] + 3 * v * u * u * n[i + 2] + u * u * u * n[i + 4], v * v * v * at[1] + 3 * v * v * u * n[i + 1] + 3 * v * u * u * n[i + 3] + u * u * u * n[i + 5]]); }
-      at = [n[i + 4], n[i + 5]];
-    }
-  }
-})();
-var bodyP = new Path2D('M120 44C130 44 134 56 132 72C130 86 125 94 120 96C115 94 110 86 108 72C106 56 110 44 120 44ZM106 32L104 10L116 26H124L136 10L134 32C134 41 128 49 120 55C112 49 106 41 106 32Z');
 
 /* нити между точками шара */
 var hubs = [], near = [], web = [];
@@ -52,11 +43,12 @@ near.forEach(function (n, i) { n.slice(0, 3).forEach(function (j) { if (i < j ||
 /* состояние, которым управляет приложение */
 var S = {goal: .26, rest: false, busy: false, flow: 0, live: false, lens: false, paused: false, x: .5, y: 0, h: 0, nodes: []};
 /* пока сверху заставка, крылан ждёт в одной позе (sway 0): её последний кадр совпадает с этим */
-var sway = 1, phase = 0, flash = 0, hurt = 0, blink = 0, dim = 1, reg = null, last = 0, waves = [], sigs = [], nextSig = 1.5;
+var phase = 0, flash = 0, hurt = 0, dim = 1, reg = null, last = 0, waves = [], sigs = [], nextSig = 1.5;
 var tilt = {x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, at: -9e9}, zero = null, spin = 0, spinV = 0, dragging = false;
-var bat = {x: 0, y: 0, z: 1, yaw: 0, roll: 0}, wingAt = 0, beat = 0, fly = null, nextFly = 9, nodeSig = [];
+/* fl - мозг крылана (flight.ts), bat - где он и что с ним; flare - вспышка гирлянды от нажатия; touched - когда с шаром играли */
+var fl = flight.make(), bat = fl.b, flare = 0, touched = -99, busyNote = 0, nextNote = 0, nextAir = 0, nodeSig = [];
 /* включение VPN: rush - шар раскручен, live - защитный круг, charges - заряд по нити, rings - круги от шара */
-var rush = 0, live = 0, charges = [], rings = [], SAFE = '70,201,141', CHARGE = .6;
+var rush = 0, live = 0, charges = [], rings = [], CHARGE = .6;
 
 function now() { return performance.now() / 1000; }
 function aim(x, y) { tilt.gx = clamp(x, -1, 1); tilt.gy = clamp(y, -1, 1); tilt.at = performance.now(); }
@@ -67,52 +59,62 @@ addEventListener('deviceorientation', function (e) {
   aim((e.gamma - zero.g) / 24, (e.beta - zero.b) / 24);
 });
 function wave(p, a) { if (calm) return; waves = waves.slice(-2); waves.push({p: p, a: a, t0: now()}); }
-function flight(kind) {
-  if (calm || (fly && fly.kind !== 'orbit')) return;
-  var dur = {'in': 3.4, orbit: rnd(5, 6.4), swoop: 2.6, scare: 1.1}[kind];
-  if (dur) fly = {kind: kind, t0: now(), dur: dur, dir: Math.random() < .5 ? 1 : -1, r: rnd(.82, .98), lift: rnd(-.45, .45)};
+/* место на экране - в долях радиуса шара */
+function local(px, py) { var G = place(innerWidth, innerHeight); return [(px - G.X) / G.R, (py - G.Y) / G.R]; }
+/* сам по себе крылан шумит, пока с приложением что-то делают: через 45 секунд стихает, через три минуты молчит. На нажатия отвечает всегда */
+function chatty() { return S.lens ? 0 : clamp((180 - (now() - touched)) / 135, 0, 1); }
+/* что случилось с крыланом - то и слышно, и видно */
+function react(e) {
+  var pan = clamp(e.x * .7, -.8, .8), x = e.x, y = e.y, n = e.n || 1, a = Math.atan2(bat.vy, bat.vx);
+  if (e.name === 'flap') { if (e.force > .34) { sound.play('flap', {force: e.force * (e.z > 0 ? 1 : .45), pan: pan}); if (e.force > .62) { sparks.gust(x, y + .2, .22); if (festive.on) sparks.burst('glint', x, y + .1, 1, .3); } } else if (e.force > .1 && e.z > 0 && chatty()) sound.play('flap', {force: e.force * .6, pan: pan, vol: chatty() * .4}); return; }
+  if (e.name === 'gag') { sound.play(e.kind, {pan: pan}); flare = 1; if (e.kind === 'bonk') { sparks.ring(x, y, .5, '255,215,102'); sparks.burst('star', x, y, 9, 1.5); } else if (e.kind === 'tease') { sparks.streak(x, y, -2, 0); } else if (e.kind === 'pop') sparks.burst('glint', x, y - .1, 12, 1.5); else if (e.kind === 'spin') sparks.burst('flake', x, y, 14, 1.7); return; }
+  if (e.name === 'press') { sound.play('press', {pan: pan}); sparks.ring(x, y, .3, pal.snow); flare = Math.max(flare, .6); return; }
+  if (e.name === 'toss') {
+    sound.play('toss', {n: n, pan: pan}); flare = 1; flash = Math.max(flash, .16 + Math.min(.3, n * .03)); sparks.gust(x, y, .9); sparks.ring(x, y, .42 + Math.min(.4, n * .04), n > 4 ? '255,205,96' : pal.sig);
+    sparks.burst('star', x, y, 5 + Math.min(7, n), 1.2 + n * .05); sparks.burst(festive.on ? 'flake' : 'glint', x, y, 7, 1.1); if (n > 2) sparks.burst('gay', x, y, Math.min(14, n + 2), 1.5);
+    wave([clamp(x, -.7, .7), clamp(y, -.7, .7), .3], .9); spinV += clamp(bat.vx * .35, -1.6, 1.6);
+    if (n % 10 === 0) { sound.play('salute'); flash = 1; [-.6, 0, .6].forEach(function (q) { sparks.burst('gay', q, -.45 - Math.random() * .3, 20, 1.9); sparks.burst('star', q, -.5, 8, 1.6); }); sparks.ring(0, 0, 1.1, '255,205,96'); sparks.ring(0, 0, 1.3, pal.sig, .12); }
+    else if (n % 5 === 0) { sound.play('chime'); sparks.ring(x, y, .9, '255,205,96', .06); sparks.burst('gay', x, y, 14, 2); }
+    return;
+  }
+  if (e.name === 'bump') { sound.play('bump', {force: e.force, pan: pan}); wave([x * .9, y * .9, .3], 1.2); sparks.burst('glint', x * 1.08, y * 1.08, 9, .9); sparks.ring(x, y, .26, pal.safe); return; }
+  if (e.name === 'dodge') { sound.play('dodge', {pan: e.d * .5}); sparks.streak(x, y, e.d * 1.6, 0); sparks.gust(x, y, .4); return; }
+  if (e.name === 'dash') { sound.play('dash', {pan: pan}); sparks.streak(x, y, Math.cos(a) * 2.6, Math.sin(a) * 2.6); return; }
+  if (e.name === 'twinkle') { sparks.burst('star', x, y, 5, .5); sparks.ring(x, y, .16, '255,246,236'); }
+  if (e.name === 'heart') sparks.burst('heart', x + (Math.random() - .5) * .3, y - .2, 1, .4);
+  if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
+  sound.play(e.name, {pan: pan});
 }
 function pilot(t, dt) {
-  if (S.rest) { sway = 0; fly = null; nextFly = t + 9; beat = 0; wingAt = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; bat = {x: 0, y: 0, z: 1, yaw: 0, roll: 0}; return; }
-  sway = Math.min(1, sway + dt * .6);
-  var p = {x: Math.sin(t * .47) * .05 + Math.sin(t * .83) * .025, y: Math.sin(t * 1.05) * .035, z: 1 + Math.sin(t * .39) * .1}, power = S.busy ? .5 : 0, e, a;
-  p.x *= sway; p.y *= sway; p.z = 1 + (p.z - 1) * sway;
-  if (fly) {
-    var k = Math.max(0, (t - fly.t0) / fly.dur), d = fly.dir;
-    if (k >= 1) { fly = null; nextFly = t + rnd(9, 17); }
-    else if (fly.kind === 'orbit') { a = soft(k) * Math.PI * 2; e = Math.sin(Math.PI * k);
-      p = {x: p.x * (1 - e) + Math.sin(a) * fly.r * d, y: p.y + Math.sin(a) * fly.lift - e * .22, z: Math.cos(a) * (1 + e * .15)}; power = .35 + e * .5; }
-    else if (fly.kind === 'in') { a = 1 - soft(k); p = {x: p.x + Math.sin(a * 5) * a * 1.15 * d, y: p.y - a * .75, z: 1 - a * 2.6}; power = .3 + a * .6; }
-    else if (fly.kind === 'swoop') { e = Math.pow(Math.sin(Math.PI * k), 2); p = {x: p.x + Math.sin(k * 6.28) * .16 * d, y: p.y + e * .12, z: 1 + e * 1.75}; power = .4 + e * .5; }
-    else { e = Math.sin(Math.PI * k); p = {x: p.x + Math.sin(k * 26) * .06 * (1 - k), y: p.y - e * .16, z: 1 - e * .3}; power = 1 - k * .7; }
-  } else if (t > nextFly && !S.lens) flight('orbit');
-  var vx = clamp((p.x - bat.x) / Math.max(dt, .008) * .55, -1.1, 1.1), f = 1 - Math.exp(-dt * 7);
-  bat.yaw += (vx * .8 + tilt.x * .55 - bat.yaw) * f; bat.roll += (vx * .42 + tilt.x * .1 - bat.roll) * f;
-  bat.x = p.x; bat.y = p.y; bat.z = p.z; beat += (power - beat) * (1 - Math.exp(-dt * 2.6));
-  wingAt += dt * (2.6 + beat * 11);
+  if (S.rest) { sound.follow('', t, {}); fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
+  fl.step(t, dt, {busy: S.busy, live: S.live, lens: S.lens, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
+  var m = fl.mode(), own = chatty(); if (m === 'hold') sound.follow(bat.pose === 'flail' ? 'flail' : 'hold', t, {pan: bat.x * .7}); else if (own || bat.pose === 'dizzy') sound.follow(m === 'hover' || m === 'fly' ? bat.pose : m, t, {pan: bat.x * .7, vol: bat.pose === 'dizzy' ? 1 : own}); else sound.follow('', t, {});
+  sparks.step(dt); flare *= Math.exp(-dt * 1.5);
+  if (S.busy && S.flow && t > nextNote) { nextNote = t + .4; sound.play('wait', {n: busyNote++}); }
+  /* ветер слышен, пока с приложением что-то делают, и сам стихает: фон не должен надоедать */
+  if (t > nextAir) { nextAir = t + .4; sound.breeze(t - touched < 22 && !S.lens ? .045 : 0); sound.purr(S.lens ? 0 : bat.pet); }
 }
-function drawBat(X, Y, R, d) {
-  var sc = 1 / (1 - (bat.z - 1) * .32), s = R / 158 * sc, amp = calm ? 0 : .13 * sway + beat * .62, away = clamp(Math.abs(bat.x) * 1.3 + (1 - bat.z) * .5, 0, 1);
-  var cy = Math.cos(bat.yaw), sy = Math.sin(bat.yaw);
-  cx.save(); cx.translate(X + bat.x * R + tilt.x * 13 * sc, Y + bat.y * R + tilt.y * 10 * sc - Math.sin(wingAt - .5) * amp * 9 * s); cx.rotate(bat.roll); cx.scale(s, s);
-  cx.fillStyle = pal.bat; cx.strokeStyle = 'rgba(236,78,98,' + away * .6 + ')'; cx.lineWidth = 1.3 / sc; cx.lineJoin = 'round';
-  [-1, 1].forEach(function (m) {
-    cx.beginPath();
-    wing.forEach(function (w, i) {
-      var r = 120 - w[0], u = r / 114, a = Math.sin(wingAt - u * 1.15) * amp * (.4 + .6 * u) + m * tilt.x * .05;
-      var x = r * Math.cos(a) * m, y = w[1] - 56 - r * Math.sin(a) * .8, q = 1 / (1 - x * sy * .0024);
-      if (i) cx.lineTo(x * cy * q, y * q); else cx.moveTo(x * cy * q, y * q);
-    });
-    cx.closePath(); cx.fill(); if (away > .04) cx.stroke();
+/* за глобусом крылана почти не видно: сквозь точки - тень, целиком - только то, что за краем. Сначала он рисуется на свой лист:
+   иначе сквозь полупрозрачную голову было бы видно тело */
+var sheet = document.createElement('canvas');
+function drawBehind(X, Y, R, d, t) {
+  var solid = clamp(-bat.z * 3, 0, 1), a = cx.globalAlpha, main = cx, big = main.canvas, w = innerWidth, h = innerHeight;
+  if (sheet.width !== big.width || sheet.height !== big.height) { sheet.width = big.width; sheet.height = big.height; }
+  cx = sheet.getContext('2d'); cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, sheet.width, sheet.height); cx.setTransform(big.width / w, 0, 0, big.height / h, 0, 0); drawBat(X, Y, R, d, t); cx = main;
+  cx.save(); cx.globalAlpha = a * (1 - solid * (fl.gag() ? .92 : .7)); cx.beginPath(); cx.arc(X, Y, R, 0, 7); cx.clip(); cx.drawImage(sheet, 0, 0, w, h); cx.restore();
+  cx.save(); cx.beginPath(); cx.rect(-9, -9, w + 18, h + 18); cx.moveTo(X + R, Y); cx.arc(X, Y, R, 0, Math.PI * 2); cx.clip('evenodd'); cx.drawImage(sheet, 0, 0, w, h); cx.restore();
+}
+function drawBat(X, Y, R, d, t) {
+  var fx = bat.fx, sc = fl.size(), s = R / 158 * sc, up = fl.bob();
+  cx.save(); cx.translate(X + bat.x * R + tilt.x * 13 * sc, Y + bat.y * R + tilt.y * 10 * sc + up * s); cx.rotate(bat.roll * .5 + bat.spin + fx.spin); cx.scale(s * Math.min(fx.sx, 1.4), s * Math.max(fx.sy, .46) * (1 - .2 * clamp(Math.abs(bat.vz) * .5, 0, 1)));
+  puppet.draw(cx, {
+    t: t, alive: calm ? 0 : bat.sway, pose: bat.pose, turn: bat.heading, pitch: bat.pitch, climb: bat.climb, flap: bat.flap, phase: bat.phase, ear: bat.ear, earS: bat.earS, leg: bat.leg, tilt: bat.headTilt,
+    gx: bat.gazeX, gy: clamp(bat.gazeY + tilt.y * .3, -1, 1), shut: bat.blink, happy: fx.happy, big: fx.eye, sad: clamp(hurt * 1.4, 0, 1), dizzy: fx.dizzy, tongue: fx.tongue,
+    hat: festive.on, swing: Math.sin(t * 1.3) * .1 * bat.sway - bat.vx * .5 - bat.roll, lift: fx.hat,
+    /* гирлянда горит, пока VPN включён; пока включается - по ней бегут огоньки, от нажатия вспыхивает */
+    bulbs: festive.on && festive.bulbs, lit: Math.max(live, flare), run: rush
   });
-  cx.save(); cx.scale(.72 + .28 * cy, 1); cx.translate(-120, -56); cx.fill(bodyP); if (away > .04) { cx.stroke(bodyP); cx.fill(bodyP); } cx.restore();
-  if (!calm && !S.rest && Math.random() < .004) blink = 1;
-  blink *= .85;
-  var face = clamp((bat.z + .1) * 3, 0, 1);
-  if (face > 0) {
-    cx.globalAlpha *= face; cx.fillStyle = hurt > .15 ? '#ff5a70' : '#f5c542'; cx.shadowColor = cx.fillStyle; cx.shadowBlur = 14 * d;
-    [-6, 6].forEach(function (ex) { cx.beginPath(); cx.ellipse(ex * (.8 + .2 * cy) + sy * 3.4, -22 + tilt.y * 1.6, 2.9, 2.9 * (1 - blink * .95), 0, 0, 7); cx.fill(); });
-  }
+  cx.translate(0, -8); antics.stars(cx, fx, t);
   cx.restore();
 }
 function spawn(t, H, R) {
@@ -164,8 +166,8 @@ function drawNodes(G, t, dt) {
     var b = bezier(n, G), edge = reg ? reg.y + reg.h : 0, len = n.y - b[1], ink = 'rgba(' + pal.thread + ',' + .9 * q.show + ')', words = n.y - edge > 44 && edge > b[1];
     /* между шаром и кнопкой стоят слова: за ними нить гаснет */
     if (n.tone === 'cut') { drawCut(b, n, t, q.show); return; }
-    var safe = n.tone === 'on', quiet = n.tone === 'still' || n.tone === 'free', sig = safe ? SAFE : pal.sig;
-    if (safe) ink = 'rgba(' + SAFE + ',' + .8 * q.show + ')';
+    var safe = n.tone === 'on', quiet = n.tone === 'still' || n.tone === 'free', sig = safe ? pal.safe : pal.sig;
+    if (safe) ink = 'rgba(' + pal.safe + ',' + .8 * q.show + ')';
     cx.setLineDash(n.tone === 'free' ? [2, 6] : []);
     if (words) { var dim = 'rgba(' + pal.thread + ',0)', lg = cx.createLinearGradient(0, b[1], 0, n.y); lg.addColorStop(0, ink); lg.addColorStop(clamp((edge - b[1]) / len, 0, 1), dim); lg.addColorStop(clamp(1 - 26 / len, 0, 1), dim); lg.addColorStop(1, ink); cx.strokeStyle = lg; } else cx.strokeStyle = ink; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(b[0], b[1]); cx.bezierCurveTo(b[2], b[3], b[4], b[5], b[6], b[7]); cx.stroke(); cx.setLineDash([]);
     if (calm) return;
@@ -192,7 +194,7 @@ function draw(ms) {
     tilt.vx += ((tilt.gx - tilt.x) * 26 - tilt.vx * 7.5) * dt; tilt.x += tilt.vx * dt;
     tilt.vy += ((tilt.gy - tilt.y) * 26 - tilt.vy * 7.5) * dt; tilt.y += tilt.vy * dt;
     rush += ((S.busy && S.flow ? 1 : 0) - rush) * (1 - Math.exp(-dt * 2.4)); live += ((S.live ? 1 : 0) - live) * (1 - Math.exp(-dt * 1.8));
-    charges.forEach(function (q) { if (q.dir > 0 && !q.hit && t - q.t0 > CHARGE * .9) { q.hit = true; wave([0, .95, .31], 1.5); flash = Math.max(flash, .4); spinV += 2.4; beat = Math.max(beat, .9); } });
+    charges.forEach(function (q) { if (q.dir > 0 && !q.hit && t - q.t0 > CHARGE * .9) { q.hit = true; wave([0, .95, .31], 1.5); flash = Math.max(flash, .4); spinV += 2.4; bat.scared = Math.max(bat.scared, .5); } });
     charges = charges.filter(function (q) { return t - q.t0 < 1.5; }); rings = rings.filter(function (q) { return t - q < 1.7; });
     if (!dragging) { spin += S.flow * rush * 1.7 * dt; spin += spinV * dt; spinV *= Math.exp(-dt * 1.5); }
     pilot(t, dt); waves = waves.filter(function (q) { return t - q.t0 < 2; });
@@ -212,12 +214,14 @@ function draw(ms) {
   /* VPN включён: вокруг шара дышит тонкий защитный круг; в миг включения от него расходятся волны */
   if (live > .02) {
     var br = calm ? .5 : .5 + .5 * Math.sin(t * 1.1), sg = cx.createRadialGradient(X, Y, R * .98, X, Y, R * 1.26);
-    sg.addColorStop(0, 'rgba(' + SAFE + ',0)'); sg.addColorStop(.36, 'rgba(' + SAFE + ',' + live * (.13 + br * .07) + ')'); sg.addColorStop(1, 'rgba(' + SAFE + ',0)');
-    cx.fillStyle = sg; cx.beginPath(); cx.arc(X, Y, R * 1.26, 0, 7); cx.fill(); ring(X, Y, R * 1.08, SAFE, live * (.42 + br * .2), 1.1);
+    sg.addColorStop(0, 'rgba(' + pal.safe + ',0)'); sg.addColorStop(.36, 'rgba(' + pal.safe + ',' + live * (.13 + br * .07) + ')'); sg.addColorStop(1, 'rgba(' + pal.safe + ',0)');
+    cx.fillStyle = sg; cx.beginPath(); cx.arc(X, Y, R * 1.26, 0, 7); cx.fill(); ring(X, Y, R * 1.08, pal.safe, live * (.42 + br * .2), 1.1);
   }
-  rings.forEach(function (q) { var k = (t - q) / 1.6; if (k > 0 && k < 1) ring(X, Y, R * (1.05 + soft(k) * 1.5), SAFE, .75 * Math.pow(1 - k, 1.6), 2.4 - k * 1.8); });
+  rings.forEach(function (q) { var k = (t - q) / 1.6; if (k > 0 && k < 1) ring(X, Y, R * (1.05 + soft(k) * 1.5), pal.safe, .75 * Math.pow(1 - k, 1.6), 2.4 - k * 1.8); });
+  var wind = calm ? null : sparks.blow(X, Y, R);
   var band = S.flow * (1.35 - 2.7 * ((t * .62) % 1));
-  if (bat.z < 0) drawBat(X, Y, R, d);
+  if (festive.on && !calm) festive.snow(cx, w, h, t, .55 + live * .45, false, pal.snow, tilt.x, tilt.y, wind);
+  if (bat.z < 0) drawBehind(X, Y, R, d, t);
   for (var n = 0; n < N; n++) {
     var c = turn(pts[n]), x = c[0], y = c[1], z = c[2], up = 0; if (z < .02) continue;
     for (var j = 0; j < waves.length; j++) { var q = waves[j], k = Math.max(0, t - q.t0), dd = Math.hypot(x - q.p[0], y - q.p[1], z - q.p[2]) - k * 1.25; up += Math.exp(-dd * dd * 42) * q.a * (1 - k / 2); }
@@ -245,7 +249,9 @@ function draw(ms) {
       cx.fillStyle = gl; cx.beginPath(); cx.arc(hx, hy, r, 0, 7); cx.fill();
     });
   }
-  if (bat.z >= 0) drawBat(X, Y, R, d);
+  if (bat.z >= 0) drawBat(X, Y, R, d, t);
+  sparks.draw(cx, X, Y, R, pal.snow);
+  if (festive.on && !calm) festive.snow(cx, w, h, t, .55 + live * .45, true, pal.snow, tilt.x, tilt.y, wind);
   cx.globalAlpha = 1; drawNodes({X: X, Y: Y, R: R}, t, dt);
 }
 var raf = 0;
@@ -254,23 +260,35 @@ function wake() { if (!raf && !S.paused) { last = performance.now() / 1000; raf 
 /* приказы приложения: каждое поле необязательно */
 window.vampnSky = function (o) {
   if (o.dark !== undefined) { pal = o.dark ? PAL.dark : PAL.light; document.body.style.background = pal.bg; }
-  if (S.rest && o.rest === false) nextFly = now() + rnd(5, 9);
+  /* звук: включился или выключился именно VPN, а не сменился экран */
+  if (o.quiet !== undefined) sound.hush(o.quiet);
+  if (o.sound === true || o.sound === false) sound.set(o.sound); else if (o.sound) sound.play(o.sound);
+  if (o.live && !S.live && S.busy) sound.play('on'); else if (o.live === false && S.live && o.busy && o.flow < 0) sound.play('off');
+  if (o.rest === false || o.press || o.charge || o.sound) touched = now();
   ['rest', 'goal', 'busy', 'flow', 'live', 'lens', 'paused', 'y', 'h'].forEach(function (k) { if (o[k] !== undefined) S[k] = o[k]; });
   if (o.nodes) { if (o.nodes.length !== S.nodes.length) nodeSig = []; S.nodes = o.nodes; }
-  if (o.fly) { flight(o.fly); if (o.fly === 'scare') hurt = 1; }
-  if (o.flash) { flash = 1; wave([0, 0, 1], 1.3); }
+  if (o.fly) { if (!calm) fl.start(o.fly, now()); if (o.fly === 'scare') { hurt = 1; sound.play('bad'); } }
+  if (o.flash) { if (!o.shield) sound.play('good'); flash = 1; wave([0, 0, 1], 1.3); }
+  if (o.charge) sound.play(o.charge > 0 ? 'charge' : 'discharge');
   if (o.charge && !calm) { charges = charges.slice(-1); if (o.charge < 0) { wave([0, -.95, .31], 1.3); spinV -= 1.8; } charges.push({t0: now() + (o.charge < 0 ? .5 : 0), dir: o.charge, to: o.to}); }
+  if (o.ping) sound.play('ping');
   if (o.ping) S.nodes.forEach(function (n, i) { if (n.tag === o.ping && nodeSig[i]) { nodeSig[i].k = 0; nodeSig[i].ping = true; } });
-  if (o.shield && !calm) rings = [now(), now() + .22];
-  if (o.ripple) { wave([0, 0, 1], o.ripple); beat = Math.max(beat, .55); }
+  if (o.shield && !calm) { rings = [now(), now() + .22]; flare = 1; sparks.burst('gay', 0, -.3, 22, 1.9); sparks.burst('star', 0, 0, 14, 1.8); }
+  if (o.ripple) { wave([0, 0, 1], o.ripple); bat.scared = Math.max(bat.scared, .4); if (!o.charge) sound.play('soft'); }
   if (o.aim) aim(o.aim[0], o.aim[1]);
-  if (o.drag !== undefined) { dragging = true; spin += o.drag * .007; spinV = o.drag * .35; }
-  if (o.drop) dragging = false;
-  if (o.tap) { var G = place(innerWidth, innerHeight), x = (o.tap[0] - G.X) / G.R, y = (o.tap[1] - G.Y) / G.R, m = x * x + y * y;
-    if (m < 1) { wave([x, y, Math.sqrt(1 - m)], 1); beat = Math.max(beat, .8); } }
+  var at2 = o.pointer || o.press || o.tap, q = at2 && local(at2[0], at2[1]);
+  if (o.pointer && !calm) fl.drag(q[0], q[1], now());
+  if (o.drag !== undefined && fl.mode() !== 'hold') { dragging = true; spin += o.drag * .007; spinV = o.drag * .35; }
+  if (o.drop) { dragging = false; fl.release(now()); }
+  /* нажали: попали в крылана - он в руке, мимо - отзывается сам шар, нотой по высоте */
+  if (o.press || o.tap) {
+    var m = q[0] * q[0] + q[1] * q[1], held = !calm && !S.rest && !S.lens && fl.press(q[0], q[1], now());
+    if (!held && m < 1.02) { wave([q[0], q[1], Math.sqrt(Math.max(0, 1 - m))], 1); sound.play('globe', {n: 6 - q[1] * 5 + q[0] * 1.5, pan: q[0] * .7}); if (!calm) { sparks.ring(q[0], q[1], .2, pal.sig); sparks.burst(festive.on ? 'flake' : 'glint', q[0], q[1], 6, .8); sparks.gust(q[0], q[1], .5); bat.scared = Math.max(bat.scared, .32); } }
+    if (o.tap) fl.release(now());
+  }
   wake();
 };
-flight('in'); wake();
+if (!calm) fl.start('in', now()); wake();
 if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('sky:ready');
 })();
 </script></body></html>`;

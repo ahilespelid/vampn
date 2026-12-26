@@ -58,7 +58,7 @@ export async function dropTunnel(): Promise<void> {
   await stop;
 }
 
-/** off - красная, можно включить; starting - ждём VPN и рукопожатие; on - зелёная, туннель работает; stopping - отключаем. */
+/** off - красная, можно включить; starting - ждём VPN и рукопожатие; on - золотая, туннель работает; stopping - отключаем. */
 export type PowerPhase = 'off' | 'starting' | 'on' | 'stopping';
 
 export function powerPhase(status: TunnelStatus, busy: '' | 'connect' | 'disconnect', fetching: boolean): PowerPhase {

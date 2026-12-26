@@ -200,149 +200,17 @@ function drawNight(t, st) {
 }
 
 /* ---------- крылан ----------
-   Тот же, что на экране входа (src/sky/skyHtml.ts): те же контуры WING и BODY, тот же изгиб крыла и те же глаза.
-   Здесь он подлетает близко, поэтому внутри силуэта есть перепонка, кости и шерсть. Меняешь контур - меняй в обоих местах. */
+   Тот же, что на экране входа: рисует его src/sky/puppet.ts, здесь только полёт и взмах. */
 var cv = document.getElementById('actor'), cx = cv.getContext('2d');
-var WING = 'M110 52C96 40 84 26 70 20C52 18 26 26 6 40C18 44 26 52 30 64C38 58 46 60 50 70C58 62 66 64 72 76C84 66 96 66 106 74L120 60';
-var BODY = 'M120 44C130 44 134 56 132 72C130 86 125 94 120 96C115 94 110 86 108 72C106 56 110 44 120 44ZM106 32L104 10L116 26H124L136 10L134 32C134 41 128 49 120 55C112 49 106 41 106 32Z';
-var EARS = new Path2D('M107.4 29C106 24 105.4 19 105.6 14.6C108.6 18.6 111.4 22.4 113.6 26.4C111 27 109 27.8 107.4 29ZM132.6 29C134 24 134.6 19 134.4 14.6C131.4 18.6 128.6 22.4 126.4 26.4C129 27 131 27.8 132.6 29Z');
-var edge = [], back = 0;
-(function () {
-  var at = [0, 0], re = /([MCL])([^MCL]*)/g, m;
-  while ((m = re.exec(WING))) {
-    var n = m[2].trim().split(/\s+/).map(Number);
-    if (m[1] !== 'C') { at = [n[0], n[1]]; edge.push(at); continue; }
-    for (var i = 0; i < n.length; i += 6) {
-      for (var k = 1; k <= 12; k++) { var u = k / 12, v = 1 - u; edge.push([v * v * v * at[0] + 3 * v * v * u * n[i] + 3 * v * u * u * n[i + 2] + u * u * u * n[i + 4], v * v * v * at[1] + 3 * v * v * u * n[i + 1] + 3 * v * u * u * n[i + 3] + u * u * u * n[i + 5]]); }
-      at = [n[i + 4], n[i + 5]]; if (at[0] === 6) back = edge.length - 1;
-    }
-  }
-})();
-/* шерсть: короткие штрихи вдоль тела, от лица вниз и наружу */
-var fur = []; (function () { var R = seeded(907); for (var i = 0; i < 330; i++) { var x = 104 + R() * 32, y = 24 + R() * 70, side = (x - 120) / 16; fur.push([x, y, side * 2.2 + (R() - .5), 2.2 + R() * 2.6, R()]); } })();
-/* Мышь объёмная. Оси тела: x - вдоль крыла, y - от головы к хвосту, z - от спины к груди. b.pitch 0 - стоит перед нами грудью
-   (это силуэт экрана входа), около 1.3 - летит на нас головой вперёд, крылья видны почти с ребра. b.flap - сила взмаха. */
-var DEPTH = 416, WRIST = 50;
-function turn3(b, x, y, z) {
-  var cp = Math.cos(b.pitch), sp = Math.sin(b.pitch), cy = Math.cos(b.yaw), sy = Math.sin(b.yaw), Y = y * cp + z * sp, Z = z * cp - y * sp;
-  return [x * cy + Z * sy, Y, Z * cy - x * sy];
-}
-/* точка крыла: плечо бьёт вверх-вниз, кисть запаздывает, на подъёме крыло складывается, перепонка надувается от воздуха */
-function joint(m, b, wx, wy) {
-  var r = 120 - wx, u = r / 114, F = b.flap, fold = F * Math.max(0, Math.cos(b.beat - .35)) * u, chord = clamp((wy - 22 - 26 * (1 - u) * (1 - u)) / 50, 0, 1);
-  r *= 1 - .36 * fold;
-  var y = wy - 56 + fold * u * 24, a1 = F * (.10 + .70 * Math.sin(b.beat)), a2 = a1 + F * (.62 * Math.sin(b.beat - 1.05) - .10), k = soft(WRIST - 22, WRIST + 22, r);
-  /* сгиб в кисти плавный: угол вдоль крыла меняется от a1 к a2 */
-  var am = mix(a1, a2, k * .5), x = Math.min(r, WRIST) * Math.cos(a1) + Math.max(0, r - WRIST) * Math.cos(a2), up = r <= WRIST ? r * Math.sin(mix(a1, am, k * .3)) : WRIST * Math.sin(mix(a1, am, k * .3)) + (r - WRIST) * Math.sin(a2);
-  up -= F * Math.cos(b.beat - .5) * chord * (5 + 15 * u);
-  /* малое покачивание в плоскости силуэта - как у крылана на экране входа */
-  var a = Math.sin(b.beat - u * 1.15) * b.amp * (.4 + .6 * u) + b.lift * (.4 + .6 * u);
-  return turn3(b, x * Math.cos(a) * m, y - r * Math.sin(a) * .8, -up);
-}
-function flat(p) { var q = 1 / (1 - Math.min(p[2], 300) / DEPTH); return [p[0] * q, p[1] * q]; }
-function bend(m, b, wx, wy) { return flat(joint(m, b, wx, wy)); }
-function trace(m, b, from, to) { for (var i = from; i <= to; i++) { var p = bend(m, b, edge[i][0], edge[i][1]); if (i > from) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); } }
-/* кость: сужается к концу, гнётся вместе с крылом */
-function bone(m, b, q, w0, w1) {
-  var L = [], R = [], pr = null;
-  for (var i = 0; i <= 12; i++) { var u = i / 12, v = 1 - u, p = bend(m, b, v * v * q[0] + 2 * v * u * q[2] + u * u * q[4], v * v * q[1] + 2 * v * u * q[3] + u * u * q[5]); if (pr) { var dx = p[0] - pr[0], dy = p[1] - pr[1], l = Math.hypot(dx, dy) || 1, w = mix(w0, w1, u); L.push([p[0] - dy / l * w, p[1] + dx / l * w]); R.unshift([p[0] + dy / l * w, p[1] - dx / l * w]); } pr = p; }
-  cx.beginPath(); L.concat(R).forEach(function (o, n) { if (n) cx.lineTo(o[0], o[1]); else cx.moveTo(o[0], o[1]); }); cx.closePath(); cx.fill();
-}
-/* сетка перепонки: лучи от кисти к краю; у каждого - насколько он близко к пальцу */
-var RAYS = [], RINGS = 7;
-(function () {
-  var tips = [[6, 40], [30, 64], [50, 70], [72, 76], [106, 74]];
-  for (var i = 0; i < edge.length; i++) RAYS.push(edge[i].slice());
-  RAYS.push(edge[edge.length - 1], edge[0]);
-  RAYS.forEach(function (q) { var d = 99; tips.forEach(function (t) { d = Math.min(d, Math.hypot(q[0] - t[0], q[1] - t[1])); }); q[2] = clamp(d / 11, 0, 1); });
-})();
-var SKIN = [[14, 4, 11], [40, 10, 24], [98, 24, 42], [160, 54, 58]];
-function wing(m, b, near) {
-  cx.beginPath(); trace(m, b, 0, edge.length - 1); cx.closePath(); cx.fillStyle = '#0b030a'; cx.fill();
-  if (near <= 0) return;
-  cx.save(); cx.globalAlpha = near; cx.lineJoin = 'round';
-  var prev = null, i, j;
-  for (i = 0; i < RAYS.length; i++) {
-    var line = [], e = RAYS[i];
-    for (j = 0; j <= RINGS; j++) { var p = joint(m, b, mix(70, e[0], j / RINGS), mix(21, e[1], j / RINGS)); p.s = flat(p); line.push(p); }
-    if (prev) {
-      /* полоса от кисти к краю красится плавно: шаги сетки не видны */
-      var ea = prev[RINGS].s, eb = line[RINGS].s, w0 = line[0].s, gx = (ea[0] + eb[0]) / 2, gy = (ea[1] + eb[1]) / 2, open = (e[2] + RAYS[i - 1][2]) / 2;
-      if (Math.hypot(gx - w0[0], gy - w0[1]) < .5) { prev = line; continue; }
-      var g = cx.createLinearGradient(w0[0], w0[1], gx, gy);
-      for (j = 0; j < RINGS; j++) {
-        var A = prev[j], B = prev[j + 1], C = line[j + 1], D = line[j], ux = C[0] - A[0], uy = C[1] - A[1], uz = C[2] - A[2], vx = B[0] - D[0], vy = B[1] - D[1], vz = B[2] - D[2];
-        if (!j) { vx = B[0] - A[0]; vy = B[1] - A[1]; vz = B[2] - A[2]; }
-        var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, len = Math.hypot(nx, ny, nz) || 1;
-        /* кожа просвечивает там, где повёрнута к нам плоскостью: луна за спиной. С ребра - тёмная, сверху по ней скользит свет */
-        var face = Math.abs(nz) / len, top = Math.abs(ny) / len, k = clamp((j + .5) / RINGS * (.25 + .75 * face) * (.62 + .5 * open), 0, .999) * 3, n = Math.floor(k), f = k - n, sheen = top * top * (1 - face) * 26 * open;
-        var a = SKIN[n], c = SKIN[Math.min(3, n + 1)];
-        g.addColorStop((j + .5) / RINGS, 'rgb(' + Math.round(mix(a[0], c[0], f) + sheen) + ',' + Math.round(mix(a[1], c[1], f) + sheen * .45) + ',' + Math.round(mix(a[2], c[2], f) + sheen * .55) + ')');
-      }
-      cx.fillStyle = cx.strokeStyle = g; cx.lineWidth = .5; cx.beginPath(); cx.moveTo(w0[0], w0[1]);
-      for (j = 1; j <= RINGS; j++) cx.lineTo(prev[j].s[0], prev[j].s[1]);
-      for (j = RINGS; j > 0; j--) cx.lineTo(line[j].s[0], line[j].s[1]);
-      cx.closePath(); cx.fill(); cx.stroke();
-    }
-    prev = line;
-  }
-  cx.fillStyle = '#0a0308';
-  bone(m, b, [70, 21, 56, 40, 31, 63], 1.25, .3); bone(m, b, [70, 21, 62, 44, 50.5, 69], 1.2, .3); bone(m, b, [70, 21, 73, 48, 72, 75], 1.2, .3);
-  bone(m, b, [70, 21.5, 44, 20.5, 7, 40], 1.7, .4); bone(m, b, [112, 55, 92, 38, 70, 21.5], 3.4, 1.7);
-  /* лунный свет по кромке: сверху ярче, по нижнему краю тоньше */
-  cx.strokeStyle = 'rgba(255,176,146,.30)'; cx.lineWidth = .5; cx.beginPath(); trace(m, b, back, edge.length - 2); cx.stroke();
-  cx.strokeStyle = 'rgba(255,206,176,.60)'; cx.lineWidth = .7; cx.beginPath(); trace(m, b, 3, back); cx.stroke();
-  cx.restore();
-}
-var TORSO = new Path2D(BODY.split('ZM')[0] + 'Z'), HEAD = new Path2D('M' + BODY.split('ZM')[1]);
-function hairs(from, to) {
-  cx.lineCap = 'round'; cx.lineWidth = .4;
-  fur.forEach(function (f) { if (f[1] < from || f[1] > to) return; cx.strokeStyle = f[4] > .5 ? 'rgba(196,104,88,' + (f[4] - .4) * .7 + ')' : 'rgba(4,1,4,.5)'; cx.beginPath(); cx.moveTo(f[0], f[1]); cx.quadraticCurveTo(f[0] + f[2] * .3, f[1] + f[3] * .6, f[0] + f[2], f[1] + f[3]); cx.stroke(); });
-}
-/* туловище - вытянутый клубок: стоя виден в рост, в полёте смотрит на нас торцом */
-function torso(b, near) {
-  var cp = Math.cos(b.pitch), sp = Math.sin(b.pitch), cy = Math.cos(b.yaw), sy = Math.sin(b.yaw), p = turn3(b, 0, 14, 0), o = flat(p), q = 1 / (1 - p[2] / DEPTH), g;
-  cx.save(); cx.translate(o[0], o[1]); cx.scale(Math.hypot(12 * cy, 24 * sp * sy) / 12 * q, Math.hypot(26 * cp, 12 * sp) / 26 * q); cx.translate(-120, -70);
-  cx.fillStyle = '#0b030a'; cx.fill(TORSO);
-  if (near > 0) {
-    cx.clip(TORSO); cx.globalAlpha = near;
-    g = cx.createRadialGradient(120, 60, 3, 120, 64, 34); g.addColorStop(0, '#34121b'); g.addColorStop(.6, '#1a0810'); g.addColorStop(1, '#0c030a'); cx.fillStyle = g; cx.fillRect(100, 40, 40, 60);
-    hairs(44, 96); cx.strokeStyle = 'rgba(255,196,166,.55)'; cx.lineWidth = 1.1; cx.stroke(TORSO);
-  }
-  cx.restore();
-}
-/* голова всегда смотрит вперёд: в полёте она впереди тела, стоя - над ним */
-function headAt(b) { var p = turn3(b, 0, -22, 0), o = flat(p); return {x: o[0], y: o[1] - 3 * Math.sin(b.pitch), s: 1 / (1 - p[2] / DEPTH), w: .72 + .28 * Math.cos(b.yaw)}; }
-function head(b, near) {
-  var h = headAt(b), sy = Math.sin(b.yaw), up = clamp(Math.cos(b.pitch) * 1.6 - .6, 0, 1), g;
-  if (near > 0) { cx.save(); cx.globalCompositeOperation = 'source-atop'; cx.globalAlpha = near * (1 - up); g = cx.createRadialGradient(h.x, h.y + 8, 6, h.x, h.y + 8, 24); g.addColorStop(0, 'rgba(4,1,5,.8)'); g.addColorStop(1, 'rgba(4,1,5,0)'); cx.fillStyle = g; cx.fillRect(h.x - 24, h.y - 16, 48, 48); cx.restore(); }
-  cx.save(); cx.translate(h.x, h.y); cx.scale(h.s * h.w, h.s); cx.translate(-120, -34); cx.fillStyle = '#0b030a'; cx.fill(HEAD);
-  if (near > 0) {
-    cx.globalAlpha = near; cx.save(); cx.clip(HEAD);
-    g = cx.createRadialGradient(120, 41, 2, 120, 35, 17); g.addColorStop(0, '#3d161e'); g.addColorStop(1, '#13050d'); cx.fillStyle = g; cx.fillRect(100, 5, 40, 52);
-    cx.strokeStyle = 'rgba(255,196,166,.55)'; cx.lineWidth = 1.1; cx.stroke(HEAD); hairs(24, 50); cx.restore();
-    /* стоя шея закрыта шерстью: голова и тело - одно целое */
-    if (up > 0) { cx.save(); cx.globalAlpha = near * up; g = cx.createRadialGradient(120, 50, 7, 120, 50, 12.5); g.addColorStop(0, 'rgba(32,11,18,1)'); g.addColorStop(.8, 'rgba(30,10,17,1)'); g.addColorStop(1, 'rgba(30,10,17,0)'); cx.clip(NECK); cx.translate(0, 6); cx.scale(1, .88); cx.fillStyle = g; cx.fillRect(100, 34, 40, 32); cx.restore(); cx.save(); cx.globalAlpha = near * up; cx.clip(NECK); hairs(42, 62); cx.restore(); }
-    g = cx.createLinearGradient(0, 12, 0, 30); g.addColorStop(0, '#8a3440'); g.addColorStop(1, '#2a0b15'); cx.fillStyle = g; cx.fill(EARS);
-    g = cx.createRadialGradient(120 + sy * 3, 43, .5, 120 + sy * 3, 44.5, 6); g.addColorStop(0, 'rgba(142,70,66,.75)'); g.addColorStop(1, 'rgba(142,70,66,0)'); cx.fillStyle = g; cx.fillRect(112, 37, 16, 13);
-    cx.fillStyle = '#070206'; [-1, 1].forEach(function (m) { cx.beginPath(); cx.ellipse(120 + m * 1.3 + sy * 3.4, 45.4, .85, .6, m * .5, 0, TAU); cx.fill(); });
-    [-6, 6].forEach(function (x) { g = cx.createRadialGradient(120 + x, 34, 1, 120 + x, 34, 8); g.addColorStop(0, 'rgba(245,170,60,.34)'); g.addColorStop(1, 'rgba(245,170,60,0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(120 + x, 34, 7.5, 0, TAU); cx.fill(); });
-  }
-  cx.restore();
-}
-var NECK = new Path2D(BODY);
-var shade = document.createElement('canvas');
-function drawBat(b, dark) {
-  /* s = 1 - размер контура 228 на 115; у шара экрана входа он равен радиусу шара / 158 */
-  var s = b.s * U / 228, near = soft(.16, .5, s) * (1 - dark), main = cx, sy = Math.sin(b.yaw), kx = cv.width / W, h = headAt(b);
-  function pose() { cx.translate(b.x, b.y + (Math.sin(b.beat) * b.flap * 7 - Math.sin(b.beat - .5) * b.amp * 9) * s); cx.rotate(b.roll); cx.scale(s, s); }
-  /* мышь собирается отдельно и ложится целиком: стыки крыла и тела не видны */
-  if (shade.width !== cv.width || shade.height !== cv.height) { shade.width = cv.width; shade.height = cv.height; }
-  cx = shade.getContext('2d'); cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, shade.width, shade.height); cx.setTransform(kx, 0, 0, kx, 0, 0);
-  cx.save(); pose(); wing(-1, b, near); wing(1, b, near); torso(b, near); head(b, near); cx.restore();
-  cx = main; cx.drawImage(shade, 0, 0, W, H);
-  cx.save(); pose(); cx.fillStyle = '#f5c542'; cx.shadowColor = '#f5c542'; cx.shadowBlur = 14 * kx * clamp(s, 0, 1); cx.translate(h.x, h.y); cx.scale(h.s, h.s);
-  [-6, 6].forEach(function (x) { cx.beginPath(); cx.ellipse(x * (.8 + .2 * Math.cos(b.yaw)) + sy * 3.4, 0, 2.9, 2.9 * (1 - b.blink * .95), 0, 0, TAU); cx.fill(); });
+/* b.pitch 0 - стоит перед нами грудью (так его ждёт экран входа), около 1.2 - летит на нас головой вперёд. b.flap - сила взмаха, b.beat - его миг. */
+function drawBat(b) {
+  /* s = 1 - размах 228; у шара экрана входа он равен радиусу шара / 158 */
+  var s = b.s * U / 228, flap = clamp(b.flap + b.amp * .5, 0, 1);
+  cx.save(); cx.translate(b.x, b.y + (Math.sin(b.beat) * b.flap * 7 - Math.sin(b.beat - .5) * b.amp * 9) * s); cx.rotate(b.roll * .6); cx.scale(s, s);
+  puppet.draw(cx, {
+    t: T, alive: b.alive, pose: b.pose, turn: b.yaw * 1.6, pitch: b.pitch, climb: b.climb, flap: flap, phase: b.beat, ear: -b.yaw * .3, earS: b.climb * .3 + Math.sin(b.beat - .8) * flap * .1, leg: b.yaw * .5, tilt: -b.roll * .3,
+    gx: clamp(b.yaw * 1.2, -1, 1), gy: 0, shut: b.blink, happy: 0, big: 0, sad: 0, dizzy: 0, tongue: 0, hat: festive.on, swing: -b.yaw + Math.sin(T * 1.3) * b.amp * .5, lift: 0, bulbs: festive.on && festive.bulbs, lit: b.lit, run: 0
+  });
   cx.restore();
 }
 
@@ -382,8 +250,16 @@ var tilt = {x: 0, y: 0, gx: 0, gy: 0, at: -9}, zero = null;
 addEventListener('deviceorientation', function (e) { if (e.gamma === null || e.beta === null) return; if (!zero) zero = {b: e.beta, g: e.gamma}; tilt.gx = clamp((e.gamma - zero.g) / 22, -1, 1); tilt.gy = clamp((e.beta - zero.b) / 22, -1, 1); tilt.at = T; });
 addEventListener('pointermove', function (e) { tilt.gx = clamp((e.clientX / W - .5) * 2, -1, 1); tilt.gy = clamp((e.clientY / H - .5) * 2, -1, 1); tilt.at = T; });
 
-var bat = {x: 0, y: 0, s: 0, beat: 0, amp: .6, lift: .08, yaw: 0, roll: 0, blink: 0, pitch: 1.3, flap: 1, rate: 20}, was = null;
+var bat = {x: 0, y: 0, s: 0, beat: 0, amp: .6, lift: .08, yaw: 0, roll: 0, blink: 0, pitch: 1.3, climb: 0, alive: 1, pose: 'fly', flap: 1, rate: 20, lit: 1}, was = null;
 var T = 0, outAt = -1, outLen = 1.5, titleAt = -1, poemAt = -1, poemEnd = -1, up = 0;
+/* звуковая история заставки: ветер и колокол, хлопанье крыльев всё ближе, «я здесь», тема vampn */
+var CUES = [[.35, 'tower'], [3.75, 'arrive'], [5.35, 'hello']], cued = 0, airAt = 0;
+window.vampnSound = function (v) { sound.set(v); };
+function hear(t, pan, size, before) {
+  while (cued < CUES.length && t > CUES[cued][0]) { if (t < CUES[cued][0] + .4 && outAt < 0) sound.play(CUES[cued][1]); cued++; }
+  if (Math.floor((bat.beat - 1.57) / TAU) > Math.floor((before - 1.57) / TAU) && t > .6) sound.play('flap', {force: clamp(size * bat.flap * 1.15, .05, 1), pan: pan});
+  if (t > airAt) { airAt = t + .4; sound.breeze(outAt < 0 ? .075 : 0); }
+}
 function pulse(t, at, len) { var k = (t - at) / len; return k > 0 && k < 1 ? Math.sin(Math.PI * k) : 0; }
 function step(dt) {
   T += dt; var t = T, out = outAt < 0 ? 0 : clamp((t - outAt) / outLen, 0, 1), i;
@@ -392,9 +268,9 @@ function step(dt) {
   /* сценарий */
   if (outAt < 0) {
     var lines = Number(box.getAttribute('data-epi')) || 0;
-    if (poemAt < 0 && titleAt < 0 && t > 4.75) { if (lines) { poemAt = t; poemEnd = t + .9 + (lines + 1) * .34 + 1.7 + 2.8; root.classList.add('epi-on'); } else { titleAt = t; root.classList.add('title-on'); } }
+    if (poemAt < 0 && titleAt < 0 && t > 4.75) { if (lines) { poemAt = t; poemEnd = t + .9 + (lines + 1) * .34 + 1.7 + 2.8; root.classList.add('epi-on'); } else { titleAt = t; root.classList.add('title-on'); sound.play('theme'); } }
     if (poemAt > 0 && titleAt < 0 && t > poemEnd) { titleAt = t + .7; root.classList.add('epi-out'); }
-    if (poemAt > 0 && titleAt > 0 && t > titleAt) root.classList.add('title-on');
+    if (poemAt > 0 && titleAt > 0 && t > titleAt && !root.classList.contains('title-on')) { root.classList.add('title-on'); sound.play('theme'); }
     if (titleAt > 0 && t > titleAt + 3.5) leave(1.5);
   }
   up += ((poemAt > 0 && t < poemEnd ? 1 : 0) - up) * Math.min(1, dt * 2.2);
@@ -407,14 +283,19 @@ function step(dt) {
   /* полёт: тело лежит, голова вперёд, взмахи частые. Подлетев, мышь встаёт на хвост, тормозит широкими взмахами и зависает лицом к нам */
   var brake = soft(4, 4.85, t), still = soft(4.9, 6.2, t), sweep = 1 - brake;
   bat.pitch = 1.16 * sweep - .34 * pulse(t, 4.5, 1.2) + pulse(t, 2.9, 1.1) * .06;
-  bat.yaw += (clamp(vx * 1.1, -.62, .62) * mix(.35, 1, sweep) + tilt.x * .16 * still - bat.yaw) * f; bat.roll += (clamp(vx * .75, -.6, .6) * mix(.3, 1, sweep) - bat.roll) * f;
+  bat.yaw += (clamp(vx * 1.1, -.62, .62) * mix(.35, 1, sweep) + tilt.x * .16 * still - bat.yaw) * f; bat.climb += (clamp(-vy * .5, -.6, .6) * (1 - .6 * still) - bat.climb) * f; bat.roll += (clamp(vx * .75, -.6, .6) * mix(.3, 1, sweep) - bat.roll) * f;
   var glide = pulse(t, 2.75, .5) * .7;
   bat.flap = mix(mix(1, .8, brake), .30, still) * (1 - glide); bat.amp = mix(0, .2, still); bat.lift = mix(0, .1, brake) + pulse(t, 4.3, 1.2) * .16;
   bat.rate = mix(mix(23, 15, soft(2.4, 3.8, t)), mix(13, 5.2, still), brake) * (1 - glide * .7);
-  bat.beat += dt * bat.rate * (1 + .28 * Math.cos(bat.beat));
+  var beatWas = bat.beat; bat.beat += dt * bat.rate * (1 + .28 * Math.cos(bat.beat)); hear(t, clamp(p[0] * 2.4, -.7, .7), p[2], beatWas);
+  /* прилетел - раскрыл объятия, помахал, посмеялся, а дальше ждёт и иногда машет */
+  var idle = (t - 9.4) % 9; bat.alive = 1 - e; bat.pose = out > 0 ? 'rest' : t < 4.35 ? 'fly' : t < 5.3 ? 'reach' : t < 5.8 ? 'rest' : t < 7.9 ? 'wave' : t < 9.4 ? 'rest' : idle > 6 ? (Math.floor((t - 9.4) / 9) % 2 ? 'wave' : 'laugh') : 'rest';
+  sound.follow(bat.pose, t, {pan: 0, vol: .7});
   bat.blink = Math.max(pulse(t, 5.75, .2), pulse(t, 8.35, .2));
   /* к выходу крылан замирает в той же позе, в какой его ждёт экран входа */
-  if (out > 0) { bat.flap *= 1 - e; bat.pitch *= 1 - e; bat.amp *= 1 - e; bat.lift *= 1 - e; bat.yaw *= 1 - e; bat.roll *= 1 - e; }
+  if (out > 0) { bat.flap *= 1 - e; bat.pitch *= 1 - e; bat.amp *= 1 - e; bat.lift *= 1 - e; bat.yaw *= 1 - e; bat.climb *= 1 - e; bat.roll *= 1 - e; }
+  /* гирлянда горит в полёте; на шаре под заставкой - только при включённом VPN */
+  bat.lit = mix(1, stage && stage.goal >= 1 ? 1 : 0, e);
   /* пыльца летит с крыльев, чем быстрее - тем гуще */
   if (t > .9 && out < .2) { var many = (fast * 38 + 3) * dt * (.4 + size), ss = size * U; for (i = 0; i < many; i++) if (many - i > Math.random()) { var side = rnd(-.46, .46); emit(fx + side * ss * Math.cos(bat.roll), fy + side * ss * Math.sin(bat.roll) + rnd(-.03, .12) * ss, -vx * U * .13 + rnd(-.05, .05) * U, -vy * U * .10 + rnd(-.05, .03) * U, U * (.006 + size * .013)); } }
   if (titleAt > 0 && t - titleAt < 1.1 && t > titleAt) for (i = 0; i < 1; i++) emit(sign.x + rnd(-.5, .5) * sign.w, sign.y + rnd(-.1, .1) * sign.w, rnd(-.08, .08) * U, rnd(-.14, .02) * U, U * .015);
@@ -428,6 +309,7 @@ function paint(t, dt, st, out) {
   drawNight(t, st);
   var d = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
   cx.setTransform(d, 0, 0, d, 0, 0); cx.clearRect(0, 0, W, H);
+  var snowy = festive.on && !calm, many = .75 * soft(.4, 2.4, t); if (snowy) festive.snow(cx, W, H, t, many, false, '255,246,242', tilt.x, tilt.y);
   /* стайка вдалеке */
   cx.fillStyle = 'rgba(40,8,28,' + .75 * (1 - st.out) * (1 - st.dim) + ')';
   for (var i = 0; i < 6; i++) { var fx = moon.x + (-.62 + t * .075 + (i % 3) * .055 + i * .02) * U, fy = moon.y + (.17 + Math.sin(i * 2.1) * .045 - t * .012) * U, fs = U * (.010 + (i % 3) * .003), fl = Math.sin(t * 9 + i * 1.9) * fs * .7; cx.beginPath(); cx.moveTo(fx - fs * 1.7, fy - fl); cx.quadraticCurveTo(fx - fs * .7, fy - fs * .5 - fl * .4, fx, fy); cx.quadraticCurveTo(fx + fs * .7, fy - fs * .5 - fl * .4, fx + fs * 1.7, fy - fl); cx.quadraticCurveTo(fx + fs * .6, fy + fs * .25, fx, fy + fs * .55); cx.quadraticCurveTo(fx - fs * .6, fy + fs * .25, fx - fs * 1.7, fy - fl); cx.fill(); }
@@ -443,11 +325,11 @@ function paint(t, dt, st, out) {
     cx.globalAlpha = 1;
   }
   if (t > .7 || out > 0) {
-    var dark = soft(.1, .85, out);
-    if (bat.s < .4) { drawDust(t, dt); drawBat(bat, dark); } else { drawBat(bat, dark); drawDust(t, dt); }
+    if (bat.s < .4) { drawDust(t, dt); drawBat(bat); } else { drawBat(bat); drawDust(t, dt); }
   }
+  if (snowy) festive.snow(cx, W, H, t, many, true, '255,246,242', tilt.x, tilt.y);
 }
-function leave(len) { if (outAt >= 0) return; outAt = T; outLen = len; root.classList.add('leave'); }
+function leave(len) { if (outAt >= 0) return; outAt = T; outLen = len; root.classList.add('leave'); sound.play('leave'); }
 box.addEventListener('click', function () { leave(.75); }); addEventListener('keydown', function () { leave(.75); });
 /* телефон мог не успевать: тогда небо считается мельче */
 var last = 0, slow = 0, seen = 0, frozen = false;

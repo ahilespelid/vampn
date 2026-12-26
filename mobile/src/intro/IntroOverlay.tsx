@@ -36,6 +36,14 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
 
   const sky = useSky();
   const place = useRef<Place | null>(null);
+  const {sound} = sky;
+  const ready = useRef(false);
+  const tellSound = useCallback(() => {
+    if (ready.current && sound !== null) {
+      web.current?.injectJavaScript(`window.vampnSound && window.vampnSound(${sound}); true;`);
+    }
+  }, [sound]);
+  useEffect(tellSound, [tellSound]);
   const tellPlace = useCallback(() => {
     if (place.current) {
       web.current?.injectJavaScript(`window.vampnStage && window.vampnStage(${JSON.stringify(place.current)}); true;`);
@@ -72,6 +80,8 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
 
   const onMessage = (e: WebViewMessageEvent) => {
     if (e.nativeEvent.data === INTRO_READY) {
+      ready.current = true;
+      tellSound();
       tellPlace();
     } else if (e.nativeEvent.data === INTRO_DONE) {
       finish();
@@ -102,6 +112,7 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
         showsHorizontalScrollIndicator={false}
         setSupportMultipleWindows={false}
         allowsInlineMediaPlayback
+        mediaPlaybackRequiresUserAction={false}
         androidLayerType="hardware"
         onError={finish}
         onHttpError={finish}

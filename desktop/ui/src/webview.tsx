@@ -16,11 +16,11 @@ export const WebView = forwardRef(function WebView({source, onMessage}, ref) {
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
   }, []);
-  // мышь над приложением заменяет наклон телефона
+  // мышь над приложением заменяет наклон телефона, а крылан видит, где она
   useEffect(() => {
     const move = e => {
       if (e.pointerType === 'mouse') {
-        frame.current?.contentWindow?.vampnSky?.({aim: [(e.clientX / innerWidth - 0.5) * 2, (e.clientY / innerHeight - 0.5) * 2]});
+        frame.current?.contentWindow?.vampnSky?.({pointer: [e.clientX, e.clientY], aim: [(e.clientX / innerWidth - 0.5) * 2, (e.clientY / innerHeight - 0.5) * 2]});
       }
     };
     window.addEventListener('pointermove', move);
@@ -30,5 +30,5 @@ export const WebView = forwardRef(function WebView({source, onMessage}, ref) {
     const bridge = '<script>window.ReactNativeWebView={postMessage:function(d){parent.postMessage({rnWebView:d},"*")}}</script>';
     return /<head[^>]*>/i.test(source.html) ? source.html.replace(/<head[^>]*>/i, m => m + bridge) : bridge + source.html;
   }, [source.html]);
-  return <iframe ref={frame} title="intro" allow="accelerometer; gyroscope" srcDoc={html} style={{border: 0, width: '100%', height: '100%'}} />;
+  return <iframe ref={frame} title="intro" allow="accelerometer; gyroscope; autoplay" srcDoc={html} style={{border: 0, width: '100%', height: '100%'}} />;
 });

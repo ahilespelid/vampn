@@ -59,9 +59,10 @@ public sealed class ShellWindow : Window
             if (e is WindowsWebView2EnvironmentRequestedEventArgs windows)
             {
                 windows.UserDataFolder = WebViewGuard.DataFolder(StateStore.DevHome);
+                windows.AdditionalBrowserArguments = WebViewGuard.BrowserArguments;
                 if (StateStore.DevHome is not null)
                 {
-                    windows.AdditionalBrowserArguments = Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+                    windows.AdditionalBrowserArguments += " " + Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
                 }
             }
         };

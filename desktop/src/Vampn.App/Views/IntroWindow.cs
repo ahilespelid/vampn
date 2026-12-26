@@ -69,6 +69,7 @@ public sealed class IntroWindow : Window
             if (e is WindowsWebView2EnvironmentRequestedEventArgs windows)
             {
                 windows.UserDataFolder = WebViewGuard.DataFolder();
+                windows.AdditionalBrowserArguments = WebViewGuard.BrowserArguments;
             }
         };
         _web.AdapterCreated += (_, _) =>

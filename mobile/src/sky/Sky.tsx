@@ -17,6 +17,7 @@ import type {AndroidWebViewProps, IOSWebViewProps} from 'react-native-webview/li
 
 import {useTheme} from '../theme';
 import {skyHtml} from './skyHtml';
+import {loadSound, saveSound} from './soundPrefs';
 
 type Box = ComponentRef<typeof View>;
 type WebHandle = {injectJavaScript: (js: string) => void};
@@ -24,19 +25,23 @@ const Web = WebView as unknown as ForwardRefExoticComponent<IOSWebViewProps & An
 
 /** Полёт крылана: облёт шара, пролёт прямо на человека, испуг при ошибке. */
 export type Flight = 'orbit' | 'swoop' | 'scare';
-/** Нить к устройству: зелёная живая, спокойная, оборванная, пунктир к свободному месту, работа идёт. Без вида - обычная, к кнопке. */
+/** Нить к устройству: золотая живая, спокойная, оборванная, пунктир к свободному месту, работа идёт. Без вида - обычная, к кнопке. */
 export type ThreadTone = 'on' | 'still' | 'cut' | 'free' | 'busy';
+/** Звуки приложения (sound.ts): нажатие вкладки или кнопки, переключатель. */
+export type Cue = 'tap' | 'tick';
 type Mark = {tag?: string; tone?: ThreadTone};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
 type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]};
+/** Общее для всего приложения: quiet - приложение свёрнуто, sound - настройка звука. */
+type Rest = {dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
 export type Place = {y: number; h: number; goal?: number};
 /**
  * Разовое: полёт, вспышка, волна по точкам, поворот пальцем, касание; charge - заряд от кнопки в шар (1) или обратно (-1),
  * shield - от шара расходится защитный круг. to - заряд только по нити с этим tag, ping - по ней пробегает огонёк.
  */
-type Act = {to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; tap?: [number, number]};
+type Act = {to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; press?: [number, number]; pointer?: [number, number]; /** Сыграть звук приложения. */ sound?: Cue};
 
 type Sky = {
   pose: (next: Pose) => void;
@@ -50,13 +55,16 @@ type Sky = {
   rest: (onPlace: (place: Place) => void) => () => void;
   /** Где кнопка или место шара внутри экрана: окно может ещё выезжать, а экран - быть прокручен. */
   locate: (view: Box, done: (x: number, y: number, w: number, h: number) => void) => void;
+  /** Включён ли звук; null - настройка ещё не прочитана. */
+  sound: boolean | null;
+  setSound: (on: boolean) => void;
   /** Прокрутка экрана: шар едет вместе с ним. */
   scroll: Animated.Value;
 };
 
 const SkyContext = createContext<Sky | null>(null);
 const nothing = new Animated.Value(0);
-const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, scroll: nothing};
+const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, sound: null, setSound: () => undefined, scroll: nothing};
 
 export function useSky(): Sky {
   return useContext(SkyContext) ?? NO_SKY;
@@ -67,7 +75,7 @@ export function SkyHost({children}: {children: ReactNode}) {
   const t = useTheme();
   const web = useRef<WebHandle>(null);
   const ready = useRef(false);
-  const state = useRef<Pose & {dark?: boolean; paused?: boolean; rest?: boolean}>({});
+  const state = useRef<Pose & Rest>({});
   const onPlace = useRef<((place: Place) => void) | null>(null);
   const scroll = useRef(new Animated.Value(0)).current;
   const nodes = useRef(new Map<number, Box>());
@@ -78,6 +86,7 @@ export function SkyHost({children}: {children: ReactNode}) {
   const scrolled = useRef(0);
   const [shown, setShown] = useState(false);
   const [round, setRound] = useState(0);
+  const [sound, setSoundOn] = useState<boolean | null>(null);
 
   const send = useCallback((o: object) => {
     if (ready.current) {
@@ -86,7 +95,7 @@ export function SkyHost({children}: {children: ReactNode}) {
   }, []);
 
   const pose = useCallback(
-    (next: Pose & {dark?: boolean; paused?: boolean; rest?: boolean}) => {
+    (next: Pose & Rest) => {
       state.current = {...state.current, ...next};
       send(next);
       const {y, h, goal} = state.current;
@@ -173,16 +182,41 @@ export function SkyHost({children}: {children: ReactNode}) {
   useEffect(() => pose({dark: t.dark}), [pose, t.dark]);
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', app => pose({paused: app !== 'active' || holders.current === 0}));
+    const sub = AppState.addEventListener('change', app => pose({quiet: app !== 'active', paused: app !== 'active' || holders.current === 0}));
     return () => sub.remove();
   }, [pose]);
+
+  useEffect(() => {
+    let alive = true;
+    loadSound().then(on => {
+      if (alive) {
+        setSoundOn(on);
+        pose({sound: on});
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pose]);
+
+  const setSound = useCallback(
+    (on: boolean) => {
+      setSoundOn(on);
+      saveSound(on);
+      pose({sound: on});
+      if (on) {
+        send({sound: 'tick'});
+      }
+    },
+    [pose, send],
+  );
 
   const revive = () => {
     ready.current = false;
     setRound(r => r + 1);
   };
 
-  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, scroll}), [pose, send, hold, node, measure, rest, locate, scroll]);
+  const value = useMemo<Sky>(() => ({pose, act: send, hold, node, measure, rest, locate, sound, setSound, scroll}), [pose, send, hold, node, measure, rest, locate, sound, setSound, scroll]);
 
   return (
     <SkyContext.Provider value={value}>
@@ -206,6 +240,7 @@ export function SkyHost({children}: {children: ReactNode}) {
             }}
             onShouldStartLoadWithRequest={req => req.url.startsWith('https://sky.vampn.local') || req.url.startsWith('about:') || req.url.startsWith('data:')}
             javaScriptEnabled
+            mediaPlaybackRequiresUserAction={false}
             scrollEnabled={false}
             bounces={false}
             overScrollMode="never"
@@ -225,7 +260,8 @@ export function SkyHost({children}: {children: ReactNode}) {
 }
 
 /**
- * Место экрана, отведённое шару. Его можно крутить пальцем, от касания по точкам расходится волна.
+ * Место экрана, отведённое шару. Его можно крутить пальцем, от касания по точкам расходится волна;
+ * крылана можно нажать, погладить, потянуть и бросить.
  * goal - насколько полна луна (0…1), busy - идёт работа (дышит, сигналы чаще), lens - шар притушен под камерой.
  * flow - куда идёт работа: 1 - шар раскручивается и точки загораются снизу вверх, -1 - наоборот; live - VPN включён, вокруг шара защитный круг.
  */
@@ -261,19 +297,16 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, lens = fal
       onStartShouldSetPanResponder: () => true,
       // вбок - крутим шар, вверх и вниз - обычная прокрутка экрана
       onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
-      onPanResponderGrant: () => {
+      // отклик сразу, а не когда палец отпустят: так нажимать приятно
+      onPanResponderGrant: e => {
         last = 0;
+        sky.act({press: [e.nativeEvent.pageX, e.nativeEvent.pageY]});
       },
-      onPanResponderMove: (_e, g) => {
-        sky.act({drag: g.dx - last});
+      onPanResponderMove: (e, g) => {
+        sky.act({drag: g.dx - last, pointer: [e.nativeEvent.pageX, e.nativeEvent.pageY]});
         last = g.dx;
       },
-      onPanResponderRelease: (e, g) => {
-        sky.act({drop: true});
-        if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) {
-          sky.act({tap: [e.nativeEvent.pageX, e.nativeEvent.pageY]});
-        }
-      },
+      onPanResponderRelease: () => sky.act({drop: true}),
       onPanResponderTerminate: () => sky.act({drop: true}),
     });
   }, [sky]);

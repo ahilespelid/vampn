@@ -8,9 +8,10 @@ import {FangBtn} from '../FangBtn';
 import {describeError} from '../format';
 import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
 import {canPay, subscriptionLabel} from '../purchase';
+import {useSky} from '../sky/Sky';
 import type {SubId} from '../tabs';
 import type {ThemeMode} from '../theme';
-import {Body, Label, Notice, Page, Row, Segmented, TextBtn} from '../ui';
+import {Body, Label, Notice, Page, Row, Segmented, TextBtn, Toggle} from '../ui';
 import {UpdateCard} from '../UpdateCard';
 import {VersionLine} from '../VersionLine';
 
@@ -62,6 +63,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
   const auth = useAuth();
   const user = auth.user;
   const guest = isGuest(user);
+  const sky = useSky();
   const desktop = getNativeVampnDesktop();
 
   const logout = () =>
@@ -119,6 +121,10 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
             {value: 'light', label: 'светлая'},
           ]}
         />
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56}}>
+          <Body style={{flex: 1, fontSize: 16}}>Звуки</Body>
+          <Toggle testID="sound-toggle" label="звуки" value={sky.sound !== false} onValueChange={sky.setSound} />
+        </View>
       </View>
 
       <View>

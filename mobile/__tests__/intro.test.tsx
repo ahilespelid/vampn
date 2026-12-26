@@ -96,10 +96,8 @@ test('ссылка и сообщение для друга из файла .vamp
   expect(shareMessage(file)).toContain('27 декабря');
 });
 
-test('крылан заставки и крылан на шаре - один и тот же: контуры крыла и тела совпадают', () => {
-  const wing = /var WING = '([^']+)'/.exec(skyHtml)?.[1];
-  const body = /bodyP = new Path2D\('([^']+)'\)/.exec(skyHtml)?.[1];
-  expect(wing && body).toBeTruthy();
-  expect(introHtml).toContain(wing);
-  expect(introHtml).toContain(body);
+test('крылан заставки и крылан на шаре - один и тот же: запасной снимок совпадает', () => {
+  const art = /var BAT_ART = (\{[^}]+\})/.exec(skyHtml)?.[1];
+  expect(art).toContain('data:image/webp;base64,');
+  expect(introHtml).toContain(art);
 });

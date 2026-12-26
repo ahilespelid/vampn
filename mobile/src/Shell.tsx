@@ -17,6 +17,7 @@ import {SettingsScreen} from './screens/SettingsScreen';
 import {StatsScreen} from './screens/StatsScreen';
 import {UsersScreen} from './screens/UsersScreen';
 import {ServerLogBar} from './ServerLogBar';
+import {useSky} from './sky/Sky';
 import {tabsFor, type SubId, type TabId} from './tabs';
 import {fontStyle, useTheme} from './theme';
 import {useNotifications} from './useNotifications';
@@ -25,6 +26,7 @@ export function Shell() {
   useIncomingKeys();
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const sky = useSky();
   const {api, user, link, checkLink} = useAuth();
   const tabs = tabsFor(user?.role ?? 'user', isGuest(user));
   const [active, setActive] = useState<TabId>('service');
@@ -35,6 +37,7 @@ export function Shell() {
   const tab = tabs.some(item => item.id === active) ? active : 'service';
 
   const open = (id: TabId, inside: SubId | null = null) => {
+    sky.act({sound: 'tap'});
     setActive(id);
     setSub(inside);
   };
