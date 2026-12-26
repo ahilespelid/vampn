@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Pressable} from 'react-native';
 
 import {useAuth} from './auth';
+import {placesOf, savePlaces} from './countries';
 import {advance, confList, failoverStep, newPlan, serverLabel, settle, type FailoverPlan} from './failover';
 import {describeError} from './format';
 import {Icon} from './icons';
@@ -119,6 +120,7 @@ export function useTunnelPower(
           setError(`Сервер не отдал файл настроек ключа «${name}». Откройте ключ на вкладке «ключи».`);
           return;
         }
+        savePlaces(name, placesOf(all)).catch(() => undefined);   // список стран откроется сразу, без ожидания сервера
         const picked = pickConfs(all, cells[name]);
         const confs = picked.confs;
         setFetching(false);

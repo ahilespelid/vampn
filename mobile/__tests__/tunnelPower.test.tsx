@@ -360,7 +360,7 @@ test('выбранной ячейки у ключа сейчас нет: под�
   });
   expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = A'));
   expect(power.server).toBe('основной сервер');
-  expect(power.notice).toContain('Ячейки 7 у этого ключа сейчас нет');
+  expect(power.notice).toContain('Выбранный сервер сейчас не отвечает');
 });
 
 test('ячейку у ключа включённого VPN сменили - VPN переподключается на неё сам', async () => {

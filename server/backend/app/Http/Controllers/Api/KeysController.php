@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\Countries;
 use App\Services\Vampn;
 use App\Support\ApiError;
 use App\Support\KeyConfs;
@@ -52,7 +53,7 @@ class KeysController extends Base
     private function confs(Vampn $v, string $name): array
     {
         try {
-            return KeyConfs::parse($v->runOk('keyconfs', $name));
+            return app(Countries::class)->mark(KeyConfs::parse($v->runOk('keyconfs', $name)));
         } catch (ApiError) {
             return [];
         }

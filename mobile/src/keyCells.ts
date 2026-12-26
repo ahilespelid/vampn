@@ -68,7 +68,7 @@ export function cellTitle(c: Pick<KeyConf, 'cell' | 'name'>): string {
 }
 
 export type CellPick = {
-  /** что поднимать: одна выбранная ячейка или весь список (основная первой) */
+  /** что поднимать: выбранная ячейка (за ней другие той же страны) или весь список (основная первой) */
   confs: KeyConf[];
   /** выбранная ячейка, если она есть в списке */
   pinned: KeyConf | null;
@@ -77,7 +77,7 @@ export type CellPick = {
 };
 
 /**
- * Что поднять для ключа: выбрана ячейка и она в списке - только её (без перехода на запасные);
+ * Что поднять для ключа: выбрана ячейка и она в списке - её, а замолчит - другую в той же стране, но не в чужой;
  * выбрана, но её нет (сервер не отвечает или ячейку убрали) - весь список, как «авто», с предупреждением.
  */
 export function pickConfs(confs: KeyConf[], cell: number | undefined): CellPick {
@@ -86,10 +86,11 @@ export function pickConfs(confs: KeyConf[], cell: number | undefined): CellPick 
   }
   const hit = confs.find(c => c.cell === cell);
   if (hit) {
-    return {confs: [hit], pinned: hit, notice: ''};
+    const near = hit.country ? confs.filter(c => c !== hit && c.country === hit.country) : [];
+    return {confs: [hit, ...near], pinned: hit, notice: ''};
   }
   if (confs.every(c => c.cell === 0)) {
-    return {confs, pinned: null, notice: 'Сервер не прислал список ячеек - подключаю как обычно.'};
+    return {confs, pinned: null, notice: 'Выбрать страну сейчас нельзя, подключаем как обычно.'};
   }
-  return {confs, pinned: null, notice: `Ячейки ${cell} у этого ключа сейчас нет: её сервер не отвечает или её убрали. Подключаю автоматически.`};
+  return {confs, pinned: null, notice: 'Выбранный сервер сейчас не отвечает, подключаем к другому.'};
 }

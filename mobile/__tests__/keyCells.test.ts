@@ -41,10 +41,16 @@ test('что поднимать: выбранная ячейка - только 
   const miss = pickConfs(CONFS, 7);
   expect(miss.confs).toEqual(CONFS);
   expect(miss.pinned).toBeNull();
-  expect(miss.notice).toContain('Ячейки 7 у этого ключа сейчас нет');
+  expect(miss.notice).toContain('Выбранный сервер сейчас не отвечает');
   const legacy = [{cell: 0, ip: null, primary: true, conf: '[Interface]\nPrivateKey = L'}];
-  expect(pickConfs(legacy, 2).notice).toContain('Сервер не прислал список ячеек');
+  expect(pickConfs(legacy, 2).notice).toContain('Выбрать страну сейчас нельзя');
   expect(pickConfs(legacy, 2).confs).toEqual(legacy);
+});
+
+test('страна: замолчал выбранный сервер - следующий в той же стране, в чужую не уходим', () => {
+  const at = (cell: number, country: string) => ({...CONFS[0], cell, country});
+  const all = [at(1, 'NL'), at(2, 'DE'), at(3, 'NL'), at(4, 'DE')];
+  expect(pickConfs(all, 4).confs.map(c => c.cell)).toEqual([4, 2]);
 });
 
 test('подпись ячейки: номер и имя; без имени (старый сервер) - «ячейка N»', () => {

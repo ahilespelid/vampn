@@ -39,6 +39,9 @@ public sealed class KeyServer
     /// <summary>Подпись ячейки (vampn cellname), если сервер её прислал.</summary>
     public string? CellName { get; init; }
 
+    /// <summary>Страна сервера двумя буквами (NL), если сервер vampn её прислал.</summary>
+    public string? Country { get; init; }
+
     /// <summary>В sing-box AmneziaWG и WireGuard - это endpoints, остальные протоколы - outbounds.</summary>
     public bool IsEndpoint => (string?)Outbound["type"] is "awg" or "wireguard";
 
@@ -52,6 +55,7 @@ public sealed class KeyServer
         Dns = Dns,
         Cell = Cell,
         CellName = CellName,
+        Country = Country,
     };
 }
 

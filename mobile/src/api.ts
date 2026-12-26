@@ -224,8 +224,8 @@ export type AppNotification = {
 };
 
 /** Тот же ключ на одном сервере (ячейке): у каждого человека ключ есть в каждой ячейке, основная - его. */
-/** name - подпись ячейки (vampn cellname); у старого сервера её нет. */
-export type KeyConf = {cell: number; ip: string | null; primary: boolean; name?: string | null; conf: string};
+/** name - подпись ячейки (vampn cellname), country - страна сервера (NL); у старого сервера их нет. */
+export type KeyConf = {cell: number; ip: string | null; primary: boolean; name?: string | null; country?: string | null; conf: string};
 
 /**
  * Ключ пользователя: link - строка vpn:// (в приложении называется «ключ (токен)»), conf - для QR,

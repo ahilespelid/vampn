@@ -83,6 +83,12 @@ return [
         'cache_seconds' => (int) env('RELEASES_CACHE_SECONDS', 600),
     ],
 
+    // страна сервера ячейки для выбора в приложении: по адресу, а если база адресов ошибается - вручную, CELL_COUNTRIES="3:NL,4:DE"
+    'countries' => [
+        'url' => env('COUNTRY_URL', 'https://ipinfo.io/%s/json'),   // пусто - по адресу не узнавать
+        'cells' => env('CELL_COUNTRIES', ''),
+    ],
+
     // push в приложение: expo - через Expo Push API (токены ExponentPushToken[...]), null - не отправлять
     'push' => [
         'driver' => env('PUSH_DRIVER', 'null'),

@@ -46,13 +46,14 @@ public sealed record LoginResult(
     [property: JsonPropertyName("expires_at")] string? ExpiresAt,
     [property: JsonPropertyName("user")] SessionUser User);
 
-/// <summary>Ключ в одной ячейке; name - подпись ячейки (vampn cellname), у старого сервера её нет.</summary>
+/// <summary>Ключ в одной ячейке; name - подпись ячейки (vampn cellname), country - страна сервера (NL); у старого сервера их нет.</summary>
 public sealed record KeyConf(
     [property: JsonPropertyName("cell")] int Cell,
     [property: JsonPropertyName("ip")] string? Ip,
     [property: JsonPropertyName("primary")] bool Primary,
     [property: JsonPropertyName("conf")] string Conf,
-    [property: JsonPropertyName("name")] string? Name = null);
+    [property: JsonPropertyName("name")] string? Name = null,
+    [property: JsonPropertyName("country")] string? Country = null);
 
 /// <summary>Ключ из API: link - vpn://, confs - тот же ключ во всех живых ячейках (основная первой).</summary>
 public sealed record KeyToken(
@@ -367,7 +368,7 @@ public static class AccountKeys
                 servers.Add(new KeyServer
                 {
                     Label = s.Label, Host = c.Ip ?? s.Host, Primary = c.Primary, Protocol = s.Protocol, Outbound = s.Outbound, Dns = s.Dns,
-                    Cell = c.Cell > 0 ? c.Cell : null, CellName = c.Name is { Length: > 0 } nm ? nm : null,
+                    Cell = c.Cell > 0 ? c.Cell : null, CellName = c.Name is { Length: > 0 } nm ? nm : null, Country = c.Country is { Length: 2 } cc ? cc : null,
                 });
             }
             catch (KeyParseException e)

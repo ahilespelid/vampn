@@ -3,6 +3,7 @@ import {Pressable, RefreshControl, ScrollView, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from '../auth';
+import {CountryPicker} from '../CountryPicker';
 import {DesktopUpdate} from '../DesktopUpdate';
 import {FangBtn} from '../FangBtn';
 import {Icon} from '../icons';
@@ -141,8 +142,13 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           flow={phase === 'stopping' ? -1 : 1}
           live={phase === 'on'}
           style={{flexGrow: 1, minHeight: 210}}>
+          {power.visible && power.keyName ? (
+            <View style={{paddingTop: insets.top + 14}}>
+              <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />
+            </View>
+          ) : null}
           {serverDown && phase !== 'on' ? (
-            <View pointerEvents="none" style={{paddingTop: insets.top + 18, alignItems: 'center'}}>
+            <View pointerEvents="none" style={{paddingTop: power.visible ? 10 : insets.top + 18, alignItems: 'center'}}>
               <View>
                 <Pill text="Сервер сейчас не отвечает" tone="signal" />
               </View>
