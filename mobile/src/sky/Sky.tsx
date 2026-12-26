@@ -40,7 +40,7 @@ type SpotName = 'perchKey' | 'perchSound' | 'perch' | 'word';
 type Spot = {x: number; y: number; w: number; h: number};
 type Rest = {duo?: boolean; bat?: BatKind; perchKey?: Spot | null; perchSound?: Spot | null; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
-export type Place = {y: number; h: number; goal?: number};
+export type Place = {y: number; h: number; goal?: number; /** Где под заставкой спит крылан (VPN выключен); нет - он ждёт посреди шара. */ bed?: Point | null};
 /**
  * Разовое: полёт, вспышка, волна по точкам, поворот пальцем, касание; charge - заряд от кнопки в шар (1) или обратно (-1),
  * shield - от шара расходится защитный круг. to - заряд только по нити с этим tag, ping - по ней пробегает огонёк.
@@ -89,6 +89,7 @@ export function SkyHost({children}: {children: ReactNode}) {
   const ready = useRef(false);
   const held = useRef(false);
   const state = useRef<Pose & Rest>({});
+  const bed = useRef<Point | null>(null);
   const onPlace = useRef<((place: Place) => void) | null>(null);
   const scroll = useRef(new Animated.Value(0)).current;
   const nodes = useRef(new Map<number, Box>());
@@ -116,7 +117,7 @@ export function SkyHost({children}: {children: ReactNode}) {
       send(next);
       const {y, h, goal} = state.current;
       if (h && y !== undefined && ('h' in next || 'goal' in next || next.rest)) {
-        onPlace.current?.({y, h, goal});
+        onPlace.current?.({y, h, goal, bed: bed.current});
       }
     },
     [send],
@@ -308,6 +309,13 @@ export function SkyHost({children}: {children: ReactNode}) {
                 send(state.current);
               } else if (e.nativeEvent.data === 'bat:held' || e.nativeEvent.data === 'bat:free') {
                 held.current = e.nativeEvent.data === 'bat:held';
+              } else if (e.nativeEvent.data.startsWith('sky:bed')) {
+                const [x, y] = e.nativeEvent.data.split(' ').slice(1).filter(Boolean).map(Number);
+                bed.current = y === undefined ? null : {x, y};
+                const now = state.current;
+                if (now.h && now.y !== undefined) {
+                  onPlace.current?.({y: now.y, h: now.h, goal: now.goal, bed: bed.current});
+                }
               } else if (e.nativeEvent.data.startsWith('bat:')) {
                 hearers.current.forEach(hear => hear(e.nativeEvent.data));
               }

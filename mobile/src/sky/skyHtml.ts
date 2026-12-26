@@ -112,14 +112,24 @@ function react(e) {
 var PERCHES = ['perchKey', 'perchSound', 'perch'];
 function button() { var n = null; if (S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return n; }
 function treeAt(w) { var n = festive.on ? button() : null; return tree.spot(n, w, innerHeight - S.floor); }
-function pilot(t, dt) {
-  if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
+var bedAt = null;
+/* что вокруг крылана, в долях шара */
+function around() {
   /* стены для крылана - края экрана, пол - верх нижнего меню */
   var G = place(innerWidth, innerHeight), walls = {l: -G.X / G.R, r: (innerWidth - G.X) / G.R, t: -G.Y / G.R, b: (innerHeight - S.floor - G.Y) / G.R};
   /* за что можно ухватиться (perches - низ верхних кнопок: ключ, громкость, страна) и что подёргать (word - надпись под кнопкой VPN) */
   function spot(o, low) { return o && o.w ? {x: (o.x + o.w / 2 - G.X) / G.R, y: (o.y + (low ? o.h : o.h / 2) - G.Y) / G.R, w: o.w / G.R} : null; }
   var K = button(), T = S.lens || S.duo ? null : treeAt(innerWidth);
-  fl.step(t, dt, {tree: T && {x: (T.x - G.X) / G.R, y: (T.y - G.Y) / G.R, h: T.h / G.R, lean: tree.lean(), gifts: tree.count() < tree.full}, power: K && !S.lens && !S.duo && {x: (K.x - G.X) / G.R, y: (K.y - G.Y) / G.R}, servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perches: PERCHES.map(function (id) { var o = spot(S[id], true); if (o) o.id = id; return o; }).filter(Boolean), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
+  var o = {tree: T && {x: (T.x - G.X) / G.R, y: (T.y - G.Y) / G.R, h: T.h / G.R, lean: tree.lean(), gifts: tree.count() < tree.full}, power: K && !S.lens && !S.duo && {x: (K.x - G.X) / G.R, y: (K.y - G.Y) / G.R}, servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perches: PERCHES.map(function (id) { var q = spot(S[id], true); if (q) q.id = id; return q; }).filter(Boolean), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y};
+  /* VPN выключен, и он на главном экране: сонный */
+  o.off = !!(o.power && !S.live && !S.busy && o.perches.some(function (q) { return q.id === 'perch'; })); return o;
+}
+function pilot(t, dt) {
+  var env = around(); if (!S.rest) bedAt = null;
+  if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0;
+    /* под заставкой он уже спит на своём месте: заставка узнаёт где и приводит своего крылана ровно туда */
+    var G0 = place(innerWidth, innerHeight), at = fl.bed(t, env) ? Math.round(G0.X + bat.x * G0.R) + ' ' + Math.round(G0.Y + bat.y * G0.R) : ''; if (at !== bedAt) { bedAt = at; tell('sky:bed ' + at); } return; }
+  fl.step(t, dt, env); fl.take().forEach(react);
   glow += (bat.open - glow) * (1 - Math.exp(-dt * 9)); if (bat.gone) glow *= Math.exp(-dt * 14); suck += (bat.suck - suck) * (1 - Math.exp(-dt * 26));
   /* пока он летит в точку, шар придерживает вращение: точка остаётся на виду */
   if (port >= 0) spin -= .12 * dt * (bat.gone ? 1 : clamp(glow * 1.5, 0, 1));

@@ -245,8 +245,9 @@ function along(t) {
   r[2] = Math.exp(r[2]); return r;
 }
 /* где на экране под заставкой стоит шар: к нему сходятся луна и крылан */
-var stage = null, globe = moon;
-window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .39, o.h * .4)), goal: o.goal === undefined ? .26 : o.goal}; };
+/* bed - под кнопкой страны, где он спит, пока VPN выключен: улетает туда, закутывается и засыпает; nest - куда решил лететь, уходя */
+var stage = null, nest = null, globe = moon;
+window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .39, o.h * .4)), goal: o.goal === undefined ? .26 : o.goal, bed: o.bed}; };
 var tilt = {x: 0, y: 0, gx: 0, gy: 0, at: -9}, zero = null;
 addEventListener('deviceorientation', function (e) { if (e.gamma === null || e.beta === null) return; if (!zero) zero = {b: e.beta, g: e.gamma}; tilt.gx = clamp((e.gamma - zero.g) / 22, -1, 1); tilt.gy = clamp((e.beta - zero.b) / 22, -1, 1); tilt.at = T; });
 addEventListener('pointermove', function (e) { tilt.gx = clamp((e.clientX / W - .5) * 2, -1, 1); tilt.gy = clamp((e.clientY / H - .5) * 2, -1, 1); tilt.at = T; });
@@ -271,6 +272,7 @@ function step(dt) {
   var e = soft(0, .85, out), p = along(t), hover = soft(5, 6, t) * (1 - e), to = stage || moon;
   globe = {x: moon.x, y: mix(moon.y, to.y, e), r: mix(moon.r, to.r, e)};
   var size = mix(mix(p[2], .4, up), globe.r / 158 * 228 / U, e), fx = globe.x + (p[0] * (1 - e) + Math.sin(t * .9) * .022 * hover) * U + tilt.x * 9 * p[2] * (1 - e), fy = globe.y + mix(p[1], Math.min(-.2, (H * .26 - moon.y) / U), up) * (1 - e) * U + Math.sin(t * 1.35) * .014 * hover * U + tilt.y * 7 * p[2] * (1 - e);
+  if (nest) { fx = mix(fx, nest.x, e); fy = mix(fy, nest.y, e) - Math.sin(Math.PI * e) * .05 * U; }
   if (!was) was = [fx, fy];
   var vx = (fx - was[0]) / U / Math.max(dt, .004), vy = (fy - was[1]) / U / Math.max(dt, .004); was = [fx, fy];
   var f = Math.min(1, dt * 6), fast = clamp(Math.hypot(vx, vy) * 1.1, 0, 1); bat.x = fx; bat.y = fy; bat.s = size; bat.t = t;
@@ -283,7 +285,7 @@ function step(dt) {
   bat.rate = mix(mix(23, 15, soft(2.4, 3.8, t)), mix(13, 5.2, still), brake) * (1 - glide * .7);
   bat.beat += dt * bat.rate * (1 + .28 * Math.cos(bat.beat));
   /* прилетел - раскрыл объятия, помахал, посмеялся, а дальше ждёт и иногда машет */
-  var idle = (t - 9.4) % 9; bat.alive = 1 - e; bat.pose = out > 0 ? 'rest' : t < 4.35 ? 'fly' : t < 5.3 ? 'reach' : t < 5.8 ? 'rest' : t < 7.9 ? 'wave' : t < 9.4 ? 'rest' : idle > 6 ? (Math.floor((t - 9.4) / 9) % 2 ? 'wave' : 'laugh') : 'rest';
+  var idle = (t - 9.4) % 9; bat.alive = 1 - e; bat.pose = out > 0 ? (nest && out > .3 ? 'doze' : 'rest') : t < 4.35 ? 'fly' : t < 5.3 ? 'reach' : t < 5.8 ? 'rest' : t < 7.9 ? 'wave' : t < 9.4 ? 'rest' : idle > 6 ? (Math.floor((t - 9.4) / 9) % 2 ? 'wave' : 'laugh') : 'rest';
   bat.blink = Math.max(pulse(t, 5.75, .2), pulse(t, 8.35, .2));
   /* к выходу крылан замирает в той же позе, в какой его ждёт экран входа */
   if (out > 0) { bat.flap *= 1 - e; bat.pitch *= 1 - e; bat.amp *= 1 - e; bat.lift *= 1 - e; bat.yaw *= 1 - e; bat.climb *= 1 - e; bat.roll *= 1 - e; }
@@ -322,7 +324,7 @@ function paint(t, dt, st, out) {
   }
   if (snowy) festive.snow(cx, W, H, t, many, true, '255,246,242', tilt.x, tilt.y);
 }
-function leave(len) { if (outAt >= 0) return; outAt = T; outLen = len; root.classList.add('leave'); }
+function leave(len) { if (outAt >= 0) return; nest = stage && stage.bed; outAt = T; outLen = nest ? Math.max(1.1, len) : len; root.classList.add('leave'); }
 box.addEventListener('click', function () { leave(.75); }); addEventListener('keydown', function () { leave(.75); });
 /* телефон мог не успевать: тогда небо считается мельче */
 var last = 0, slow = 0, seen = 0, frozen = false;

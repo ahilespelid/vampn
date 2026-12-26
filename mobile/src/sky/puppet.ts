@@ -203,6 +203,11 @@ function S(t, w, p) { return Math.sin(t * w + (p || 0)); }
 /* мягкая волна 0..1 без изломов: на |sin| поза спотыкалась бы каждый взмах */
 function W(t, w, p) { return .5 - .5 * Math.cos(t * w + (p || 0)); }
 var POSES = {
+  /* спит вниз головой, закутался в крылья; k = 0 - замер: так его передаёт заставка */
+  doze: function (t, k) { return {L: [-.05, 1, 0], R: [-.05, 1, 0], open: (.10 + .10 * S(t, 1.2)) * k, smile: .6, wide: .5, shut: 1, wink: 1, flip: 1, nod: S(t, 1.2) * .06 * k}; },
+  /* приоткрыл один глаз; потом оба, осмотрелся, ещё закутанный */
+  peek: function () { return {L: [-.05, 1, 0], R: [-.05, 1, 0], open: 0, smile: .3, wide: .5, wink: 1, brow: .5, tilt: .2, flip: 1, head: .1}; },
+  awake: function (t) { return {L: [-.08, .92, .1], R: [-.08, .92, .1], open: .15, smile: .9, wide: .8, brow: .9, flip: 1, head: S(t, 3.1) * .22, twist: S(t, 3.1) * .16}; },
   /* висит вниз головой, зацепившись лапами, крылья скрестил */
   hang: function (t) { return {L: [-.12, .85, .15], R: [-.12, .85, .15], open: .35 * soft(0, .5, S(t, .9)), smile: .9, wide: .8, sly: .7, brow: .4, flip: 1, splay: -.05, head: S(t, 1.2) * .12}; },
   rest: function (t, k) { var talk = soft(-.3, .7, S(t, .53) + S(t, .29, 1) * .6); return {L: [S(t, 1.1) * .045 * k, 0, 0], R: [S(t, 1.1, -.35) * .045 * k, 0, 0], open: mix(.78, .82 * talk, k), wide: mix(1, .8 + .2 * talk, k), head: S(t, .7) * .07 * k, twist: S(t, .43) * .07 * k, hop: S(t, 1.1, -.6) * .7 * k, kick: .06 * k}; },
@@ -253,7 +258,7 @@ POSES.flirt = function (t) { return {R: [.98 + S(t, 3.6) * .07, .10, .42], L: [-
 /* Поза сменилась - ничего не прыгает: разница между тем, как он стоял, и новой позой мягко тает вместе со своей скоростью: трогается с нуля и так же останавливается, а сама новая поза
    идёт без отставания. У каждой части свой темп: сначала лицо, за ним голова и крылья, последним поворачивается тельце */
 var now = null, vel = null, off = null, offV = null, was = null, since = 0, last = -99, SPAN = 5.4, drag = [0, 0], minds = {};
-var RATE = flatten({L: [6.2, 5.4, 4.6], R: [5.6, 5, 4.3], open: 11, smile: 9, wide: 9, round: 9, brow: 8, tilt: 8, happy: 9, shut: 9, cheer: 8, sly: 7, wavy: 8, head: 6, nod: 6, flip: 5, twist: 4.6, hop: 7, gy: 8, splay: 6, kick: 6, wink: 12}), QUICK = {smack: 4, windup: 1.6, shake: 2, shock: 1.8, flail: 1.7, ole: 1.5};
+var RATE = flatten({L: [6.2, 5.4, 4.6], R: [5.6, 5, 4.3], open: 11, smile: 9, wide: 9, round: 9, brow: 8, tilt: 8, happy: 9, shut: 9, cheer: 8, sly: 7, wavy: 8, head: 6, nod: 6, flip: 5, twist: 4.6, hop: 7, gy: 8, splay: 6, kick: 6, wink: 12}), QUICK = {doze: 1.5, smack: 4, windup: 1.6, shake: 2, shock: 1.8, flail: 1.7, ole: 1.5};
 function flatten(p) { var o = []; Object.keys(REST).forEach(function (k) { var v = p[k] === undefined ? REST[k] : p[k]; if (v.length) o.push(v[0], v[1], v[2]); else o.push(v); }); return o; }
 function lift(a) { var o = {}, i = 0; Object.keys(REST).forEach(function (k) { if (REST[k].length) { o[k] = a.slice(i, i + 3); i += 3; } else o[k] = a[i++]; }); o.L.push(drag[0]); o.R.push(drag[1]); return o; }
 function posture(name, t, alive) {

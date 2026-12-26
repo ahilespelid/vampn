@@ -469,3 +469,69 @@ test('сам по себе vampn молчит: звуки только в отв
   expect([...new Set(asked)].sort()).toEqual(names.filter(n => n !== 'tick').sort());
   expect(introHtml).not.toContain('AudioContext');
 });
+
+describe('пока VPN выключен, крылан сонный', () => {
+  const OFF = {...HE, off: true, servers: true, port: {x: -0.5, y: -0.45}, power: {x: 0, y: 1.3}};
+  type Sleeper = Brain & {bed: (t: number, env: object) => boolean; b: Bat & {pose: string}};
+  const asleep = (guy: boolean) => {
+    const bat = make() as unknown as Sleeper;
+    const env = {...OFF, guy};
+    bat.reset(0);
+    expect(bat.bed(0, env)).toBe(true);
+    let t = 0;
+    const run = (seconds: number, now: object = env, each?: () => void) => {
+      for (const until = t + seconds; t < until; ) {
+        t += DT;
+        bat.step(t, DT, now);
+        each?.();
+      }
+    };
+    return {bat, env, run, now: () => t};
+  };
+
+  test.each([true, false])('спит вниз головой под кнопкой страны, просыпается и садится на кнопку VPN (мальчик: %s)', guy => {
+    const {bat, run} = asleep(guy);
+    const start = {x: bat.b.x, y: bat.b.y};
+    expect(bat.b.pose).toBe('doze');
+    run(1.5);
+    expect(bat.b.pose).toBe('doze');
+    expect(Math.hypot(bat.b.x - start.x, bat.b.y - start.y)).toBeLessThan(0.08);
+    const poses: string[] = [];
+    run(6, undefined, () => poses[poses.length - 1] !== bat.b.pose && poses.push(bat.b.pose));
+    expect(poses.slice(0, 5)).toEqual(['doze', 'peek', 'awake', 'fly', 'sit']);
+    expect(bat.doing()).toBe('sit');
+    expect(Math.abs(bat.b.x)).toBeLessThan(0.05);
+    expect(bat.b.y).toBeCloseTo(1.3 - 0.36, 1);
+  });
+
+  test.each([true, false])('по кругу: сидит, улетает в сервер дважды, через минуту с лишним снова спит (мальчик: %s)', guy => {
+    const {bat, run} = asleep(guy);
+    const acts: string[] = [];
+    run(105, undefined, () => bat.doing() && acts[acts.length - 1] !== bat.doing() && acts.push(bat.doing()));
+    expect(acts.slice(0, guy ? 7 : 6)).toEqual(guy ? ['sleep', 'sit', 'warp', 'sit', 'tug', 'warp', 'sleep'] : ['sleep', 'sit', 'warp', 'sit', 'warp', 'sleep']);
+    expect(acts).not.toContain('tree');
+  });
+
+  test('нажали кнопку: слетает с неё и живёт как обычно', () => {
+    const {bat, env, run} = asleep(true);
+    run(9);
+    expect(bat.doing()).toBe('sit');
+    run(3, {...env, off: false, busy: true});
+    expect(bat.doing()).toBe('');
+    expect(far(bat.b)).toBeLessThan(0.3);
+    const acts = new Set<string>();
+    run(90, {...env, off: false, live: true}, () => acts.add(bat.doing()));
+    expect(acts.has('sleep') || acts.has('sit')).toBe(false);
+    expect(acts.has('hang')).toBe(true);
+  });
+
+  test('нажали на спящего: просыпается в руке, потом сам летит на кнопку', () => {
+    const {bat, run, now} = asleep(false);
+    run(0.5);
+    expect(bat.press(bat.b.x, bat.b.y, now())).toBe(true);
+    run(0.1);
+    bat.release(now());
+    run(16);
+    expect(bat.doing()).toBe('sit');
+  });
+});

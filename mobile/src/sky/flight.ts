@@ -26,11 +26,14 @@ var WARP = {turn: 1.7, go: 2.25, 'in': 3.5, out: 5, flight: 4.2, end: 10.6};
 var TREE = {off: .5, there: 2.2, gift: 3, hit: 4.4, round: 5, up: 11.6, sit: 12.8, leave: 17.6, end: 19.4}, SHAKES = [13.5, 14.2, 14.9, 16, 16.7];
 /* power: сел на кнопку VPN, болтает лапами, подпрыгивает на ней (THUMPS - приземлился), сидит дальше - домой */
 var POWER = {off: .3, sit: 1.8, leave: 8.6, end: 10.2}, THUMPS = [1.8, 4.6, 5.3, 6];
+/* пока VPN выключен (env.off), он сонный: спит вниз головой на кнопке страны - проснулся (peek, awake) - сидит на кнопке VPN и ждёт нажатия.
+   LAZY - чем занят дальше по кругу, около минуты, и снова спать; NAP - сколько спит: при запуске и потом. SIT и HOPS - посадка на кнопку VPN: когда улетает и когда подпрыгивает */
+var LAZY = {he: ['sit', 'warp', 'sit', 'tug', 'warp', 'sleep'], she: ['sit', 'warp', 'sit', 'warp', 'sleep']}, NAP = {first: 1.9, next: 30, peek: .9, look: 2.3, go: 3}, SIT = {sit: 1.8, leave: 16}, HOPS = [1.8, 3.4, 4.1, 11];
 var LIMBS = [['ear', 74, 7.4], ['earS', 70, 8], ['leg', 34, 4.8]];
 /* повороты и наклоны: не догоняют цель рывком, а плавно разгоняются и плавно останавливаются (S - скорость каждого) */
 var SMOOTH = ['look', 'yaw', 'roll', 'turn', 'heading', 'climb', 'pitch', 'beat', 'gazeX', 'gazeY', 'headX', 'headY', 'headTilt'];
 function make() {
-  var hook = Math.floor(Math.random() * 3), b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor, hits, goal = null, goalV, trick = 0, greet = '';
+  var hook = Math.floor(Math.random() * 3), b = {}, events = [], ptr = {x: 9, y: 9, vx: 0, vy: 0, at: -9}, mode, act, gag, stiff, mood, bag, nextMood, liveWas, nextFly, dodges, combo, petFor, bout, calmFor, hits, goal = null, goalV, trick = 0, lazy = 0, greet = '';
   function say(name, more) { var e = more || {}; e.name = name; e.x = b.x; e.y = b.y; e.z = b.z; events.push(e); }
   function reset(t) {
     b.x = b.y = b.vx = b.vy = b.vz = b.ax = b.ay = b.az = 0; b.z = 1;
@@ -39,17 +42,24 @@ function make() {
     b.heading = b.climb = b.pitch = 0; b.side = 1; b.pose = 'rest'; mood = null; bag = []; nextMood = t + rnd(3, 4.5); liveWas = null; LIMBS.forEach(function (q) { b[q[0]] = b[q[0] + 'V'] = 0; });
     SMOOTH.forEach(function (n) { b[n + 'S'] = 0; }); b.blinkT = 9;
     b.headX = b.headY = b.headTilt = b.gazeX = b.gazeY = b.pet = b.dizzy = b.scared = b.blink = 0; b.sway = 0; b.zoom = 1; b.pull = b.pullA = b.open = b.suck = 0; b.gone = false; b.fx = antics.calm();
-    mode = 'hover'; act = gag = goal = null; stiff = 60; nextFly = t + 9; dodges = []; combo = {n: 0, at: -9}; petFor = 0; bout = 0; calmFor = 0; events.length = 0;
+    mode = 'hover'; act = gag = goal = null; lazy = 0; stiff = 60; nextFly = t + 9; dodges = []; combo = {n: 0, at: -9}; petFor = 0; bout = 0; calmFor = 0; events.length = 0;
   }
   reset(0);
   function ride(n, to, w, dt) { var d = b[n] - to, v = b[n + 'S'], j = v + w * d, e = Math.exp(-w * dt); b[n] = to + (d + j * dt) * e; b[n + 'S'] = (v - w * j * dt) * e; }
   function size() { return b.zoom / (1 - (b.z - 1) * .32); }
   /* попали ли в крылана: с запасом, чтобы по игрушке было легко попасть */
   function hit(x, y, wide) { var s = size() * (wide || 1), dx = (x - b.x) / s, dy = (y - b.y) / s; return !b.gone && b.z > -.6 && (dx * dx) / .46 + (dy * dy) / .2 < 1; }
+  /* где он висит: под кнопкой страны, a - насколько качнулся */
+  function bunk(env, a) { var q = (env.perches || []).filter(function (o) { return o.id === 'perch'; })[0], room = span('x', env); return q && {x: clamp(q.x, room[0] - .1, room[1] + .1) - Math.sin(a) * FEET, y: q.y + Math.cos(a) * FEET * size()}; }
+  /* уже спит на своём месте: таким его застают при запуске */
+  function bed(t, env) {
+    var q = env.off && bunk(env, 0); if (!q) return false;
+    b.x = q.x; b.y = q.y; b.z = 1; b.vx = b.vy = b.vz = b.sway = 0; b.pose = 'doze'; gag = null; mode = 'fly'; act = {kind: 'sleep', t0: t, dur: 1e9, d: 1, at: 0, len: NAP.first, near: true, wake: -1, snap: true}; return true;
+  }
   function start(kind, t) {
     if (act && act.kind !== 'orbit') return;
     if (mode === 'hold') return;
-    var dur = {'in': 3.8, orbit: rnd(7, 8.6), swoop: 3.4, scare: 1.1, hang: 9, tug: 8.2, warp: WARP.end, tree: TREE.end, power: POWER.end}[kind]; if (!dur) return;
+    var dur = {'in': 3.8, orbit: rnd(7, 8.6), swoop: 3.4, scare: 1.1, hang: 9, tug: 8.2, warp: WARP.end, tree: TREE.end, power: POWER.end, sit: SIT.leave + 1.6, sleep: 1e9}[kind]; if (!dur) return;
     gag = null; mode = 'fly'; act = {kind: kind, t0: t, dur: dur, d: Math.random() < .5 ? 1 : -1, r: rnd(.98, 1.1), lift: rnd(-.4, .4)};
     if (kind === 'in') { b.x = Math.sin(5) * 1.15 * act.d; b.y = -.75; b.z = -1.6; b.vx = b.vy = b.vz = 0; }
     say(kind === 'in' ? 'flyin' : kind === 'scare' ? 'scare' : 'takeoff');
@@ -123,6 +133,8 @@ function make() {
     if (at === 'hold') return b.pet > .3 ? 'bliss' : act.far > .16 ? 'flail' : 'shock';
     if (at === 'toss') return 'flail'; if (at === 'back') return s < .5 ? 'flail' : 'fly'; if (at === 'dodge') return act.how === 'roll' || act.how === 'back' ? 'shock' : 'ole';
     if (at === 'fly' && act.kind === 'hang') return act.near && s < act.dur - 2.1 ? 'hang' : 'fly';
+    if (at === 'fly' && act.kind === 'sleep') return !act.near || act.wake > NAP.look ? 'fly' : act.wake < 0 ? 'doze' : act.wake < NAP.peek ? 'peek' : 'awake';
+    if (at === 'fly' && act.kind === 'sit') return s < SIT.sit - .2 || s > SIT.leave ? 'fly' : s > HOPS[1] - .6 && s < HOPS[2] + .2 ? 'cheer' : 'sit';
     if (at === 'fly' && act.kind === 'tug') return s > 1.3 && s < 5.85 ? 'tug' : s >= 5.85 && s < 6.7 ? 'flail' : 'fly';
     if (at === 'fly' && act.kind === 'warp') return s < WARP.turn ? 'wave' : s < WARP.out ? 'fly' : s < WARP.out + WARP.flight ? 'fly' : 'cheer';
     if (at === 'fly' && act.kind === 'power') return s < POWER.sit - .2 || s > POWER.leave ? 'fly' : s > THUMPS[1] - .6 && s < THUMPS[3] + .2 ? 'cheer' : 'sit';
@@ -135,7 +147,7 @@ function make() {
     if (mood && t > mood.end) { if (mood.name === 'burp') mood = {name: 'relief', end: t + LONG.relief}; else { mood = null; nextMood = t + rnd(2.4, 5); } }
     if (greet) { mood = {name: greet, end: t + 2.6}; greet = ''; nextFly = Math.max(nextFly, mood.end + 1.5); }
     var OWN = env.guy ? HIS : MOODS; if (bag.own !== OWN) { bag = []; bag.own = OWN; }
-    if (!mood && t > nextMood && !env.lens && !env.busy && b.sway >= 1) {
+    if (!mood && t > nextMood && !env.lens && !env.busy && !env.off && b.sway >= 1) {
       if (!bag.length) { bag = Object.keys(OWN); bag.own = OWN; for (var i = bag.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), q = bag[i]; bag[i] = bag[j]; bag[j] = q; } }
       var name = bag.pop(); mood = {name: name, end: t + OWN[name]}; nextFly = Math.max(nextFly, mood.end + 1.5);
     }
@@ -147,10 +159,13 @@ function make() {
     if (!(dt > 0)) return;
     b.sway = Math.min(1, b.sway + dt * .6);
     var p = home(t), want = 30, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false, glue = 0, port = env.port; b.fx = antics.calm(); b.gone = false; b.pull = b.open = b.suck = 0; b.behind = false; b.gift = b.load = 0;
+    /* приложение открыли без заставки: он ещё только вылетает из-за шара - значит, застали спящим */
+    if (env.off && mode === 'fly' && act.kind === 'in' && s < 1.2) bed(t, env);
+    if (env.live) lazy = 0;
     dodge(t); s = act ? t - act.t0 : 0;
     if (mode === 'fly') {
       k = s / act.dur; d = act.d; want = 84;
-      if (k >= 1) { if (act.kind === 'orbit') say('home'); mode = 'hover'; act = null; nextFly = t + rnd(9, 17); }
+      if (k >= 1) { if (act.kind === 'orbit') say('home'); mode = 'hover'; act = null; nextFly = t + (env.off ? rnd(1, 2) : rnd(9, 17)); }
       else if (act.kind === 'orbit') { u = clamp((k - .09) / .91, 0, 1); e = Math.sin(Math.PI * u); var crouch = Math.sin(Math.PI * clamp(k / .15, 0, 1)); a = soft(u) * TAU;
         p = {x: p.x * (1 - e) + (Math.sin(a) * act.r - crouch * .07) * d, y: p.y + Math.sin(a) * act.lift + crouch * .08 - e * .2 - Math.sin(a * 2) * .07, z: Math.cos(a) * (1 + e * .15) + crouch * .07}; }
       /* hang: подлетел под одну из верхних кнопок (ключ, громкость, страна - по очереди), зацепился лапами и качается вниз головой; больше нигде он так не висит. tug: внизу дёргает надпись, пока не сорвётся */
@@ -220,15 +235,27 @@ function make() {
           i = act.shook || 0; if (s > SHAKES[i]) { act.shook = ++i; say('shake', {n: i, of: SHAKES.length}); }
         }
       }
-      /* power: сидит на верхнем краю кнопки; прыгнул - кнопка под ним просела */
-      else if (act.kind === 'power') {
-        var K = env.power; if (!K || env.busy) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
+      /* sleep: спит вниз головой, просыпается и летит на кнопку VPN */
+      else if (act.kind === 'sleep') {
+        a = Math.sin((s - 1.6) * 1.25) * .06 * soft((s - 1.6) / 1.5); var q3 = env.off && bunk(env, a);
+        if (!q3) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(3, 5); }
         else {
-          e = soft((s - POWER.off) / (POWER.sit - POWER.off)) * (1 - soft((s - POWER.leave) / (POWER.end - POWER.leave))); want = 150; u = 0;
-          for (i = 1; i < THUMPS.length; i++) { k = (s - THUMPS[i] + .52) / .52; if (k > 0 && k < 1) u = 4 * k * (1 - k); }
-          sat = soft((s - POWER.sit + .25) / .25) * (1 - soft((s - POWER.leave) / .35)); glue = sat * .9; b.fx.power = .3 * e * (1 - sat);
-          p = {x: p.x * (1 - e) + K.x * e, y: p.y * (1 - e) + (K.y - .36 - u * .2 - Math.sin(Math.PI * soft((s - POWER.off) / (POWER.sit - POWER.off))) * .16) * e, z: 1};
-          i = act.hops || 0; if (s > THUMPS[i]) { act.hops = i + 1; b.sqV += 6; say('thump'); }
+          e = act.snap ? 1 : soft(s / 1.7); p = {x: p.x * (1 - e) + q3.x * e, y: p.y * (1 - e) + q3.y * e, z: 1}; want = 170; b.fx.spin = a;
+          act.near = Math.hypot(b.x - q3.x, b.y - q3.y) < .3; if (act.near && act.at === undefined && s > 1.3) { act.at = s; say('perch', {on: 'perch'}); }
+          act.wake = act.at === undefined ? -1 : s - act.at - (act.len || NAP.next);
+          if (act.wake > NAP.go) { act = null; start('sit', t); act.from = {x: b.x, y: b.y}; lazy = 1; }
+        }
+      }
+      /* power: сидит на верхнем краю кнопки; прыгнул - кнопка под ним просела */
+      else if (act.kind === 'power' || act.kind === 'sit') {
+        /* sit - то же, но сонно и дольше: ждёт, пока нажмут */
+        var K = env.power, idle3 = act.kind === 'sit', leave = idle3 ? SIT.leave : POWER.leave, hops = idle3 ? HOPS : THUMPS, from = act.from && s < 5 ? act.from : p; if (!K || env.busy || idle3 && !env.off) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
+        else {
+          e = soft((s - POWER.off) / (POWER.sit - POWER.off)) * (1 - soft((s - leave) / 1.6)); want = 150; u = 0;
+          for (i = 1; i < hops.length; i++) { k = (s - hops[i] + .52) / .52; if (k > 0 && k < 1) u = 4 * k * (1 - k); }
+          sat = soft((s - POWER.sit + .25) / .25) * (1 - soft((s - leave) / .35)); glue = sat * .9; b.fx.power = .3 * e * (1 - sat);
+          p = {x: from.x * (1 - e) + K.x * e, y: from.y * (1 - e) + (K.y - .36 - u * .2 - Math.sin(Math.PI * soft((s - POWER.off) / (POWER.sit - POWER.off))) * .16) * e, z: 1};
+          i = act.hops || 0; if (s > hops[i]) { act.hops = i + 1; b.sqV += 6; say('thump'); }
         }
       }
       else if (act.kind === 'in') { a = 1 - soft(k); p = {x: p.x + Math.sin(a * 5) * a * 1.15 * d, y: p.y - a * .75, z: 1 - a * 2.6}; }
@@ -258,7 +285,10 @@ function make() {
     var over = t - ptr.at < 1.2 && hit(ptr.x, ptr.y, .95), slow = Math.hypot(ptr.vx, ptr.vy);
     if (mode === 'hover' && over && t - ptr.at < .25 && slow > .04 && slow < 2.4) petFor += dt; else petFor = Math.max(0, petFor - dt * .8);
     if (mode !== 'hold') b.pet += ((petFor > .45 && mode === 'hover' ? 1 : 0) - b.pet) * ease(petFor > .45 ? 3.5 : 1.8, dt); petFor = Math.min(petFor, 1.4);
-    if (mode === 'hover') { if (over) { p.x += clamp(ptr.x - b.x, -.3, .3) * .22; p.y += clamp(ptr.y - b.y, -.3, .3) * .18; nextFly = Math.max(nextFly, t + 3); } if (t > nextFly && !env.lens) { var can = (env.guy ? ['tree', 'hang', 'power', 'warp', 'tug', 'orbit'] : ['tree', 'hang', 'power', 'warp', 'orbit']).filter(function (q) { return q === 'tree' ? env.tree : q === 'power' ? env.power : q === 'hang' ? env.perches && env.perches.length : q === 'warp' ? env.servers : q === 'tug' ? env.word : true; }); start(env.busy ? 'orbit' : can[trick++ % can.length], t); } }
+    if (mode === 'hover') { if (over) { p.x += clamp(ptr.x - b.x, -.3, .3) * .22; p.y += clamp(ptr.y - b.y, -.3, .3) * .18; nextFly = Math.max(nextFly, t + 3); } if (env.off) {
+        /* сонный: между делами почти не ждёт и лишнего не затевает */
+        nextFly = Math.min(nextFly, t + 5); if (t > nextFly) { var day = LAZY[env.guy ? 'he' : 'she'], does = day[lazy++ % day.length]; if (does === 'warp' ? env.servers : does === 'tug' ? env.word : true) start(does, t); }
+      } else if (t > nextFly && !env.lens) { var can = (env.guy ? ['tree', 'hang', 'power', 'warp', 'tug', 'orbit'] : ['tree', 'hang', 'power', 'warp', 'orbit']).filter(function (q) { return q === 'tree' ? env.tree : q === 'power' ? env.power : q === 'hang' ? env.perches && env.perches.length : q === 'warp' ? env.servers : q === 'tug' ? env.word : true; }); start(env.busy ? 'orbit' : can[trick++ % can.length], t); } }
 
     var ox = b.vx, oy = b.vy, oz = b.vz;
     if (mode === 'toss') {
@@ -344,7 +374,7 @@ function make() {
 
   /* тело ходит навстречу крыльям: крылья вниз - его подбрасывает */
   function bob() { return -Math.cos(b.phase) * b.flap * 8.5; }
-  return {b: b, body: BODY, reset: reset, start: start, point: point, press: press, drag: drag, release: release, step: step, bob: bob, size: size, hit: hit,
+  return {b: b, body: BODY, reset: reset, bed: bed, start: start, point: point, press: press, drag: drag, release: release, step: step, bob: bob, size: size, hit: hit,
     take: function () { var e = events; events = []; return e; }, mode: function () { return mode; },
     /* его или её только что выбрали: показывается */
     greet: function (name) { greet = name; }, doing: function () { return act && act.kind || ''; }, gag: function () { return gag; }, combo: function () { return combo.n; }};
