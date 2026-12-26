@@ -8,3 +8,6 @@ server/jobs/* text eol=lf
 # скрипты пакета macOS для десктопа (собираются в GitHub Actions на macOS): всегда LF
 desktop/installer/macos/build-pkg.sh text eol=lf
 desktop/installer/macos/scripts/* text eol=lf
+desktop/installer/macos/vampn-mac.sh text eol=lf
+desktop/installer/macos/on-linux/* text eol=lf
+mobile/android/gradlew text eol=lf
