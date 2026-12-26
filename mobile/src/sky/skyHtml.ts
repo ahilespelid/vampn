@@ -310,6 +310,8 @@ function draw(ms) {
   var wind = calm ? null : sparks.blow(X, Y, R);
   var band = S.flow * (1.35 - 2.7 * ((t * .62) % 1));
   if (festive.on && !calm) festive.snow(cx, w, h, t, .55 + live * .45, false, pal.snow, tilt.x, tilt.y, wind);
+  /* нить к кнопке - раньше крылана, где бы он ни летел: он всегда целиком перед ней */
+  cx.globalAlpha = 1 - duo; if (duo < .98) drawNodes({X: X, Y: Y, R: R}, t, dt);
   cx.globalAlpha = globe;
   if (bat.z < 0 && duo < .5) drawBehind(X, Y, R, d, t);
   for (var n = 0; n < N; n++) {
@@ -348,7 +350,7 @@ function draw(ms) {
   cx.globalAlpha = dim; if (duo) drawDuo(w, t, dt);
   sparks.draw(cx, X, Y, R, pal.snow);
   if (festive.on && !calm) festive.snow(cx, w, h, t, .55 + live * .45, true, pal.snow, tilt.x, tilt.y, wind);
-  cx.globalAlpha = 1 - duo; if (duo < .98) drawNodes({X: X, Y: Y, R: R}, t, dt); cx.globalAlpha = 1;
+  cx.globalAlpha = 1;
 }
 var raf = 0, seenBat = false;
 function wake() { if (!raf && !S.paused) { last = performance.now() / 1000; raf = requestAnimationFrame(draw); } }
