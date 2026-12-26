@@ -36,7 +36,7 @@ export function Fact({k, v, good}: {k: string; v: string; good?: boolean}) {
   return (
     <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, minHeight: 42, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.border}}>
       <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 15, lineHeight: 20}}>{k}</Text>
-      <Text style={{color: good ? t.live : t.text, ...fontStyle(t, 'sans', '600'), fontSize: 15, lineHeight: 20, flexShrink: 1, textAlign: 'right'}}>{v.includes('@') ? v : v.charAt(0).toUpperCase() + v.slice(1)}</Text>
+      <Text style={{color: good ? t.ok : t.text, ...fontStyle(t, 'sans', '600'), fontSize: 15, lineHeight: 20, flexShrink: 1, textAlign: 'right'}}>{v.includes('@') ? v : v.charAt(0).toUpperCase() + v.slice(1)}</Text>
     </View>
   );
 }
