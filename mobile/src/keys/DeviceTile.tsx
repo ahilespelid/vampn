@@ -41,7 +41,7 @@ export function DeviceTile({kind, look, title, text, chosen, tag, onPress, disab
         {title}
       </Text>
       {text ? (
-        <Text style={{color: look === 'on' ? t.ok : look === 'off' ? t.signalSoft : t.muted, fontFamily: t.font.sans, fontSize: 13, lineHeight: 18, textAlign: 'center'}}>{text.charAt(0).toUpperCase() + text.slice(1)}</Text>
+        <Text style={{color: look === 'on' ? t.live : look === 'off' ? t.signalSoft : t.muted, fontFamily: t.font.sans, fontSize: 13, lineHeight: 18, textAlign: 'center'}}>{text.charAt(0).toUpperCase() + text.slice(1)}</Text>
       ) : null}
       {chosen ? <Pointer /> : null}
     </Pressable>

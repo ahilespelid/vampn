@@ -1,0 +1,329 @@
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {ActivityIndicator, Image, Pressable, ScrollView, Text, View} from 'react-native';
+
+import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
+import {useAuth} from '../auth';
+import {FangBtn} from '../FangBtn';
+import {describeError} from '../format';
+import {keyTitle, receivedKeys} from '../keysModel';
+import {fontStyle, useTheme} from '../theme';
+import {Body, Field, Label, Notice, Page, Row, Segmented, Sheet, TextBtn, Toggle} from '../ui';
+
+/** Дорога: через VPN, напрямую или закрыто совсем. */
+type Way = 'vpn' | 'direct' | 'block';
+type Rule = {id: string; app: string | null; title: string; way: Way; key: string | null};
+type RouteKey = {id: string; name: string; account: string};
+type Routes = {other: boolean; kill: boolean; lan: boolean; keys: RouteKey[]; rules: Rule[]; bad?: string[]};
+type AppItem = {name: string; path: string};
+
+/** Сколько программ видно сразу; остальные находятся поиском. */
+const SHOWN = 60;
+
+const ask = async <T,>(what: string, data: object = {}): Promise<T> => JSON.parse(await getNativeVampnDesktop()!.routes(what, JSON.stringify(data))) as T;
+
+const icons = new Map<string, Promise<string | null>>();
+const iconOf = (path: string) => {
+  const known = icons.get(path) ?? ask<string | null>('icon', {path}).catch(() => null);
+  icons.set(path, known);
+  return known;
+};
+
+/** Значок программы; у сайта и у программы без значка - первая буква. */
+function Mark({path, title}: {path: string | null; title: string}) {
+  const t = useTheme();
+  const [icon, setIcon] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setIcon(null);
+    if (path) {
+      iconOf(path).then(b64 => alive && setIcon(b64));
+    }
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+  return icon ? (
+    <Image source={{uri: `data:image/png;base64,${icon}`}} style={{width: 28, height: 28}} accessibilityElementsHidden />
+  ) : (
+    <View accessibilityElementsHidden style={{width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surfaceAlt}}>
+      <Text style={{color: t.muted, ...fontStyle(t, 'sans', '600'), fontSize: 14}}>{title.charAt(0).toUpperCase()}</Text>
+    </View>
+  );
+}
+
+const WAYS: {value: 'vpn' | 'direct'; label: string}[] = [
+  {value: 'vpn', label: 'Через VPN'},
+  {value: 'direct', label: 'Напрямую'},
+];
+
+/** Добавить программы: сначала открытые сейчас, остальные поиском. */
+function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; start: 'vpn' | 'direct'; known: Set<string>; onClose: () => void; onDone: (r: Routes) => void}) {
+  const [apps, setApps] = useState<AppItem[] | null>(null);
+  const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [way, setWay] = useState(start);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    setSearch('');
+    setPicked(new Set());
+    setWay(start);
+    setError('');
+    ask<AppItem[]>('apps').then(setApps, e => setError(describeError(e)));
+  }, [start, visible]);
+
+  const q = search.trim().toLowerCase();
+  const found = (apps ?? []).filter(a => !known.has(a.path.toLowerCase()) && (!q || a.name.toLowerCase().includes(q) || a.path.toLowerCase().includes(q)));
+
+  const add = async (what: string, data: object) => {
+    try {
+      const next = await ask<Routes | null>(what, {...data, way});
+      if (next) {
+        onDone(next);
+      }
+    } catch (e) {
+      setError(describeError(e));
+    }
+  };
+  const toggle = (path: string) =>
+    setPicked(old => {
+      const next = new Set(old);
+      if (!next.delete(path)) {
+        next.add(path);
+      }
+      return next;
+    });
+
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Добавить программу">
+      <Field label="Найти" value={search} onChangeText={setSearch} testID="apps-search" />
+      {error ? <Notice kind="error" text={error} /> : null}
+      <ScrollView style={{height: 268}} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+        {apps === null && !error ? <ActivityIndicator style={{marginTop: 40}} /> : null}
+        {apps && !found.length ? <Body muted>Не нашлось. Нажмите «Выбрать файл» и покажите программу.</Body> : null}
+        {found.slice(0, SHOWN).map(a => (
+          <View key={a.path} style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
+            <Mark path={a.path} title={a.name} />
+            <View style={{flex: 1}}>
+              <Row title={a.name} mark={picked.has(a.path)} onPress={() => toggle(a.path)} testID={`app-${a.name}`} />
+            </View>
+          </View>
+        ))}
+        {found.length > SHOWN ? <Body muted style={{paddingVertical: 12}}>Остальные найдутся по названию.</Body> : null}
+      </ScrollView>
+      <Segmented value={way} onChange={setWay} options={WAYS} />
+      <FangBtn
+        loose
+        title={picked.size > 1 ? `Добавить ${picked.size}` : 'Добавить'}
+        disabled={!picked.size}
+        onPress={() => add('addApps', {apps: (apps ?? []).filter(a => picked.has(a.path))})}
+        testID="apps-add"
+      />
+      <TextBtn title="Выбрать файл" onPress={() => add('browse', {})} testID="apps-browse" />
+    </Sheet>
+  );
+}
+
+function AddSite({visible, start, onClose, onDone}: {visible: boolean; start: 'vpn' | 'direct'; onClose: () => void; onDone: (r: Routes) => void}) {
+  const [text, setText] = useState('');
+  const [way, setWay] = useState(start);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (visible) {
+      setText('');
+      setWay(start);
+      setError('');
+    }
+  }, [start, visible]);
+
+  const add = async () => {
+    if (!text.trim()) {
+      return;
+    }
+    try {
+      const next = await ask<Routes>('add', {text, way});
+      onDone(next);
+      if (next.bad?.length) {
+        setText(next.bad.join(', '));
+        setError(`Это не похоже на адрес сайта: ${next.bad.join(', ')}`);
+      } else {
+        onClose();
+      }
+    } catch (e) {
+      setError(describeError(e));
+    }
+  };
+
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Добавить сайт">
+      <Field label="Адрес сайта" value={text} onChangeText={setText} placeholder="youtube.com" autoFocus onSubmitEditing={add} testID="site-text" />
+      {error ? <Notice kind="error" text={error} /> : <Body muted>Можно несколько через запятую.</Body>}
+      <Segmented value={way} onChange={setWay} options={WAYS} />
+      <FangBtn loose title="Добавить" disabled={!text.trim()} onPress={add} testID="site-add" />
+    </Sheet>
+  );
+}
+
+/** Программы и сайты: что идёт через VPN, что напрямую, что закрыто. Только на компьютере. */
+export function RoutesScreen({onBack}: {onBack: () => void}) {
+  const {user} = useAuth();
+  const [routes, setRoutes] = useState<Routes | null>(null);
+  const [error, setError] = useState('');
+  const [adding, setAdding] = useState<'app' | 'site' | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+
+  const run = useCallback(async (what: string, data: object = {}) => {
+    try {
+      setRoutes(await ask<Routes>(what, data));
+      setError('');
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    run('get');
+  }, [run]);
+
+  const mine = useMemo(() => [...(user?.accounts ?? []), ...receivedKeys(user)], [user]);
+  const nameOf = (k: RouteKey) => (k.account ? keyTitle(mine.find(m => m.name === k.account) ?? {name: k.account}) : k.name);
+
+  const known = useMemo(() => new Set((routes?.rules ?? []).flatMap(r => (r.app ? [r.app.toLowerCase()] : []))), [routes]);
+
+  if (!routes) {
+    return (
+      <Page title="Программы и сайты" back={onBack}>
+        {error ? <Notice kind="error" text={error} /> : <ActivityIndicator />}
+      </Page>
+    );
+  }
+
+  const {rules, keys} = routes;
+  const open = rules.find(r => r.id === openId);
+  const free = rules.filter(r => r.way !== 'block');
+  const allVpn = free.every(r => r.way === 'vpn');
+  // добавляют обычно то, что должно идти не так, как всё остальное
+  const start = routes.other ? 'direct' : 'vpn';
+  const added = (next: Routes) => setRoutes(next);
+  const about = (r: Rule) => {
+    const key = keys.find(k => k.id === r.key);
+    return r.way === 'block' ? 'Интернет закрыт' : r.way === 'direct' ? 'Напрямую' : key ? `Через VPN, ключ ${nameOf(key)}` : 'Через VPN';
+  };
+
+  return (
+    <Page title="Программы и сайты" back={onBack}>
+      {error ? <Notice kind="error" text={error} /> : null}
+
+      <View>
+        <Label>Весь интернет</Label>
+        <Segmented value={routes.other ? 'vpn' : 'direct'} onChange={v => run('set', {other: v === 'vpn'})} options={WAYS} />
+      </View>
+
+      <View>
+        <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48}}>
+          <Label>Кроме этих</Label>
+          {free.length > 1 ? (
+            <View style={{marginRight: -12}}>
+              <TextBtn title={allVpn ? 'Все напрямую' : 'Все через VPN'} onPress={() => run('all', {via: !allVpn})} testID="routes-all" />
+            </View>
+          ) : null}
+        </View>
+        {rules.map(r => (
+          <RuleLine key={r.id} rule={r} about={about(r)} onOpen={() => setOpenId(r.id)} onSwitch={on => run('rule', {id: r.id, way: on ? 'vpn' : 'direct'})} />
+        ))}
+        {rules.length ? null : <Body muted>Пока пусто. Добавьте то, что должно открываться иначе.</Body>}
+        <View style={{flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 20}}>
+          <FangBtn half loose title="Программа" onPress={() => setAdding('app')} testID="routes-add-app" />
+          <FangBtn half loose side title="Сайт" onPress={() => setAdding('site')} testID="routes-add-site" />
+        </View>
+      </View>
+
+      <Row title="Дополнительно" onPress={() => setMore(true)} testID="routes-more" />
+
+      <AddApps
+        visible={adding === 'app'}
+        start={start}
+        known={known}
+        onClose={() => setAdding(null)}
+        onDone={next => {
+          added(next);
+          setAdding(null);
+        }}
+      />
+      <AddSite visible={adding === 'site'} start={start} onClose={() => setAdding(null)} onDone={added} />
+
+      <Sheet visible={!!open} onClose={() => setOpenId(null)} title={open?.title ?? ''}>
+        {open ? (
+          <>
+            <View>
+              <Row title="Через VPN" mark={open.way === 'vpn'} onPress={() => run('rule', {id: open.id, way: 'vpn'})} testID="way-vpn" />
+              <Row title="Напрямую" mark={open.way === 'direct'} onPress={() => run('rule', {id: open.id, way: 'direct'})} testID="way-direct" />
+              <Row title="Закрыть интернет" mark={open.way === 'block'} onPress={() => run('rule', {id: open.id, way: 'block'})} testID="way-block" />
+            </View>
+            {open.way === 'vpn' && keys.length > 1 ? (
+              <View>
+                <Label>Каким ключом</Label>
+                <Row title="Тем же, что и VPN" mark={!open.key} onPress={() => run('rule', {id: open.id, way: 'vpn', key: null})} testID="key-main" />
+                {keys.map(k => (
+                  <Row key={k.id} title={nameOf(k)} mark={open.key === k.id} onPress={() => run('rule', {id: open.id, way: 'vpn', key: k.id})} testID={`key-${k.id}`} />
+                ))}
+              </View>
+            ) : null}
+            <Row
+              title="Убрать из списка"
+              danger
+              onPress={() => {
+                setOpenId(null);
+                run('remove', {id: open.id});
+              }}
+              testID="rule-remove"
+            />
+          </>
+        ) : null}
+      </Sheet>
+
+      <Sheet visible={more} onClose={() => setMore(false)} title="Дополнительно">
+        <Switch title="Только через VPN" note="Если VPN оборвётся, интернет остановится, а не пойдёт в обход" value={routes.kill} onChange={kill => run('set', {kill})} testID="routes-kill" />
+        <Switch title="Принтер и роутер напрямую" note="Чтобы домашние устройства были видны при включённом VPN" value={routes.lan} onChange={lan => run('set', {lan})} testID="routes-lan" />
+      </Sheet>
+    </Page>
+  );
+}
+
+function RuleLine({rule, about, onOpen, onSwitch}: {rule: Rule; about: string; onOpen: () => void; onSwitch: (on: boolean) => void}) {
+  const t = useTheme();
+  return (
+    <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderBottomWidth: 1, borderBottomColor: t.border}}>
+      <Pressable
+        testID={`rule-${rule.title}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${rule.title}. ${about}. Изменить`}
+        onPress={onOpen}
+        style={({pressed}) => ({flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.6 : 1})}>
+        <Mark path={rule.app} title={rule.title} />
+        <View style={{flex: 1}}>
+          <Text numberOfLines={1} style={{color: t.text, fontFamily: t.font.sans, fontSize: 16, lineHeight: 22}}>{rule.title}</Text>
+          <Text numberOfLines={1} style={{color: rule.way === 'block' ? t.signalSoft : t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 19}}>{about}</Text>
+        </View>
+      </Pressable>
+      <Toggle testID={`switch-${rule.title}`} label={`${rule.title} через VPN`} value={rule.way === 'vpn'} onValueChange={onSwitch} />
+    </View>
+  );
+}
+
+function Switch({title, note, value, onChange, testID}: {title: string; note: string; value: boolean; onChange: (on: boolean) => void; testID: string}) {
+  return (
+    <View style={{flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 60}}>
+      <View style={{flex: 1}}>
+        <Body style={{fontSize: 16}}>{title}</Body>
+        <Body muted style={{fontSize: 14, lineHeight: 19}}>{note}</Body>
+      </View>
+      <Toggle testID={testID} label={title} value={value} onValueChange={onChange} />
+    </View>
+  );
+}

@@ -126,6 +126,7 @@ public sealed partial class RoutesViewModel : ObservableObject
     {
         _c = c;
         c.KeysChanged += RebuildKeys;
+        c.RoutesEdited += Reload;
         RebuildKeys();
         Reload();
     }

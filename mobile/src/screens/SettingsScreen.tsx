@@ -99,7 +99,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
       <View>
         {desktop ? (
           <>
-            <Row title="Программы и сайты" note="Что открывать через VPN, а что напрямую" onPress={() => desktop.openPage('routes')} testID="open-routes" />
+            <Row title="Программы и сайты" note="Что открывать через VPN, а что напрямую" onPress={() => onOpen('routes')} testID="open-routes" />
             <Row title="Ключи других VPN" onPress={() => desktop.openPage('keys')} testID="open-other-keys" />
           </>
         ) : null}

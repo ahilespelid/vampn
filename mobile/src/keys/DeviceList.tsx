@@ -49,7 +49,7 @@ export function DeviceList({places, open, children}: {places: Place[]; open: str
     };
   }, [open, spark]);
 
-  const color = (look: DeviceLook) => (look === 'on' ? t.ok : t.goldLine);
+  const color = (look: DeviceLook) => (look === 'on' ? t.live : t.goldLine);
   return (
     <View>
       <View style={{position: 'absolute', left: LINE_X - 8, top: 0, width: 16, height: 1}}>
@@ -78,7 +78,7 @@ export function DeviceList({places, open, children}: {places: Place[]; open: str
                 <Text numberOfLines={chosen ? 2 : 1} style={{color: t.text, ...fontStyle(t, 'sans', chosen ? '600' : '400'), fontSize: 17, lineHeight: 22}}>
                   {p.title}
                 </Text>
-                {p.text ? <Text numberOfLines={1} style={{color: p.look === 'on' ? t.ok : p.look === 'off' ? t.signalSoft : t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 18}}>{p.text.charAt(0).toUpperCase() + p.text.slice(1)}</Text> : null}
+                {p.text ? <Text numberOfLines={1} style={{color: p.look === 'on' ? t.live : p.look === 'off' ? t.signalSoft : t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 18}}>{p.text.charAt(0).toUpperCase() + p.text.slice(1)}</Text> : null}
               </View>
               {p.look === 'free' || p.look === 'busy' ? null : (
                 <View style={{transform: [{rotate: chosen ? '-90deg' : '90deg'}]}}>

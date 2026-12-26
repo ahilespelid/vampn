@@ -24,7 +24,7 @@ const Web = WebView as unknown as ForwardRefExoticComponent<IOSWebViewProps & An
 
 /** Полёт крылана: облёт шара, пролёт прямо на человека, испуг при ошибке. */
 export type Flight = 'orbit' | 'swoop' | 'scare';
-/** Нить к устройству: зелёная живая, спокойная, оборванная, пунктир к свободному месту, работа идёт. Без вида - обычная, к кнопке. */
+/** Нить к устройству: золотая живая, спокойная, оборванная, пунктир к свободному месту, работа идёт. Без вида - обычная, к кнопке. */
 export type ThreadTone = 'on' | 'still' | 'cut' | 'free' | 'busy';
 type Mark = {tag?: string; tone?: ThreadTone};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};

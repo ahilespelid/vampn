@@ -96,7 +96,7 @@ public partial class App : Application
 
     public static bool HasShell => Current is App { _noShell: false };
 
-    /// <summary>Открыть прежнее окно на нужной странице: маршруты, ключи других VPN, служба и обновления.</summary>
+    /// <summary>Открыть прежнее окно на нужной странице: ключи других VPN, служба и обновления.</summary>
     public static void OpenPage(string page)
     {
         if (Current is App { _window: not null } app)
@@ -220,9 +220,9 @@ public partial class App : Application
             await controller.DisconnectAsync();
             Quit();
         };
-        var routes = new NativeMenuItem("Программы, сайты и другие ключи");
-        routes.Click += (_, _) => OpenPage("routes");
-        var menu = new NativeMenu { _toggle, open, routes, new NativeMenuItemSeparator(), quit, quitOff };
+        var other = new NativeMenuItem("Ключи других VPN");
+        other.Click += (_, _) => OpenPage("keys");
+        var menu = new NativeMenu { _toggle, open, other, new NativeMenuItemSeparator(), quit, quitOff };
         _tray = new TrayIcon
         {
             Icon = LoadIcon(false),
