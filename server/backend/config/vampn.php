@@ -9,13 +9,19 @@ return [
     // перец для хешей кодов входа: тот же, что API_SECRET прежнего API, иначе уже отправленные коды не подойдут
     'secret' => env('API_SECRET', ''),
 
-    // вход по коду на почту
-    'code_ttl_seconds' => (int) env('CODE_TTL_SECONDS', 600),
+    // код на почту: полчаса, потому что письма бывают медленными
+    'code_ttl_seconds' => (int) env('CODE_TTL_SECONDS', 1800),
     'code_max_attempts' => (int) env('CODE_MAX_ATTEMPTS', 6),
     'lock_seconds' => (int) env('LOCK_SECONDS', 3600),
-    'codes_per_hour' => (int) env('CODES_PER_HOUR', 3),
     'ip_fail_limit' => (int) env('IP_FAIL_LIMIT', 20),
-    'session_days' => (int) env('SESSION_DAYS', 30),
+    'session_days' => (int) env('SESSION_DAYS', 30),   // от последнего дня, когда приложением пользовались
+
+    // вход по паролю: сколько неверных попыток за час до паузы - на почту с одного адреса, на почту со всех адресов, с одного адреса
+    'password_fail_limit' => (int) env('PASSWORD_FAIL_LIMIT', 10),
+    'password_mail_fail_limit' => (int) env('PASSWORD_MAIL_FAIL_LIMIT', 50),
+    'password_ip_fail_limit' => (int) env('PASSWORD_IP_FAIL_LIMIT', 100),
+    'password_lock_seconds' => (int) env('PASSWORD_LOCK_SECONDS', 900),
+    'password_cost' => (int) env('BCRYPT_ROUNDS', 12),
 
     // поток уведомлений (SSE)
     'stream' => [

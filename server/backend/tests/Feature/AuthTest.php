@@ -29,9 +29,19 @@ class AuthTest extends TestCase
 
     public function test_unknown_email_gets_no_letter_but_same_answer(): void
     {
-        $this->postJson('/v1/auth/request', ['email' => 'nobody@example.com'])->assertOk()->assertExactJson(['ok' => true]);
+        $this->postJson('/v1/auth/request', ['email' => 'nobody@example.com'])->assertOk()->assertExactJson(['ok' => true, 'resend_in' => 30]);
         $this->assertSame([], $this->mailer->codes);
         $this->assertSame(1, DB::table('login_codes')->count());
+    }
+
+    public function test_mail_with_typo_in_domain_gets_no_code(): void
+    {
+        foreach (['ivan@mail..ru', 'ivan@.ru', 'ivan@mail'] as $bad) {
+            $this->postJson('/v1/buy/request', ['email' => $bad])->assertOk();
+        }
+        $this->assertSame([], $this->mailer->codes);
+        $this->postJson('/v1/buy/request', ['email' => 'ivan@post.mail.ru'])->assertOk();
+        $this->assertCount(1, $this->mailer->codes);
     }
 
     public function test_wrong_code_counts_attempts_then_locks(): void
@@ -52,13 +62,58 @@ class AuthTest extends TestCase
         $this->postJson('/v1/auth/verify', ['email' => 'griga@example.com', 'code' => $code])->assertStatus(429);
     }
 
-    public function test_codes_per_hour_limit(): void
+    private function ask(string $path = 'auth', string $email = 'griga@example.com'): int
+    {
+        return $this->postJson("/v1/{$path}/request", ['email' => $email])->assertOk()->json('resend_in');
+    }
+
+    public function test_repeat_sends_same_code_with_growing_pauses(): void
     {
         $this->user('griga', 'griga@example.com');
-        for ($i = 0; $i < 3; $i++) {
-            $this->postJson('/v1/auth/request', ['email' => 'griga@example.com'])->assertOk();
+        $this->assertSame(30, $this->ask());
+        $this->travel2('+10 seconds');
+        $this->assertSame(20, $this->ask());             // рано: письма нет, но и отказа нет
+        $this->assertCount(1, $this->mailer->codes);
+        $this->travel2('+20 seconds');
+        $this->assertSame(60, $this->ask());
+        $this->travel2('+1 minute');
+        $this->assertSame(120, $this->ask());
+        $this->assertCount(3, $this->mailer->codes);
+        $this->assertCount(1, array_unique(array_column($this->mailer->codes, 1)));   // во всех письмах один код
+        $this->travel2('+29 minutes');                   // первое письмо шло полчаса и всё равно подошло
+        $this->postJson('/v1/auth/verify', ['email' => 'griga@example.com', 'code' => $this->mailer->codes[0][1]])->assertOk();
+    }
+
+    public function test_repeat_does_not_give_new_attempts(): void
+    {
+        $this->user('griga', 'griga@example.com');
+        $this->ask();
+        $bad = $this->mailer->codes[0][1] === '0000' ? '1111' : '0000';
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson('/v1/auth/verify', ['email' => 'griga@example.com', 'code' => $bad])->assertStatus(401);
         }
-        $this->postJson('/v1/auth/request', ['email' => 'griga@example.com'])->assertStatus(429)->assertJson(['retry_after' => 3600]);
+        $this->travel2('+1 minute');
+        $this->ask();
+        $this->postJson('/v1/auth/verify', ['email' => 'griga@example.com', 'code' => $bad])->assertStatus(429);
+    }
+
+    public function test_old_code_is_replaced_by_new(): void
+    {
+        $this->user('griga', 'griga@example.com');
+        $this->ask();
+        $this->travel2('+31 minutes');
+        $this->assertSame(30, $this->ask());
+        $this->assertSame(2, DB::table('login_codes')->count());
+        $this->postJson('/v1/auth/verify', ['email' => 'griga@example.com', 'code' => $this->mailer->codes[1][1]])->assertOk();
+    }
+
+    public function test_registration_right_after_login_attempt_gets_letter(): void
+    {
+        $this->ask('auth', 'new@example.com');           // «забыли пароль» с незнакомой почтой: письма нет
+        $this->assertSame([], $this->mailer->codes);
+        $this->ask('buy', 'new@example.com');            // сразу после этого регистрация: письмо уходит без ожидания
+        $this->assertCount(1, $this->mailer->codes);
+        $this->postJson('/v1/buy/verify', ['email' => 'new@example.com', 'code' => $this->mailer->codes[0][1]])->assertOk();
     }
 
     public function test_session_hash_compatible_with_old_api(): void

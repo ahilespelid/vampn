@@ -8,8 +8,8 @@
 
 Собранные файлы:
 - `public/vampn/night.js` - сцена сайта (админка и кабинет, three.js внутри, лицензия MIT в конце файла);
-- `public/vampn/intro.html` - заставка приложений: desktop берёт файл при сборке, мобильное - копию строкой
-  `mobile/src/intro/introHtml.js`;
+- `public/vampn/intro.html` - заставка приложений: desktop берёт файл при сборке; у мобильного
+  приложения заставка своя: `mobile/design/intro`;
 - `public/vampn/cabinet.js` - кабинет.
 
 Пересобрать всё после правки (нужен только node):

@@ -20,6 +20,7 @@ Route::prefix('v1')->group(function () {
     // вход и покупка подписки с экрана входа
     Route::post('auth/request', [Au::class, 'request']);
     Route::post('auth/verify', [Au::class, 'verify']);
+    Route::post('auth/login', [Au::class, 'login']);
     Route::get('plans', [Au::class, 'plans']);
     Route::post('buy/request', [Au::class, 'buyRequest']);
     Route::post('buy/verify', [Au::class, 'buyVerify']);

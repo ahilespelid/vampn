@@ -87,7 +87,7 @@ class KeysController extends Base
         $now = $this->core->now();
         $keys = $this->core->store->keysByEmail($p->email);
         $prefs = $this->core->store->keyPrefs($p->email);
-        $pref = fn (?string $n) => ['pinned' => (bool) ($prefs[$n ?? '']['pinned'] ?? false), 'label' => $prefs[$n ?? '']['label'] ?? null];
+        $pref = fn (?string $n) => KeyPool::prefsView($prefs[$n ?? ''] ?? null);
         $out = [];
         foreach ($keys as $k) {
             $sh = KeyPool::inPool($k) ? $this->core->liveShare((int) $k['id'], $now) : null;
@@ -96,7 +96,7 @@ class KeysController extends Base
                 'revoked_at' => ! $k['active'] ? Time::iso($k['revoked_at']) : null,
                 'revoked_reason' => ! $k['active'] ? $k['revoked_reason'] : null,
                 'own_cell' => KeyPool::isOwnCell($k) ? (int) $k['own_cell'] : null,
-                'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) : ['pinned' => false, 'label' => null]);
+                'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) : KeyPool::prefsView(null));
         }
         return ['limit' => KeyPool::limitFor($p->isAdmin()), 'count' => count(KeyPool::counted($keys)), 'keys' => $out,
             'incoming' => array_map(function ($sh) use ($pref) {
@@ -160,7 +160,7 @@ class KeysController extends Base
         $now = $this->core->now();
         $sh = $this->core->liveShare((int) $key['id'], $now);
         if ($sh && $sh['status'] === 'accepted') {
-            throw ApiError::conflict("ключ сейчас у друга ({$sh['to_email']}): сначала заберите его", ['shared_to' => $sh['to_email']]);
+            throw ApiError::conflict("ключ передан на {$sh['to_email']}: сначала заберите его", ['shared_to' => $sh['to_email']]);
         }
         if ($sh) {
             $this->core->finishShare($sh, 'cancelled', $p->email);
@@ -182,7 +182,7 @@ class KeysController extends Base
         }
         $email = Security::normalizeEmail($b['email'] ?? '');
         if (! Security::validEmail($email)) {
-            throw ApiError::badRequest('укажите почту друга или выберите QR-код или файл');
+            throw ApiError::badRequest('укажите почту или выберите QR-код или файл');
         }
         if ($email === Security::normalizeEmail($p->email)) {
             throw ApiError::badRequest('это ваша почта');
@@ -332,7 +332,7 @@ class KeysController extends Base
         }
         $sh = $this->core->liveShare((int) $key['id'], $now);
         if ($sh && $sh['status'] === 'accepted') {
-            throw ApiError::conflict("ключ сейчас у друга ({$sh['to_email']}): отзовите его у друга", ['shared_to' => $sh['to_email']]);
+            throw ApiError::conflict("ключ передан на {$sh['to_email']}: сначала заберите его", ['shared_to' => $sh['to_email']]);
         }
         $this->core->guardOwnKeyOff($p, $key, 'отозвать');
         if ($sh) {   // код QR или файла ещё не приняли - он больше не действует
@@ -366,10 +366,14 @@ class KeysController extends Base
             'user' => $this->core->userView($p->email, $this->core->store->loginAccountsByEmail($p->email))];
     }
 
-    /** Закрепить ключ и/или подписать его своими словами: свой ключ или принятый от другого. */
+    /**
+     * Закрепить ключ, подписать его своими словами, выбрать вид устройства: свой ключ или принятый от другого.
+     * device присылает приложение, когда включило VPN этим ключом: модель устройства. Чего не прислали, то не меняется.
+     */
     public function prefs(Request $r)
     {
-        $b = $this->body($r, ['name' => 'required|string|max:64', 'pinned' => 'nullable|boolean', 'label' => 'nullable|string|max:200']);
+        $b = $this->body($r, ['name' => 'required|string|max:64', 'pinned' => 'nullable|boolean', 'label' => 'nullable|string|max:200',
+            'kind' => 'nullable|in:'.implode(',', KeyPool::KINDS), 'device' => 'nullable|string|max:200']);
         $p = $this->p($r);
         $name = $b['name'];
         if (! Security::validName($name)) {
@@ -386,11 +390,24 @@ class KeysController extends Base
         if (! $mine) {
             throw ApiError::notFound('нет такого ключа');
         }
-        $cur = $this->core->store->keyPrefs($p->email)[$name] ?? ['pinned' => false, 'label' => null];
+        $cur = $this->core->store->keyPrefs($p->email)[$name] ?? ['pinned' => false, 'label' => null, 'kind' => null, 'device' => null, 'device_at' => null];
+        $now = $this->core->now();
         // поле не прислано - остаётся как было (закрепить, не трогая подпись, и наоборот)
-        $pinned = $b['pinned'] !== null ? (bool) $b['pinned'] : $cur['pinned'];
-        $label = $r->json()->has('label') ? KeyPool::cleanLabel($b['label']) : $cur['label'];
-        $this->core->store->setKeyPrefs(Security::normalizeEmail($p->email), $name, $pinned, $label, $this->core->now());
-        return ['name' => $name, 'pinned' => $pinned, 'label' => $label];
+        if ($b['pinned'] !== null) {
+            $cur['pinned'] = (bool) $b['pinned'];
+        }
+        if ($r->json()->has('label')) {
+            $cur['label'] = KeyPool::cleanLabel($b['label']);
+        }
+        if ($r->json()->has('kind')) {
+            $cur['kind'] = $b['kind'];
+        }
+        $device = KeyPool::cleanLabel($b['device']);
+        if ($device !== null) {
+            $cur['device'] = $device;
+            $cur['device_at'] = $now;
+        }
+        $this->core->store->setKeyPrefs(Security::normalizeEmail($p->email), $name, $cur, $now);
+        return ['name' => $name] + KeyPool::prefsView($cur);
     }
 }

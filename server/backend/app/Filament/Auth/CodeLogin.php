@@ -47,7 +47,7 @@ class CodeLogin extends \Filament\Auth\Pages\Login
 
     public function getSubheading(): string|Htmlable|null
     {
-        return $this->codeSent ? 'Введите 4 цифры. Код действует 10 минут.' : 'Только для суперадмина. Пароля нет: код придёт на почту.';
+        return $this->codeSent ? 'Введите 4 цифры. Код действует '.intdiv((int) config('vampn.code_ttl_seconds'), 60).' минут.' : 'Только для суперадмина. Пароля нет: код придёт на почту.';
     }
 
     protected function getAuthenticateFormAction(): Action

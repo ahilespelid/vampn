@@ -230,7 +230,7 @@ class UserResource extends Resource
         return Action::make('reissue')->label('перевыпустить ключ')->icon(Heroicon::OutlinedArrowPath)->color('warning')
             ->visible(fn (User $u) => (bool) $u->active)
             ->requiresConfirmation()->modalHeading(fn (User $u) => 'Перевыпустить ключ '.$u->name.'?')
-            ->modalDescription('Новый ключ под тем же именем уйдёт на почту и в приложение, старый сразу перестанет работать. Если ключ сейчас у друга - он вернётся владельцу.')
+            ->modalDescription('Новый ключ под тем же именем уйдёт на почту и в приложение, старый сразу перестанет работать. Если ключ передан, он вернётся владельцу.')
             ->modalSubmitActionLabel('перевыпустить')
             ->action(fn (User $u) => Admin::run("Ключ {$u->name} перевыпущен", fn (AdminOps $ops, string $by) => $ops->reissueKey($u->name, $by),
                 fn () => 'новый ключ уходит на почту и в приложение'));
@@ -346,7 +346,7 @@ class UserResource extends Resource
         return Action::make('revoke')->label('отозвать ключ')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
             ->visible(fn (User $u) => (bool) $u->active)
             ->requiresConfirmation()->modalHeading(fn (User $u) => 'Отозвать ключ '.$u->name.'?')
-            ->modalDescription('Ключ сразу перестанет работать (и у друга, если отдан ему), входы в приложение с ним закроются. Запись и история останутся, вернуть можно. Последнего суперадмина отозвать нельзя.')
+            ->modalDescription('Ключ сразу перестанет работать (и у того, кому передан), входы в приложение с ним закроются. Запись и история останутся, вернуть можно. Последнего суперадмина отозвать нельзя.')
             ->modalSubmitActionLabel('отозвать')
             ->action(fn (User $u) => self::patch($u, 'Ключ '.$u->name, ['active' => false]));
     }
@@ -366,7 +366,7 @@ class UserResource extends Resource
         return Action::make('deleteKey')->label('удалить ключ')->icon(Heroicon::OutlinedTrash)->color('danger')
             ->visible(fn (User $u) => ! KeyPool::gone($u->toArray()))
             ->requiresConfirmation()->modalHeading(fn (User $u) => 'Удалить ключ '.$u->name.' насовсем?')
-            ->modalDescription('Ключ перестанет работать везде, в том числе у друга, если отдан ему, и уйдёт из ключей человека: место освободится. Запись и история останутся в базе, но вернуть ключ нельзя - только выдать новый. Последнего суперадмина удалить нельзя.')
+            ->modalDescription('Ключ перестанет работать везде, в том числе у того, кому передан, и уйдёт из ключей человека: место освободится. Запись и история останутся в базе, но вернуть ключ нельзя - только выдать новый. Последнего суперадмина удалить нельзя.')
             ->modalSubmitActionLabel('удалить')
             ->action(fn (User $u) => Admin::run('Ключ '.$u->name, fn (AdminOps $ops, string $by) => $ops->deleteKey($u->name, $by)));
     }

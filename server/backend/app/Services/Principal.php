@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use Carbon\CarbonImmutable;
+
 /** Кто вошёл: сессия и все учётки (ключи) человека с этой почтой, с которыми можно войти. */
 final class Principal
 {
@@ -11,6 +13,7 @@ final class Principal
         public string $email,
         public array $accounts,
         public string $token = '',
+        public ?CarbonImmutable $expiresAt = null,
     ) {}
 
     public function isAdmin(): bool

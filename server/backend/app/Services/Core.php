@@ -72,10 +72,13 @@ class Core
                 $lent[] = $a['name'];
             }
         }
-        return ['email' => $email, 'role' => $role, 'accounts' => array_map(fn ($a) => $this->publicAccount($a), $accounts),
+        // имя, которое человек дал ключу, видно везде, где он ключ выбирает
+        $prefs = $this->store->keyPrefs($email);
+        $named = fn (array $k) => $k + ['label' => $prefs[$k['name'] ?? '']['label'] ?? null];
+        return ['email' => $email, 'role' => $role, 'accounts' => array_map(fn ($a) => $named($this->publicAccount($a)), $accounts),
             // принятых ключей сколько угодно: shared_keys - все, shared_key - первый (старые версии приложения)
-            'shared_key' => $held ? $this->incomingView($held[0]) : null,
-            'shared_keys' => array_map(fn ($sh) => $this->incomingView($sh), $held),
+            'shared_key' => $held ? $named($this->incomingView($held[0])) : null,
+            'shared_keys' => array_map(fn ($sh) => $named($this->incomingView($sh)), $held),
             'offers' => count(array_filter($incoming, fn ($sh) => $sh['status'] === 'offered')), 'lent' => $lent];
     }
 
@@ -189,7 +192,7 @@ class Core
         }
         $toFriend = ['recalled' => 'Владелец забрал ключ VPN «%s»', 'revoked' => 'Ключ VPN «%s» отозван владельцем',
             'cancelled' => 'Владелец отменил передачу ключа VPN «%s»'];
-        $toOwner = ['returned' => 'Друг вернул ключ VPN «%s», ключ перевыпущен', 'declined' => 'Друг не принял ключ VPN «%s»'];
+        $toOwner = ['returned' => 'Ключ VPN «%s» вернулся к вам, он перевыпущен', 'declined' => 'Ключ VPN «%s» не приняли, он остался у вас'];
         if (isset($toFriend[$status]) && $sh['to_email']) {
             $this->notifyPerson($sh['to_email'], sprintf($toFriend[$status], $name));
         } elseif (isset($toOwner[$status])) {
@@ -342,7 +345,7 @@ class Core
     {
         $sh = $this->heldByFriend((int) $acc['id'], $this->now());
         if ($sh) {
-            throw ApiError::conflict("ключ сейчас у друга ({$sh['to_email']}): сначала заберите его", ['shared_to' => $sh['to_email']]);
+            throw ApiError::conflict("ключ передан на {$sh['to_email']}: сначала заберите его", ['shared_to' => $sh['to_email']]);
         }
     }
 

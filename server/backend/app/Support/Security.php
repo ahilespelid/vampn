@@ -5,7 +5,7 @@ namespace App\Support;
 /** Почта, имена, коды входа и токены - как в server/api/vampn_api/security.py. */
 final class Security
 {
-    public const EMAIL_RE = '/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/';
+    public const EMAIL_RE = '/^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/';
     public const NAME_RE = '/^[A-Za-z0-9._-]{1,32}$/';
 
     public static function normalizeEmail(?string $email): string
@@ -36,6 +36,54 @@ final class Security
     public static function checkCode(string $secret, string $email, string $code, string $storedHash): bool
     {
         return hash_equals($storedHash, self::hashCode($secret, $email, $code));
+    }
+
+    /** Код по его хешу: повторное письмо шлёт тот же код, а в базе он хранится только хешем. Кодов 10 000, перебор занимает миллисекунды. */
+    public static function findCode(string $secret, string $email, string $storedHash): ?string
+    {
+        for ($i = 0; $i < 10000; $i++) {
+            $code = sprintf('%04d', $i);
+            if (self::checkCode($secret, $email, $code, $storedHash)) {
+                return $code;
+            }
+        }
+        return null;
+    }
+
+    public const PASSWORD_MIN = 8;
+    public const PASSWORD_MAX = 128;
+
+    /** Почему пароль не годится; null - годится. */
+    public static function weakPassword(string $password, string $email): ?string
+    {
+        if (mb_strlen($password) < self::PASSWORD_MIN) {
+            return 'Пароль короче '.self::PASSWORD_MIN.' знаков';
+        }
+        $p = mb_strtolower($password);
+        $rows = ['01234567890123456789', 'qwertyuiop', 'asdfghjkl', 'йцукенгшщзхъ', 'abcdefghijklmnopqrstuvwxyz'];
+        $easy = count(array_unique(mb_str_split($p))) < 3
+            || in_array($p, [$email, strstr($email, '@', true)], true)
+            || preg_match('/^(password|passw0rd|qwerty|qwe123|пароль|vampn|admin)[\d!.]*$/u', $p) === 1;
+        foreach ($rows as $row) {
+            $easy = $easy || str_contains($row, $p) || str_contains(strrev($row), $p);
+        }
+        return $easy ? 'Такой пароль легко угадать' : null;
+    }
+
+    /** Перед bcrypt - HMAC: bcrypt видит только первые 72 байта, а пароль бывает длиннее. */
+    private static function passwordDigest(string $password): string
+    {
+        return base64_encode(hash_hmac('sha256', $password, 'vampn-password', true));
+    }
+
+    public static function hashPassword(string $password): string
+    {
+        return password_hash(self::passwordDigest($password), PASSWORD_BCRYPT, ['cost' => (int) config('vampn.password_cost')]);
+    }
+
+    public static function checkPassword(string $password, string $hash): bool
+    {
+        return password_verify(self::passwordDigest($password), $hash);
     }
 
     /** То же, что secrets.token_urlsafe(n) в Python: base64url без «=». */

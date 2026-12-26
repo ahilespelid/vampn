@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Services\AuthService;
 use App\Services\Core;
 use App\Support\ApiError;
+use App\Support\Security;
 use App\Support\Subs;
+use App\Support\Time;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -18,6 +20,11 @@ class AuthController extends Base
         'device.name' => 'nullable|string|max:128',
         'device.push_token' => 'nullable|string|max:512',
     ];
+
+    private const PASSWORD = 'string|max:'.Security::PASSWORD_MAX;
+
+    /** Код из письма; password - новый пароль этой почты (прежние версии приложений его не присылают). */
+    private const CODE = ['email' => 'required|string|max:255', 'code' => 'required|string|max:8', 'password' => 'nullable|'.self::PASSWORD];
 
     public function __construct(Core $core, private AuthService $auth)
     {
@@ -32,8 +39,7 @@ class AuthController extends Base
     public function request(Request $r)
     {
         $b = $this->body($r, ['email' => 'required|string|max:255']);
-        $this->auth->requestCode($b['email'], $this->clientIp($r));
-        return ['ok' => true];   // одинаково для любой почты
+        return ['ok' => true, 'resend_in' => $this->auth->requestCode($b['email'], $this->clientIp($r))];   // одинаково для любой почты
     }
 
     private function device(array $b): ?array
@@ -44,9 +50,20 @@ class AuthController extends Base
 
     public function verify(Request $r)
     {
-        $b = $this->body($r, ['email' => 'required|string|max:255', 'code' => 'required|string|max:8'] + self::DEVICE);
-        [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b));
+        $b = $this->body($r, self::CODE + self::DEVICE);
+        [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b), password: $b['password']);
         return $this->core->loginView($b['email'], $token, $expires, $accounts);
+    }
+
+    /** Почта и пароль. Суперадмину вместо входа приходит code_required: тот же запрос нужно повторить с кодом из письма. */
+    public function login(Request $r)
+    {
+        $b = $this->body($r, ['email' => 'required|string|max:255', 'password' => self::PASSWORD.'|required', 'code' => 'nullable|string|max:8'] + self::DEVICE);
+        $in = $this->auth->login($b['email'], $b['password'], $this->clientIp($r), $this->device($b), $b['code']);
+        if (is_int($in)) {
+            return ['code_required' => true, 'resend_in' => $in];
+        }
+        return $this->core->loginView($b['email'], ...$in);
     }
 
     public function plans()
@@ -57,14 +74,13 @@ class AuthController extends Base
     public function buyRequest(Request $r)
     {
         $b = $this->body($r, ['email' => 'required|string|max:255']);
-        $this->auth->requestCode($b['email'], $this->clientIp($r), allowUnknown: true);
-        return ['ok' => true];
+        return ['ok' => true, 'resend_in' => $this->auth->requestCode($b['email'], $this->clientIp($r), allowUnknown: true)];
     }
 
     /** Код подтверждён: вход, а для новой почты - учётка с красивым именем, которая ждёт оплаты (ключа пока нет). */
     public function buyVerify(Request $r)
     {
-        $b = $this->body($r, ['email' => 'required|string|max:255', 'code' => 'required|string|max:8'] + self::DEVICE);
+        $b = $this->body($r, self::CODE + self::DEVICE);
         $store = $this->core->store;
         $create = function (string $email) use ($store) {
             $name = Subs::prettyName(fn ($n) => $store->nameTaken($n));
@@ -73,7 +89,7 @@ class AuthController extends Base
             Log::warning("BUY new account {$name}");
             return $store->loginAccountsByEmail($email);
         };
-        [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b), $create);
+        [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b), $create, password: $b['password']);
         return $this->core->loginView($b['email'], $token, $expires, $accounts);
     }
 
@@ -86,7 +102,7 @@ class AuthController extends Base
     public function me(Request $r)
     {
         $p = $this->p($r);
-        return $this->core->userView($p->email, $p->accounts);
+        return $this->core->userView($p->email, $p->accounts) + ['expires_at' => Time::iso($p->expiresAt)];
     }
 
     public function devices(Request $r)

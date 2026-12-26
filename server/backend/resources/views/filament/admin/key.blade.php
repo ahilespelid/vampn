@@ -6,7 +6,7 @@
             <div class="vp-kicker">профиль в AmneziaVPN</div>
             <div class="vp-title">{{ $k['profile'] ?? $k['name'] }}</div>
             @if ($k['with_friend'])
-                <p class="vp-key-note">Ключ сейчас у друга: {{ $k['with_friend'] }}. У владельца он не работает, пока друг его не вернёт.</p>
+                <p class="vp-key-note">Ключ передан: {{ $k['with_friend'] }}. У владельца он не работает, пока его не вернут.</p>
             @endif
             <div class="vp-kicker" style="margin-top:1rem">ключ (токен)</div>
             <textarea x-ref="link" readonly rows="5" class="vp-pre vp-key-link" x-on:focus="$el.select()">{{ $k['link'] }}</textarea>

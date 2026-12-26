@@ -123,6 +123,16 @@ final class KeyPool
         return (is_array($j) && ($j['format'] ?? null) === self::FILE_FORMAT && is_string($j['code'] ?? null)) ? $j['code'] : null;
     }
 
+    /** Какое устройство человек выбрал для ключа. */
+    public const KINDS = ['phone', 'tablet', 'laptop', 'tv', 'router'];
+
+    /** Закрепление, подпись и устройство ключа - как их видит приложение; $p - строка key_prefs или null. */
+    public static function prefsView(?array $p): array
+    {
+        return ['pinned' => (bool) ($p['pinned'] ?? false), 'label' => $p['label'] ?? null, 'kind' => $p['kind'] ?? null,
+            'device' => $p['device'] ?? null, 'device_at' => Time::iso($p['device_at'] ?? null)];
+    }
+
     /** Подпись ключа от человека: без переводов строк и управляющих символов, до LABEL_MAX знаков; пусто - null. */
     public static function cleanLabel(?string $label): ?string
     {

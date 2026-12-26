@@ -247,7 +247,8 @@ class KeysSharingTest extends TestCase
         $ho = $this->login('owner@example.com');
         $hf = $this->login('friend@example.com');
         $this->as($ho)->postJson('/v1/keys/prefs', ['name' => 'owner', 'pinned' => true, 'label' => "  Домашний\n ноутбук  "])->assertOk()
-            ->assertExactJson(['name' => 'owner', 'pinned' => true, 'label' => 'Домашний ноутбук']);
+            ->assertExactJson(['name' => 'owner', 'pinned' => true, 'label' => 'Домашний ноутбук', 'kind' => null, 'device' => null, 'device_at' => null]);
+        $this->assertSame('Домашний ноутбук', $this->as($ho)->getJson('/v1/me')->assertOk()->json('accounts.0.label'));
         $k = $this->as($ho)->getJson('/v1/keys/mine')->json('keys.0');
         $this->assertSame([true, 'Домашний ноутбук'], [$k['pinned'], $k['label']]);
         // закрепление меняется отдельно, подпись остаётся
@@ -267,6 +268,21 @@ class KeysSharingTest extends TestCase
         // у владельца свои закрепления: подпись друга ему не видна
         $this->assertSame(str_repeat('я', 40), $this->as($ho)->getJson('/v1/keys/mine')->json('keys.0.label'));
         $this->as($hf)->postJson('/v1/keys/prefs', ['name' => 'bad name'])->assertStatus(400);
+    }
+
+    public function test_key_remembers_kind_and_device(): void
+    {
+        $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1]);
+        $h = $this->login('owner@example.com');
+        $this->as($h)->postJson('/v1/keys/prefs', ['name' => 'owner', 'kind' => 'laptop'])->assertOk()->assertJson(['kind' => 'laptop', 'device' => null]);
+        // модель присылает приложение после включения VPN: имя и вид остаются как были
+        $this->as($h)->postJson('/v1/keys/prefs', ['name' => 'owner', 'device' => " Samsung\n S23 "])->assertOk()
+            ->assertJson(['kind' => 'laptop', 'device' => 'Samsung S23']);
+        $this->as($h)->postJson('/v1/keys/prefs', ['name' => 'owner', 'label' => 'Мама'])->assertOk();
+        $k = $this->as($h)->getJson('/v1/keys/mine')->json('keys.0');
+        $this->assertSame(['Мама', 'laptop', 'Samsung S23'], [$k['label'], $k['kind'], $k['device']]);
+        $this->assertNotNull($k['device_at']);
+        $this->assertGreaterThanOrEqual(400, $this->as($h)->postJson('/v1/keys/prefs', ['name' => 'owner', 'kind' => 'spaceship'])->status());
     }
 
     public function test_sharing_needs_subscription(): void

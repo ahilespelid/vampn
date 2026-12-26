@@ -218,25 +218,27 @@ class Store
     }
 
     // ---------- закрепление и подпись ключей ----------
-    /** @return array<string, array{pinned: bool, label: ?string}> по имени ключа */
+    /** @return array<string, array{pinned: bool, label: ?string, kind: ?string, device: ?string, device_at: ?string}> по имени ключа */
     public function keyPrefs(string $email): array
     {
         $out = [];
-        foreach ($this->all('SELECT key_name,pinned,label FROM key_prefs WHERE email=?', [$email]) as $r) {
-            $out[$r['key_name']] = ['pinned' => (bool) $r['pinned'], 'label' => $r['label']];
+        foreach ($this->all('SELECT key_name,pinned,label,kind,device,device_at FROM key_prefs WHERE email=?', [$email]) as $r) {
+            $out[$r['key_name']] = ['pinned' => (bool) $r['pinned']] + $r;
+            unset($out[$r['key_name']]['key_name']);
         }
         return $out;
     }
 
-    public function setKeyPrefs(string $email, string $keyName, bool $pinned, ?string $label, CarbonImmutable $now): void
+    /** @param array{pinned: bool, label: ?string, kind: ?string, device: ?string, device_at: mixed} $p */
+    public function setKeyPrefs(string $email, string $keyName, array $p, CarbonImmutable $now): void
     {
-        if (! $pinned && $label === null) {
+        if (! $p['pinned'] && $p['label'] === null && $p['kind'] === null && $p['device'] === null) {
             $this->exec('DELETE FROM key_prefs WHERE email=? AND key_name=?', [$email, $keyName]);
             return;
         }
-        $this->exec('INSERT INTO key_prefs (email,key_name,pinned,label,updated_at) VALUES (?,?,?,?,?) '
-            .'ON DUPLICATE KEY UPDATE pinned=VALUES(pinned),label=VALUES(label),updated_at=VALUES(updated_at)',
-            [$email, $keyName, $pinned ? 1 : 0, $label, $now]);
+        $this->exec('INSERT INTO key_prefs (email,key_name,pinned,label,kind,device,device_at,updated_at) VALUES (?,?,?,?,?,?,?,?) '
+            .'ON DUPLICATE KEY UPDATE pinned=VALUES(pinned),label=VALUES(label),kind=VALUES(kind),device=VALUES(device),device_at=VALUES(device_at),updated_at=VALUES(updated_at)',
+            [$email, $keyName, $p['pinned'] ? 1 : 0, $p['label'], $p['kind'], $p['device'], $p['device_at'], $now]);
     }
 
     public function dropKeyPrefs(string $keyName): void
@@ -395,19 +397,21 @@ class Store
     }
 
     // ---------- коды входа ----------
-    public function countCodesSince(string $email, CarbonImmutable $since): int
+    public function insertCode(string $email, string $hash, CarbonImmutable $expires, string $ip, bool $mailed, CarbonImmutable $now): int
     {
-        return (int) $this->one('SELECT COUNT(*) AS n FROM login_codes WHERE email=? AND created_at>=?', [$email, $since])['n'];
+        return $this->exec('INSERT INTO login_codes (email,code_hash,expires_at,ip,created_at,last_sent_at,mailed) VALUES (?,?,?,?,?,?,?)',
+            [$email, $hash, $expires, $ip, $now, $now, $mailed]);
     }
 
-    public function insertCode(string $email, string $hash, CarbonImmutable $expires, string $ip, CarbonImmutable $now): int
+    /** Тот же код просят ещё раз: срок отсчитывается заново, попытки остаются прежними. */
+    public function resendCode(int $codeId, CarbonImmutable $expires, int $sent, bool $mailed, CarbonImmutable $now): void
     {
-        return $this->exec('INSERT INTO login_codes (email,code_hash,expires_at,ip,created_at) VALUES (?,?,?,?,?)', [$email, $hash, $expires, $ip, $now]);
+        $this->exec('UPDATE login_codes SET expires_at=?,sent_count=?,last_sent_at=?,mailed=GREATEST(mailed,?) WHERE id=?', [$expires, $sent, $now, $mailed, $codeId]);
     }
 
     public function latestActiveCode(string $email, CarbonImmutable $now): ?array
     {
-        return $this->one('SELECT id,code_hash,attempts,expires_at FROM login_codes WHERE email=? AND used_at IS NULL AND expires_at>? '
+        return $this->one('SELECT id,code_hash,attempts,expires_at,created_at,sent_count,last_sent_at,mailed FROM login_codes WHERE email=? AND used_at IS NULL AND expires_at>? '
             .'ORDER BY id DESC LIMIT 1', [$email, $now]);
     }
 
@@ -420,6 +424,18 @@ class Store
     public function markCodeUsed(int $codeId, CarbonImmutable $now): void
     {
         $this->exec('UPDATE login_codes SET used_at=? WHERE id=?', [$now, $codeId]);
+    }
+
+    // ---------- пароли ----------
+    public function passwordHash(string $email): ?string
+    {
+        return $this->one('SELECT hash FROM login_passwords WHERE email=?', [$email])['hash'] ?? null;
+    }
+
+    public function savePassword(string $email, string $hash, CarbonImmutable $now): void
+    {
+        $this->exec('INSERT INTO login_passwords (email,hash,created_at,updated_at) VALUES (?,?,?,?) '
+            .'ON DUPLICATE KEY UPDATE hash=VALUES(hash),updated_at=VALUES(updated_at)', [$email, $hash, $now, $now]);
     }
 
     // ---------- блокировки ----------
@@ -479,6 +495,17 @@ class Store
     public function revokeSession(string $tokenHash, CarbonImmutable $now): void
     {
         $this->exec('UPDATE sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL', [$now, $tokenHash]);
+    }
+
+    public function extendSession(int $sessionId, CarbonImmutable $expires): void
+    {
+        $this->exec('UPDATE sessions SET expires_at=? WHERE id=?', [$expires, $sessionId]);
+    }
+
+    /** Все входы человека: сессия могла открыться на любом из его ключей, в том числе уже отозванном. */
+    public function revokeEmailSessions(string $email, CarbonImmutable $now): void
+    {
+        $this->exec('UPDATE sessions SET revoked_at=? WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE email=?)', [$now, $email]);
     }
 
     public function revokeUserSessions(array $userIds, CarbonImmutable $now): void

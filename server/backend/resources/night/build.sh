@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Сборка ночной сцены vampn из resources/night:
 #   public/vampn/night.js    - сцена сайта (модуль, three.js внутри);
-#   public/vampn/intro.html  - заставка приложений: сцена, стили и шрифт внутри одного файла, работает без сети
+#   public/vampn/intro.html  - заставка сайта и desktop: сцена, стили и шрифт внутри одного файла, работает без сети
 #                              (desktop берёт этот файл при сборке);
-#   mobile/src/intro/introHtml.js - та же заставка строкой для мобильного приложения;
+#                              у мобильного приложения заставка своя: mobile/design/intro/build.js;
 #   public/vampn/cabinet.js  - кабинет на сайте (resources/cabinet).
 # Нужен только node: three и esbuild ставятся во временный каталог и потом удаляются.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 backend=$(cd "$here/../.." && pwd)
-repo=$(cd "$backend/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "${tmp:?}"' EXIT
 
@@ -23,10 +22,10 @@ export NODE_PATH="$tmp/node_modules"
 "$esb" "$backend/resources/cabinet/cabinet.js" --bundle --format=esm --minify --target=es2020 --legal-comments=eof --log-level=warning \
   --outfile="$backend/public/vampn/cabinet.js"
 
-node --input-type=module - "$here" "$tmp/intro.js" "$backend/public/vampn/intro.html" "$repo/mobile/src/intro/introHtml.js" <<'JS'
-import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
-import {dirname, join} from 'node:path';
-const [src, js, outHtml, outMobile] = process.argv.slice(2);
+node --input-type=module - "$here" "$tmp/intro.js" "$backend/public/vampn/intro.html" <<'JS'
+import {readFileSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+const [src, js, outHtml] = process.argv.slice(2);
 const fonts = [
   ['CormorantGaramond-Medium', 500, 'normal'],
   ['CormorantGaramond-MediumItalic', 500, 'italic'],
@@ -45,8 +44,5 @@ html = put(html, '/*FONTS*/', fonts);
 html = put(html, '/*INTRO_CSS*/', readFileSync(join(src, 'intro.css'), 'utf8'));
 html = put(html, '/*INTRO_JS*/', readFileSync(js, 'utf8').replace(/<\/script/gi, '<\\/script').trim());
 writeFileSync(outHtml, html);
-mkdirSync(dirname(outMobile), {recursive: true});
-writeFileSync(outMobile, '// Заставка vampn (крылан, эпиграф, надпись vampn) - собрана server/backend/resources/night/build.sh, руками не править.\n'
-  + 'export default ' + JSON.stringify(html) + ';\n');
 console.log(`intro.html ${Math.round(html.length / 1024)} КБ`);
 JS

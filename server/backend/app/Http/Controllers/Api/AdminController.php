@@ -304,7 +304,7 @@ class AdminController extends Base
     /** Удалить ключ насовсем (любой: свой, чужой, отданный другу) - только с confirm: true. */
     public function userDelete(Request $r, string $name)
     {
-        $this->confirmed($r, 'ключ перестанет работать везде, в том числе у друга, и уйдёт из ключей человека; вернуть его нельзя');
+        $this->confirmed($r, 'ключ перестанет работать везде, в том числе у того, кому передан, и уйдёт из ключей человека; вернуть его нельзя');
         return $this->ops->deleteKey($name, $this->by($r));
     }
 }
