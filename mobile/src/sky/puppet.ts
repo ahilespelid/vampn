@@ -33,8 +33,8 @@ var VS = ['attribute vec3 aP, aN; attribute vec2 aU; uniform mat3 uM; uniform ve
 'p += (n + uFlow * uH * .9) * uH * uFur * (1. - uShort * smoothstep(3., 13., aP.z)); vN = n; vec3 g = p * uG; g.y += uY; float w = 1. - g.z / 416.; gl_Position = vec4(g.xy / uV, -g.z / 400. * w, w); }'].join('\n');
 var FS = ['precision highp float; varying vec3 vN, vO, vS; varying vec2 vU; uniform sampler2D uNoise, uFace; uniform float uKind, uH, uLit, uGuy, uCloth, uFade, uFrost; uniform vec2 uCut; uniform vec3 uInk, uTip, uHot;',
 'void main() { vec3 n = normalize(vN), a = abs(vS); if (uKind > 3.5 && n.z < 0.) n = -n; if (uKind < .5 && (vO.y < uCut.x || vO.y > uCut.y)) discard;',
-/* складки ткани: под поясом глубже */
-'if (uCloth > .9) { float an = atan(vO.x, vO.z), dp = smoothstep(-4., -15., vO.y) + .35 * smoothstep(0., 7., vO.y); n = normalize(n + vec3(cos(an), 0., -sin(an)) * sin(an * 11. + sin(vO.y * .22) * 1.6) * .34 * dp); }',
+/* складки ткани: у него под поясом глубже; у неё платье гладкое, лёгкая волна только у самого подола */
+'if (uCloth > .9) { float an = atan(vO.x, vO.z), dp = uGuy > .5 ? smoothstep(-4., -15., vO.y) + .35 * smoothstep(0., 7., vO.y) : .6 * smoothstep(-8., -20., vO.y); n = normalize(n + vec3(cos(an), 0., -sin(an)) * sin(an * 11. + sin(vO.y * .22) * 1.6) * .34 * dp); }',
 'vec2 q = a.z >= a.x && a.z >= a.y ? vO.xy : a.x > a.y ? vO.zy : vO.xz; float s = texture2D(uNoise, q * (uKind > .5 && uKind < 1.5 ? vec2(.062, .020) : vec2(.036))).r, big = texture2D(uNoise, q * .0061 + .3).r * .5 + texture2D(uNoise, q * .0137).r * .5; vec4 f = vec4(0.);',
 'if (uKind > .5 && uKind < 1.5 && vS.z > 0. && vO.z > 2.) { f = texture2D(uFace, vec2((vO.x + 25.) / 50., (24. - vO.y) / 50.)) * smoothstep(.02, .2, vS.z); if (uH > 0. && f.a > .25) discard; }',
 'if (uKind < 1.5 && uCloth < .1 && uH > 0. && s < .27 + .46 * uH) discard;',
@@ -42,7 +42,7 @@ var FS = ['precision highp float; varying vec3 vN, vO, vS; varying vec2 vU; unif
 'if (uKind < 1.5) { float belly = uKind < .5 ? uLit * smoothstep(1.05, .45, length(vec2(vO.x / 11.5, (vO.y + 4.) / 15.))) * step(0., vS.z) : 0.; vec3 tip = mix(uTip, uHot, belly), ink = mix(uInk, uHot * .55, belly);',
 '  col = mix(ink, tip, .34 + .66 * uH) * (.80 + .40 * big) * (.88 + .24 * s);',
 /* бархат: сплошной, по краю светлее; у ворота, пояса и подола - тень от опушки */
-'  if (uCloth > .1) { col = mix(uInk, uTip, .55 + .45 * key) * (.82 + .22 * s + .22 * big) + uTip * pow(1. - clamp(n.z, 0., 1.), 1.6) * .55; if (uCloth > .9) col *= 1. - .55 * exp(-max(0., 7.5 - vO.y) * .42) - .45 * exp(-abs(vO.y + 6.5) * .55) - .45 * exp(-max(0., vO.y + 18.) * .42); }',
+'  if (uCloth > .1) { col = mix(uInk, uTip, .55 + .45 * key) * (.82 + .22 * s + .22 * big) + uTip * pow(1. - clamp(n.z, 0., 1.), 1.6) * .55; if (uCloth > .9) col *= 1. - .55 * exp(-max(0., 7.5 - vO.y) * .42) - .45 * uGuy * exp(-abs(vO.y + 6.5) * .55) - .45 * exp(-max(0., vO.y + 18.) * .42); }',
 /* ярус ёлки (uFade от -1 до 0): под верхним ярусом и с изнанки темно; иней сверху */
 '  col = mix(col, vec3(.80, .78, .88) * (.55 + .45 * uH), uFrost * smoothstep(.25, .85, n.y + s * .3)); if (uFade < 0.) col *= mix(1., mix(.16, 1., smoothstep(.22, .66, vU.y)), -uFade) * (1. - .8 * smoothstep(.80, .92, vU.y)); }',
 /* ухо изнутри: розовое у корня, сиреневое к краю, по краю - шерсть */
@@ -61,6 +61,8 @@ function build(v, f) { var p = gl.createProgram(); [[gl.VERTEX_SHADER, v], [gl.F
 function ball(p, c, r) { var x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2], k = Math.hypot(x / r[0], y / r[1], z / r[2]), g = Math.hypot(x / r[0] / r[0], y / r[1] / r[1], z / r[2] / r[2]); return g < 1e-6 ? -r[0] : k * (k - 1) / g; }
 function melt(list, k) { return function (p) { var d = 1e3; list.forEach(function (q) { var e = ball(p, q[0], q[1]), h = Math.max(0, k - Math.abs(d - e)) / k; d = Math.min(d, e) - h * h * k * .25; }); return d; }; }
 var BODY_HE = [[[0, 8, 0], [24, 12.5, 14.5]], [[0, -4, 2], [20, 14, 15.5]], [[0, -14, 0], [12.5, 9.5, 10]], [[-6.4, -14.5, -6.5], [7.6, 7.8, 7.4]], [[6.4, -14.5, -6.5], [7.6, 7.8, 7.4]]], BODY_SHE = [[[0, 8, 0], [15, 12, 12.5]], [[0, -4, 1.5], [17.5, 14, 14.5]], [[0, -15, 0], [10.5, 9, 9.5]]];
+/* её платье: ровный колокольчик от ворота к подолу, без талии и выпуклостей - она ещё подросток */
+var DRESS = [[[0, -22, 0], [20.5, 44, 17.5]]];
 /* края шубки поверх тельца: воротник, пояс, подол - кольцами, и полоса спереди */
 var coatHe = null, coatShe = null;
 function trims(f, hem, neck) {
@@ -103,7 +105,7 @@ function setup() {
   /* голова: череп, щёки, мордочка, выпуклые глазницы, подбородок */
   Object.keys(mesh).forEach(function (n) { if (/^(box|drift|fir)/.test(n)) mesh[n] = null; }); mesh.head = blob(melt([[[0, 0, 0], [24, 21, 20]], [[-14.5, -7.5, 6], [12.5, 10, 11]], [[14.5, -7.5, 6], [12.5, 10, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -13, 7], [10, 7, 9]]], 7), 22);
   /* он: челюсть квадратная, грудь колесом, сзади - две половинки, есть что почесать */
-  coatHe = trims(melt(BODY_HE, 5), -20, 9); coatShe = trims(melt(BODY_SHE, 9), -20, 8.5);
+  coatHe = trims(melt(BODY_HE, 5), -20, 9); coatShe = trims(melt(DRESS, 12), -20, 8.5); mesh.dress = blob(melt(DRESS, 12), 20);
   mesh.headHe = blob(melt([[[0, 0, 0], [24, 20.5, 20]], [[-16, -9, 5], [12.5, 10.5, 11]], [[16, -9, 5], [12.5, 10.5, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -14.5, 7], [14.5, 7.5, 9.5]]], 7), 22);
   mesh.bodyHe = blob(melt(BODY_HE, 5), 20);
   /* тельце: пушистая груша, книзу сходит на нет */
@@ -343,13 +345,12 @@ function draw(c, o) {
   var CO = guy ? RED : ICE, BC = go(B, [0, -18, 0], O), body = size(B, puff);
   if (!o.coat) paint(solid(guy ? 'bodyHe' : 'body', body, BC), 0, 3.2, 13, null, null, 1, down);
   else {
-    /* шубка-безрукавка: только на тельце, крылья выходят из своей шерсти. Бархат со складками, белая опушка по вороту, подолу и спереди; у него - пояс с пряжкой, у неё - две пуговицы-льдинки */
+    /* шубка-безрукавка: только на тельце, крылья выходят из своей шерсти. Бархат, белая опушка по вороту и подолу; у него - складки, полоса спереди и пояс с пряжкой, у неё - гладкое платье */
     var TR = guy ? coatHe : coatShe, put = function (q) { return go(body, q, BC); }, ty, bm = solid(guy ? 'bodyHe' : 'body', body, BC);
     gl.uniform2f(L.uCut, 8.5, 99); paint(bm, 0, 3, 13, null, null, 0, down); gl.uniform2f(L.uCut, -99, -20); paint(bm, 0, 2.4, 13, null, null, 0, down);
-    gl.uniform2f(L.uCut, -20.5, 9.5); cloth(bm, 1.5, CO, 1); gl.uniform2f(L.uCut, -99, 99);
-    fluff(TR.hem.map(put), 1.9, 1.3, 9); fluff(TR.neck.map(put), 2.3, 1.6, 9); fluff(TR.front.map(put), 1.1, .9, 7);
+    gl.uniform2f(L.uCut, -20.5, 9.5); cloth(guy ? bm : solid('dress', body, BC), guy ? 1.5 : .6, CO, 1); gl.uniform2f(L.uCut, -99, 99);
+    fluff(TR.hem.map(put), 1.9, 1.3, 9); fluff(TR.neck.map(put), 2.3, 1.6, 9); if (guy) fluff(TR.front.map(put), 1.1, .9, 7);
     if (guy) { strap(TR.belt.map(function (q) { return put([q[0], q[1] + .9, q[2]]); }), 1.25, [.07, .055, .06]); strap(TR.belt.map(function (q) { return put([q[0], q[1] - .9, q[2]]); }), 1.25, [.07, .055, .06]); ty = TR.belt[7]; var bz = Math.hypot(ty[0], ty[2]) + 4.6, k = [[-3.1, -9], [-3.1, -4], [3.1, -4], [3.1, -9], [-3.1, -9]].map(function (q) { return put([q[0], q[1], bz]); }); for (ty = 0; ty < 4; ty++) paint(tube(k[ty], half(k[ty], k[ty + 1]), k[ty + 1], .95, .95, 0, 6), 3, 0, 0, null, GOLD, .8); }
-    else [[1, 3.2], [3, 3.2]].forEach(function (q) { var b = TR.front[q[0]]; paint(solid('ball', size(B, 1.35), put([b[0], b[1], b[2] + 2.2])), 3, 0, 0, null, [.62, .84, 1], 1); });
   }
   /* лапки: болтаются с отставанием от тельца, брыкаются по очереди (kick), от испуга и удара растопыриваются (splay) */
   [-1, 1].forEach(function (m) {
