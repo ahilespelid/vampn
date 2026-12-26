@@ -13,7 +13,18 @@ class Countries
     public function mark(array $confs): array
     {
         $manual = $this->manual();
-        return array_map(fn ($c) => $c + ['country' => $manual[$c['cell']] ?? $this->byIp($c['ip'])], $confs);
+        $ask = true;   // гаснет после первой неудачи: человек, который включает VPN, не ждёт недоступный сайт на каждой ячейке
+        foreach ($confs as &$c) {
+            $c['country'] = $manual[$c['cell']] ?? null;
+            if ($c['country'] === null && $c['ip'] !== null) {
+                try {
+                    $c['country'] = $this->byIp($c['ip'], $ask);
+                } catch (Throwable) {
+                    $ask = false;   // не работает даже кэш - страны не будет, а ключ человек получит
+                }
+            }
+        }
+        return $confs;
     }
 
     /** @return array<int, string> из CELL_COUNTRIES: «3:NL,4:DE» */
@@ -23,21 +34,22 @@ class Countries
         return array_combine(array_map('intval', $m[1]), $m[2]);
     }
 
-    private function byIp(?string $ip): ?string
+    private function byIp(string $ip, bool &$ask): ?string
     {
         $url = (string) config('vampn.countries.url');
-        if ($ip === null || $url === '') {
+        if ($url === '') {
             return null;
         }
         $key = 'vampn.country.'.$ip;
         $saved = Cache::get($key);
-        if ($saved !== null) {
+        if ($saved !== null || !$ask) {
             return $saved ?: null;   // '' - недавно узнать не вышло
         }
         try {
             $code = Http::connectTimeout(1)->timeout(2)->get(sprintf($url, $ip))->throw()->json('country');
         } catch (Throwable) {
             $code = null;
+            $ask = false;
         }
         $code = is_string($code) && preg_match('/^[A-Z]{2}$/', $code) ? $code : '';
         Cache::put($key, $code, $code === '' ? 600 : 30 * 86400);

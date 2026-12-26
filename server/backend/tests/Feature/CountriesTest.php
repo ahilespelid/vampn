@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\Countries;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -26,6 +27,21 @@ class CountriesTest extends TestCase
         $this->assertSame($want, $this->mark($ips));
         $this->assertSame($want, $this->mark($ips));
         Http::assertSentCount(2);   // второй раз - из памяти, и удача, и неудача
+    }
+
+    public function test_site_down_is_asked_once_per_request(): void
+    {
+        config(['vampn.countries.url' => 'https://geo.test/%s']);
+        Http::fake(['geo.test/*' => Http::failedConnection()]);
+        $this->assertSame([1 => null, 2 => null, 3 => null], $this->mark([1 => '192.0.2.1', 2 => '192.0.2.2', 3 => '192.0.2.3']));
+        Http::assertSentCount(1);
+    }
+
+    public function test_broken_cache_does_not_break_the_key(): void
+    {
+        config(['vampn.countries.url' => 'https://geo.test/%s', 'vampn.countries.cells' => '2:NL']);
+        Cache::shouldReceive('get')->andThrow(new \RuntimeException('нет кэша'));
+        $this->assertSame([1 => null, 2 => 'NL'], $this->mark([1 => '192.0.2.1', 2 => '192.0.2.2']));
     }
 
     public function test_off_means_no_requests(): void
