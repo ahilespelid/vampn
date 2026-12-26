@@ -152,6 +152,20 @@ public sealed class UiHost
                 return Vampn.Core.Update.AppVersion.Display(typeof(App).Assembly.GetName().Version);
             case "routes.get":
                 return Routes();
+            case "routes.save":
+                if (_draft is { } ready)
+                {
+                    _draft = null;
+                    var vpn = await _c.SaveRoutesAsync(p => RoutesBridge.Commit(ready, p));
+                    var saved = Routes();
+                    saved["vpn"] = vpn;
+                    saved["problem"] = vpn == "failed" ? _c.LastError : null;
+                    return saved;
+                }
+                return Routes();
+            case "routes.reset":
+                _draft = null;
+                return Routes();
             case "routes.set":
                 return Routes(p => RoutesBridge.Set(p, d));
             case "routes.rule":
@@ -192,13 +206,23 @@ public sealed class UiHost
 
     // ---------- программы и сайты ----------
 
+    /// <summary>Несохранённые правки экрана; null - правок нет.</summary>
+    private RoutingProfile? _draft;
+
     private JsonObject Routes(Action<RoutingProfile>? change = null)
     {
         if (change is not null)
         {
-            _c.EditRoutes(change);
+            _draft ??= RoutesBridge.Draft(_c.State.Routing);
+            change(_draft);
         }
-        return RoutesBridge.View(_c.State.Routing, _c.Keys.Where(k => k.Enabled).Select(k => new RouteKey(k.Id, k.Name, UiBridge.KeyName(k.Id, Incoming()))).ToList());
+        if (_draft is not null && !RoutesBridge.Changed(_draft, _c.State.Routing))
+        {
+            _draft = null;
+        }
+        var view = RoutesBridge.View(_draft ?? _c.State.Routing, _c.Keys.Where(k => k.Enabled).Select(k => new RouteKey(k.Id, k.Name, UiBridge.KeyName(k.Id, Incoming()))).ToList());
+        view["dirty"] = _draft is not null;
+        return view;
     }
 
     private static async Task<string?> BrowseAppAsync()

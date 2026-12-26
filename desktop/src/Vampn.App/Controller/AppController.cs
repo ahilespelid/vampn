@@ -406,11 +406,25 @@ public sealed partial class AppController : ObservableObject
     /// <summary>Маршруты изменил новый экран: прежнее окно перечитывает свой список.</summary>
     public event Action? RoutesEdited;
 
-    public void EditRoutes(Action<Vampn.Core.Routing.RoutingProfile> change)
+    /// <summary>
+    /// Сохранить маршруты и сразу переподключить включённый VPN, чтобы они начали действовать. Ответ: applied - VPN работает уже
+    /// по-новому, off - VPN выключен, failed - сохранено, но VPN не переподключился (причина в LastError).
+    /// </summary>
+    public async Task<string> SaveRoutesAsync(Action<Vampn.Core.Routing.RoutingProfile> change)
     {
         change(State.Routing);
-        RoutesChanged();
+        Save();
         RoutesEdited?.Invoke();
+        _apply.Stop();
+        if (!Status.Running && !_applying)
+        {
+            return "off";
+        }
+        for (var i = 0; _applying && i < 300; i++)
+        {
+            await Task.Delay(100);
+        }
+        return await ConnectAsync() ? "applied" : "failed";
     }
 
     /// <summary>Маршруты изменились: сохранить и, если VPN включён, применить.</summary>

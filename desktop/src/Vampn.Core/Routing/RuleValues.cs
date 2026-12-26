@@ -2,11 +2,12 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Vampn.Core.Routing;
 
 /// <summary>Проверка и приведение значений записей: домен, IP/подсеть, программа -> выражения для ядра.</summary>
-public static class RuleValues
+public static partial class RuleValues
 {
     private static readonly IdnMapping Idn = new();
 
@@ -74,6 +75,8 @@ public static class RuleValues
     /// <summary>
     /// Выражение (RE2, как в Go) для правила ядра process_path_regex.
     /// Windows: путь без учёта регистра «(?i)^C:\\...\\app\.exe$» или только имя «(?i)\\app\.exe$».
+    /// Программа из Microsoft Store - весь её пакет, см. <see cref="PackageRegex"/>. Номер версии в имени папки («app-1.0.9») - любой:
+    /// после обновления запись продолжает работать.
     /// macOS: программа .app целиком вместе с её вспомогательными процессами «^/Applications/App\.app/».
     /// </summary>
     public static string AppRegex(string value, bool windows)
@@ -82,7 +85,11 @@ public static class RuleValues
         if (windows)
         {
             v = v.Replace('/', '\\');
-            return v.Contains('\\') ? "(?i)^" + Escape(v) + "$" : "(?i)\\\\" + Escape(v) + "$";
+            if (!v.Contains('\\'))
+            {
+                return "(?i)\\\\" + Escape(v) + "$";
+            }
+            return PackageRegex(v) ?? "(?i)^" + string.Join("\\\\", v.Split('\\').Select(VersionedPart)) + "$";
         }
         if (v.EndsWith(".app", StringComparison.OrdinalIgnoreCase) || v.EndsWith(".app/", StringComparison.OrdinalIgnoreCase))
         {
@@ -90,6 +97,36 @@ public static class RuleValues
         }
         return v.Contains('/') ? "^" + Escape(v) + "$" : "/" + Escape(v) + "$";
     }
+
+    /// <summary>
+    /// Программа из Microsoft Store лежит в «WindowsApps\Имя_версия_x64__издатель»: папка меняется с каждым обновлением, а рядом с главным
+    /// файлом работают другие процессы (codex.exe у Codex). Поэтому запись берёт весь пакет любой версии, его среду выполнения
+    /// (отдельный пакет «Имя...Runtime...») и программы из его папок данных «Имя_издатель» (движок Claude Code у Claude).
+    /// null - это не программа из Store.
+    /// </summary>
+    private static string? PackageRegex(string path)
+    {
+        var m = StorePackage().Match(path);
+        if (!m.Success)
+        {
+            return null;
+        }
+        var name = Escape(m.Groups["name"].Value);
+        var publisher = Escape(m.Groups["publisher"].Value);
+        return $@"(?i)^[a-z]:\\(?:.*\\)?WindowsApps\\(?:{name}_[^\\]*_{publisher}|{name}[a-z]*Runtime[^\\]*)\\|^[a-z]:\\.*\\{name}_{publisher}\\";
+    }
+
+    [GeneratedRegex(@"\\WindowsApps\\(?<name>[^\\_]+)_\d[^\\]*_(?<publisher>[a-z0-9]+)\\", RegexOptions.IgnoreCase)]
+    private static partial Regex StorePackage();
+
+    private static string VersionedPart(string part)
+    {
+        var m = VersionFolder().Match(part);
+        return m.Success ? Escape(m.Groups["prefix"].Value) + @"\d[^\\]*" : Escape(part);
+    }
+
+    [GeneratedRegex(@"^(?<prefix>(?:app-|v)?)\d+(?:\.\d+)+$", RegexOptions.IgnoreCase)]
+    private static partial Regex VersionFolder();
 
     /// <summary>Экранирование для RE2: только метасимволы (пробел и прочее RE2 не любит экранированными).</summary>
     public static string Escape(string text)

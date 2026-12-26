@@ -29,6 +29,35 @@ public static class RoutesBridge
         }).ToArray()),
     };
 
+    /// <summary>Черновик для экрана: копия списка и переключателей. До «Сохранить» настройки VPN не меняются.</summary>
+    public static RoutingProfile Draft(RoutingProfile p) => new()
+    {
+        MainKeyId = p.MainKeyId,
+        OtherViaVpn = p.OtherViaVpn,
+        KillSwitch = p.KillSwitch,
+        LanDirect = p.LanDirect,
+        Rules = p.Rules.Select(Copy).ToList(),
+    };
+
+    /// <summary>Черновик отличается от того, что сохранено.</summary>
+    public static bool Changed(RoutingProfile draft, RoutingProfile p) =>
+        draft.OtherViaVpn != p.OtherViaVpn || draft.KillSwitch != p.KillSwitch || draft.LanDirect != p.LanDirect
+        || !draft.Rules.Select(Mark).SequenceEqual(p.Rules.Select(Mark));
+
+    /// <summary>Сохранить черновик. Основной ключ и ячейки меняют другие экраны, их черновик не трогает.</summary>
+    public static void Commit(RoutingProfile draft, RoutingProfile p)
+    {
+        p.OtherViaVpn = draft.OtherViaVpn;
+        p.KillSwitch = draft.KillSwitch;
+        p.LanDirect = draft.LanDirect;
+        p.Rules = draft.Rules.Select(Copy).ToList();
+    }
+
+    private static RouteRule Copy(RouteRule r) =>
+        new() { Id = r.Id, Kind = r.Kind, Value = r.Value, Title = r.Title, ViaVpn = r.ViaVpn, KeyId = r.KeyId, Block = r.Block };
+
+    private static (RuleKind, string, bool, string?, bool) Mark(RouteRule r) => (r.Kind, r.Value, r.ViaVpn, r.KeyId, r.Block);
+
     public static void Set(RoutingProfile p, JsonObject d)
     {
         p.OtherViaVpn = Flag(d, "other") ?? p.OtherViaVpn;

@@ -49,7 +49,7 @@ public static class ConfigBuilder
     /// Поколение конфига. Растёт, когда меняется то, как он собирается: окно по нему видит, что включённый VPN работает
     /// на конфиге прежней сборки (например, после обновления), и собирает его заново.
     /// </summary>
-    public const int Revision = 2;
+    public const int Revision = 3;
 
     /// <summary>Сколько ключей могут участвовать в режимах DNS (режимов - два в этой степени). Остальным DNS не переключается.</summary>
     public const int MaxDnsBits = 6;
@@ -353,6 +353,14 @@ public static class ConfigBuilder
             new JsonObject { ["protocol"] = "dns", ["action"] = "hijack-dns" },
             new JsonObject { ["domain"] = new JsonArray(options.ApiHost), ["outbound"] = DirectTag },
         };
+        // Программа через ключ без IPv6: её IPv6-соединения отклоняются сразу, до разбора, и она переходит на IPv4.
+        // Имена программам отдаёт общий DNS, по программе их не разделить, поэтому IPv6-адреса они получают и так.
+        var noIpv6Apps = rules.Where(x => x.Rule.Kind == RuleKind.App && x.Target.Kind == TargetKind.Key && !serversOf[x.Target.KeyId!].All(HasIpv6))
+            .Select(x => x.Value).Distinct().ToList();
+        if (noIpv6Apps.Count > 0)
+        {
+            routeRules.Insert(0, RejectIpv6(new JsonObject { ["process_path_regex"] = Arr(noIpv6Apps) }));
+        }
         var seen = new HashSet<string>();
 
         // 1. блокировки любого раздела
@@ -424,6 +432,36 @@ public static class ConfigBuilder
             config["endpoints"] = endpoints;
         }
         return new BuildResult(config, groups, warnings.Distinct().ToList());
+    }
+
+    /// <summary>
+    /// Конфиг под сеть, в которой сейчас компьютер. Адаптер vampn забирает и IPv6, поэтому без IPv6 в самой сети программы видят его
+    /// «рабочим», идут на IPv6-адреса напрямую и получают обрыв вместо сайта. Такие соединения отклоняются сразу - программа берёт IPv4.
+    /// Не трогаются локальные адреса и программы, которые идут через ключ с IPv6. Если всё остальное идёт через ключ, менять нечего.
+    /// </summary>
+    public static void ForNetwork(JsonObject config, bool networkHasIpv6)
+    {
+        if (networkHasIpv6 || config["route"] is not JsonObject route || (string?)route["final"] != DirectTag || route["rules"] is not JsonArray rules)
+        {
+            return;
+        }
+        var viaKey = rules.OfType<JsonObject>()
+            .Where(r => r["process_path_regex"] is JsonArray && (string?)r["outbound"] is { } tag && tag != DirectTag)
+            .SelectMany(r => r["process_path_regex"]!.AsArray().Select(v => (string)v!)).Distinct().ToList();
+        rules.Insert(0, viaKey.Count > 0
+            ? RejectIpv6(new JsonObject { ["process_path_regex"] = Arr(viaKey), ["invert"] = true })
+            : RejectIpv6());
+    }
+
+    /// <summary>Отклонить IPv6 наружу. Правило стоит до sniff: только так отказ приходит до установки соединения и программа пробует IPv4.</summary>
+    private static JsonObject RejectIpv6(params JsonObject[] also)
+    {
+        var all = new JsonArray(new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true });
+        foreach (var rule in also)
+        {
+            all.Add(rule);
+        }
+        return new JsonObject { ["type"] = "logical", ["mode"] = "and", ["rules"] = all, ["action"] = "reject", ["no_drop"] = true };
     }
 
     /// <summary>

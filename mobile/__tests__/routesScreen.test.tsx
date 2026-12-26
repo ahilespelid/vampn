@@ -32,18 +32,20 @@ const answers: Record<string, unknown> = {
 const metrics = {frame: {x: 0, y: 0, width: 440, height: 860}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 const calls = (what: string) => mockRoutes.mock.calls.filter(c => c[0] === what).map(c => JSON.parse(c[1]));
 
+const onBack = jest.fn();
 let view: ReactTestRenderer;
 const node = (id: string) => view.root.findAll(n => n.props.testID === id && !!(n.props.onPress ?? n.props.onValueChange ?? n.props.onChangeText))[0];
 const press = (id: string) => act(async () => node(id).props.onPress());
 
 beforeEach(async () => {
   jest.useFakeTimers();
+  onBack.mockReset();
   mockRoutes.mockReset();
   mockRoutes.mockImplementation(async (what: string) => JSON.stringify(what in answers ? answers[what] : start));
   await act(async () => {
     view = create(
       <SafeAreaProvider initialMetrics={metrics}>
-        <RoutesScreen onBack={jest.fn()} />
+        <RoutesScreen onBack={onBack} />
       </SafeAreaProvider>,
     );
   });
@@ -95,4 +97,40 @@ test('непонятый сайт остаётся в поле с объясне
   await press('site-add');
   expect(calls('add')).toEqual([{text: 'ya.ru ерунда', way: 'direct'}]);
   expect(node('site-text').props.value).toBe('ерунда');
+});
+
+test('без правок сохранять нечего, «назад» просто уходит', async () => {
+  expect(node('routes-save').props.disabled).toBe(true);
+  await press('page-back');
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+test('правка ждёт «Сохранить», после него сказано, что VPN переподключился', async () => {
+  mockRoutes.mockResolvedValueOnce(JSON.stringify({...start, dirty: true}));
+  await act(async () => node('switch-Claude').props.onValueChange(false));
+  expect(calls('save')).toHaveLength(0);
+  mockRoutes.mockResolvedValueOnce(JSON.stringify({...start, dirty: false, vpn: 'applied'}));
+  await press('routes-save');
+  expect(calls('save')).toHaveLength(1);
+  expect(shows('Сохранено. VPN переподключился и работает по новым настройкам.')).toBe(true);
+});
+
+test('уход с несохранёнными правками спрашивает, «Не сохранять» их бросает', async () => {
+  mockRoutes.mockResolvedValueOnce(JSON.stringify({...start, dirty: true}));
+  await act(async () => node('switch-Claude').props.onValueChange(false));
+  await press('page-back');
+  expect(onBack).not.toHaveBeenCalled();
+  await press('leave-drop');
+  expect(calls('reset')).toHaveLength(1);
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+test('VPN не переподключился - видна причина, экран не закрывается', async () => {
+  mockRoutes.mockResolvedValueOnce(JSON.stringify({...start, dirty: true}));
+  await act(async () => node('switch-Claude').props.onValueChange(false));
+  await press('page-back');
+  mockRoutes.mockResolvedValueOnce(JSON.stringify({...start, vpn: 'failed', problem: 'Служба не ответила.'}));
+  await press('leave-save');
+  expect(shows('Сохранено, но VPN не переподключился. Служба не ответила.')).toBe(true);
+  expect(onBack).not.toHaveBeenCalled();
 });

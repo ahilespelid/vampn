@@ -86,4 +86,26 @@ public class RoutesBridgeTests
         p.Rules.Add(new RouteRule { Kind = RuleKind.Site, Value = "a.ru", KeyId = "нет такого" });
         Assert.Null(Rule(p, 0)["key"]);
     }
+
+    [Fact]
+    public void Draft_ChangesNothing_UntilCommit()
+    {
+        var p = new RoutingProfile { MainKeyId = "acc:a", KeyCells = { ["acc:a"] = 4 }, Rules = [new RouteRule { Kind = RuleKind.App, Value = "claude.exe" }] };
+        var draft = RoutesBridge.Draft(p);
+        Assert.False(RoutesBridge.Changed(draft, p));
+        draft.OtherViaVpn = false;
+        RoutesBridge.SetAll(draft, false);
+        Assert.True(RoutesBridge.Changed(draft, p));
+        Assert.True(p.OtherViaVpn);
+        Assert.True(p.Rules[0].ViaVpn);
+
+        // пока правили, на другом экране сменили основной ключ: сохранение его не откатывает
+        p.MainKeyId = "acc:b";
+        RoutesBridge.Commit(draft, p);
+        Assert.False(RoutesBridge.Changed(draft, p));
+        Assert.False(p.OtherViaVpn);
+        Assert.False(p.Rules[0].ViaVpn);
+        Assert.Equal("acc:b", p.MainKeyId);
+        Assert.Equal(4, p.KeyCells["acc:a"]);
+    }
 }

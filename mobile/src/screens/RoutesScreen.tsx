@@ -13,7 +13,7 @@ import {Body, Field, Label, Notice, Page, Row, Segmented, Sheet, TextBtn, Toggle
 type Way = 'vpn' | 'direct' | 'block';
 type Rule = {id: string; app: string | null; title: string; way: Way; key: string | null};
 type RouteKey = {id: string; name: string; account: string};
-type Routes = {other: boolean; kill: boolean; lan: boolean; keys: RouteKey[]; rules: Rule[]; bad?: string[]};
+type Routes = {other: boolean; kill: boolean; lan: boolean; keys: RouteKey[]; rules: Rule[]; bad?: string[]; dirty?: boolean; vpn?: 'applied' | 'off' | 'failed'; problem?: string | null};
 type AppItem = {name: string; path: string};
 
 /** Сколько программ видно сразу; остальные находятся поиском. */
@@ -176,11 +176,15 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
   const [adding, setAdding] = useState<'app' | 'site' | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState('');
 
   const run = useCallback(async (what: string, data: object = {}) => {
     try {
       setRoutes(await ask<Routes>(what, data));
       setError('');
+      setSaved('');
     } catch (e) {
       setError(describeError(e));
     }
@@ -189,6 +193,25 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
   useEffect(() => {
     run('get');
   }, [run]);
+
+  /** Сохранить: включённый VPN переподключается сам, перезапускать программу не нужно. */
+  const save = async () => {
+    setSaving(true);
+    setSaved('');
+    try {
+      const next = await ask<Routes>('save');
+      setRoutes(next);
+      const failed = next.vpn === 'failed';
+      setError(failed ? `Сохранено, но VPN не переподключился. ${next.problem ?? 'Выключите и включите его.'}` : '');
+      setSaved(failed ? '' : next.vpn === 'applied' ? 'Сохранено. VPN переподключился и работает по новым настройкам.' : 'Сохранено. Заработает, когда включите VPN.');
+      return !failed;
+    } catch (e) {
+      setError(describeError(e));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const mine = useMemo(() => [...(user?.accounts ?? []), ...receivedKeys(user)], [user]);
   const nameOf = (k: RouteKey) => (k.account ? keyTitle(mine.find(m => m.name === k.account) ?? {name: k.account}) : k.name);
@@ -209,14 +232,19 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
   const allVpn = free.every(r => r.way === 'vpn');
   // добавляют обычно то, что должно идти не так, как всё остальное
   const start = routes.other ? 'direct' : 'vpn';
-  const added = (next: Routes) => setRoutes(next);
+  const added = (next: Routes) => {
+    setRoutes(next);
+    setSaved('');
+  };
+  const dirty = !!routes.dirty;
+  const leave = () => (saving ? undefined : dirty ? setLeaving(true) : onBack());
   const about = (r: Rule) => {
     const key = keys.find(k => k.id === r.key);
     return r.way === 'block' ? 'Интернет закрыт' : r.way === 'direct' ? 'Напрямую' : key ? `Через VPN, ключ ${nameOf(key)}` : 'Через VPN';
   };
 
   return (
-    <Page title="Программы и сайты" back={onBack}>
+    <Page title="Программы и сайты" back={leave}>
       {error ? <Notice kind="error" text={error} /> : null}
 
       <View>
@@ -244,6 +272,36 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
       </View>
 
       <Row title="Дополнительно" onPress={() => setMore(true)} testID="routes-more" />
+
+      <View style={{gap: 12}}>
+        {saved ? <Notice kind="info" text={saved} /> : dirty ? <Notice kind="info" text="Изменения начнут действовать после сохранения. Включённый VPN переподключится сам." /> : null}
+        <FangBtn loose title={saving ? 'Применяю' : 'Сохранить'} busy={saving} disabled={!dirty} onPress={save} testID="routes-save" />
+        {dirty && !saving ? <TextBtn title="Отменить изменения" onPress={() => run('reset')} testID="routes-reset" /> : null}
+      </View>
+
+      <Sheet visible={leaving} onClose={() => setLeaving(false)} title="Сохранить изменения?">
+        <Body muted>Без сохранения всё останется, как было.</Body>
+        <FangBtn
+          loose
+          title="Сохранить"
+          onPress={async () => {
+            setLeaving(false);
+            if (await save()) {
+              onBack();
+            }
+          }}
+          testID="leave-save"
+        />
+        <TextBtn
+          title="Не сохранять"
+          onPress={async () => {
+            setLeaving(false);
+            await run('reset');
+            onBack();
+          }}
+          testID="leave-drop"
+        />
+      </Sheet>
 
       <AddApps
         visible={adding === 'app'}

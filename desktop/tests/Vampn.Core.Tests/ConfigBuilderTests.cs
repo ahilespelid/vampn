@@ -89,7 +89,7 @@ public class ConfigBuilderTests
         };
         var r = ConfigBuilder.Build([Account(), Vless()], profile, new BuildOptions { Windows = false });
         var fields = Rules(r).OfType<JsonObject>().Select(x => x.Select(p => p.Key).FirstOrDefault(k => k is not ("outbound" or "action")) ?? "action").ToList();
-        Assert.Equal(new[] { "action", "protocol", "domain", "domain_suffix", "domain_suffix", "ip_cidr", "ip_cidr", "ip_is_private", "process_path_regex" }, fields);
+        Assert.Equal(new[] { "type", "action", "protocol", "domain", "domain_suffix", "domain_suffix", "ip_cidr", "ip_cidr", "ip_is_private", "process_path_regex" }, fields);
         Assert.Equal("action:reject", Outbound(r, "domain_suffix", "ads.example.com"));
         Assert.Equal("k1", Outbound(r, "domain_suffix", "www.youtube.com"));
         Assert.Equal("direct", Outbound(r, "ip_cidr", "10.8.0.0/16"));
@@ -293,6 +293,49 @@ public class ConfigBuilderTests
         profile.KillSwitch = false;
         var fallback = DnsRules(ConfigBuilder.Build([Account()], profile)).Single(x => Modes(x).Count > 0);
         Assert.Equal("prefer_ipv4", (string?)fallback["strategy"]);
+    }
+
+    private static bool IsIpv6Reject(JsonNode? rule) =>
+        (string?)rule?["action"] == "reject" && rule["rules"] is JsonArray all && all.Any(x => x!["ip_version"] is { } v && (int)v == 6);
+
+    [Fact]
+    public void AppThroughKeyWithoutIpv6_GetsIpv6RefusedBeforeSniff()
+    {
+        var profile = new RoutingProfile { MainKeyId = "acc:anna", OtherViaVpn = false, Rules = [new RouteRule { Kind = RuleKind.App, Value = "claude.exe" }] };
+        var r = ConfigBuilder.Build([Account()], profile, new BuildOptions { Windows = true });
+        Assert.True(IsIpv6Reject(Rules(r)[0]));
+        var apps = Rules(r)[0]!["rules"]!.AsArray().Single(x => x!["process_path_regex"] is not null)!["process_path_regex"]!.AsArray();
+        Assert.Equal(@"(?i)\\claude\.exe$", (string?)Assert.Single(apps));
+        Assert.Equal("sniff", (string?)Rules(r)[1]!["action"]);
+        Assert.Equal("k0", Outbound(r, "process_path_regex", @"(?i)\\claude\.exe$"));
+
+        // у ключа есть IPv6 - ничего не отклоняем
+        var dual = new VpnKey { Id = "imp:wg", Name = "wg", Source = KeySource.Imported, Servers = [WgConf.Parse(Samples.PlainWg).ToServer("wg", true)] };
+        profile.MainKeyId = "imp:wg";
+        Assert.DoesNotContain(Rules(ConfigBuilder.Build([dual], profile, new BuildOptions { Windows = true })), IsIpv6Reject);
+    }
+
+    [Fact]
+    public void NetworkWithoutIpv6_DirectIpv6IsRefused()
+    {
+        var profile = new RoutingProfile { MainKeyId = "acc:anna", OtherViaVpn = false, Rules = [new RouteRule { Kind = RuleKind.App, Value = "claude.exe" }] };
+        BuildResult Build() => ConfigBuilder.Build([Account()], profile, new BuildOptions { Windows = true });
+
+        var without = Build();
+        var before = Rules(without).Count;
+        ConfigBuilder.ForNetwork(without.Config, networkHasIpv6: false);
+        Assert.Equal(before + 1, Rules(without).Count);
+        Assert.True(IsIpv6Reject(Rules(without)[0]));
+
+        var with = Build();
+        ConfigBuilder.ForNetwork(with.Config, networkHasIpv6: true);
+        Assert.Equal(before, Rules(with).Count);
+
+        // остальное идёт через ключ: сеть ни при чём
+        profile.OtherViaVpn = true;
+        var viaKey = Build();
+        ConfigBuilder.ForNetwork(viaKey.Config, networkHasIpv6: false);
+        Assert.Equal(before, Rules(viaKey).Count);
     }
 
     [Fact]

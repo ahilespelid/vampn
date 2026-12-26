@@ -54,6 +54,10 @@ internal sealed class CoreRunner : IAsyncDisposable
     private bool _desired;
     private JsonObject? _lastStart;
     private bool _lastBoot;
+
+    /// <summary>Конфиг до подгонки под сеть (см. ConfigBuilder.ForNetwork) и был ли в сети IPv6, когда его подогнали.</summary>
+    private JsonObject? _baseConfig;
+    private bool _ipv6;
     private int _restarts;
     private string? _coreVersion;
 
@@ -126,7 +130,8 @@ internal sealed class CoreRunner : IAsyncDisposable
                     ["default_mode"] = ConfigBuilder.ModeName(0),
                 },
             };
-            WriteSecret(ServicePaths.ConfigFile, config.ToJsonString());
+            _baseConfig = config;
+            WriteConfig(NetworkIpv6());
             var check = await CheckFileAsync(ServicePaths.ConfigFile, ct);
             if (check is not null)
             {
@@ -472,6 +477,18 @@ internal sealed class CoreRunner : IAsyncDisposable
                     _probed.Clear();
                     _traffic.Forget();
                     Line("сеть изменилась: проверяю серверы ключей");
+                    if (NetworkIpv6() is var ipv6 && ipv6 != _ipv6)
+                    {
+                        Line(ipv6 ? "в сети появился IPv6: перезапускаю ядро" : "в сети нет IPv6: перезапускаю ядро");
+                        WriteConfig(ipv6);
+                        if (_proc is { HasExited: false } old)
+                        {
+                            old.Kill(entireProcessTree: true);
+                            old.WaitForExit(5000);
+                        }
+                        await LaunchAsync(ct);
+                        continue;
+                    }
                 }
                 if (_trouble)
                 {
@@ -494,6 +511,36 @@ internal sealed class CoreRunner : IAsyncDisposable
                 _log.LogWarning(e, "core loop");
                 Line("сторож ядра: " + e.Message);
             }
+        }
+    }
+
+    private void WriteConfig(bool ipv6)
+    {
+        var config = (JsonObject)_baseConfig!.DeepClone();
+        ConfigBuilder.ForNetwork(config, ipv6);
+        WriteSecret(ServicePaths.ConfigFile, config.ToJsonString());
+        _ipv6 = ipv6;
+    }
+
+    /// <summary>
+    /// Есть ли IPv6 в самой сети: внешний IPv6-адрес и шлюз у настоящего адаптера. Туннели (наш и чужих VPN) не считаются.
+    /// Не удалось узнать - считаем, что есть: тогда всё работает, как раньше.
+    /// </summary>
+    private static bool NetworkIpv6()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces().Any(i =>
+                i.OperationalStatus == OperationalStatus.Up
+                && i.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                && i.Name != ConfigBuilder.TunName
+                && i.GetIPProperties() is var ip
+                && ip.UnicastAddresses.Any(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && (a.Address.GetAddressBytes()[0] & 0xE0) == 0x20)
+                && ip.GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6));
+        }
+        catch (Exception e) when (e is NetworkInformationException or PlatformNotSupportedException)
+        {
+            return true;
         }
     }
 
