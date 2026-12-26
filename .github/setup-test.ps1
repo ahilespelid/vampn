@@ -102,8 +102,20 @@ try {
   $p = Start-Process $Setup -PassThru -ArgumentList '/CLASSIC=1'; Start-Sleep 6; Shot 'classic'
   Check 'classic wizard instead of the window' (-not $p.HasExited -and -not (Get-Process vampn-setup-ui -ErrorAction Ignore))
   Get-Process vampn-setup-0* -ErrorAction Ignore | Stop-Process -Force
+
+  Write-Host '--- first install again: both switches off, another folder'
+  Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+  for ($t = 0; $t -lt 60 -and ((Test-Path "$app\vampn.exe") -or (Get-Service vampn -ErrorAction Ignore)); $t++) { Start-Sleep -Milliseconds 500 }
+  Check 'removed with its service' (-not (Test-Path "$app\vampn.exe") -and -not (Get-Service vampn -ErrorAction Ignore))
+  $other = 'C:\My Programs\vampn'
+  $q = Start-Process $Setup -PassThru -Wait -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCECLOSEAPPLICATIONS /UIWND=0 /TASKS=`"`" /DIR=`"$other`""
+  Check "another folder, exit $($q.ExitCode)" (Test-Path "$other\vampn.exe")
+  Check "no tasks: '$(Tasks)'" (-not (Tasks))
+  $p = Start-Process $Setup -PassThru; $w = Window 'Установка vampn'; Press $w 'Обновить'; $null = Percents $w 'Обновлено' 180
+  Check 'update stays in its folder' ([bool](Wait-Item $w 'Обновлено' 5) -and (Test-Path "$other\vampn.exe") -and -not (Test-Path "$app\vampn.exe") -and -not (Tasks))
+  Press $w 'Закрыть'; $null = $p.WaitForExit(15000)
 } catch {
-  Write-Host "FAIL  $_ $($_.ScriptStackTrace)"; $script:bad++; Shot 'crash'; Logs
+  Write-Host "FAIL  $_$($_.ScriptStackTrace)"; $script:bad++; Shot 'crash'; Logs
 }
 Write-Host "failed checks: $script:bad"
 exit $script:bad
