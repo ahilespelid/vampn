@@ -141,23 +141,27 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
         {/* ключ слева, звук и страна справа; шар начинается ниже: они его не закрывают при любых названиях */}
         <View style={{paddingTop: Math.max(12, insets.top), marginBottom: -26, zIndex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingHorizontal: 12}}>
           {power.keyName ? (
-            <Chip
-              testID="home-key"
-              mark={<Icon name="key" size={15} color={t.gold} />}
-              title={keyLine}
-              label={several ? `Ключ ${keyLine}. Выбрать другой` : `Ключ ${keyLine}`}
-              onPress={several ? () => setChoosing(true) : undefined}
-            />
+            <BatSpot name="perchKey">
+              <Chip
+                testID="home-key"
+                mark={<Icon name="key" size={15} color={t.gold} />}
+                title={keyLine}
+                label={several ? `Ключ ${keyLine}. Выбрать другой` : `Ключ ${keyLine}`}
+                onPress={several ? () => setChoosing(true) : undefined}
+              />
+            </BatSpot>
           ) : (
             <View />
           )}
           <View style={{flexDirection: 'row', flexShrink: 1, gap: 8}}>
-            <Chip
-              testID="home-sound"
-              mark={<Icon name={soundOn ? 'sound' : 'mute'} size={16} color={soundOn ? t.gold : t.muted} />}
-              label={soundOn ? 'Выключить звук' : 'Включить звук'}
-              onPress={() => sky.setSound(!soundOn)}
-            />
+            <BatSpot name="perchSound">
+              <Chip
+                testID="home-sound"
+                mark={<Icon name={soundOn ? 'sound' : 'mute'} size={16} color={soundOn ? t.gold : t.muted} />}
+                label={soundOn ? 'Выключить звук' : 'Включить звук'}
+                onPress={() => sky.setSound(!soundOn)}
+              />
+            </BatSpot>
             {power.visible && power.keyName ? (
               <BatSpot name="perch">
                 <CountryPicker name={power.keyName} shareId={keys.foreign.find(f => f.name === power.keyName)?.id} />

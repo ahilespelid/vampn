@@ -35,10 +35,10 @@ type Point = Mark & {x: number; y: number; /** Радиус круглой кн�
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
 type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
 /** Общее для всего приложения: duo - экран выбора персонажа, на месте шара они оба; quiet - приложение свёрнуто, sound - настройка звука. */
-/** За что мальчик хватается на экране: perch - кнопка страны (висит на ней), word - надпись под кнопкой VPN (дёргает). */
-type SpotName = 'perch' | 'word';
+/** За что крылан хватается на экране: perchKey, perchSound, perch - ключ, громкость и страна наверху (висит на них вниз головой), word - надпись под кнопкой VPN (дёргает). */
+type SpotName = 'perchKey' | 'perchSound' | 'perch' | 'word';
 type Spot = {x: number; y: number; w: number; h: number};
-type Rest = {duo?: boolean; bat?: BatKind; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
+type Rest = {duo?: boolean; bat?: BatKind; perchKey?: Spot | null; perchSound?: Spot | null; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
 export type Place = {y: number; h: number; goal?: number};
 /**
@@ -63,7 +63,7 @@ type Sky = {
   bat: BatKind | null;
   setBat: (bat: BatKind) => void;
   spot: (name: SpotName, view: Box | null) => void;
-  /** Что крылан сделал с кнопкой или надписью: bat:perch, bat:tug, bat:snap, bat:thump (прыгнул на кнопку VPN). Возвращает «больше не слушать». */
+  /** Что крылан сделал с кнопкой или надписью: bat:perch (и bat:perchKey, bat:perchSound), bat:tug, bat:snap, bat:thump (прыгнул на кнопку VPN). Возвращает «больше не слушать». */
   onBat: (hear: (what: string) => void) => () => void;
   /** Включён ли звук; null - настройка ещё не прочитана. */
   sound: boolean | null;
@@ -394,32 +394,33 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, lens = fal
   );
 }
 
-/** Кнопка или надпись, до которой мальчику есть дело: он виснет на ней или дёргает её, и она качается в ответ. */
+/** Кнопка или надпись, до которой крылану есть дело: он виснет на ней или дёргает её, и она качается в ответ. */
 export function BatSpot({name, children}: {name: SpotName; children: ReactNode}) {
   const sky = useSky();
   const box = useRef<Box>(null);
   const pull = useRef(new Animated.Value(0)).current;
+  const hangs = name !== 'word';
 
   useEffect(() => () => sky.spot(name, null), [sky, name]);
   useEffect(
     () =>
       sky.onBat(what => {
-        const mine = what === 'bat:perch' ? 'perch' : what === 'bat:thump' ? '' : 'word';
+        const mine = what.startsWith('bat:perch') ? what.slice(4) : what === 'bat:thump' ? '' : 'word';
         if (mine === name) {
           Animated.sequence([
-            Animated.timing(pull, {toValue: what === 'bat:snap' ? 1.7 : 1, duration: what === 'bat:perch' ? 110 : 260, useNativeDriver: true}),
+            Animated.timing(pull, {toValue: what === 'bat:snap' ? 1.7 : 1, duration: hangs ? 110 : 260, useNativeDriver: true}),
             Animated.spring(pull, {toValue: 0, stiffness: 260, damping: 7, mass: 1, useNativeDriver: true}),
           ]).start();
         }
       }),
-    [sky, name, pull],
+    [sky, name, hangs, pull],
   );
 
   const swing = (to: number) => pull.interpolate({inputRange: [-2, 2], outputRange: [-to * 2, to * 2]});
   const turn = (to: number) => pull.interpolate({inputRange: [-2, 2], outputRange: [`${-to * 2}deg`, `${to * 2}deg`]});
   return (
     <View ref={box} collapsable={false} onLayout={() => sky.spot(name, box.current)} style={styles.spot}>
-      <Animated.View style={{transform: name === 'perch' ? [{translateY: swing(6)}, {rotate: turn(3)}] : [{translateX: swing(11)}, {rotate: turn(2.4)}]}}>{children}</Animated.View>
+      <Animated.View style={{transform: hangs ? [{translateY: swing(6)}, {rotate: turn(3)}] : [{translateX: swing(11)}, {rotate: turn(2.4)}]}}>{children}</Animated.View>
     </View>
   );
 }

@@ -176,7 +176,7 @@ test('бросили с размаху: отскакивает от краёв �
   expect(far(bat.b)).toBeLessThan(0.2);
 });
 
-const HE = {...ENV, guy: true, live: false, perch: {x: 0.9, y: -1.25, w: 0.6}, word: {x: 0, y: 2.1, w: 1}};
+const HE = {...ENV, guy: true, live: false, perches: [{id: 'perchKey', x: -0.8, y: -1.25, w: 0.8}, {id: 'perchSound', x: 0.24, y: -1.25, w: 0.2}, {id: 'perch', x: 0.8, y: -1.25, w: 0.6}], word: {x: 0, y: 2.1, w: 1}};
 /** Прожить столько секунд с такой обстановкой: что делал, какие позы принимал, что сообщал. */
 function live(env: object, seconds: number) {
   const bat = make();
@@ -193,7 +193,7 @@ function live(env: object, seconds: number) {
   return {bat, ...seen};
 }
 
-test('мальчик: виснет на кнопке страны, четыре раза дёргает надпись, чешется и возвращается домой', () => {
+test('мальчик: виснет на верхних кнопках, четыре раза дёргает надпись, чешется и возвращается домой', () => {
   const he = live(HE, 240);
   expect([...he.acts]).toEqual(expect.arrayContaining(['hang', 'tug', 'orbit']));
   expect([...he.poses]).toEqual(expect.arrayContaining(['hang', 'tug', 'scratch', 'flex', 'burp', 'relief', 'neck']));
@@ -204,13 +204,32 @@ test('мальчик: виснет на кнопке страны, четыре 
   expect(he.high).toBeLessThan(-0.75); // и до кнопки
 });
 
-test('девочка: свои повадки, чужие кнопки не трогает; нет кнопок на экране - и мальчик не трогает', () => {
+test('девочка: свои повадки, надпись не дёргает; нет кнопок на экране - никто на них не виснет', () => {
   const she = live({...HE, guy: false}, 200);
   expect(she.poses.has('flirt')).toBe(true);
   expect(she.poses.has('scratch')).toBe(false);
-  for (const one of [she, live({...HE, perch: null, word: null}, 90)]) {
-    expect(one.acts.has('hang') || one.acts.has('tug')).toBe(false);
+  expect(she.acts.has('tug')).toBe(false);
+  for (const guy of [true, false]) {
+    const alone = live({...HE, guy, perches: [], word: null}, 90);
+    expect(alone.acts.has('hang') || alone.acts.has('tug')).toBe(false);
   }
+});
+
+test.each([true, false])('вниз головой (мальчик: %s) - только на верхних кнопках, на всех трёх по очереди', guy => {
+  const bat = make();
+  bat.reset(0);
+  const used = new Set<string>();
+  for (let t = DT; t < 300; t += DT) {
+    bat.step(t, DT, {...HE, guy});
+    bat.take().forEach(e => e.name === 'perch' && used.add((e as unknown as {on: string}).on));
+    const pose = (bat.b as unknown as {pose: string}).pose;
+    expect(pose).not.toBe('nap');
+    if (pose === 'hang') {
+      expect(bat.doing()).toBe('hang');
+      expect(bat.b.y).toBeLessThan(-0.2); // уже у кнопок, не посреди шара
+    }
+  }
+  expect([...used].sort()).toEqual(['perch', 'perchKey', 'perchSound']);
 });
 
 test('включают VPN, пока он висит: бросает дурачиться и летит домой', () => {

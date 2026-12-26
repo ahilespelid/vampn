@@ -42,7 +42,7 @@ near = hubs.map(function (a, i) {
 near.forEach(function (n, i) { n.slice(0, 3).forEach(function (j) { if (i < j || near[j].slice(0, 3).indexOf(i) < 0) web.push({a: i, b: j, w: rnd(.18, .45), o: rnd(0, 6.28)}); }); });
 
 /* состояние, которым управляет приложение */
-var S = {goal: .26, rest: false, busy: false, flow: 0, live: false, lens: false, paused: false, floor: 0, duo: false, bat: 'he', perch: null, word: null, x: .5, y: 0, h: 0, nodes: []};
+var S = {goal: .26, rest: false, busy: false, flow: 0, live: false, lens: false, paused: false, floor: 0, duo: false, bat: 'he', perchKey: null, perchSound: null, perch: null, word: null, x: .5, y: 0, h: 0, nodes: []};
 /* пока сверху заставка, крылан ждёт в одной позе (sway 0): её последний кадр совпадает с этим */
 var phase = 0, flash = 0, hurt = 0, dim = 1, reg = null, last = 0, waves = [], sigs = [], nextSig = 1.5;
 var tilt = {x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, at: -9e9}, zero = null, spin = 0, spinV = 0, dragging = false;
@@ -86,8 +86,8 @@ function react(e) {
     sparks.burst('star', ex - e.nx * .06, ey - e.ny * .06, 3 + Math.round(f * 9), 1 + f * 1.3); sparks.burst(festive.on ? 'flake' : 'glint', ex, ey, 5 + Math.round(f * 9), .9 + f); if (f > .6) sparks.burst('gay', ex, ey, 12, 2);
     sparks.gust(ex, ey, .5 + f); wave([clamp(ex, -.9, .9), clamp(ey, -.9, .9), .3], .5 + f); tilt.vx += e.nx * (1.5 + f * 5); tilt.vy += e.ny * (1.5 + f * 5); return;
   }
-  /* ухватился за кнопку страны, дёргает надпись: сами они в приложении, пусть и качнутся там */
-  if (e.name === 'perch') { tell('bat:perch'); sparks.gust(x, y, .3); return; }
+  /* ухватился за верхнюю кнопку, дёргает надпись: сами они в приложении, пусть и качнутся там */
+  if (e.name === 'perch') { tell('bat:' + e.on); sparks.gust(x, y, .3); return; }
   if (e.name === 'thump') { tell('bat:thump'); sparks.gust(x, y + .3, .3); if (festive.on) sparks.burst('flake', x, y + .4, 6, .6); return; }
   if (e.name === 'tug') { tell(e.last ? 'bat:snap' : 'bat:tug'); sparks.gust(x - .3, y, .3); return; }
   /* у ёлки: положил подарок, ударил крылом - загорелась, сидит на макушке и трясёт - снег сыплется сверху вниз. Без звука: это он сам */
@@ -109,16 +109,17 @@ function react(e) {
   if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
 }
 /* ёлка стоит только там, где есть кнопка VPN с надписью под ней, - на главном экране */
+var PERCHES = ['perchKey', 'perchSound', 'perch'];
 function button() { var n = null; if (S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return n; }
 function treeAt(w) { var n = festive.on ? button() : null; return tree.spot(n, w, innerHeight - S.floor); }
 function pilot(t, dt) {
   if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
   /* стены для крылана - края экрана, пол - верх нижнего меню */
   var G = place(innerWidth, innerHeight), walls = {l: -G.X / G.R, r: (innerWidth - G.X) / G.R, t: -G.Y / G.R, b: (innerHeight - S.floor - G.Y) / G.R};
-  /* за что можно ухватиться (perch - низ кнопки страны) и что подёргать (word - надпись под кнопкой VPN) */
+  /* за что можно ухватиться (perches - низ верхних кнопок: ключ, громкость, страна) и что подёргать (word - надпись под кнопкой VPN) */
   function spot(o, low) { return o && o.w ? {x: (o.x + o.w / 2 - G.X) / G.R, y: (o.y + (low ? o.h : o.h / 2) - G.Y) / G.R, w: o.w / G.R} : null; }
   var K = button(), T = S.lens || S.duo ? null : treeAt(innerWidth);
-  fl.step(t, dt, {tree: T && {x: (T.x - G.X) / G.R, y: (T.y - G.Y) / G.R, h: T.h / G.R, lean: tree.lean(), gifts: tree.count() < tree.full}, power: K && !S.lens && !S.duo && {x: (K.x - G.X) / G.R, y: (K.y - G.Y) / G.R}, servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perch: spot(S.perch, true), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
+  fl.step(t, dt, {tree: T && {x: (T.x - G.X) / G.R, y: (T.y - G.Y) / G.R, h: T.h / G.R, lean: tree.lean(), gifts: tree.count() < tree.full}, power: K && !S.lens && !S.duo && {x: (K.x - G.X) / G.R, y: (K.y - G.Y) / G.R}, servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perches: PERCHES.map(function (id) { var o = spot(S[id], true); if (o) o.id = id; return o; }).filter(Boolean), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
   glow += (bat.open - glow) * (1 - Math.exp(-dt * 9)); if (bat.gone) glow *= Math.exp(-dt * 14); suck += (bat.suck - suck) * (1 - Math.exp(-dt * 26));
   /* пока он летит в точку, шар придерживает вращение: точка остаётся на виду */
   if (port >= 0) spin -= .12 * dt * (bat.gone ? 1 : clamp(glow * 1.5, 0, 1));
@@ -369,7 +370,7 @@ window.vampnSky = function (o) {
   if (o.charge && !o.to) asked = now(); var mine = now() - asked < 60;
   if (mine && o.live && !S.live && S.busy) sound.play('on'); else if (mine && o.live === false && S.live && o.busy && o.flow < 0) sound.play('off');
   if (o.bat && o.bat !== S.bat) { puppet.be(o.bat); if (S.duo && !calm) { var ch = pair[o.bat], G0 = place(innerWidth, innerHeight), dy = (ch.y - G0.Y) / G0.R; ch.mood = 'cheer'; ch.end = now() + 2.2; sparks.burst('star', 0, dy, 12, 1.9); sparks.burst('glint', 0, dy, 12, 1.6); } else if (seenBat && !calm && !S.rest) { fl.greet(o.bat === 'he' ? 'flex' : 'flirt'); sparks.burst('star', bat.x, bat.y, 9, 1.4); sparks.burst('glint', bat.x, bat.y, 12, 1.2); flare = 1; } } if (o.bat) seenBat = true;
-  ['rest', 'goal', 'busy', 'flow', 'live', 'lens', 'paused', 'floor', 'duo', 'bat', 'perch', 'word', 'y', 'h'].forEach(function (k) { if (o[k] !== undefined) S[k] = o[k]; });
+  ['rest', 'goal', 'busy', 'flow', 'live', 'lens', 'paused', 'floor', 'duo', 'bat', 'perchKey', 'perchSound', 'perch', 'word', 'y', 'h'].forEach(function (k) { if (o[k] !== undefined) S[k] = o[k]; });
   if (o.nodes) { if (o.nodes.length !== S.nodes.length) nodeSig = []; S.nodes = o.nodes; }
   if (o.fly) { if (!calm) fl.start(o.fly, now()); if (o.fly === 'scare') { hurt = 1; if (mine) sound.play('bad'); } }
   if (o.flash) { flash = 1; wave([0, 0, 1], 1.3); }

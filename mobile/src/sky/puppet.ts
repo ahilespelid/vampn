@@ -214,7 +214,6 @@ var POSES = {
   dance: function (t) { var a = S(t, 4.4); return {L: [a * .5, .1, .1], R: [-a * .5, .1, .1], twist: S(t, 4.4, -.5) * .42, head: S(t, 4.4, -1) * .14, hop: W(t, 8.8) * 3.4, open: .6, happy: 1, brow: .6, splay: .25, kick: .5}; },
   shy: function (t) { return {L: [.10, .92, .2], R: [.10, .92, .2], open: 0, smile: .8, wide: .7, brow: .9, tilt: -.5, head: .2 + S(t, 1.6, -.6) * .05, nod: .2, gy: -.2, twist: S(t, 1.6) * .2}; },
   bliss: function (t) { return {L: [-.15, .4, .2], R: [-.15, .4, .2], open: .25, happy: 1, brow: .7, tilt: -.3, head: S(t, 1.6) * .16, twist: S(t, 1.6, -.7) * .08}; },
-  nap: function (t) { return {L: [-.05, 1, 0], R: [-.05, 1, 0], open: .10 + .10 * S(t, 1.2), smile: .6, wide: .5, shut: 1, flip: 1, nod: S(t, 1.2) * .06}; },
   flail: function (t) { return {L: [.35 + S(t, 12) * .42, 0, .1], R: [.35 + S(t, 10.6, 1) * .42, 0, .1], open: 1, round: .55, smile: .1, brow: 1.2, tilt: -.6, splay: .5, kick: 1}; },
   shock: function () { return {L: [.55, 0, 0], R: [.55, 0, 0], open: .9, round: 1, smile: 0, brow: 1.6, tilt: -.3, splay: .9}; },
   dizzy: function (t) { return {L: [-.45 + S(t, 2.7) * .14, 0, .3], R: [-.45 + S(t, 2.7, 2) * .14, 0, .3], open: 0, wavy: 1, smile: 0, brow: .5, tilt: -.5, head: S(t, 2.7) * .24, twist: S(t, 2.7, -.8) * .12}; },
