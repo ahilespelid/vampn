@@ -30,7 +30,7 @@ export function TunnelBlock({name, conf}: Props) {
   if (!available) {
     return (
       <Body muted>
-        Подключение прямо в приложении есть только в собранной версии (APK или IPA), в Expo Go его нет. Используйте «открыть в VPN-клиенте».
+        Подключение прямо в приложении есть только в собранной версии (APK или IPA), в Expo Go его нет.
       </Body>
     );
   }
@@ -44,7 +44,7 @@ export function TunnelBlock({name, conf}: Props) {
   return (
     <View style={{gap: 10, marginTop: 6}} testID="tunnel-block">
       <Label>подключение в приложении</Label>
-      <Body muted>Туннель AmneziaWG работает внутри этого приложения, отдельное VPN-приложение не нужно.</Body>
+      <Body muted>VPN работает внутри этого приложения, другое не нужно.</Body>
       {up ? (
         <Card>
           <KV k="состояние" v={status.name ? `подключено: ${status.name}` : 'подключено'} />

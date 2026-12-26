@@ -249,7 +249,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       applyUser(out.user);
       await changed();
       light(key.name);
-      setMessage({kind: 'info', text: 'Ключ снова работает. Если он стоит в AmneziaVPN, установите его там заново.'});
+      setMessage({kind: 'info', text: 'Ключ снова работает'});
     });
 
   const pin = (key: {name: string | null; pinned?: boolean}) =>

@@ -2500,12 +2500,9 @@ test('поделиться ключом: скопировать, по почте
     byTestId(renderer, 'share-griga', 'onPress').props.onPress();
   });
   await flush();
-  // открыть окно - ещё не отдать: ключ создаётся, когда его копируют
-  expect(log.some(c => c.path === '/v1/keys/griga/share')).toBe(false);
+  // одно нажатие «Скопировать ключ» - и ключ уже в буфере
   const {setString} = jest.requireMock('@react-native-clipboard/clipboard');
-  setString.mockClear();
-  await press(renderer, 'share-copy');
-  await flush();
+  expect(textOf(renderer.toJSON())).not.toMatch(/Amnezia/i);
   expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({file: true}))).toBe(true);
   expect(setString).toHaveBeenCalledWith('vampn://share/AbC_def-1234567890xyz');
   expect(hasTestId(renderer, 'key-qr')).toBe(false);

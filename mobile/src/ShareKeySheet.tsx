@@ -1,5 +1,5 @@
 import Clipboard from '@react-native-clipboard/clipboard';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {View} from 'react-native';
 
 import type {VampnFile} from './api';
@@ -9,7 +9,7 @@ import {describeError, formatDate, validEmail} from './format';
 import {Body, Field, Notice, Sheet, TextBtn} from './ui';
 
 /**
- * Передать ключ: скопировать его и отправить как угодно, получатель вставит в своём vampn. Ключ одноразовый, живёт 7 дней.
+ * Окно открывается кнопкой «Скопировать ключ» и сразу копирует: дальше его отправляют как угодно, получатель вставит в своём vampn. Ключ одноразовый, живёт 7 дней.
  * Второй путь - по почте, если получатель уже есть в приложении.
  * Ключ уходит целиком: пока он передан, сам владелец его не включает.
  */
@@ -88,8 +88,16 @@ export function ShareKeySheet({
         onChanged();
       }
       Clipboard.setString(key.code);
-      setMessage({kind: 'info', text: 'Скопировано. Отправьте ключ тому, кому он нужен.'});
+      setMessage({kind: 'info', text: 'Скопировано. На другом устройстве нажмите «Есть ключ» и вставьте.'});
     });
+
+  const copyNow = useRef(copy);
+  copyNow.current = copy;
+  useEffect(() => {
+    if (visible) {
+      copyNow.current();
+    }
+  }, [visible]);
 
   const sendEmail = () => {
     if (!validEmail(email)) {
@@ -105,8 +113,8 @@ export function ShareKeySheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={`Передать «${title || name}»`}>
-      <Body muted>Когда ключ примут, у вас он перестанет работать. Забрать его можно в любой момент.</Body>
+    <Sheet visible={visible} onClose={onClose} title={`Ключ «${title || name}»`}>
+      <Body muted>Когда ключ вставят, здесь он перестанет работать. Забрать его можно в любой момент.</Body>
       {byMail ? (
         <View style={{gap: 12}}>
           <Field

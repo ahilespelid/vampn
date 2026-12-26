@@ -25,7 +25,7 @@ internal static class ServiceMain
 /// <summary>Установка службы Windows (из установщика или кнопкой в настройках с запросом прав администратора).</summary>
 internal static class ServiceInstaller
 {
-    private const string Description = "vampn: ядро VPN (AmneziaWG и другие протоколы), маршруты по программам, сайтам и адресам";
+    private const string Description = "vampn: ядро VPN, маршруты по программам, сайтам и адресам";
 
     public static int Install()
     {

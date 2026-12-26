@@ -88,7 +88,7 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
   const payable = !paused && (item.state === 'pending' || item.state === 'suspended');
   const usable = usableByOwner(item) && !lent;
   const off = !!busy;
-  // ключ уже стоит на устройстве: поставить его на второе - значит сломать первое, поэтому красной кнопки нет
+  // ключ уже стоит на устройстве: отдать его другому - значит отключить здесь, поэтому красной кнопки нет, действие в списке
   const placed = here || !!stats?.online || !!stats?.last_seen_at;
 
   return (
@@ -101,9 +101,9 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
       {item.own_cell ? <Fact k="Сервер" v="Свой" /> : null}
       {token.message ? <Notice kind={token.message.kind} text={token.message.text} /> : null}
 
-      {usable && !placed ? (
+      {usable && !placed && onShare ? (
         <Main>
-          <FangBtn loose title="Установить" onPress={token.open} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
+          <FangBtn loose title="Скопировать ключ" onPress={() => onShare(item)} disabled={off} testID={`share-${name}`} />
         </Main>
       ) : null}
       {lent ? (
@@ -127,22 +127,20 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
         <View style={{marginBottom: -7}}>
           {usable ? (
             <>
-              {placed ? <Row title="Перенести на другое устройство" onPress={token.open} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} /> : null}
+              {placed && onShare ? <Row title="Скопировать ключ" note="Для другого устройства. Здесь он перестанет работать" onPress={() => onShare(item)} disabled={off} testID={`share-${name}`} /> : null}
               <KeyCellButton row name={name} title={title} />
               {onPin && several ? <Row title="Показывать первым" mark={!!item.pinned} onPress={() => onPin(item)} disabled={off} testID={`pin-${name}`} /> : null}
               {share ? (
                 <Row title="Отменить передачу" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} />
-              ) : onShare ? (
-                <Row title="Передать на другую почту" onPress={() => onShare(item)} disabled={off} testID={`share-${name}`} />
               ) : null}
               {item.own_cell ? null : <Row title="Заменить новым" note="Если ключ попал в чужие руки" onPress={() => onReissue(item)} disabled={off} testID={`replace-${name}`} />}
+              <Row title="Сохранить файлом" note="Для роутера или телевизора" onPress={token.save} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
               {onRevoke ? <Row title="Отключить на время" onPress={() => onRevoke(item)} busy={busy === `revoke-${name}`} disabled={off} testID={`revoke-${name}`} /> : null}
             </>
           ) : null}
           {onDelete ? <Row danger title="Удалить" onPress={() => onDelete(item)} busy={busy === `delete-${name}`} disabled={off} testID={`delete-${name}`} /> : null}
         </View>
       ) : null}
-      {token.sheet}
     </Frame>
   );
 }
@@ -164,7 +162,6 @@ export function ForeignKeyPanel({bare, item, stats, here, busy, notice, onName, 
   const name = item.name ?? '';
   const token = useKeyToken({name, title, shareId: item.id});
   const off = !!busy;
-  const placed = here || !!stats?.online || !!stats?.last_seen_at;
   return (
     <Frame bare={bare} testID={`panel-in-${item.id}`}>
       {bare ? null : <Name title={title} onPress={onName ? () => onName(item) : undefined} testID={`label-in-${item.id}`} />}
@@ -172,25 +169,19 @@ export function ForeignKeyPanel({bare, item, stats, here, busy, notice, onName, 
       <Fact k="Владелец" v={item.owner_email} />
       <Facts bare={bare} here={here} device={item.device} stats={stats} since={item.accepted_at} sinceWord="Получен" />
       {token.message ? <Notice kind={token.message.kind} text={token.message.text} /> : null}
-      {item.active && !placed ? (
-        <Main>
-          <FangBtn loose title="Установить" onPress={token.open} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
-        </Main>
-      ) : null}
       <More open={more} onPress={() => setMore(v => !v)} name={`in-${item.id}`} />
       {more ? (
         <View style={{marginBottom: -7}}>
           {item.active ? (
             <>
-              {placed ? <Row title="Перенести на другое устройство" onPress={token.open} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} /> : null}
               <KeyCellButton row name={name} title={title} shareId={item.id} />
               {onPin ? <Row title="Показывать первым" mark={!!item.pinned} onPress={() => onPin(item)} disabled={off} testID={`pin-in-${item.id}`} /> : null}
+              <Row title="Сохранить файлом" note="Для роутера или телевизора" onPress={token.save} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
             </>
           ) : null}
           <Row danger title="Вернуть владельцу" onPress={() => onReturn(item)} busy={busy === `return-${item.id}`} disabled={off} testID={`return-${item.id}`} />
         </View>
       ) : null}
-      {token.sheet}
     </Frame>
   );
 }

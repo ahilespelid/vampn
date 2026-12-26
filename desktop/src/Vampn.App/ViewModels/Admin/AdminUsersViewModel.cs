@@ -307,12 +307,12 @@ public sealed partial class AdminUsersViewModel : ObservableObject
             return;
         }
         await Dialogs.CopyAsync(key.Link);
-        await Dialogs.ShowImageAsync($"{key.Profile ?? key.Name}: AmneziaVPN → «+» → «Сканировать QR»", Vampn.App.Platform.QrImage.Encode(key.Link));
+        await Dialogs.ShowImageAsync($"{key.Profile ?? key.Name}: QR-код ключа", Vampn.App.Platform.QrImage.Encode(key.Link));
         if (key.Conf is { Length: > 0 } conf
-            && await Dialogs.ConfirmAsync("Сохранить .conf?", $"Файл ключа «{key.Profile ?? key.Name}» для AmneziaVPN или WireGuard. Это сам ключ - не отдавайте его чужим."))
+            && await Dialogs.ConfirmAsync("Сохранить .conf?", $"Файл ключа «{key.Profile ?? key.Name}» для роутера или телевизора. Это сам ключ - не отдавайте его чужим."))
         {
             var safe = string.Concat((key.Profile ?? key.Name).Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '-'));
-            await Dialogs.SaveTextFileAsync("Ключ для AmneziaVPN", safe + ".conf", "conf", conf.EndsWith('\n') ? conf : conf + "\n");
+            await Dialogs.SaveTextFileAsync("Ключ vampn", safe + ".conf", "conf", conf.EndsWith('\n') ? conf : conf + "\n");
         }
     }
 

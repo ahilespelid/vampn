@@ -88,7 +88,7 @@
             </StackPanel>
           </StackPanel>
           <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="Войдите в аккаунт vampn - ключи появятся сами. Или добавьте любой ключ: vpn://, .conf AmneziaWG и WireGuard, vless://, vmess://, trojan://, ss://, hysteria2://, tuic:// или подписку." />
+                     Text="Войдите в аккаунт vampn - ключи появятся сами. Или добавьте любой ключ: vpn://, .conf, vless://, vmess://, trojan://, ss://, hysteria2://, tuic:// или подписку." />
           <Button Classes="primary" Content="Открыть ключи" Command="{Binding OpenKeysCommand}" HorizontalAlignment="Left" />
         </StackPanel>
       </Border>

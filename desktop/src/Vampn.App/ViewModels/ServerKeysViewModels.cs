@@ -39,9 +39,9 @@ internal static class ServerKeyActions
         if (token.Conf is { Length: > 0 } conf)
         {
             var safe = string.Concat(title.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '-'));
-            await Dialogs.SaveTextFileAsync("Ключ для AmneziaVPN", safe + ".conf", "conf", conf.EndsWith('\n') ? conf : conf + "\n");
+            await Dialogs.SaveTextFileAsync("Ключ vampn", safe + ".conf", "conf", conf.EndsWith('\n') ? conf : conf + "\n");
         }
-        c.LastError = token.Link is { Length: > 0 } ? "Ключ (токен) vpn:// скопирован: вставьте его в AmneziaVPN. Это сам ключ - не показывайте его чужим." : null;
+        c.LastError = token.Link is { Length: > 0 } ? "Ключ (токен) vpn:// скопирован. Это сам ключ - не показывайте его чужим." : null;
     }
 }
 
@@ -133,7 +133,7 @@ public sealed partial class ServerKeyRow : ObservableObject
     [RelayCommand]
     private async Task Revoke()
     {
-        if (await Dialogs.ConfirmAsync("Отозвать ключ?", $"«{Title}» сразу перестанет работать везде, в том числе в AmneziaVPN. Он останется в ваших ключах: вернуть его можно в любой момент, с новыми ключами шифрования."))
+        if (await Dialogs.ConfirmAsync("Отозвать ключ?", $"«{Title}» сразу перестанет работать везде. Он останется в ваших ключах: вернуть его можно в любой момент, с новыми ключами шифрования."))
         {
             await _c.ServerKeyActionAsync(api => api.RevokeKeyAsync(Name));
         }

@@ -1,18 +1,14 @@
-import {useMemo, useState, type ReactNode} from 'react';
-import {Alert, Linking, Share, View} from 'react-native';
+import {useState, type ReactNode} from 'react';
+import {Alert, Share, View} from 'react-native';
 
 import {ApiError} from './api';
 import {useAuth} from './auth';
 import {shareConfFile} from './files';
 import {describeError} from './format';
-import {QrCode} from './QrCode';
-import {tryQrMatrix} from './qr';
 import {useTheme} from './theme';
 import {TunnelBlock} from './TunnelBlock';
 import {Body, Btn, Card, Notice, Row, Sheet} from './ui';
 
-/** Официальный сайт AmneziaVPN: там программа для всех устройств. */
-const CLIENT_URL = 'https://amnezia.org';
 
 type Token = {
   name: string;
@@ -26,7 +22,7 @@ type Token = {
 };
 type Props = Token & {only?: 'link'; /** Другие действия с этим ключом: встают в тот же ряд. */ children?: ReactNode};
 
-/** Действия с ключом и окно «поставить на устройство» (QR-код, ссылка, файл). open - открыть окно. */
+/** Действия с ключом: save - сохранить файлом для роутера или телевизора; open - окно с ключом целиком (у суперадмина). */
 export function useKeyToken({name, notificationId, onChanged, title, shareId}: Token) {
   const t = useTheme();
   const {api, applyUser} = useAuth();
@@ -34,7 +30,6 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
   const [link, setLink] = useState('');
   const [conf, setConf] = useState('');
   const [expert, setExpert] = useState(false);
-  const qrRows = useMemo(() => (conf ? tryQrMatrix(conf) : null), [conf]);
   const [message, setMessage] = useState<{kind: 'error' | 'info'; text: string} | null>(null);
 
   const run = async (kind: 'link' | 'resend' | 'reissue', job: () => Promise<void>) => {
@@ -89,13 +84,14 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
       },
     ]);
 
-  const openInClient = async () => {
-    try {
-      await Linking.openURL(link);
-    } catch {
-      setMessage({kind: 'error', text: 'Не нашлось приложения, которое открывает такие ключи. Используйте «поделиться ключом».'});
-    }
-  };
+  const save = () =>
+    run('link', async () => {
+      const result = shareId !== undefined ? await api.shareConf(shareId) : await api.keyLink(name, notificationId);
+      if (!result.conf) {
+        throw new Error('Сервер не отдал файл ключа');
+      }
+      await shareConfFile(title || name, result.conf);
+    });
 
   const sheet = (
       <Sheet
@@ -105,26 +101,17 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
           setConf('');
           setExpert(false);
         }}
-        title={`Установить «${title || name}»`}>
-        {conf ? (
-          <>
-            <Body>1. Поставьте на то устройство приложение AmneziaVPN.</Body>
-            <Body>2. Нажмите в нём «Добавить» и наведите камеру на код.</Body>
-            {qrRows ? <QrCode rows={qrRows} /> : <Notice kind="error" text="QR-код построить не удалось. Отправьте ключ сообщением." />}
-          </>
-        ) : null}
-        <Body muted>Один ключ работает на одном устройстве. Не показывайте код посторонним.</Body>
+        title={`Ключ «${title || name}»`}>
+        <Body muted>Один ключ работает на одном устройстве. Не показывайте его посторонним.</Body>
         <View>
           {link ? (
             <Row
               title="Отправить ключ в сообщении"
-              note="Вместе с подсказкой, что с ним делать"
-              onPress={() => Share.share({message: `Это ключ для VPN. Поставьте приложение AmneziaVPN (${CLIENT_URL}), нажмите в нём «Добавить» и вставьте ключ:\n\n${link}`}).catch(() => undefined)}
+              onPress={() => Share.share({message: link}).catch(() => undefined)}
               testID={`key-send-${name}`}
             />
           ) : null}
           {shareId ? null : <Row title="Прислать себе на почту" onPress={resend} busy={busy === 'resend'} disabled={!!busy} testID={`resend-${name}`} />}
-          {link ? <Row title="Открыть в AmneziaVPN здесь" onPress={openInClient} /> : null}
           {conf ? (
             <Row
               title="Сохранить файлом"
@@ -147,10 +134,10 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
         {message ? <Notice kind={message.kind} text={message.text} /> : null}
       </Sheet>
   );
-  return {open: getLink, resend, reissue, busy, message, sheet};
+  return {open: getLink, save, resend, reissue, busy, message, sheet};
 }
 
-/** Ряд кнопок ключа (у суперадмина в «Людях»): показать ключ (токен vpn://) и QR-код, выслать на почту, перевыпустить. */
+/** Ряд кнопок ключа (у суперадмина в «Людях»): показать ключ (токен vpn://), выслать на почту, перевыпустить. */
 export function KeyActions({only, children, ...token}: Props) {
   const {open, resend, reissue, busy, message, sheet} = useKeyToken(token);
   return (
