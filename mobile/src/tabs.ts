@@ -9,7 +9,7 @@ export type SubId = 'help' | 'stats' | 'advanced' | 'routes' | 'subscription';
 export type TabDef = {id: TabId; label: string; adminOnly: boolean; icon: ToyName};
 
 export const TABS: TabDef[] = [
-  {id: 'service', label: 'VPN', adminOnly: false, icon: 'power'},
+  {id: 'service', label: 'VPN', adminOnly: false, icon: 'guard'},
   {id: 'keys', label: 'Ключи', adminOnly: false, icon: 'key'},
   {id: 'users', label: 'Люди', adminOnly: true, icon: 'users'},
   {id: 'server', label: 'Сервер', adminOnly: true, icon: 'server'},

@@ -1,62 +1,111 @@
 import {useState, type ReactNode} from 'react';
-import {Pressable, View} from 'react-native';
+import {ActivityIndicator, Pressable, Text, View} from 'react-native';
 
 import type {IncomingKey, KeyStats, MyKey} from '../api';
-import {FangBtn} from '../FangBtn';
 import {dayLabel, formatBytes, pasteUntil} from '../format';
-import {Icon} from '../icons';
 import {useKeyToken} from '../KeyActions';
 import {KeyCellButton} from '../KeyCellSheet';
 import {isPaused, keyTitle, usableByOwner} from '../keysModel';
-import {useTheme} from '../theme';
-import {Body, Heading, Notice, Row, TextBtn} from '../ui';
+import {fontStyle, useTheme} from '../theme';
+import {ToyIcon, type ToyName} from '../ToyIcon';
+import {Body, Notice, Row} from '../ui';
 import {Fact, Frame} from './Frame';
 import {liveShare, sinceLabel} from './model';
 
 type Act<T> = ((key: T) => void) | undefined;
 
-/** Имя ключа с карандашом: нажал - переименовал. */
-function Name({title, onPress, testID}: {title: string; onPress?: () => void; testID: string}) {
+const HIT = {top: 6, bottom: 6, left: 2, right: 2};
+
+/** Кнопка-значок в углу окошка. */
+function Tool({label, onPress, busy, disabled, testID, children}: {label: string; onPress: () => void; busy?: boolean; disabled?: boolean; testID: string; children: ReactNode}) {
   const t = useTheme();
   return (
     <Pressable
       testID={testID}
-      disabled={!onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{disabled: !!disabled, busy: !!busy}}
+      disabled={disabled}
       onPress={onPress}
-      accessibilityRole={onPress ? 'button' : 'header'}
-      accessibilityLabel={onPress ? `${title}. Переименовать` : title}
-      style={({pressed}) => ({minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, opacity: pressed ? 0.6 : 1})}>
-      <Heading size={21} style={{flexShrink: 1}}>
-        {title}
-      </Heading>
-      {onPress ? <Icon name="edit" size={18} color={t.muted} /> : null}
+      hitSlop={HIT}
+      style={({pressed}) => ({width: 36, height: 32, alignItems: 'center', justifyContent: 'center', opacity: pressed || (disabled && !busy) ? 0.5 : 1})}>
+      {busy ? <ActivityIndicator size="small" color={t.text} /> : children}
     </Pressable>
   );
 }
 
-/** Что известно об устройстве. Чего не знаем - не показываем; в списке (bare) связь уже видна в строке. */
-function Facts({bare, here, device, stats, since, sinceWord}: {bare?: boolean; here: boolean; device?: string | null; stats?: KeyStats; since?: string | null; sinceWord: string}) {
+/** Верх окошка: слева имя (в списке оно уже в строке) и сведения, справа значки. */
+function Top({title, onName, nameID, facts, tools}: {title: string | null; onName?: () => void; nameID: string; facts: ReactNode; tools: ReactNode}) {
+  const t = useTheme();
+  return (
+    <View style={{flexDirection: 'row', alignItems: 'flex-start', gap: 8}}>
+      <View style={{flex: 1, paddingTop: 3}}>
+        {title === null ? null : (
+          <Pressable
+            testID={nameID}
+            disabled={!onName}
+            onPress={onName}
+            hitSlop={HIT}
+            accessibilityRole={onName ? 'button' : 'header'}
+            accessibilityLabel={onName ? `${title}. Переименовать` : title}
+            style={({pressed}) => ({flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2, opacity: pressed ? 0.6 : 1})}>
+            <Text numberOfLines={1} style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 17, lineHeight: 24, flexShrink: 1}}>{title}</Text>
+            {onName ? <ToyIcon name="edit" size={18} /> : null}
+          </Pressable>
+        )}
+        {facts}
+      </View>
+      <View style={{flexDirection: 'row'}}>{tools}</View>
+    </View>
+  );
+}
+
+/** Строка ключа: слева сам ключ или что с ним, справа одно действие. */
+function KeyLine({text, action, label, icon, onPress, busy, disabled, testID}: {text: string; action: string; /** Чем действие кончится, для чтения вслух. */ label?: string; icon?: ToyName; onPress: () => void; busy?: boolean; disabled?: boolean; testID: string}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label ?? action}
+      accessibilityState={{disabled: !!disabled, busy: !!busy}}
+      disabled={disabled}
+      onPress={onPress}
+      style={({pressed}) => ({minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 12, paddingRight: 12, borderRadius: 12, backgroundColor: t.surfaceAlt, opacity: disabled && !busy ? 0.5 : pressed ? 0.7 : 1})}>
+      <Text numberOfLines={1} style={{flex: 1, color: t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 20}}>{text}</Text>
+      {busy ? <ActivityIndicator size="small" color={t.text} /> : icon ? <ToyIcon name={icon} size={20} /> : null}
+      <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 14, lineHeight: 20}}>{action}</Text>
+    </Pressable>
+  );
+}
+
+function More({open, onPress, name}: {open: boolean; onPress: () => void; name: string}) {
+  const t = useTheme();
+  return (
+    <Tool label={open ? 'Свернуть' : 'Другие действия'} onPress={onPress} testID={`more-${name}`}>
+      <View style={{flexDirection: 'row', gap: 4}}>
+        {[0, 1, 2].map(i => (
+          <View key={i} style={{width: 5, height: 5, borderRadius: 3, backgroundColor: open ? t.text : t.muted}} />
+        ))}
+      </View>
+    </Tool>
+  );
+}
+
+/** Подробности под «Другими действиями»: чего не знаем - не показываем. */
+function Details({stats}: {stats?: KeyStats}) {
   const month = stats ? stats.up_30d + stats.down_30d : 0;
-  const place = here ? (device ? `Это устройство, ${device}` : 'Это устройство') : device;
   return (
     <>
-      {place ? <Fact k="Где стоит" v={place} /> : null}
-      {bare ? null : stats?.online ? <Fact k="Связь" v="Есть сейчас" good /> : stats?.last_seen_at ? <Fact k="Был на связи" v={sinceLabel(stats.last_seen_at)} /> : null}
+      {stats?.last_seen_at && !stats.online ? <Fact k="Был на связи" v={sinceLabel(stats.last_seen_at)} /> : null}
       {month > 0 ? <Fact k="Трафик за 30 дней" v={formatBytes(month)} /> : null}
-      {since ? <Fact k={sinceWord} v={dayLabel(since)} /> : null}
     </>
   );
 }
 
-function Main({children}: {children: ReactNode}) {
-  return <View style={{marginTop: 14}}>{children}</View>;
-}
+const placeOf = (here: boolean, device?: string | null) => (here ? (device ? `это устройство, ${device}` : 'это устройство') : device);
 
-function More({open, onPress, name}: {open: boolean; onPress: () => void; name: string}) {
-  return <TextBtn title={open ? 'Свернуть' : 'Другие действия'} onPress={onPress} testID={`more-${name}`} />;
-}
-
-/** Мой ключ: в рамке всё о нём, одно главное действие (если оно есть) и остальные - под «Другими действиями». */
+/** Мой ключ, коротко: у кого он, когда создан, сам ключ с «Скопировать», урна. Остальное - под тремя точками. */
 export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onName, onShare, onRecall, onPay, onReissue, onPin, onDelete, onRevoke, onRestore, onChanged}: {
   /** В списке имя и карандаш уже стоят в строке. */
   bare?: boolean;
@@ -88,57 +137,51 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
   const payable = !paused && (item.state === 'pending' || item.state === 'suspended');
   const usable = usableByOwner(item) && !lent;
   const off = !!busy;
-  // ключ уже стоит на устройстве: отдать его другому - значит отключить здесь, поэтому красной кнопки нет, действие в списке
-  const placed = here || !!stats?.online || !!stats?.last_seen_at;
+  const place = lent ? null : placeOf(here, item.device);
 
   return (
-    <Frame bare={bare} testID={`panel-${name}`}>
-      {bare ? null : <Name title={title} onPress={onName ? () => onName(item) : undefined} testID={`label-${name}`} />}
+    <Frame testID={`panel-${name}`}>
+      <Top
+        title={bare ? null : title}
+        onName={onName ? () => onName(item) : undefined}
+        nameID={`label-${name}`}
+        facts={
+          <>
+            {lent ? <Fact k="Кому передан:" v={share?.to_email ?? '—'} /> : null}
+            {share && !lent ? share.expires_at && !share.to_email ? <Body muted style={{fontSize: 14, lineHeight: 20}}>{pasteUntil(share.expires_at)}</Body> : <Fact k="Передаётся:" v={share.to_email ?? 'ждём ответа'} /> : null}
+            {place ? <Fact k="Где стоит:" v={place} /> : null}
+            {item.created_at ? <Fact k="Создан:" v={dayLabel(item.created_at)} /> : null}
+          </>
+        }
+        tools={
+          <>
+            {usable ? <More open={more} onPress={() => setMore(v => !v)} name={name} /> : null}
+            {onDelete ? (
+              <Tool label={`Удалить ключ ${title}`} onPress={() => onDelete(item)} busy={busy === `delete-${name}`} disabled={off} testID={`delete-${name}`}>
+                <ToyIcon name="trash" size={24} />
+              </Tool>
+            ) : null}
+          </>
+        }
+      />
       {notice}
-      {lent ? <Fact k="Передан" v={share?.to_email ?? '—'} /> : null}
-      {share && !lent ? share.expires_at && !share.to_email ? <Body muted style={{marginVertical: 11}}>{pasteUntil(share.expires_at)}</Body> : <Fact k="Передаётся" v={share.to_email ?? 'ждём ответа'} /> : null}
-      <Facts bare={bare} here={here && !lent} device={lent ? null : item.device} stats={stats} since={item.created_at} sinceWord="Создан" />
-      {item.own_cell ? <Fact k="Сервер" v="Свой" /> : null}
       {token.message ? <Notice kind={token.message.kind} text={token.message.text} /> : null}
 
-      {usable && !placed && onShare ? (
-        <Main>
-          <FangBtn loose title="Скопировать ключ" onPress={() => onShare(item)} disabled={off} testID={`share-${name}`} />
-        </Main>
-      ) : null}
-      {lent ? (
-        <Main>
-          <FangBtn loose side title="Забрать ключ" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} />
-        </Main>
-      ) : null}
-      {paused && onRestore ? (
-        <Main>
-          <FangBtn loose title="Включить" onPress={() => onRestore(item)} busy={busy === `restore-${name}`} disabled={off} testID={`restore-${name}`} />
-        </Main>
-      ) : null}
-      {payable ? (
-        <Main>
-          <FangBtn loose title="Оплатить" onPress={() => onPay(item)} disabled={off} testID={`pay-key-${name}`} />
-        </Main>
-      ) : null}
+      {usable && onShare ? <KeyLine text="vampn://••••••••••••" action="Скопировать" label="Скопировать ключ для другого устройства" icon="copy" onPress={() => onShare(item)} disabled={off} testID={`share-${name}`} /> : null}
+      {lent ? <KeyLine text="Ключ у получателя" action="Забрать" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} /> : null}
+      {paused && onRestore ? <KeyLine text="Ключ отключён" action="Включить" onPress={() => onRestore(item)} busy={busy === `restore-${name}`} disabled={off} testID={`restore-${name}`} /> : null}
+      {payable ? <KeyLine text="Ключ ждёт оплаты" action="Оплатить" onPress={() => onPay(item)} disabled={off} testID={`pay-key-${name}`} /> : null}
 
-      {usable || onDelete ? <More open={more} onPress={() => setMore(v => !v)} name={name} /> : null}
-      {more ? (
-        <View style={{marginBottom: -7}}>
-          {usable ? (
-            <>
-              {placed && onShare ? <Row title="Скопировать ключ" note="Для другого устройства. Здесь он перестанет работать" onPress={() => onShare(item)} disabled={off} testID={`share-${name}`} /> : null}
-              <KeyCellButton row name={name} title={title} />
-              {onPin && several ? <Row title="Показывать первым" mark={!!item.pinned} onPress={() => onPin(item)} disabled={off} testID={`pin-${name}`} /> : null}
-              {share ? (
-                <Row title="Отменить передачу" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} />
-              ) : null}
-              {item.own_cell ? null : <Row title="Заменить новым" note="Если ключ попал в чужие руки" onPress={() => onReissue(item)} disabled={off} testID={`replace-${name}`} />}
-              <Row title="Сохранить файлом" note="Для роутера или телевизора" onPress={token.save} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
-              {onRevoke ? <Row title="Отключить на время" onPress={() => onRevoke(item)} busy={busy === `revoke-${name}`} disabled={off} testID={`revoke-${name}`} /> : null}
-            </>
-          ) : null}
-          {onDelete ? <Row danger title="Удалить" onPress={() => onDelete(item)} busy={busy === `delete-${name}`} disabled={off} testID={`delete-${name}`} /> : null}
+      {more && usable ? (
+        <View style={{marginBottom: -10}}>
+          <Details stats={stats} />
+          {item.own_cell ? <Fact k="Сервер:" v="свой" /> : null}
+          <KeyCellButton row name={name} title={title} />
+          {onPin && several ? <Row title="Показывать первым" mark={!!item.pinned} onPress={() => onPin(item)} disabled={off} testID={`pin-${name}`} /> : null}
+          {share ? <Row title="Отменить передачу" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} /> : null}
+          {item.own_cell ? null : <Row title="Заменить новым" note="Если ключ попал в чужие руки" onPress={() => onReissue(item)} disabled={off} testID={`replace-${name}`} />}
+          <Row title="Сохранить файлом" note="Для роутера или телевизора" onPress={token.save} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
+          {onRevoke ? <Row title="Отключить на время" onPress={() => onRevoke(item)} busy={busy === `revoke-${name}`} disabled={off} testID={`revoke-${name}`} /> : null}
         </View>
       ) : null}
     </Frame>
@@ -161,17 +204,28 @@ export function ForeignKeyPanel({bare, item, stats, here, busy, notice, onName, 
   const title = keyTitle(item);
   const name = item.name ?? '';
   const token = useKeyToken({name, title, shareId: item.id});
+  const place = placeOf(here, item.device);
   const off = !!busy;
   return (
-    <Frame bare={bare} testID={`panel-in-${item.id}`}>
-      {bare ? null : <Name title={title} onPress={onName ? () => onName(item) : undefined} testID={`label-in-${item.id}`} />}
+    <Frame testID={`panel-in-${item.id}`}>
+      <Top
+        title={bare ? null : title}
+        onName={onName ? () => onName(item) : undefined}
+        nameID={`label-in-${item.id}`}
+        facts={
+          <>
+            <Fact k="Владелец:" v={item.owner_email} />
+            {place ? <Fact k="Где стоит:" v={place} /> : null}
+            {item.accepted_at ? <Fact k="Получен:" v={dayLabel(item.accepted_at)} /> : null}
+          </>
+        }
+        tools={<More open={more} onPress={() => setMore(v => !v)} name={`in-${item.id}`} />}
+      />
       {notice}
-      <Fact k="Владелец" v={item.owner_email} />
-      <Facts bare={bare} here={here} device={item.device} stats={stats} since={item.accepted_at} sinceWord="Получен" />
       {token.message ? <Notice kind={token.message.kind} text={token.message.text} /> : null}
-      <More open={more} onPress={() => setMore(v => !v)} name={`in-${item.id}`} />
       {more ? (
-        <View style={{marginBottom: -7}}>
+        <View style={{marginBottom: -10}}>
+          <Details stats={stats} />
           {item.active ? (
             <>
               <KeyCellButton row name={name} title={title} shareId={item.id} />

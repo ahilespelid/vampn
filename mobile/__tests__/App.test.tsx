@@ -2568,7 +2568,7 @@ test('поделиться ключом: скопировать, по почте
   expect(textOf(renderer.toJSON())).not.toMatch(/друг[ауе]?[^и]/i); // никаких друзей на экране
   expect(hasTestId(renderer, 'key-link-griga')).toBe(false);                 // пока ключ у друга, самому его не взять
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  expect(byTestId(renderer, 'recall-griga', 'onPress').props.title).toBe('Забрать ключ');
+  expect(byTestId(renderer, 'recall-griga', 'onPress').props.action).toBe('Забрать');
   await act(async () => {
     byTestId(renderer, 'recall-griga', 'onPress').props.onPress();
   });
@@ -2608,7 +2608,7 @@ test('ключи: отозвать свой ключ и вернуть его; �
   await flush();
   // отданный другу ключ: только забрать и удалить; свой работающий - отключить
   await press(renderer, 'mykey-griga3');
-  await press(renderer, 'more-griga3');
+  expect(hasTestId(renderer, 'delete-griga3')).toBe(true);
   expect(hasTestId(renderer, 'revoke-griga3')).toBe(false);
   expect(hasTestId(renderer, 'recall-griga3')).toBe(true);
   await press(renderer, 'mykey-griga2');
@@ -2632,7 +2632,6 @@ test('ключи: отозвать свой ключ и вернуть его; �
   expect(hasTestId(renderer, 'restore-griga2')).toBe(false);
   // удалить ключ, который у друга: в предупреждении - что у друга он тоже перестанет работать
   await press(renderer, 'mykey-griga3');
-  await press(renderer, 'more-griga3');
   await act(async () => {
     byTestId(renderer, 'delete-griga3', 'onPress').props.onPress();
   });
@@ -2944,10 +2943,13 @@ test('ключи: новый ключ сразу с именем и видом �
   await press(renderer, 'tab-keys');
   await flush();
   let tree = textOf(renderer.toJSON());
-  for (const text of ['Мой телефон', 'На связи', 'Samsung SM-S911B', '2,00 ГБ', '7 ноября']) {
+  for (const text of ['Мой телефон', 'На связи', 'Samsung SM-S911B', '7 ноября', 'Скопировать']) {
     expect(tree).toContain(text);
   }
-  expect(hasTestId(renderer, 'delete-griga')).toBe(false); // опасное - под «Ещё»
+  expect(hasTestId(renderer, 'delete-griga')).toBe(true); // урна сразу в окошке
+  expect(tree).not.toContain('2,00 ГБ'); // лишнее - под тремя точками
+  await press(renderer, 'more-griga');
+  expect(textOf(renderer.toJSON())).toContain('2,00 ГБ');
   await press(renderer, 'key-new');
   await act(async () => byTestId(renderer, 'label-text', 'onChangeText').props.onChangeText('Мама'));
   await press(renderer, 'kind-tablet');

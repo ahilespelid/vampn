@@ -6,10 +6,9 @@ import {placesOf, savePlaces} from './countries';
 import {advance, confList, failoverStep, newPlan, serverLabel, settle, type FailoverPlan} from './failover';
 import {describeError} from './format';
 import {cellTitle, loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
-import {ThreadEnd, useSky, useSkyHands} from './sky/Sky';
+import {ThreadEnd, useSkyHands} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
 import {lastTunnelKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
-import {useTheme} from './theme';
 import {PowerToy} from './ToyIcon';
 import {useTunnel} from './useTunnel';
 
@@ -262,12 +261,10 @@ export const POWER_SIZE = 96;
 
 /** Большая кнопка VPN - узел, к которому от шара тянется нить: голубая - выключено, красная - туннель работает. */
 export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () => void}) {
-  const t = useTheme();
   // красная только при рабочем туннеле; после нажатия на красную сразу снова голубая (с индикатором, пока туннель закрывается)
   const on = phase === 'on';
   const spinning = phase === 'starting' || phase === 'stopping';
   const sky = useSkyHands();
-  const {bat} = useSky();
   /** Крылан прыгнул на кнопку: она проседает под ним и пружинит. */
   const sag = useRef(new Animated.Value(0)).current;
   useEffect(
@@ -296,12 +293,13 @@ export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () =>
         {({pressed}) => (
           <ThreadEnd
             style={{
-              padding: 10,
+              // нить подходит к самому ободу
+              padding: 2,
+              margin: 8,
               borderRadius: POWER_SIZE,
-              backgroundColor: `${on ? t.signal : t.idle}${pressed ? '44' : '26'}`,
               transform: [{scale: pressed ? 0.95 : 1}],
             }}>
-            <PowerToy size={POWER_SIZE} on={on} pressed={pressed} busy={spinning} bat={bat ?? 'he'} />
+            <PowerToy size={POWER_SIZE} on={on} pressed={pressed} busy={spinning} />
             {spinning ? (
               <View pointerEvents="none" style={[StyleSheet.absoluteFill, {alignItems: 'center', justifyContent: 'center'}]}>
                 <ActivityIndicator color="#ffffff" size="large" />

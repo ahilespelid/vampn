@@ -80,7 +80,7 @@ function build(k) {
 }
 /* где стоит: x - середина, y - земля, h - высота. n - кнопка VPN, ground - верх нижнего меню: ёлка растёт с него, справа от надписи под кнопкой, верхушка - рядом с кнопкой; 126 - край счётчика «Отправлено» */
 function spot(n, w, ground) {
-  if (!n) return null; var edge = n.x + n.r * 1.84, y = Math.min(ground - 9, n.y + n.r * 2 + 125), h = clamp(Math.min((w - edge) / .63, y - n.y - n.r * .4), 88, 190); return {x: Math.min(Math.max(edge + h * .27, n.x + 126 + h * .32), w - h * .33), y: y, h: h};
+  if (!n) return null; n = {x: n.x, y: n.y - 8, r: n.r + 8}; /* воздух вокруг кнопки */ var edge = n.x + n.r * 1.84, y = Math.min(ground - 9, n.y + n.r * 2 + 125), h = clamp(Math.min((w - edge) / .63, y - n.y - n.r * .4), 88, 190); return {x: Math.min(Math.max(edge + h * .27, n.x + 126 + h * .32), w - h * .33), y: y, h: h};
 }
 
 /* ---- снег на лапах ---- */

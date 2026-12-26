@@ -6,15 +6,12 @@ import {type AppTheme, fontStyle, useTheme} from '../theme';
 /** Фон рамки: непрозрачный, чтобы за словами не мелькали нити и звёзды. */
 export const frameBg = (t: AppTheme) => (t.dark ? '#111115' : t.surface);
 
-/**
- * Рамка со сведениями о ключе. Уголок, которым она держится за устройство, рисует само устройство (Pointer).
- * bare - без имени сверху (оно в строке списка): черта первого сведения прячется под край рамки.
- */
-export function Frame({children, testID, bare}: {children: ReactNode; testID?: string; bare?: boolean}) {
+/** Окошко со сведениями о ключе. Уголок, которым оно держится за устройство, рисует само устройство (Pointer). */
+export function Frame({children, testID}: {children: ReactNode; testID?: string}) {
   const t = useTheme();
   return (
-    <View testID={testID} style={{borderWidth: 1, borderColor: t.goldLine, borderRadius: 18, backgroundColor: frameBg(t), paddingHorizontal: 16, paddingTop: bare ? 0 : 6, paddingBottom: 6, overflow: 'hidden'}}>
-      {bare ? <View style={{marginTop: -1}}>{children}</View> : children}
+    <View testID={testID} style={{borderWidth: 1, borderColor: t.goldLine, borderRadius: 16, backgroundColor: frameBg(t), paddingHorizontal: 14, paddingVertical: 10, gap: 8, overflow: 'hidden'}}>
+      {children}
     </View>
   );
 }
@@ -30,13 +27,13 @@ export function Pointer() {
   );
 }
 
-/** Одно сведение: слева что это, справа значение; сверху тонкая черта. */
-export function Fact({k, v, good}: {k: string; v: string; good?: boolean}) {
+/** Одно сведение в строку: что это и сразу значение. */
+export function Fact({k, v}: {k: string; v: string}) {
   const t = useTheme();
   return (
-    <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, minHeight: 42, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.border}}>
-      <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 15, lineHeight: 20}}>{k}</Text>
-      <Text style={{color: good ? t.live : t.text, ...fontStyle(t, 'sans', '600'), fontSize: 15, lineHeight: 20, flexShrink: 1, textAlign: 'right'}}>{v.includes('@') ? v : v.charAt(0).toUpperCase() + v.slice(1)}</Text>
-    </View>
+    <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 20}}>
+      {`${k} `}
+      <Text style={{color: t.text, ...fontStyle(t, 'sans', '600')}}>{v}</Text>
+    </Text>
   );
 }
