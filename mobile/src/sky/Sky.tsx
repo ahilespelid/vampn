@@ -63,7 +63,7 @@ type Sky = {
   bat: BatKind | null;
   setBat: (bat: BatKind) => void;
   spot: (name: SpotName, view: Box | null) => void;
-  /** Что крылан сделал с кнопкой или надписью: bat:perch, bat:tug, bat:snap. Возвращает «больше не слушать». */
+  /** Что крылан сделал с кнопкой или надписью: bat:perch, bat:tug, bat:snap, bat:thump (прыгнул на кнопку VPN). Возвращает «больше не слушать». */
   onBat: (hear: (what: string) => void) => () => void;
   /** Включён ли звук; null - настройка ещё не прочитана. */
   sound: boolean | null;
@@ -404,7 +404,7 @@ export function BatSpot({name, children}: {name: SpotName; children: ReactNode})
   useEffect(
     () =>
       sky.onBat(what => {
-        const mine = what === 'bat:perch' ? 'perch' : 'word';
+        const mine = what === 'bat:perch' ? 'perch' : what === 'bat:thump' ? '' : 'word';
         if (mine === name) {
           Animated.sequence([
             Animated.timing(pull, {toValue: what === 'bat:snap' ? 1.7 : 1, duration: what === 'bat:perch' ? 110 : 260, useNativeDriver: true}),

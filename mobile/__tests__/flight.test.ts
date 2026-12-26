@@ -315,7 +315,7 @@ test('включают VPN, пока крылан в сервере: сразу 
 });
 
 const FIR = {x: 0.7, y: 1.9, h: 0.85, gifts: true};
-test.each([true, false])('полёт к ёлке (мальчик: %s): несёт подарок, облетает вокруг, кладёт слева, трогает макушку и возвращается', guy => {
+test.each([true, false])('полёт к ёлке (мальчик: %s): кладёт подарок слева, зажигает ударом крыла, облетает вокруг, трясёт с макушки снег и возвращается', guy => {
   const bat = make();
   bat.reset(0);
   let t = 0;
@@ -343,10 +343,17 @@ test.each([true, false])('полёт к ёлке (мальчик: %s): несё�
   }
   expect(carried).toBe(1);
   expect(behind).toBeGreaterThan(0.5);
-  expect(small).toBeLessThan(0.45);
+  // живёт сразу за стеклом: у ёлки такой же большой, как всегда
+  expect(small).toBeGreaterThan(0.98);
   expect(at.gift.x).toBeLessThan(FIR.x);
-  expect(at.gift.y).toBeGreaterThan(FIR.y - FIR.h * 0.5);
-  expect(at.jingle.y).toBeLessThan(FIR.y - FIR.h * 0.8);
+  // бросает сверху: лапы с подарком над снегом, но ниже верхушки
+  expect(at.gift.y + 0.5).toBeGreaterThan(FIR.y - FIR.h);
+  expect(at.gift.y + 0.5).toBeLessThan(FIR.y);
+  expect(Object.keys(at).filter(name => ['gift', 'light', 'shake'].includes(name))).toEqual(['gift', 'light', 'shake']);
+  expect(at.light.x).toBeLessThan(FIR.x);
+  // сидит на макушке, а не рядом с ней
+  expect(at.shake.y).toBeLessThan(FIR.y - FIR.h);
+  expect(Math.abs(at.shake.x - FIR.x)).toBeLessThan(FIR.h * 0.25);
   for (const until = t + 1.5; t < until; ) {
     step({...HE, guy, tree: FIR});
   }
@@ -359,16 +366,55 @@ test('включают VPN, пока он у ёлки: бросает и воз�
   bat.reset(0);
   let t = 0;
   const b = bat.b as unknown as {zoom: number};
-  while (b.zoom > 0.5 && t < 60) {
+  while (bat.doing() !== 'tree' && t < 60) {
     t += DT;
     bat.step(t, DT, {...HE, tree: FIR});
   }
+  for (const until = t + 3; t < until; t += DT) {
+    bat.step(t, DT, {...HE, tree: FIR});
+  }
+  expect(far(bat.b)).toBeGreaterThan(0.5);
   for (const until = t + 5; t < until; t += DT) {
     bat.step(t, DT, {...HE, tree: FIR, busy: true});
   }
   expect(b.zoom).toBeCloseTo(1, 2);
   expect(far(bat.b)).toBeLessThan(0.2);
   expect(live(HE, 120).acts.has('tree')).toBe(false);
+});
+
+test('садится на кнопку VPN в полный рост, прыгает на ней и возвращается; включают VPN - слетает', () => {
+  const env = {...HE, power: {x: 0, y: 1.5}};
+  const bat = make();
+  bat.reset(0);
+  let t = 0;
+  const step = (more = {}) => {
+    t += DT;
+    bat.step(t, DT, {...env, ...more});
+  };
+  const wait = () => {
+    while (bat.doing() !== 'power' && t < 120) {
+      step();
+    }
+    bat.take();
+  };
+  wait();
+  const landed: number[] = [];
+  while (bat.doing() === 'power') {
+    step();
+    if (bat.take().some(e => e.name === 'thump')) {
+      landed.push(bat.b.y);
+    }
+  }
+  expect(landed).toHaveLength(4);
+  landed.slice(1).forEach(y => expect(Math.abs(y - (1.5 - 0.36))).toBeLessThan(0.06));
+  wait();
+  for (const until = t + 3; t < until; ) {
+    step();
+  }
+  for (const until = t + 4; t < until; ) {
+    step({busy: true});
+  }
+  expect(far(bat.b)).toBeLessThan(0.25);
 });
 
 test('все позы обоих нарисованы', () => {

@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Pressable} from 'react-native';
+import {ActivityIndicator, Animated, Pressable} from 'react-native';
 
 import {useAuth} from './auth';
 import {placesOf, savePlaces} from './countries';
@@ -7,7 +7,7 @@ import {advance, confList, failoverStep, newPlan, serverLabel, settle, type Fail
 import {describeError} from './format';
 import {Icon} from './icons';
 import {cellTitle, loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
-import {ThreadEnd} from './sky/Sky';
+import {ThreadEnd, useSky} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
 import {lastTunnelKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {useTheme} from './theme';
@@ -267,27 +267,46 @@ export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () =>
   // золотая только при рабочем туннеле; после нажатия на золотую сразу снова красная (с индикатором, пока туннель закрывается)
   const on = phase === 'on';
   const spinning = phase === 'starting' || phase === 'stopping';
+  const sky = useSky();
+  /** Крылан прыгнул на кнопку: она проседает под ним и пружинит. */
+  const sag = useRef(new Animated.Value(0)).current;
+  useEffect(
+    () =>
+      sky.onBat(what => {
+        if (what === 'bat:thump') {
+          Animated.sequence([
+            Animated.timing(sag, {toValue: 1, duration: 70, useNativeDriver: true}),
+            Animated.spring(sag, {toValue: 0, stiffness: 300, damping: 9, mass: 1, useNativeDriver: true}),
+          ]).start();
+        }
+      }),
+    [sky, sag],
+  );
+  const sink = sag.interpolate({inputRange: [-1, 1], outputRange: [-5, 5]});
+  const flat = sag.interpolate({inputRange: [-1, 1], outputRange: [1.06, 0.94]});
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={phase === 'stopping'}
-      accessibilityRole="button"
-      accessibilityLabel={phase === 'off' ? 'Включить VPN' : 'Выключить VPN'}
-      accessibilityState={{checked: on, busy: spinning}}
-      testID={`tunnel-power-${phase}`}>
-      {({pressed}) => (
-        <ThreadEnd
-          style={{
-            padding: 10,
-            borderRadius: POWER_SIZE,
-            backgroundColor: `${on ? t.live : t.signal}${pressed ? '44' : '26'}`,
-            transform: [{scale: pressed ? 0.95 : 1}],
-          }}>
-          <Knob size={POWER_SIZE} main on={on}>
-            {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <Icon name="power" size={42} color={on ? '#2a0810' : t.signalText} />}
-          </Knob>
-        </ThreadEnd>
-      )}
-    </Pressable>
+    <Animated.View style={{transform: [{translateY: sink}, {scaleY: flat}]}}>
+      <Pressable
+        onPress={onPress}
+        disabled={phase === 'stopping'}
+        accessibilityRole="button"
+        accessibilityLabel={phase === 'off' ? 'Включить VPN' : 'Выключить VPN'}
+        accessibilityState={{checked: on, busy: spinning}}
+        testID={`tunnel-power-${phase}`}>
+        {({pressed}) => (
+          <ThreadEnd
+            style={{
+              padding: 10,
+              borderRadius: POWER_SIZE,
+              backgroundColor: `${on ? t.live : t.signal}${pressed ? '44' : '26'}`,
+              transform: [{scale: pressed ? 0.95 : 1}],
+            }}>
+            <Knob size={POWER_SIZE} main on={on}>
+              {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <Icon name="power" size={42} color={on ? '#2a0810' : t.signalText} />}
+            </Knob>
+          </ThreadEnd>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }

@@ -88,12 +88,15 @@ function react(e) {
   }
   /* ухватился за кнопку страны, дёргает надпись: сами они в приложении, пусть и качнутся там */
   if (e.name === 'perch') { tell('bat:perch'); sparks.gust(x, y, .3); return; }
+  if (e.name === 'thump') { tell('bat:thump'); sparks.gust(x, y + .3, .3); if (festive.on) sparks.burst('flake', x, y + .4, 6, .6); return; }
   if (e.name === 'tug') { tell(e.last ? 'bat:snap' : 'bat:tug'); sparks.gust(x - .3, y, .3); return; }
-  /* у ёлки: положил подарок, задел ветку крылом, тронул макушку - с неё сыплется снег. Без звука: это он сам */
-  if (e.name === 'gift' || e.name === 'brush' || e.name === 'jingle') {
+  /* у ёлки: положил подарок, ударил крылом - загорелась, сидит на макушке и трясёт - снег сыплется сверху вниз. Без звука: это он сам */
+  if (e.name === 'gift' || e.name === 'light' || e.name === 'shake') {
     var G = place(innerWidth, innerHeight), T = treeAt(innerWidth); if (!T) return;
-    if (e.name === 'gift') { tree.gift(G.X + x * G.R - T.x, G.Y + (y + .3 * bat.zoom) * G.R - T.y, now()); return; }
-    var top = e.name === 'jingle', tx = (T.x - G.X) / G.R, ty = (T.y - T.h * (top ? .95 : .6) - G.Y) / G.R; tree.nudge(top ? .42 : -.2); if (top) flare = 1.4; sparks.burst('flake', tx, ty, top ? 9 : 4, top ? .5 : .3); if (top) sparks.burst('glint', tx, ty, 10, .5); return;
+    if (e.name === 'gift') { tree.gift(G.X + x * G.R - T.x, G.Y + (y + .5) * G.R - T.y, now()); return; }
+    var hit = e.name === 'light', tx = (T.x - (hit ? T.h * .24 : 0) - G.X) / G.R, ty = (T.y - T.h * (hit ? .4 : .93) - G.Y) / G.R;
+    if (hit) { tree.light(now()); tree.nudge(.8); tree.shed(0, -1); sparks.burst('glint', tx, ty, 14, .7); sparks.burst('star', tx, ty, 5, .5); return; }
+    tree.nudge(e.n % 2 ? .9 : -.9); tree.shed(e.n / e.of); sparks.burst('flake', tx, ty, 5, .5); return;
   }
   if (e.name === 'slip') { sparks.burst('star', x, y - .2, 7, 1.1); return; }
   /* нырнул в точку-сервер: вспышка, искры и рябь по самим точкам; вылетает тихо, издалека. Без кругов и без звука: это он сам */
@@ -106,15 +109,16 @@ function react(e) {
   if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
 }
 /* ёлка стоит только там, где есть кнопка VPN с надписью под ней, - на главном экране */
-function treeAt(w) { var n = null; if (festive.on && S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return tree.spot(n, w, innerHeight - S.floor); }
+function button() { var n = null; if (S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return n; }
+function treeAt(w) { var n = festive.on ? button() : null; return tree.spot(n, w, innerHeight - S.floor); }
 function pilot(t, dt) {
   if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0; return; }
   /* стены для крылана - края экрана, пол - верх нижнего меню */
   var G = place(innerWidth, innerHeight), walls = {l: -G.X / G.R, r: (innerWidth - G.X) / G.R, t: -G.Y / G.R, b: (innerHeight - S.floor - G.Y) / G.R};
   /* за что можно ухватиться (perch - низ кнопки страны) и что подёргать (word - надпись под кнопкой VPN) */
   function spot(o, low) { return o && o.w ? {x: (o.x + o.w / 2 - G.X) / G.R, y: (o.y + (low ? o.h : o.h / 2) - G.Y) / G.R, w: o.w / G.R} : null; }
-  var T = S.lens || S.duo ? null : treeAt(innerWidth);
-  fl.step(t, dt, {tree: T && {x: (T.x - G.X) / G.R, y: (T.y - G.Y) / G.R, h: T.h / G.R, gifts: tree.count() < tree.full}, servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perch: spot(S.perch, true), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
+  var K = button(), T = S.lens || S.duo ? null : treeAt(innerWidth);
+  fl.step(t, dt, {tree: T && {x: (T.x - G.X) / G.R, y: (T.y - G.Y) / G.R, h: T.h / G.R, lean: tree.lean(), gifts: tree.count() < tree.full}, power: K && !S.lens && !S.duo && {x: (K.x - G.X) / G.R, y: (K.y - G.Y) / G.R}, servers: true, port: P && {x: P[0], y: P[1]}, guy: S.bat === 'he', perch: spot(S.perch, true), word: spot(S.word), walls: walls, busy: S.busy, live: S.live, lens: S.lens || S.duo, tiltX: tilt.x, tiltY: tilt.y}); fl.take().forEach(react);
   glow += (bat.open - glow) * (1 - Math.exp(-dt * 9)); if (bat.gone) glow *= Math.exp(-dt * 14); suck += (bat.suck - suck) * (1 - Math.exp(-dt * 26));
   /* пока он летит в точку, шар придерживает вращение: точка остаётся на виду */
   if (port >= 0) spin -= .12 * dt * (bat.gone ? 1 : clamp(glow * 1.5, 0, 1));
@@ -344,8 +348,8 @@ function draw(ms) {
   }
   drawPort(X, Y, R, t); drawTail(X, Y, R, t);
   /* ёлка в глубине; крылан то перед ней, то за ней */
-  var T = treeAt(w), front = bat.z >= 0 && duo < .9, near2 = T && fl.doing() === 'tree' && bat.zoom < .6; if (front && bat.behind) { cx.globalAlpha = dim * (1 - duo); drawBat(X, Y, R, d, t); }
-  cx.globalAlpha = 1 - duo; tree.draw(cx, T, {t: t, dt: dt, on: !S.rest && !S.duo, lit: S.lens ? 0 : Math.min(1.25, Math.max(live, flare, rush * (.55 + .45 * Math.sin(t * 5)))), night: pal === PAL.dark, still: calm, guest: near2 && {x: X + bat.x * R - T.x, w: T.h * .2, a: clamp(1 - (T.y - Y - bat.y * R) / T.h, 0, 1) * clamp(2 - bat.zoom * 3.4, 0, 1)}});
+  var T = treeAt(w), front = bat.z >= 0 && duo < .9; if (front && bat.behind) { cx.globalAlpha = dim * (1 - duo); drawBat(X, Y, R, d, t); }
+  cx.globalAlpha = 1 - duo; tree.draw(cx, T, {t: t, dt: dt, on: !S.rest && !S.duo, lit: S.lens ? 0 : Math.min(1.25, Math.max(live, flare, rush * (.55 + .45 * Math.sin(t * 5)))), night: pal === PAL.dark, still: calm, load: bat.load || 0});
   if (front && !bat.behind) { cx.globalAlpha = dim * (1 - duo); drawBat(X, Y, R, d, t); }
   cx.globalAlpha = dim; if (duo) drawDuo(w, t, dt);
   sparks.draw(cx, X, Y, R, pal.snow);
