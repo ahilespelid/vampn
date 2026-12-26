@@ -243,6 +243,9 @@ test('без сессии показывается вход по почте', as
   const tree = textOf(renderer.toJSON());
   expect(tree).toContain('vampn');
   expect(tree).toContain('Вход только для тех, кто есть в списке');
+  expect(hasTestId(renderer, 'diagnostics')).toBe(true);
+  await act(async () => byTestId(renderer, 'diagnostics', 'onPress').props.onPress());
+  expect(hasTestId(renderer, 'diagnostics-export')).toBe(true);
   expect(tree).toContain('vamp.new.litewms.ru');
   expect(hasTestId(renderer, 'tab-service')).toBe(false);
   await act(async () => renderer.unmount());
@@ -365,6 +368,7 @@ test('выход из сессии закрывает поток уведомл�
     byTestId(renderer, 'tab-settings', 'onPress').props.onPress();
   });
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  expect(hasTestId(renderer, 'diagnostics')).toBe(true);
   await act(async () => {
     byTestId(renderer, 'logout', 'onPress').props.onPress();
   });

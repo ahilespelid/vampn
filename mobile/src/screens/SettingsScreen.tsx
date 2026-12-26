@@ -1,4 +1,5 @@
 import {Alert, Platform, View} from 'react-native';
+import {DiagnosticsButton} from '../DiagnosticsButton';
 
 import {updateLabel, useAppUpdate} from '../appUpdate';
 import {useAuth} from '../auth';
@@ -117,6 +118,7 @@ export function SettingsScreen() {
         <ServerUrlEditor />
       </Card>
 
+      <DiagnosticsButton />
       <Btn testID="logout" kind="ghost" title="выйти" onPress={logout} />
     </Page>
   );

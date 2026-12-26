@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {Platform} from 'react-native';
 import {useAuth} from './auth';
+import {record} from './diagnostics';
 import {routedConfig} from './routes';
 import {describeError} from './format';
 import {TUNNEL_DOWN, tunnelAvailable, tunnelConnect, tunnelDisconnect, tunnelLog, tunnelStatus, type TunnelStatus} from './tunnel';
@@ -21,16 +22,26 @@ export function useTunnel() {
   const [log, setLog] = useState<string | null>(null);
   const [logBusy, setLogBusy] = useState(false);
   const alive = useRef(true);
+  const poll = useRef(0);
 
+  const last = useRef<TunnelStatus | null>(null);
   const refresh = useCallback(async () => {
     if (!available) {
       return;
     }
+    const request = ++poll.current;
     try {
       const next = await tunnelStatus();
-      if (alive.current) {
+      if (alive.current && request === poll.current) {
+        const prev = last.current;
+        if (next.state !== prev?.state) {
+          if (next.state === 'up') record('connected');
+          if (prev && next.state === 'down') record('disconnected');
+          if (next.state === 'error') record('statusError');
+        }
+        last.current = next;
         setStatus(next);
-        setUpSince(prev => (next.state === 'up' ? prev ?? Date.now() : null));
+        setUpSince(since => (next.state === 'up' ? since ?? Date.now() : null));
       }
     } catch {
       // опрос не должен ронять экран: следующая попытка через пару секунд
@@ -51,15 +62,18 @@ export function useTunnel() {
 
   const connect = useCallback(
     async (name: string, conf: string): Promise<boolean> => {
+      ++poll.current;
       setBusy('connect');
       setError('');
       let ok = false;
       try {
         if (!alive.current) return false;
+        record(last.current?.state === 'up' && last.current.name !== name ? 'change' : 'connect');
         await tunnelConnect(name, conf, () => routedConfig(Platform.OS, apiUrl, user, api, name, conf));
         await rememberTunnelKey(name);
         ok = true;
       } catch (e) {
+        record('connectError', e);
         setError(describeError(e));
       } finally {
         setBusy('');
@@ -71,11 +85,14 @@ export function useTunnel() {
   );
 
   const disconnect = useCallback(async () => {
+    ++poll.current;
     setBusy('disconnect');
     setError('');
     try {
+      record('disconnect');
       await tunnelDisconnect();
     } catch (e) {
+      record('disconnectError', e);
       setError(describeError(e));
     } finally {
       setBusy('');

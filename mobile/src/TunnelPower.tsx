@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Pressable, Text, View} from 'react-native';
 import Svg, {Path} from 'react-native-svg';
+import {record} from './diagnostics';
 
 import {useAuth} from './auth';
 import {advance, confList, failoverStep, newPlan, serverLabel, settle, type FailoverPlan} from './failover';
@@ -104,6 +105,7 @@ export function useTunnelPower(
         }
         const all = confList(token);
         if (all.length === 0) {
+          record('config');
           setError(`Сервер не отдал файл настроек ключа «${name}». Откройте ключ на вкладке «ключи».`);
           return;
         }
@@ -121,6 +123,7 @@ export function useTunnelPower(
         }
         return ok && mine === attempt.current;
       } catch (e) {
+        record('config', e);
         if (mine === attempt.current) {
           setError(describeError(e));
         }

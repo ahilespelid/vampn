@@ -29,6 +29,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    Diagnostics.watch(this)
     loadReactNative(this)
   }
 }

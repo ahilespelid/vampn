@@ -14,7 +14,9 @@ class InstallResultReceiver : BroadcastReceiver() {
       return
     }
     UpdateState.clearConfirmation(context)
-    when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)) {
+    val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)
+    com.vampn.Diagnostics.installer(context, status)
+    when (status) {
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
         val confirm =
             if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)

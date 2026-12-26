@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {AppState, Platform} from 'react-native';
+import {record} from './diagnostics';
 
 import {getNativeVampnUpdate} from '../specs/NativeVampnUpdate';
 import type {ApiClient, AppRelease} from './api';
@@ -133,11 +134,14 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
     }
     try {
       patch({phase: 'installing', error: ''});
+      record('install');
       const out = await native.install(path.current);
       if (out === 'permission') {
+        record('permission');
         patch({phase: 'permission'});
       }
     } catch (e) {
+      record('installError', e);
       patch({phase: 'error', error: `Обновление не поставилось: ${describeError(e)}`});
     }
   }, [native, patch]);
@@ -152,6 +156,7 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         clearTimeout(timer.current);
       }
       let next = CHECK_EVERY_MS;
+      let downloading = false;
       try {
         if (manual) {
           patch({phase: 'checking', error: ''});
@@ -162,6 +167,7 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
           patch({phase: 'off', release: null});
           return;
         }
+        record('check');
         const release = await latestAndroid(api, installed);
         if (!release.version || !release.url || !release.sha256 || !newerVersion(release.version, installed.version)) {
           patch({phase: 'latest', release: release.version ? release : null});
@@ -173,12 +179,16 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
           return;
         }
         patch({phase: 'downloading', error: ''});
+        downloading = true;
+        record('download');
         path.current = await native.download(release.url, release.sha256, release.size ?? 0);
+        record('ready');
         patch({phase: installed.canInstall ? 'ready' : 'permission'});
         if (manual && installed.canInstall) {
           await install();
         }
       } catch (e) {
+        record(downloading ? 'downloadError' : 'checkError', e);
         const text = describeError(e);
         next = RETRY_MS;
         // сервер ещё берёт файл с GitHub - скоро будет готов

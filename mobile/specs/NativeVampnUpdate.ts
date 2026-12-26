@@ -5,6 +5,7 @@ import {TurboModuleRegistry, type TurboModule} from 'react-native';
  * На Android 12+ ставится без вопросов (приложение обновляет само себя), на старых - одно нажатие «Установить».
  */
 export interface Spec extends TurboModule {
+  readonly diagnostics: (clear: boolean) => Promise<string>;
   /** JSON: {"version":"1.1.0","code":1010000,"canInstall":bool,"silent":bool,"sdk":34,"pending":"текст последней ошибки установки"|""} */
   readonly info: () => Promise<string>;
   /** Скачать url в кэш приложения и сверить SHA-256 и размер; путь к файлу. Уже скачанный с той же суммой не качается заново. */

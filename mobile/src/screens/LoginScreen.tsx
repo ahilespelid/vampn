@@ -3,6 +3,8 @@ import {KeyboardAvoidingView, Platform, Pressable, ScrollView, View} from 'react
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from '../auth';
+import {DiagnosticsButton} from '../DiagnosticsButton';
+import {record} from '../diagnostics';
 import {cleanCode, describeError, validEmail} from '../format';
 import {ServerUrlEditor} from '../ServerUrlEditor';
 import {useTheme} from '../theme';
@@ -49,6 +51,7 @@ export function LoginScreen() {
       setCode('');
       setCooldown(RESEND_COOLDOWN);
     } catch (e) {
+      record('requestCode', e);
       setError(describeError(e));
     } finally {
       setBusy(false);
@@ -65,6 +68,7 @@ export function LoginScreen() {
     try {
       await auth.verifyCode(email, code);
     } catch (e) {
+      record('login', e);
       setError(describeError(e));
       setCode('');
       setBusy(false);
@@ -154,6 +158,7 @@ export function LoginScreen() {
         ) : null}
 
         <View style={{flex: 1}} />
+        <DiagnosticsButton />
 
         <Pressable onPress={() => setServerOpen(true)} hitSlop={12} accessibilityRole="button" testID="login-server">
           <Label>сервер: {hostOf(auth.apiUrl)} · изменить</Label>
