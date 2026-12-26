@@ -17,12 +17,13 @@ function Window($title, $sec = 60) {
   for ($t = 0; $t -lt $sec * 4; $t++) { $w = $A::RootElement.FindFirst('Children', $c); if ($w) { return $w }; Start-Sleep -Milliseconds 250 }
   throw "no window: $title"
 }
-function Item($w, $name) { $w.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($A::NameProperty, $name)) }
+$seenOnly = [Windows.Automation.PropertyCondition]::new($A::IsOffscreenProperty, $false)
+function Item($w, $name) { $w.FindFirst('Descendants', [Windows.Automation.AndCondition]::new([Windows.Automation.PropertyCondition]::new($A::NameProperty, $name), $seenOnly)) }
 function Wait-Item($w, $name, $sec) { for ($t = 0; $t -lt $sec * 4; $t++) { try { $e = Item $w $name; if ($e) { return $e } } catch { }; Start-Sleep -Milliseconds 250 }; $null }
 function Press($w, $name) { $e = Wait-Item $w $name 10; if (-not $e) { Shot "missing"; throw "no button: $name" }; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 function Percents($w, $until, $sec) {
   $seen = [Collections.Generic.List[int]]::new(); $end = (Get-Date).AddSeconds($sec); $half = $false
-  $all = [Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty, [Windows.Automation.ControlType]::Text)
+  $all = [Windows.Automation.AndCondition]::new([Windows.Automation.PropertyCondition]::new($A::ControlTypeProperty, [Windows.Automation.ControlType]::Text), $seenOnly)
   while ((Get-Date) -lt $end) {
     try {
       $names = @($w.FindAll('Descendants', $all) | ForEach-Object { $_.Current.Name })
