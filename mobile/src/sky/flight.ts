@@ -122,7 +122,7 @@ function make() {
     var s = act ? t - act.t0 : 0, g = gag ? t - gag.t0 : 0, at = mode;
     if (at === 'hold') return b.pet > .3 ? 'bliss' : act.far > .16 ? 'flail' : 'shock';
     if (at === 'toss') return 'flail'; if (at === 'back') return s < .5 ? 'flail' : 'fly'; if (at === 'dodge') return act.how === 'roll' || act.how === 'back' ? 'shock' : 'ole';
-    if (at === 'fly' && act.kind === 'hang') return s > 1.15 && s < act.dur - 1.35 ? 'hang' : 'fly';
+    if (at === 'fly' && act.kind === 'hang') return act.near && s < act.dur - 2.1 ? 'hang' : 'fly';
     if (at === 'fly' && act.kind === 'tug') return s > 1.3 && s < 5.85 ? 'tug' : s >= 5.85 && s < 6.7 ? 'flail' : 'fly';
     if (at === 'fly' && act.kind === 'warp') return s < WARP.turn ? 'wave' : s < WARP.out ? 'fly' : s < WARP.out + WARP.flight ? 'fly' : 'cheer';
     if (at === 'fly' && act.kind === 'power') return s < POWER.sit - .2 || s > POWER.leave ? 'fly' : s > THUMPS[1] - .6 && s < THUMPS[3] + .2 ? 'cheer' : 'sit';
@@ -161,7 +161,9 @@ function make() {
         else if (act.kind === 'hang') {
           e = soft(s / 1.5) * (1 - soft((s - act.dur + 1.5) / 1.5)); a = Math.sin((s - 1.6) * 2.3) * .34 * soft((s - 1.5) / 1.2) * soft((act.dur - 1.3 - s) / .9);
           tx = clamp(spot.x, room[0] - .1, room[1] + .1) - Math.sin(a) * FEET; ty = spot.y + Math.cos(a) * FEET * size(); b.fx.spin = a;
-          p = {x: p.x * (1 - e) + tx * e, y: p.y * (1 - e) + ty * e, z: 1}; want = 170; if (s > 1.35 && !act.got) { act.got = true; say('perch', {on: act.on}); }
+          p = {x: p.x * (1 - e) + tx * e, y: p.y * (1 - e) + ty * e, z: 1}; want = 170;
+          /* переворачивается только у самой кнопки, сколько бы он до неё ни летел: на медленном телефоне тело отстаёт от часов */
+          act.near = Math.hypot(b.x - tx, b.y - ty) < .3; if (s > 1.35 && act.near && !act.got) { act.got = true; say('perch', {on: act.on}); }
         } else {
           e = soft(s / 1.4) * (1 - soft((s - 6.7) / 1.5)); u = (s - 1.7) / 1; i = Math.floor(u); k = u - i; a = s > 1.7 && i < 4 ? soft(k / .3) * (1 - soft((k - .55) / .35)) : 0;
           tx = Math.min(spot.x + spot.w / 2 + .40, room[1]) + a * .10; ty = spot.y; b.fx.spin = a * .26;

@@ -215,18 +215,24 @@ test('девочка: свои повадки, надпись не дёргае�
   }
 });
 
-test.each([true, false])('вниз головой (мальчик: %s) - только на верхних кнопках, на всех трёх по очереди', guy => {
+test.each([
+  [true, DT],
+  [false, DT],
+  [true, 0.14],
+  [false, 0.14],
+])('вниз головой (мальчик: %s, кадр %s с) - только на верхних кнопках, на всех трёх по очереди', (guy, frame) => {
   const bat = make();
   bat.reset(0);
   const used = new Set<string>();
-  for (let t = DT; t < 300; t += DT) {
-    bat.step(t, DT, {...HE, guy});
+  for (let t = frame; t < 300; t += frame) {
+    bat.step(t, Math.min(frame, 0.05), {...HE, guy}); // шар тоже ограничивает шаг: тело отстаёт от часов
     bat.take().forEach(e => e.name === 'perch' && used.add((e as unknown as {on: string}).on));
     const pose = (bat.b as unknown as {pose: string}).pose;
     expect(pose).not.toBe('nap');
     if (pose === 'hang') {
       expect(bat.doing()).toBe('hang');
-      expect(bat.b.y).toBeLessThan(-0.2); // уже у кнопок, не посреди шара
+      // уже у кнопки, не посреди шара
+      expect(Math.min(...HE.perches.map(p => Math.hypot(bat.b.x - p.x, bat.b.y - p.y)))).toBeLessThan(0.85);
     }
   }
   expect([...used].sort()).toEqual(['perch', 'perchKey', 'perchSound']);
@@ -437,10 +443,10 @@ test('садится на кнопку VPN в полный рост, прыга�
 });
 
 test('все позы обоих нарисованы', () => {
-  const {poses} = new Function(`${puppetJs}; return puppet;`)() as {poses: string[]};
-  for (const name of [...live(HE, 240).poses, ...live({...HE, guy: false}, 200).poses]) {
-    expect(poses).toContain(name);
-  }
+  const {poses} = new Function(`${puppetJs}; return puppet;`)() as {poses: {he: string[]; she: string[]}};
+  // у каждого свой список: поза, нарисованная только у него, для неё не годится
+  expect([...live(HE, 240).poses].filter(name => !poses.he.includes(name))).toEqual([]);
+  expect([...live({...HE, guy: false}, 240).poses].filter(name => !poses.she.includes(name))).toEqual([]);
 });
 
 test('на медленном телефоне (10 кадров в секунду) не раскачивается', () => {

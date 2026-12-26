@@ -203,6 +203,8 @@ function S(t, w, p) { return Math.sin(t * w + (p || 0)); }
 /* мягкая волна 0..1 без изломов: на |sin| поза спотыкалась бы каждый взмах */
 function W(t, w, p) { return .5 - .5 * Math.cos(t * w + (p || 0)); }
 var POSES = {
+  /* висит вниз головой, зацепившись лапами, крылья скрестил */
+  hang: function (t) { return {L: [-.12, .85, .15], R: [-.12, .85, .15], open: .35 * soft(0, .5, S(t, .9)), smile: .9, wide: .8, sly: .7, brow: .4, flip: 1, splay: -.05, head: S(t, 1.2) * .12}; },
   rest: function (t, k) { var talk = soft(-.3, .7, S(t, .53) + S(t, .29, 1) * .6); return {L: [S(t, 1.1) * .045 * k, 0, 0], R: [S(t, 1.1, -.35) * .045 * k, 0, 0], open: mix(.78, .82 * talk, k), wide: mix(1, .8 + .2 * talk, k), head: S(t, .7) * .07 * k, twist: S(t, .43) * .07 * k, hop: S(t, 1.1, -.6) * .7 * k, kick: .06 * k}; },
   fly: function () { return {open: .35, brow: -.1, tilt: .25, sly: .5, splay: .02, kick: .15}; },
   wave: function (t) { return {R: [.92 + S(t, 6.4) * .25, .06, .26 + S(t, 6.4, -1) * .08], L: [-.12 + S(t, 3.2) * .05, 0, .12], open: .75, brow: .9, head: -.14 + S(t, 3.2, -.5) * .05, twist: S(t, 3.2) * .07}; },
@@ -241,8 +243,6 @@ var HIS = {
   relief: function (t) { return {L: [-.6, .75, .4], R: [-.6 + S(t, 4.2) * .1, .75, .4], open: .2, smile: 1, sly: .9, happy: 1, nod: .06, splay: .5}; },
   /* разминает шею */
   neck: function (t) { return {L: [-.45, .1, .45], R: [-.45, .1, .45], open: 0, smile: .4, wide: .7, head: S(t, 2.2) * .5, nod: Math.cos(t * 2.2) * .16, shut: .6, splay: .45}; },
-  /* висит вниз головой, зацепившись лапами, крылья скрестил */
-  hang: function (t) { return {L: [-.12, .85, .15], R: [-.12, .85, .15], open: .35 * soft(0, .5, S(t, .9)), smile: .9, wide: .8, sly: .7, brow: .4, flip: 1, splay: -.05, head: S(t, 1.2) * .12}; },
   /* упёрся и тянет левым крылом */
   tug: function (t) { return {L: [.10 + S(t, 14) * .025, .05, 0], R: [-.55, .1, .55], open: .55, smile: -.1, wide: .95, brow: -.3, tilt: .7, shut: .35, splay: .8, twist: -.35}; },
   proud: function (t) { return {L: [-.62, .35, .6], R: [-.62, .35, .6], open: 0, sly: .8, tilt: .4, wide: .85, nod: -.16, twist: S(t, 1.2) * .22, splay: .7}; },
@@ -398,6 +398,6 @@ function draw(c, o) {
 }
 /* who: 'he' или 'she'. У каждого своя память о позе: на экране выбора они рисуются оба, по очереди */
 function be(who) { if ((who === 'he') === guy) return; minds[guy] = {now: now, vel: vel, off: off, offV: offV, was: was, since: since, drag: drag, last: last}; var c = (guy = who === 'he') ? GRAPHITE : HERS; INK = c[0]; TIPC = c[1]; HOT = c[2]; BONE = c[3]; SKIN = c[4]; var m = minds[guy] || {now: null, vel: null, off: null, offV: null, was: null, since: 0, drag: [0, 0], last: -99}; now = m.now; vel = m.vel; off = m.off; offV = m.offV; was = m.was; since = m.since; drag = m.drag; last = m.last; }
-return {draw: draw, be: be, still3d: still3d, poses: Object.keys(POSES).concat(Object.keys(HIS))};
+return {draw: draw, be: be, still3d: still3d, poses: {she: Object.keys(POSES), he: Object.keys(POSES).concat(Object.keys(HIS))}};
 })();
 `;
