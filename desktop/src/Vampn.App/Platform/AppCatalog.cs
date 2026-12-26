@@ -6,7 +6,7 @@ using Avalonia.Media.Imaging;
 namespace Vampn.App.Platform;
 
 /// <summary>Программа для списка выбора: имя, путь (.exe на Windows, .app на macOS) и значок.</summary>
-public sealed record AppEntry(string Name, string Path, bool Running);
+public sealed record AppEntry(string Name, string Path, bool Running, bool Installed = false);
 
 /// <summary>
 /// Установленные и запущенные программы. Windows: ярлыки меню «Пуск» (всех пользователей и свои) и запущенные процессы.
@@ -23,7 +23,7 @@ public static class AppCatalog
         {
             foreach (var e in OperatingSystem.IsWindows() ? WindowsInstalled() : OperatingSystem.IsMacOS() ? MacInstalled() : [])
             {
-                all.TryAdd(e.Path, e);
+                all.TryAdd(e.Path, e with { Installed = true });
             }
         }
         catch (Exception)
@@ -78,7 +78,8 @@ public static class AppCatalog
             IEnumerable<string> links;
             try
             {
-                links = Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories).ToList();
+                // на русской Windows внутри есть закрытая папка-ссылка «Программы»: без IgnoreInaccessible терялся весь список
+                links = Directory.EnumerateFiles(root, "*.lnk", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).ToList();
             }
             catch (Exception)
             {
@@ -99,7 +100,9 @@ public static class AppCatalog
                     continue;
                 }
                 var name = System.IO.Path.GetFileNameWithoutExtension(lnk);
-                if (name.Contains("uninstall", StringComparison.OrdinalIgnoreCase) || name.Contains("удал", StringComparison.OrdinalIgnoreCase))
+                if (name.Contains("uninstall", StringComparison.OrdinalIgnoreCase) || name.StartsWith("удал", StringComparison.OrdinalIgnoreCase)
+                    || System.IO.Path.GetFileName(target).StartsWith("unins", StringComparison.OrdinalIgnoreCase)
+                    || target.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }

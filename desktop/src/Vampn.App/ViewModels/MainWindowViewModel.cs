@@ -31,6 +31,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             if (e.PropertyName is nameof(AppController.IsAdmin) or nameof(AppController.User) or nameof(AppController.LoggedIn))
             {
                 OnPropertyChanged(nameof(ShowAdmin));
+                OnPropertyChanged(nameof(IsWhole));
                 if (!controller.IsAdmin && Current is AdminViewModel)
                 {
                     Current = Home;
@@ -48,6 +49,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public AdminViewModel AdminPage => _admin ??= new AdminViewModel(Controller);
 
     public bool ShowAdmin => Controller.IsAdmin;
+
+    /// <summary>Окно работает за всю программу. Есть новые экраны - главная и маршруты в них, здесь только остальное.</summary>
+    public bool IsWhole => !App.HasShell || !Controller.LoggedIn;
 
     /// <summary>«vampn обновится через N с»: видно на любой странице, пока служба готовится ставить обновление.</summary>
     public string? UpdateNotice => UpdateFormat.Notice(Controller.Status.Update);
@@ -108,6 +112,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void Go(string page)
     {
+        OnPropertyChanged(nameof(IsWhole));
         Current = page switch
         {
             "keys" => KeysPage,

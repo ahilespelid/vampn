@@ -259,10 +259,10 @@ export function useTunnelPower(
 /** Диаметр кнопки VPN. */
 export const POWER_SIZE = 96;
 
-/** Большая кнопка VPN - узел, к которому от шара тянется нить: красная - выключено, зелёная - туннель работает. */
+/** Большая кнопка VPN - узел, к которому от шара тянется нить: красная - выключено, золотая - туннель работает. */
 export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () => void}) {
   const t = useTheme();
-  // зелёная только при рабочем туннеле; после нажатия на зелёную сразу снова красная (с индикатором, пока туннель закрывается)
+  // золотая только при рабочем туннеле; после нажатия на золотую сразу снова красная (с индикатором, пока туннель закрывается)
   const on = phase === 'on';
   const spinning = phase === 'starting' || phase === 'stopping';
   return (
@@ -278,11 +278,11 @@ export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () =>
           style={{
             padding: 10,
             borderRadius: POWER_SIZE,
-            backgroundColor: `${on ? t.ok : t.signal}${pressed ? '44' : '26'}`,
+            backgroundColor: `${on ? t.live : t.signal}${pressed ? '44' : '26'}`,
             transform: [{scale: pressed ? 0.95 : 1}],
           }}>
           <Knob size={POWER_SIZE} main on={on}>
-            {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <Icon name="power" size={42} color={t.signalText} />}
+            {spinning ? <ActivityIndicator color={t.signalText} size="large" /> : <Icon name="power" size={42} color={on ? '#2a0810' : t.signalText} />}
           </Knob>
         </ThreadEnd>
       )}

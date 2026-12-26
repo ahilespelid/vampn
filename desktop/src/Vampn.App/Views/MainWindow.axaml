@@ -34,9 +34,9 @@
           </Button>
         </Grid>
         <StackPanel Spacing="2">
-          <v:NavButton Classes.active="{Binding IsHome}" Command="{Binding GoCommand}" CommandParameter="home" Icon="{StaticResource IconShield}" Content="главная" />
+          <v:NavButton Classes.active="{Binding IsHome}" Command="{Binding GoCommand}" CommandParameter="home" Icon="{StaticResource IconShield}" Content="главная" IsVisible="{Binding IsWhole}" />
           <v:NavButton Classes.active="{Binding IsKeys}" Command="{Binding GoCommand}" CommandParameter="keys" Icon="{StaticResource IconKey}" Content="ключи" />
-          <v:NavButton Classes.active="{Binding IsRoutes}" Command="{Binding GoCommand}" CommandParameter="routes" Icon="{StaticResource IconGlobe}" Content="маршруты" />
+          <v:NavButton Classes.active="{Binding IsRoutes}" Command="{Binding GoCommand}" CommandParameter="routes" Icon="{StaticResource IconGlobe}" Content="маршруты" IsVisible="{Binding IsWhole}" />
           <v:NavButton Classes.active="{Binding IsSettings}" Command="{Binding GoCommand}" CommandParameter="settings" Icon="{StaticResource IconSliders}" Content="настройки" />
           <v:NavButton Classes.active="{Binding IsAdmin}" Command="{Binding GoCommand}" CommandParameter="admin" Icon="{StaticResource IconUsers}" Content="админ"
                        IsVisible="{Binding ShowAdmin}" />

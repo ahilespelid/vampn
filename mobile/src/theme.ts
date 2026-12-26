@@ -18,6 +18,8 @@ export type AppTheme = {
   signalSoft: string;
   signalText: string;
   ok: string;
+  /** VPN включён, ключ на связи: тёплое золото в тон глазам крылана. ok остаётся зелёным для проверок и отметок «готово». */
+  live: string;
   /** Цвет глаз крылана: закреплённое и выбранное. */
   gold: string;
   /** Нить: линии под полями, рамки выбранного. */
@@ -80,6 +82,7 @@ export const lightTheme: AppTheme = {
   signalSoft: '#a81835',
   signalText: '#ffffff',
   ok: '#1a7f45',
+  live: '#8f5a10',
   gold: '#8a5a14',
   goldLine: '#c98a99',
   button: '#c01f40',
@@ -103,6 +106,7 @@ export const darkTheme: AppTheme = {
   signalSoft: '#ff8f9f',
   signalText: '#fff1e2',
   ok: '#46c08a',
+  live: '#f2b65c',
   gold: '#f5c542',
   goldLine: '#8b3346',
   button: '#e0284a',

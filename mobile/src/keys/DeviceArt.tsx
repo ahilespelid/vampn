@@ -9,15 +9,15 @@ import type {DeviceKind, DeviceLook} from './model';
 /** Середина экрана устройства (в сетке 72): там стоит плюс, ожидание или знак «передан». */
 const MIDDLE: Record<DeviceKind, number> = {phone: 32, tablet: 32, laptop: 20, tv: 22, router: 32};
 
-/** Устройство, висящее на нити: силуэт с экраном. Зелёный экран - на связи, пунктир - отключено или место свободно. */
+/** Устройство, висящее на нити: силуэт с экраном. Золотой экран - на связи, пунктир - отключено или место свободно. */
 export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; look: DeviceLook; chosen?: boolean; size?: number}) {
   const t = useTheme();
   const id = `dev${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const on = look === 'on';
   const empty = look === 'free' || look === 'off';
-  const [top, bottom] = on ? ['#2fae74', '#0b3a27'] : t.dark ? ['#4a1626', '#1b0710'] : ['#fffafb', '#e2d3d9'];
+  const [top, bottom] = on ? ['#e0a040', '#4a2410'] : t.dark ? ['#4a1626', '#1b0710'] : ['#fffafb', '#e2d3d9'];
   const edge = {
-    stroke: on ? (t.dark ? '#8df0bd' : t.ok) : chosen ? t.signalSoft : t.goldLine,
+    stroke: on ? (t.dark ? '#ffd896' : t.live) : chosen ? t.signalSoft : t.goldLine,
     strokeWidth: chosen || on ? 1.8 : 1.3,
     strokeLinejoin: 'round' as const,
     strokeLinecap: 'round' as const,
@@ -36,8 +36,8 @@ export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; lo
             <Stop offset="1" stopColor={bottom} />
           </LinearGradient>
           <RadialGradient id={`${id}glow`} cx="50%" cy="50%" r="50%">
-            <Stop offset="0" stopColor={t.ok} stopOpacity={0.55} />
-            <Stop offset="1" stopColor={t.ok} stopOpacity={0} />
+            <Stop offset="0" stopColor={t.live} stopOpacity={0.55} />
+            <Stop offset="1" stopColor={t.live} stopOpacity={0} />
           </RadialGradient>
         </Defs>
         {on ? <Circle cx={36} cy={36} r={36} fill={`url(#${id}glow)`} /> : null}
@@ -72,7 +72,7 @@ export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; lo
             <Path d="M36 1V22M18 22V7M54 22V7" {...line} />
             <Rect x={6} y={22} width={60} height={21} rx={6} {...edge} />
             {glass ? <Rect x={10} y={26} width={52} height={13} rx={3} fill={glass} /> : null}
-            {glass ? <Circle cx={18} cy={32.5} r={2} fill={on ? '#d9ffe9' : t.goldLine} /> : null}
+            {glass ? <Circle cx={18} cy={32.5} r={2} fill={on ? '#fff1d0' : t.goldLine} /> : null}
           </>
         ) : null}
       </Svg>

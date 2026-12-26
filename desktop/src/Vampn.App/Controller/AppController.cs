@@ -403,6 +403,16 @@ public sealed partial class AppController : ObservableObject
         RoutesChanged();
     }
 
+    /// <summary>Маршруты изменил новый экран: прежнее окно перечитывает свой список.</summary>
+    public event Action? RoutesEdited;
+
+    public void EditRoutes(Action<Vampn.Core.Routing.RoutingProfile> change)
+    {
+        change(State.Routing);
+        RoutesChanged();
+        RoutesEdited?.Invoke();
+    }
+
     /// <summary>Маршруты изменились: сохранить и, если VPN включён, применить.</summary>
     public void RoutesChanged()
     {

@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Vampn.App.Platform;
 using Vampn.App.State;
 using Vampn.App.Views;
+using Vampn.Core.Routing;
 using Vampn.Core.Ui;
 
 namespace Vampn.App.Controller;
@@ -147,6 +148,36 @@ public sealed class UiHost
             case "update.now":
                 await _c.UpdateNowAsync();
                 return null;
+            case "routes.get":
+                return Routes();
+            case "routes.set":
+                return Routes(p => RoutesBridge.Set(p, d));
+            case "routes.rule":
+                return Routes(p => RoutesBridge.SetRule(p, d));
+            case "routes.remove":
+                return Routes(p => RoutesBridge.Remove(p, Text("id")));
+            case "routes.all":
+                return Routes(p => RoutesBridge.SetAll(p, d["via"] is JsonValue via && via.TryGetValue<bool>(out var on) && on));
+            case "routes.add":
+                List<string> bad = [];
+                var added = Routes(p => bad = RoutesBridge.AddText(p, Text("text"), Text("way")));
+                added["bad"] = new JsonArray(bad.Select(b => (JsonNode)b).ToArray());
+                return added;
+            case "routes.addApps":
+                return Routes(p =>
+                {
+                    foreach (var a in (d["apps"] as JsonArray ?? []).OfType<JsonObject>().Where(a => a["path"]?.ToString() is { Length: > 0 }))
+                    {
+                        RoutesBridge.AddApp(p, a["path"]!.ToString(), a["name"]?.ToString(), Text("way"));
+                    }
+                });
+            case "routes.browse":
+                return await BrowseAppAsync() is { } program ? Routes(p => RoutesBridge.AddApp(p, program, null, Text("way"))) : null;
+            case "routes.apps":
+                // сначала то, что есть в меню «Пуск» (открытое - выше), фоновые службы - в конце
+                return new JsonArray((await AppCatalog.ListAsync()).OrderByDescending(a => a.Installed).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["path"] = a.Path }).ToArray());
+            case "routes.icon":
+                return await Task.Run(() => IconPng(Text("path")));
             case "page.open":
                 App.OpenPage(Text("page"));
                 return null;
@@ -156,6 +187,34 @@ public sealed class UiHost
     }
 
     private static Task<string?> PickAsync() => Dialogs.OpenFileAsync("Файл ключа", ["*.vampn", "*.json", "*.txt", "*.conf", "*.pem", "*.key", "*"]);
+
+    // ---------- программы и сайты ----------
+
+    private JsonObject Routes(Action<RoutingProfile>? change = null)
+    {
+        if (change is not null)
+        {
+            _c.EditRoutes(change);
+        }
+        return RoutesBridge.View(_c.State.Routing, _c.Keys.Where(k => k.Enabled).Select(k => new RouteKey(k.Id, k.Name, UiBridge.KeyName(k.Id, Incoming()))).ToList());
+    }
+
+    private static async Task<string?> BrowseAppAsync()
+    {
+        var path = await Dialogs.OpenFileAsync("Программа", OperatingSystem.IsWindows() ? ["*.exe"] : ["*.app", "*"]);
+        return OperatingSystem.IsMacOS() && path?.IndexOf(".app/", StringComparison.Ordinal) is > 0 and var cut ? path[..(cut + 4)] : path;
+    }
+
+    private static string? IconPng(string path)
+    {
+        if (AppCatalog.Icon(path) is not { } icon)
+        {
+            return null;
+        }
+        using var ms = new MemoryStream();
+        icon.Save(ms);
+        return Convert.ToBase64String(ms.ToArray());
+    }
 
     private IEnumerable<(int Id, string? Name)> Incoming() =>
         (_c.Mine?.Incoming ?? _c.User?.Received ?? []).Select(k => (k.Id, k.Name));
