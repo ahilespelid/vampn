@@ -137,6 +137,10 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
     private async Task AttendAsync(Stream stream, bool fresh, CancellationToken ct)
     {
         var stale = runner.Windows.Enter(fresh);
+        if (fresh)
+        {
+            updater.ProgramOpened();
+        }
         try
         {
             if (stale)

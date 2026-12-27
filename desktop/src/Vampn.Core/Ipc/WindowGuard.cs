@@ -26,6 +26,18 @@ public sealed class WindowGuard
         }
     }
 
+    /// <summary>Сейчас открыта хоть одна программа.</summary>
+    public bool Open
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _windows > 0;
+            }
+        }
+    }
+
     public void Leave()
     {
         lock (_gate)

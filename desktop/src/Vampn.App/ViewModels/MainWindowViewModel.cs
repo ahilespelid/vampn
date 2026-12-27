@@ -18,9 +18,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _current = Home;
         controller.StatusChanged += () =>
         {
-            OnPropertyChanged(nameof(UpdateNotice));
-            OnPropertyChanged(nameof(UpdateTitle));
-            OnPropertyChanged(nameof(ShowUpdateNow));
+            OnPropertyChanged(nameof(Banner));
             OnPropertyChanged(nameof(HasUpdate));
             OnPropertyChanged(nameof(UpdateReady));
             OnPropertyChanged(nameof(UpdateProgress));
@@ -53,12 +51,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Окно работает за всю программу. Есть новые экраны - главная и маршруты в них, здесь только остальное.</summary>
     public bool IsWhole => !App.HasShell || !Controller.LoggedIn;
 
-    /// <summary>«vampn обновится через N с»: видно на любой странице, пока служба готовится ставить обновление.</summary>
-    public string? UpdateNotice => UpdateFormat.Notice(Controller.Status.Update);
-
-    public string? UpdateTitle => UpdateFormat.NoticeTitle(Controller.Status.Update);
-
-    public bool ShowUpdateNow => Controller.Status.Update?.State == "ready";
+    /// <summary>Полоса обновления: видна на любой странице.</summary>
+    public Vampn.Core.Update.UpdateBanner? Banner => Controller.Banner;
 
     private System.Text.Json.Nodes.JsonObject? Offer => Vampn.Core.Ui.UiBridge.UpdateOffer(Controller.Status.Update);
 
@@ -84,6 +78,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Controller.LastError = e.Message;
         }
     }
+
+    /// <summary>Кнопка на полосе: «Обновить», «Сейчас», «Повторить»; после обновления - «Понятно».</summary>
+    [RelayCommand]
+    private Task UpdateAction()
+    {
+        if (Banner is { Done: true })
+        {
+            Controller.DismissUpdate();
+            return Task.CompletedTask;
+        }
+        return UpdateNow();
+    }
+
+    [RelayCommand]
+    private void DismissUpdate() => Controller.DismissUpdate();
 
     public AppController Controller { get; }
 

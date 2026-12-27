@@ -59,9 +59,9 @@ public static class InstallScripts
 
     /// <summary>
     /// Windows, помощник окна (PowerShell от имени человека): ждёт, пока установщик закончит и на месте окажется новая версия, и открывает
-    /// vampn в трее. Установщик так и не появился (2 мин) или закончил, а версия прежняя (не встала), - открывает то, что есть.
+    /// vampn: окном (window) или в трее. Установщик так и не появился (2 мин) или закончил, а версия прежняя (не встала), - открывает то, что есть.
     /// </summary>
-    public static string WindowsRelaunch(string exe, AppVersion want) =>
+    public static string WindowsRelaunch(string exe, AppVersion want, bool window = false) =>
         $"$exe = {Ps(exe)}; $want = '{want}'\n"
         + "$deadline = (Get-Date).AddMinutes(15); $seen = $false; $quiet = 0\n"
         + "Start-Sleep -Seconds 4\n"
@@ -76,10 +76,10 @@ public static class InstallScripts
         + "  Start-Sleep -Seconds 2\n"
         + "}\n"
         + "Start-Sleep -Seconds 2\n"
-        + "Start-Process -FilePath $exe -ArgumentList '--tray'\n";
+        + (window ? "Start-Process -FilePath $exe\n" : "Start-Process -FilePath $exe -ArgumentList '--tray'\n");
 
     /// <summary>macOS, помощник окна (sh от имени человека): то же, версия - из Info.plist пакета, установщик - процесс installer.</summary>
-    public static string MacRelaunch(string app, AppVersion want) =>
+    public static string MacRelaunch(string app, AppVersion want, bool window = false) =>
         "exec >/dev/null 2>&1\n"
         + "trap '' HUP\n"
         + $"app={Sh(app)}; want='{want}'\n"
@@ -95,7 +95,7 @@ public static class InstallScripts
         + "  sleep 2\n"
         + "done\n"
         + "sleep 2\n"
-        + "/usr/bin/open -a \"$app\" --args --tray\n";
+        + (window ? "/usr/bin/open -a \"$app\"\n" : "/usr/bin/open -a \"$app\" --args --tray\n");
 
     /// <summary>Строка в одинарных кавычках для sh.</summary>
     public static string Sh(string s) => "'" + s.Replace("'", "'\\''") + "'";

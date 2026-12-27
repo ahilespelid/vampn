@@ -44,20 +44,9 @@
       </DockPanel>
     </Border>
 
-    <!-- страница; сверху - полоса перед установкой обновления (как баннер уведомления в приложении) -->
+    <!-- страница; сверху - полоса обновления (как баннер уведомления в приложении) -->
     <DockPanel Grid.Column="1">
-      <Border DockPanel.Dock="Top" Classes="banner" Margin="20,16,20,0"
-              IsVisible="{Binding UpdateNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <Ellipse Width="10" Height="10" Fill="{DynamicResource VSignal}" VerticalAlignment="Center" Margin="0,0,12,0" />
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-            <TextBlock Text="{Binding UpdateTitle}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding UpdateNotice}" FontFamily="{StaticResource MonoFont}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
-          </StackPanel>
-          <Button Grid.Column="2" Classes="onbanner" Margin="12,0,0,0" Content="Сейчас" Command="{Binding UpdateNowCommand}"
-                  IsVisible="{Binding ShowUpdateNow}" VerticalAlignment="Center" />
-        </Grid>
-      </Border>
+      <v:UpdateBar DockPanel.Dock="Top" Margin="20,16,20,0" />
       <ContentControl Content="{Binding Current}">
         <ContentControl.DataTemplates>
           <DataTemplate DataType="vm:HomeViewModel"><v:HomeView /></DataTemplate>

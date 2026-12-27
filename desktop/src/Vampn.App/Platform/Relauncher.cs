@@ -7,18 +7,18 @@ namespace Vampn.App.Platform;
 
 /// <summary>
 /// Окно перед установкой обновления закрывается, а этот помощник (от имени человека, без окна) ждёт конца установки
-/// и открывает vampn снова - в трее, как при входе в систему. Тексты помощников - в InstallScripts.
+/// и открывает vampn снова: обновлял человек - окном, поставилось само - в трее. Тексты помощников - в InstallScripts.
 /// </summary>
 internal static class Relauncher
 {
     /// <summary>false - помощник не запустился: окно всё равно закроется, vampn откроется при следующем входе в систему.</summary>
-    public static bool Spawn(AppVersion want)
+    public static bool Spawn(AppVersion want, bool window)
     {
         try
         {
             if (OperatingSystem.IsWindows() && Environment.ProcessPath is { } exe)
             {
-                var script = InstallScripts.WindowsRelaunch(exe, want);
+                var script = InstallScripts.WindowsRelaunch(exe, want, window);
                 var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
                 {
                     UseShellExecute = false,
@@ -36,7 +36,7 @@ internal static class Relauncher
             {
                 var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
                 psi.ArgumentList.Add("-c");
-                psi.ArgumentList.Add(InstallScripts.MacRelaunch(app, want));
+                psi.ArgumentList.Add(InstallScripts.MacRelaunch(app, want, window));
                 Process.Start(psi)?.Dispose();
                 return true;
             }

@@ -22,6 +22,7 @@ public partial class App : Application
     private MainWindowViewModel? _vm;
     private TrayIcon? _tray;
     private NativeMenuItem? _toggle;
+    private NativeMenuItem? _update;
     private bool _trayOn;
 
     /// <summary>Выход по-настоящему (а не закрытие окна в трей).</summary>
@@ -193,7 +194,9 @@ public partial class App : Application
         quit.Click += (_, _) => Quit(); // без программы служба VPN не держит, см. WindowGuard
         var other = new NativeMenuItem("Ключи других VPN");
         other.Click += (_, _) => OpenPage("keys");
-        var menu = new NativeMenu { _toggle, open, other, new NativeMenuItemSeparator(), quit };
+        _update = new NativeMenuItem("Обновить vampn") { IsVisible = false };
+        _update.Click += (_, _) => ShowMain();   // дальше - кнопка на полосе сверху окна
+        var menu = new NativeMenu { _toggle, open, _update, other, new NativeMenuItemSeparator(), quit };
         _tray = new TrayIcon
         {
             Icon = LoadIcon(false),
@@ -212,6 +215,12 @@ public partial class App : Application
         if (_toggle is not null)
         {
             _toggle.Header = on ? "Выключить VPN" : "Включить VPN";
+        }
+        if (_update is not null)
+        {
+            var latest = c.Status.Update is { State: "available" or "manual", Latest: { Length: > 0 } v } ? v : null;
+            _update.IsVisible = latest is not null;
+            _update.Header = $"Вышла версия {latest}";
         }
         if (_tray is null)
         {

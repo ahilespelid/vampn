@@ -10,9 +10,10 @@ using Vampn.Core.Update;
 namespace Vampn.App.Service;
 
 /// <summary>
-/// Обновление vampn без участия человека. Служба (система или root) раз в 6 часов смотрит выпуски desktop-vX.Y.Z на GitHub,
-/// качает установщик своей системы в свой каталог (писать туда могут только система и администраторы), сверяет SHA-256 с
-/// SHA256SUMS выпуска и с суммой GitHub. Потом минуту показывает в окне «vampn обновится через N с» и ставит:
+/// Обновление vampn. Служба (система или root) смотрит выпуски: когда программу открыли, потом раз в 15 минут, пока она открыта, и раз
+/// в 6 часов без неё. Нашла новую версию - окно показывает полосу с кнопкой «Обновить»; ставится она только после кнопки (или сама,
+/// если человек включил «Обновлять автоматически»). Служба качает установщик своей системы в свой каталог (писать туда могут только
+/// система и администраторы), сверяет SHA-256 с SHA256SUMS выпуска и с суммой GitHub, окно показывает обратный отсчёт, и служба ставит:
 /// Windows - установщик Inno Setup тихо (без UAC: служба уже от имени системы), macOS - пакет через installer отдельным заданием launchd.
 /// Включённый VPN запоминается (resume.json) и новая служба сразу подключается так же; окно закрывается и открывается само.
 /// Адрес выпусков и имена файлов служба берёт сама: окно может только попросить «проверь» и «поставь», а не подсунуть файл.
@@ -20,8 +21,9 @@ namespace Vampn.App.Service;
 internal sealed class Updater : BackgroundService
 {
     private static readonly TimeSpan FirstCheck = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan EveryOpen = TimeSpan.FromMinutes(15);   // программа открыта
     private static readonly TimeSpan Every = TimeSpan.FromHours(6);
-    private static readonly TimeSpan RetryAfterError = TimeSpan.FromHours(1);
+    private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ResultWait = TimeSpan.FromMinutes(15);
     private const int GraceSec = 60;        // автообновление: столько окно показывает «обновится через N с»
     private const int ManualGraceSec = 8;   // человек нажал «Обновить»
@@ -87,6 +89,18 @@ internal sealed class Updater : BackgroundService
         return Status;
     }
 
+    /// <summary>Программу открыли: сразу смотрим, нет ли новой версии.</summary>
+    public void ProgramOpened()
+    {
+        lock (_gate)
+        {
+            if (!Busy && _platform is not null)
+            {
+                Wake();
+            }
+        }
+    }
+
     /// <summary>«Обновить»: скачать и поставить новую версию (уже скачанную - сразу).</summary>
     public UpdateStatus RequestInstall()
     {
@@ -100,6 +114,8 @@ internal sealed class Updater : BackgroundService
             else if (!Busy && _status.State != "off")
             {
                 _installRequested = true;
+                _status.State = "downloading";   // окно отвечает на кнопку сразу
+                _status.Progress = 0;
                 Wake();
             }
         }
@@ -141,7 +157,7 @@ internal sealed class Updater : BackgroundService
         lock (_gate)
         {
             LoadSettings();
-            _status.Auto = _settings["auto"]?.GetValue<bool>() ?? true;
+            _status.Auto = _settings["auto"]?.GetValue<bool>() ?? false;
         }
         FinishPrevious();
         var next = DateTime.UtcNow + FirstCheck;
@@ -169,7 +185,8 @@ internal sealed class Updater : BackgroundService
                 install = _installRequested;
                 _installRequested = false;
             }
-            var pause = Every;
+            var pause = _runner.Windows.Open ? EveryOpen : Every;
+            var offered = !install && Status is { State: "available" or "manual" } before ? before.State : null;
             try
             {
                 await CycleAsync(install, ct);
@@ -183,14 +200,15 @@ internal sealed class Updater : BackgroundService
                 _log.LogWarning(e, "update");
                 Set(s =>
                 {
-                    s.State = "error";
-                    s.Error = e.Message;
+                    // очередная проверка не удалась, а новая версия уже найдена - продолжаем её предлагать
+                    s.State = offered ?? "error";
+                    s.Error = offered is null ? e.Message : null;
                     s.Progress = null;
                     s.InstallAt = null;
                 });
                 pause = RetryAfterError; // например, GitHub недоступен без VPN - пробуем раньше
             }
-            next = DateTime.UtcNow + pause + TimeSpan.FromMinutes(Random.Shared.Next(-10, 11));
+            next = DateTime.UtcNow + pause + TimeSpan.FromMinutes(Random.Shared.NextDouble());
         }
     }
 
@@ -198,9 +216,10 @@ internal sealed class Updater : BackgroundService
     {
         Set(s =>
         {
-            s.State = "checking";
+            // новая версия уже на экране - перепроверяем молча, кнопка «Обновить» не мигает
+            s.State = install ? "downloading" : s.State is "available" or "manual" ? s.State : "checking";
             s.Error = null;
-            s.Progress = null;
+            s.Progress = install ? 0 : null;
         });
         // GitHub не открылся (бывает в Китае) - выпуск через сервер vampn: он сам берёт его с GitHub и сверяет SHA-256
         var c = await _client.CheckAsync(_current, _platform!, ct, Vampn.Core.Api.VampnApi.DefaultUrl);
@@ -212,7 +231,7 @@ internal sealed class Updater : BackgroundService
             s.Notes = c?.Notes;
             s.Url = c?.PageUrl;
             s.UpdatedFrom = c is null ? s.UpdatedFrom : null;
-            s.State = c is null ? "uptodate" : !_canInstall ? "manual" : "available";
+            s.State = c is null ? "uptodate" : !_canInstall ? "manual" : install ? "downloading" : "available";
         });
         if (c is null || !_canInstall)
         {

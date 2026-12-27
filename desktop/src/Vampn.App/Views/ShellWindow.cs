@@ -52,7 +52,7 @@ public sealed class ShellWindow : Window
         CanMaximize = false;
 
         Grid.SetRow(_web, 1);
-        Content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { UpdateBar(vm), _web } };
+        Content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { new UpdateBar { Margin = new Thickness(12, 12, 12, 8) }, _web } };
 
         _web.EnvironmentRequested += (_, e) =>
         {
@@ -164,37 +164,6 @@ public sealed class ShellWindow : Window
         {
             // страница ещё не открыта или уже закрыта
         }
-    }
-
-    /// <summary>Полоса сверху перед установкой обновления: «vampn обновится через N с».</summary>
-    private static Border UpdateBar(MainWindowViewModel vm)
-    {
-        var title = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap };
-        var text = new TextBlock { FontSize = 13, Opacity = 0.8, TextWrapping = TextWrapping.Wrap };
-        var now = new Button { Classes = { "onbanner" }, Content = "Сейчас", Command = vm.UpdateNowCommand, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        Grid.SetColumn(now, 1);
-        var bar = new Border
-        {
-            Classes = { "banner" },
-            Margin = new Thickness(12, 12, 12, 8),
-            Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { new StackPanel { Spacing = 2, Children = { title, text } }, now } },
-        };
-        void Refresh()
-        {
-            bar.IsVisible = vm.UpdateNotice is { Length: > 0 };
-            title.Text = vm.UpdateTitle;
-            text.Text = vm.UpdateNotice;
-            now.IsVisible = vm.ShowUpdateNow;
-        }
-        vm.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(MainWindowViewModel.ShowUpdateNow))
-            {
-                Refresh();
-            }
-        };
-        Refresh();
-        return bar;
     }
 
     /// <summary>Крестик прячет окно в трей: VPN продолжает работать. Выход - из меню значка.</summary>

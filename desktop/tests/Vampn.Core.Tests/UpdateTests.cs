@@ -301,6 +301,9 @@ public class UpdateTests
         Assert.Contains("/usr/bin/pgrep -xq installer", sh);
         Assert.Contains("Print :CFBundleShortVersionString", sh);
         Assert.EndsWith("/usr/bin/open -a \"$app\" --args --tray\n", sh);
+        // обновлял человек - vampn открывается окном
+        Assert.EndsWith("Start-Process -FilePath $exe\n", InstallScripts.WindowsRelaunch(@"C:\vampn.exe", new AppVersion(0, 2, 1), window: true));
+        Assert.EndsWith("/usr/bin/open -a \"$app\"\n", InstallScripts.MacRelaunch("/Applications/vampn.app", new AppVersion(0, 2, 1), window: true));
     }
 
     [Fact]

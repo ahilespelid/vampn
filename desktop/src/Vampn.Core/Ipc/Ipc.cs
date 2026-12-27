@@ -42,7 +42,7 @@ public static class IpcOps
 public sealed class UpdateStatus
 {
     /// <summary>
-    /// off (для этой системы выпусков нет), idle, checking, uptodate, available (есть новая, автообновление выключено),
+    /// off (для этой системы выпусков нет), idle, checking, uptodate, available (есть новая, ждём кнопку «Обновить»),
     /// manual (vampn поставлен без установщика - обновить можно только вручную), downloading, ready (скачано и проверено, ставится в install_at),
     /// installing, error.
     /// </summary>
@@ -55,7 +55,7 @@ public sealed class UpdateStatus
     [JsonPropertyName("progress")] public int? Progress { get; set; }
     [JsonPropertyName("error")] public string? Error { get; set; }
     [JsonPropertyName("checked_at")] public long? CheckedAt { get; set; }
-    [JsonPropertyName("auto")] public bool Auto { get; set; } = true;
+    [JsonPropertyName("auto")] public bool Auto { get; set; }
     /// <summary>Когда служба начнёт ставить скачанное (unix, секунды): окно заранее закрывается и откроется само после установки.</summary>
     [JsonPropertyName("install_at")] public long? InstallAt { get; set; }
     /// <summary>С какой версии vampn только что обновился (после удачной установки, до следующей проверки).</summary>
