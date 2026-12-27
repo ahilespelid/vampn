@@ -33,7 +33,7 @@ class EmergencyPage extends Page
 
     public function getSubheading(): ?string
     {
-        return 'Необязательный резерв: любой сервер, к которому есть root. Подключается один, новый заменяет прежний.';
+        return 'Необязательный резерв: любой сервер, к которому есть root. Обычный путь - «Серверы», «Добавить сервер»; здесь подробности последнего подключения.';
     }
 
     public function content(Schema $schema): Schema

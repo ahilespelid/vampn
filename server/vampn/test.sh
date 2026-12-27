@@ -823,11 +823,12 @@ ok "users.conf: ячейка 2 тоже получает всех - у кажд�
 ok "users.conf own: ячейка 1 - строки без номера и с номером 1 (и неразобранные как раньше)" '[[ $(uc 1 own) == "anna a@x.ru|clara c@x.ru|bad line here extra|" ]]'
 ok "users.conf own: ячейка 2 - только те, у кого она основная" '[[ $(uc 2 own) == "boris b@x.ru|" ]]'
 ok "users.conf own: ячейка 3 - только своя" '[[ $(uc 3 own) == "dima d@x.ru|" ]]'
+ok "users.conf: людей много - запасные помечены «#spare», основные и own без пометок" '[[ $(SPARE_MAIL_MAX=2 uc 2) == "anna a@x.ru|boris b@x.ru|clara c@x.ru|dima d@x.ru|bad line here extra|#spare anna|#spare clara|#spare dima|" && $(SPARE_MAIL_MAX=2 uc 2 own) == "boris b@x.ru|" ]]'
 ok "users.conf own и все - разные файлы (одна проверка не портит другую)" '[[ -f $T/uc/users.cell && -f $T/uc/users.own ]]'
 unset VAMPN_USERS
 
 echo "== 15. адреса клиентов: /24 как раньше, /22 для ячейки, лимит"
-eval "$(sed -n '/^next_ip() {/,/^client_count() /p' "$FILE")"
+eval "$(sed -n '/^WIDE_LIMIT=/p;/^free_ips() {/,/^client_count() /p' "$FILE")"
 CL=$T/cl; rm -rf "$CL"; mkdir -p "$CL"
 SUBNET=10.77.0; unset SUBNET_SPAN
 ok "/24: первый свободный .2" '[[ $(next_ip) == 10.77.0.2 ]]'
@@ -840,6 +841,49 @@ for i in $(seq 2 254); do echo "IP=10.77.4.$i" > "$CL/v$i.env"; done
 ok "/22: после заполнения первого /24 берёт 10.77.5.2" '[[ $(next_ip) == 10.77.5.2 ]]'
 for o in 1 2 3; do for i in $(seq 2 254); do echo "IP=10.77.$((4+o)).$i" > "$CL/w${o}_$i.env"; done; done
 ok "/22 заполнена целиком (1012 адресов) - отказ" '! (next_ip) >/dev/null 2>&1'
+CLIENT_LIMIT=1000
+ok "второго запаса нет - предел прежний, 1000" '[[ $(client_limit) == 1000 ]]'
+SUBNET_WIDE=10.130
+ok "второй запас: своя сеть кончилась - 10.130.0.2, предел больше" '[[ $(next_ip) == 10.130.0.2 && $(client_limit) == 12000 ]]'
+ok "второй запас: 12000 разных адресов подряд" '[[ $(free_ips 12000 | sort -u | wc -l) == 12000 ]]'
+CLIENT_LIMIT=50; ok "свой предел сервера (50) второй запас не отменяет" '[[ $(client_limit) == 50 ]]'
+unset SUBNET_WIDE CLIENT_LIMIT
+echo "-- второй запас адресов: включение на сервере"
+( eval "$(sed -n '/^wide_net() {/,/^}/p;/^wide_nft() {/,/^}/p;/^srv_widen() {/,/^}/p' "$FILE")"
+  W=$T/wide; mkdir -p "$W"; SRV_AWG_CONF=$W/awg0.conf; NFT_CONF=$W/nft.conf; BASE=$W; SUBNET=10.77.4; C=$W/calls
+  srv_guard() { :; }; srv_log() { echo "LOG $*" >> "$C"; }; wan_if() { echo eth0; }
+  ip() { case "$*" in "link show awg0") : ;; *"route show"*root*) cat "$W/routes" 2>/dev/null ;; *"route show"*) echo "default via 1.1.1.1 dev eth0" ;; *"addr show"*) cat "$W/addr" 2>/dev/null ;;
+    "addr add "*) echo "ip $*" >> "$C"; echo "5: awg0 inet $3 scope global" > "$W/addr" ;; esac; }
+  nft() { case $1 in list) [[ -f $W/nftlive ]] ;; -f) cat > "$W/nftlive"; echo nft-load >> "$C" ;; esac; }
+  printf '[Interface]\nAddress = 10.77.4.1/22\nListenPort = 1\n' > "$SRV_AWG_CONF"; echo 'flush ruleset' > "$NFT_CONF"; echo SUBNET=10.77.4 > "$W/server.env"; : > "$C"
+  echo "10.130.0.0/16 dev eth1 proto dhcp" > "$W/routes"; srv_widen; [[ ! -e $W/addr && -z ${SUBNET_WIDE:-} ]] && grep -q 'занята хостингом' "$C"; echo $? > "$W/r1"
+  rm "$W/routes"; srv_widen; grep -qx 'Address = 10.77.4.1/22, 10.130.0.1/16' "$SRV_AWG_CONF" && grep -qx SUBNET_WIDE=10.130 "$W/server.env" && grep -q '10.130.0.0/16 oifname "eth0" masquerade' "$NFT_CONF" "$W/nftlive" ; echo $? > "$W/r2"
+  : > "$C"; h=$(cat "$SRV_AWG_CONF" "$NFT_CONF" "$W/server.env" | sha256sum); srv_widen; [[ ! -s $C && $h == "$(cat "$SRV_AWG_CONF" "$NFT_CONF" "$W/server.env" | sha256sum)" ]]; echo $? > "$W/r3"
+  rm "$W/nftlive"; srv_widen; grep -qx nft-load "$C"; echo $? > "$W/r4"
+  [[ $(SUBNET=10.77.0 wide_net) == 10.129 && $(SUBNET=10.77.252 wide_net) == 10.192 && -z $(SUBNET=10.8.0 wide_net) ]]; echo $? > "$W/r5" )
+ok "сеть занята хостингом - ничего не меняет" '[[ $(cat $T/wide/r1) == 0 ]]'
+ok "включается: адрес awg0, правила и server.env" '[[ $(cat $T/wide/r2) == 0 ]]'
+ok "повтор ничего не меняет" '[[ $(cat $T/wide/r3) == 0 ]]'
+ok "nftables перезапустили - правила возвращаются" '[[ $(cat $T/wide/r4) == 0 ]]'
+ok "у каждой ячейки своя сеть (1 - 10.129, 64 - 10.192), чужая сеть - без запаса" '[[ $(cat $T/wide/r5) == 0 ]]'
+echo "-- список людей: заводятся все сразу, письма о запасных ключах не шлются"
+( eval "$(sed -n '/^users_emails() {/,/^}/p;/^peers_conf() {/,/^}/p;/^sync_users() {/,/^}/p' "$FILE" | sed "s#/etc/vampn/users.conf#$T/su.conf#")"
+  CL=$T/sucl; BASE=$T/subase; mkdir -p "$CL" "$BASE"; SUBNET=10.77.4; SUBNET_SPAN=4; SUBNET_WIDE=10.130; CLIENT_LIMIT=1000; C=$T/sucalls; : > "$C"
+  user_write() { printf 'NAME=%s\nEMAIL=%s\nIP=%s\nPUBKEY=k_%s\nPSK=p\n' "$1" "$2" "$3" "$1" > "$CL/$1.env"; }; mailpy() { echo "mail $1" >> "$C"; }; sync_server() { echo sync >> "$C"; }
+  user_email() { sed -i "s|^EMAIL=.*|EMAIL=$2|" "$CL/$1.env"; }
+  user_write homeserv "" 10.77.4.3
+  { for i in $(seq 1500); do echo "u$i u$i@x.ru"; done; for i in $(seq 2 1500); do echo "#spare u$i"; done; } > "$T/su.conf"
+  sync_users > "$T/su1"
+  [[ $(grep -c '^+' "$T/su1") == 1500 && $(grep -c sync "$C") == 1 && $(grep mail "$C") == "mail u1" && $(cat "$CL"/*.env | grep '^IP=' | sort -u | wc -l) == 1501 ]]; echo $? > "$T/su.r1"
+  [[ $(peers_conf | grep -c '^AllowedIPs') == 1501 ]]; echo $? > "$T/su.r2"
+  : > "$C"; sync_users > "$T/su2"; [[ ! -s $T/su2 && ! -s $C ]]; echo $? > "$T/su.r3"
+  sed -i '/u7 /d; s/^u8 .*/u8 new@x.ru/' "$T/su.conf"; sync_users > "$T/su3"; [[ $(sort "$T/su3") == "$(printf -- '- u7\n~ u8: u8@x.ru -> new@x.ru' | sort)" && ! -e $CL/u7.env && -e $CL/homeserv.env && $(grep -c sync "$C") == 1 ]]; echo $? > "$T/su.r4"
+  touch "$BASE/sync_pending"; : > "$C"; sync_users >/dev/null; [[ $(cat "$C") == sync && ! -e $BASE/sync_pending ]]; echo $? > "$T/su.r5" )
+ok "1500 новых: все с разными адресами, awg0 применён один раз, письмо только тому, у кого ключ основной" '[[ $(cat $T/su.r1) == 0 ]]'
+ok "в awg0.conf попадают все 1500 и homeserv" '[[ $(cat $T/su.r2) == 0 ]]'
+ok "повтор без перемен ничего не делает" '[[ $(cat $T/su.r3) == 0 ]]'
+ok "убрали одного, у другого сменилась почта" '[[ $(cat $T/su.r4) == 0 ]]'
+ok "прошлый раз прервался - awg0 применяется снова" '[[ $(cat $T/su.r5) == 0 ]]'
 eval "$(sed -n '/^client_count() {/p' "$FILE")"
 ok "client_count не считает служебный homeserv" '[[ $(client_count) == $(( $(ls "$CL"/*.env | wc -l) - 1 )) ]]'
 rm -rf "$CL"; unset SUBNET SUBNET_SPAN
@@ -2043,6 +2087,12 @@ ok "pool: живых нет - тревога «VPN не работает ни у
 eval "$(sed -n '/^pool_rent() {/,/^}/p;/^pool_trim() {/,/^}/p;/^money_watch() {/,/^}/p;/^ai_watch() {/,/^}/p' "$FILE")"   # дальше - настоящие (заглушки были только для pool_watch)
 notify() { echo "NOTIFY $1" >> "$CALLS"; }
 
+echo "-- перенос: все в одну ячейку не помещаются - раскладываются по нескольким"
+emreset; mkcell 2 активна; mkcell 3 активна; mkcell 4 активна; for i in 1 3 4; do echo 10 > "$E/hs.$i"; done
+sed -i 's/^CELL_LIMIT=.*//' "$CELLS_DIR"/[34].env; echo CELL_LIMIT=300 >> "$CELLS_DIR/3.env"; echo CELL_LIMIT=300 >> "$CELLS_DIR/4.env"
+{ for i in $(seq 900); do echo "m$i m@x 2"; done; for i in $(seq 700); do echo "z$i z@x 1"; done; } > "$VAMPN_USERS"
+o=$(evacuate_cell 2)
+ok "evacuate: 900 человек разложены по трём ячейкам, каждый один раз" "[[ \$(grep '^self move' $E/self.log | wc -l) == 3 && \$(grep -o ' m[0-9]*' $E/self.log | sort | uniq -c | awk '\$1 == 1' | wc -l) == 900 && \$o == *'по нескольким ячейкам'* ]]"
 echo "-- перенос: куда (самая свободная живая), боты вслед за людьми, переносить некуда"
 emreset; mkcell 2 активна; mkcell 3 активна; echo 10 > "$E/hs.2"; echo 10 > "$E/hs.3"
 printf 'a1 a@x\na2 b@x\nb1 c@x 2\nb2 d@x 2\nb3 e@x 2\nc1 f@x 3\n' > "$VAMPN_USERS"; echo 2 > "$E/bots"

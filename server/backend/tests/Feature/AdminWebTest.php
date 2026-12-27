@@ -143,40 +143,80 @@ class AdminWebTest extends TestCase
         $this->assertContains(['owncell-del', '7'], $this->vampn->calls);
     }
 
+    public function test_cells_page_says_what_is_wrong(): void
+    {
+        $head = "ЯЧЕЙКА\tИМЯ\tIP\tПОЛЬЗОВАТЕЛЕЙ\tЛИМИТ\tРУКОПОЖАТИЕ\tСОСТОЯНИЕ\tБОТЫ\n";
+        config(['vampn.countries.cells' => '1:NL,2:NL,3:DE', 'vampn.countries.url' => '']);
+        $show = function (string $rows) use ($head) {
+            \Illuminate\Support\Facades\Cache::flush();
+            $this->vampn->outputs['cells'] = $head.$rows;
+            return Livewire::test(CellsPage::class);
+        };
+        $two = "1\tvampn\t203.0.113.1\t18\t1000\t89s\tактивна\t1\n2\tams-two\t203.0.113.2\t3\t1000\t10s\tактивна\t0\n";
+        $show($two)->assertSee(['Всё работает', 'Нидерланды', '2 сервера', 'Сервер 1', 'ams-two', 'Готовим арендованный сервер'])->assertDontSee('vampn_2');
+        $show($two."3\tvampn_3\t203.0.113.3\t4\t1000\t720s\tактивна\t0\n")->assertSee(['Один сервер не отвечает', 'Сервер 3 (Германия)', 'Не отвечает 12 мин']);
+        $show("1\tvampn\t203.0.113.1\t18\t1000\t89s\tактивна\t1\n")->assertSee('Запаса нет');
+        $show("1\tvampn\t-\t0\t1000\t-\tсервер удалён\t0\n2\tvampn_2\t203.0.113.2\t3\t1000\t299s\tактивна\t0\n")->assertSee(['Всё работает', 'Удалён у хостинга']);
+        $show("2\tvampn_2\t203.0.113.2\t3\t1000\t-\tактивна\t0\n")->assertSee('Ни один сервер не отвечает');
+        $show('')->assertSee('Серверов ещё нет');
+        $this->vampn->fail = ['cells'];
+        \Illuminate\Support\Facades\Cache::flush();
+        Livewire::test(CellsPage::class)->assertSee('Состояние серверов неизвестно');
+    }
+
     public function test_cells_page_commands(): void
     {
-        $lw = Livewire::test(CellsPage::class)->assertSee('vampn_2');
-        $lw->callTableAction('rotate', '2', ['force' => true]);
-        $lw->callTableAction('reboot', '1', ['hard' => false]);
-        $lw->callTableAction('resendall', '2');
-        $lw->callTableAction('delete', '2');
-        $lw->callTableAction('delete', '1');   // ячейка 1 убирается так же, как остальные
-        $lw->callTableAction('rename', '1', ['name' => 'home'])->assertHasNoTableActionErrors();
-        $lw->callTableAction('rename', '2', ['name' => 'ams-main'])->assertHasNoTableActionErrors();
-        $this->assertContains(['cellname', '2 ams-main'], $this->vampn->calls);
-        Livewire::test(CellsPage::class)->callTableAction('rename', '2', ['name' => 'a b'])->assertHasTableActionErrors(['name']);
-        Livewire::test(CellsPage::class)->mountTableAction('test', '2')
-            ->assertMountedActionModalSee(['Ячейка работает', 'выход в интернет через 203.0.113.9', 'ключей в ячейке 3']);
-        $this->assertContains(['celltest', '2'], $this->vampn->calls);
-        $this->assertContains(['rotate', '--force', 2], $this->vampn->cellCalls);
-        $this->assertContains(['reboot', '', 1], $this->vampn->cellCalls);
-        $this->assertContains(['resendall', '', 2], $this->vampn->cellCalls);
-        $this->assertContains(['celldel', '2'], $this->vampn->calls);
-        $this->assertContains(['celldel', '1'], $this->vampn->calls);
-        $this->assertContains(['cellname', '1 home'], $this->vampn->calls);
-        $lw->mountAction('pool')->assertActionDataSet(['count' => 3])->unmountAction();
-        $lw->callAction('pool', ['count' => 0])->assertHasActionErrors(['count']);
-        Livewire::test(CellsPage::class)->callAction('pool', ['count' => 12])->assertHasNoActionErrors();
-        $this->assertContains(['pool', '12'], $this->vampn->calls);
+        $at = fn (int $n) => ['cell' => $n];
+        $lw = Livewire::test(CellsPage::class)->assertSee(['Сервер 2', 'Не подключился']);
+        $lw->mountAction('server', $at(2))->assertMountedActionModalSee(['Перезагрузить', 'Перевести на другой сервер', 'Убрать сервер', 'Продолжить подключение'])
+            ->call('replaceMountedAction', 'rename', $at(2))->assertActionDataSet(['name' => 'vampn_2'])->unmountAction();
+        $lw->callAction('rotate', ['force' => true], $at(2));
+        $lw->callAction('reboot', ['hard' => false], $at(1));
+        foreach (['resendall', 'resume', 'swap', 'delete'] as $a) {
+            $lw->callAction($a, arguments: $at(2));
+        }
+        $lw->callAction('delete', arguments: $at(1));   // первый сервер убирается так же, как остальные
+        $lw->callAction('rename', ['name' => 'home'], $at(1))->assertHasNoActionErrors();
+        Livewire::test(CellsPage::class)->callAction('rename', ['name' => 'a b'], $at(2))->assertHasActionErrors(['name']);
+        Livewire::test(CellsPage::class)->mountAction('test', $at(2))
+            ->assertMountedActionModalSee(['Сервер работает', 'выход в интернет через 203.0.113.9', 'ключей в ячейке 3']);
+        foreach ([['celltest', '2'], ['cellswap', '2'], ['spawnresume', '2'], ['celldel', '2'], ['celldel', '1'], ['cellname', '1 home']] as $call) {
+            $this->assertContains($call, $this->vampn->calls);
+        }
+        foreach ([['rotate', '--force', 2], ['reboot', '', 1], ['resendall', '', 2]] as $call) {
+            $this->assertContains($call, $this->vampn->cellCalls);
+        }
+        // адрес и пароль уходят vampn, пароль - только в stdin
         $lw = Livewire::test(CellsPage::class);
-        $lw->callAction('spawn', ['account' => 'od']);
-        $lw->callAction('move', ['names' => ['ivan', 'petr'], 'cell' => 1]);
+        $lw->callAction('add', ['way' => 'have', 'host' => '8.8.8.8'])->assertHasActionErrors(['password']);
+        Livewire::test(CellsPage::class)->callAction('add', ['way' => 'have', 'host' => '8.8.8.8', 'password' => 'pw'])->assertHasNoActionErrors();
+        $this->assertContains(['emergency-add', '8.8.8.8 22'], $this->vampn->calls);
+        $this->assertContains(['emergency-add', "pw\n"], $this->vampn->stdins);
+        $lw = Livewire::test(CellsPage::class);
+        $lw->callAction('add', ['way' => 'rent', 'account' => 'od'])->assertHasNoActionErrors();
         $lw->callAction('rescue', ['cell' => 2, 'hours' => 3, 'real' => false]);
-        $lw->callAction('adopt', ['ip' => '8.8.4.4', 'rescue' => false]);
-        $this->assertContains(['spawn', 'od'], $this->vampn->calls);
-        $this->assertContains(['move', 'ivan petr 1'], $this->vampn->calls);
-        $this->assertContains(['rescue', '2 --hours 3 --dry'], $this->vampn->calls);
-        $this->assertContains(['adopt', '8.8.4.4 --no-rescue'], $this->vampn->calls);
+        $lw->callAction('adopt', ['ip' => '8.8.4.4']);
+        $lw->callAction('bots', ['cell' => 2]);
+        foreach ([['spawn', 'od'], ['rescue', '2 --hours 3 --dry'], ['adopt', '8.8.4.4 --no-rescue'], ['bots', '2']] as $call) {
+            $this->assertContains($call, $this->vampn->calls);
+        }
+        $lw = Livewire::test(HostingPage::class)->mountAction('pool')->assertActionDataSet(['count' => 3])->unmountAction();
+        $lw->callAction('pool', ['count' => 0])->assertHasActionErrors(['count']);
+        Livewire::test(HostingPage::class)->callAction('pool', ['count' => 12])->assertHasNoActionErrors();
+        $this->assertContains(['pool', '12'], $this->vampn->calls);
+    }
+
+    public function test_cells_page_moves_everyone_by_fifty(): void
+    {
+        DB::table('users')->update(['cell' => 1]);
+        for ($i = 0; $i < 60; $i++) {
+            $this->user("m{$i}", "m{$i}@example.com", ['cell' => 2]);
+        }
+        Livewire::test(CellsPage::class)->callAction('move', ['all' => true, 'to' => 1], ['cell' => 2])->assertHasNoActionErrors();
+        $moves = array_values(array_filter($this->vampn->calls, fn ($c) => $c[0] === 'move'));
+        $this->assertSame([51, 11], array_map(fn ($c) => count(explode(' ', $c[1])), $moves));   // имена и номер сервера последним
+        Livewire::test(CellsPage::class)->callAction('move', ['all' => false, 'names' => ['m1'], 'to' => 1], ['cell' => 2])->assertHasNoActionErrors();
+        $this->assertContains(['move', 'm1 1'], $this->vampn->calls);
     }
 
     public function test_hosting_and_emergency_secrets_only_in_stdin(): void

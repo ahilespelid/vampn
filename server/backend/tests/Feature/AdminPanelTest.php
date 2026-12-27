@@ -94,10 +94,10 @@ class AdminPanelTest extends TestCase
         preg_match_all('~class="fi-sidebar-item-label"\s*>\s*(.*?)\s*</span>~su', $html, $m);
         $this->assertSame(['Обзор', 'Подключение и ключи', 'Люди', 'Оплаты', 'Серверы', 'Журнал'], array_map('html_entity_decode', $m[1]));
         preg_match('~<nav class="vp-tabs".*?</nav>~s', $html, $nav);
-        foreach (['Наши серверы', 'Серверы людей', 'Аварийный', 'Хостинг'] as $t) {
+        foreach (['Наши серверы', 'Серверы людей', 'Аренда и деньги'] as $t) {
             $this->assertStringContainsString($t, $nav[0]);
         }
-        $this->assertMatchesRegularExpression('~aria-current="page"\s*>Хостинг~u', $nav[0]);
+        $this->assertMatchesRegularExpression('~aria-current="page"\s*>Аренда и деньги~u', $nav[0]);
         foreach (['/admin', '/admin/connect', '/admin/connect?tab=codes', '/admin/connect?tab=settings', '/admin/people', '/admin/orders?show=all', '/admin/epigraph'] as $u) {
             $this->get($u)->assertOk();
         }

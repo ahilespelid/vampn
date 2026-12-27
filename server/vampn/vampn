@@ -627,16 +627,24 @@ data_init() {
   ENDPOINT_IP=$(cat "$BASE/endpoint")
 }
 
-next_ip() {  # свободный адрес клиента; SUBNET_SPAN (по умолчанию 1) - сколько подряд идёт /24: у ячейки 4 (/22) это ~1000 клиентов
-  local used o n base third span=${SUBNET_SPAN:-1}
-  used=$(grep -h '^IP=' "$CL"/*.env 2>/dev/null | cut -d= -f2)
-  base=${SUBNET%.*}; third=${SUBNET##*.}
-  for (( o = 0; o < span; o++ )); do
-    for n in $(seq 2 254); do grep -qx "$base.$((third + o)).$n" <<<"$used" || { echo "$base.$((third + o)).$n"; return; }; done
-  done
-  die "подсеть заполнена"
+# Адреса клиентов: сначала своя сеть сервера (SUBNET_SPAN подряд идущих /24: у ячейки /22, 1012 адресов), кончилась - второй запас
+# SUBNET_WIDE (10.X.0.0/16, больше 60 тысяч; включает srv_widen). Прежние адреса и ключи людей при этом не меняются.
+WIDE_LIMIT=12000   # столько ключей держит сервер со вторым запасом: ключ без подключения почти ничего не стоит, одновременную работу делит CELL_LIMIT
+free_ips() { # N - N свободных адресов по порядку (меньше - значит, кончились)
+  { grep -h '^IP=' "$CL"/*.env 2>/dev/null || true; } | awk -v need="$1" -v net="$SUBNET" -v span="${SUBNET_SPAN:-1}" -v wide="${SUBNET_WIDE:-}" '
+    { used[substr($0, 4)] = 1 }
+    function take(ip) { if (!(ip in used)) { print ip; if (++got >= need) exit } }
+    END { if (got >= need) exit
+      split(net, p, "."); for (o = 0; o < span; o++) for (n = 2; n <= 254; n++) { take(p[1] "." p[2] "." (p[3] + o) "." n); if (got >= need) exit }
+      if (wide != "") for (o = 0; o <= 255; o++) for (n = 2; n <= 254; n++) { take(wide "." o "." n); if (got >= need) exit } }'
 }
-client_count() { local n=0 f; for f in "$CL"/*.env; do [[ -f $f && $(basename "$f" .env) != homeserv ]] && n=$((n + 1)); done; echo "$n"; }
+next_ip() { # свободный адрес клиента
+  local ip; ip=$(free_ips 1); [[ -n $ip ]] || die "подсеть заполнена"; echo "$ip"
+}
+client_limit() { # сколько ключей можно завести: 1000 по умолчанию - это был предел адресов, со вторым запасом он больше; пусто - без предела
+  if [[ -n ${SUBNET_WIDE:-} && ${CLIENT_LIMIT:-} == 1000 ]]; then echo "$WIDE_LIMIT"; else echo "${CLIENT_LIMIT:-}"; fi
+}
+client_count() { local n=0 f; for f in "$CL"/*.env; do [[ -f $f && ${f##*/} != homeserv.env ]] && n=$((n + 1)); done; echo "$n"; }
 
 render() {  # ИМЯ -> $CL/ИМЯ.conf
   local f=$CL/$1.env
@@ -672,37 +680,44 @@ EOF
   )
 }
 
+peers_conf() { # пиры для awg0.conf из файлов пользователей
+  local -a fs=("$CL"/*.env); [[ -f ${fs[0]} ]] || return 0
+  awk 'function out() { if (v["PUBKEY"] != "") printf "\n[Peer]\n# %s\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s/32%s\n",
+         v["NAME"], v["PUBKEY"], v["PSK"], v["IP"], (v["ROUTED"] != "" ? ", " v["ROUTED"] : "") }
+    FNR == 1 { out(); split("", v) }
+    { i = index($0, "="); if (i) { x = substr($0, i + 1); gsub(/^["\047]|["\047]$/, "", x); v[substr($0, 1, i - 1)] = x } }
+    END { out() }' "${fs[@]}"
+}
 sync_server() {  # пиры awg0.conf = файлы пользователей; применяется без разрыва соединений
-  local tmp f; tmp=$(mktemp)
+  local tmp; tmp=$(mktemp)
   sed '/^\[Peer\]/,$d' "$SRV_CONF" | grep -v '^# [a-zA-Z0-9_.-]*$' | sed '/^$/d' > "$tmp"
-  for f in "$CL"/*.env; do
-    [[ -f $f ]] || continue
-    # shellcheck disable=SC1090
-    ( source "$f"
-      printf '\n[Peer]\n# %s\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s/32%s\n' \
-        "$NAME" "$PUBKEY" "$PSK" "$IP" "${ROUTED:+, $ROUTED}" ) >> "$tmp"
-  done
+  peers_conf >> "$tmp"
   install -m 600 "$tmp" "$SRV_CONF"; rm -f "$tmp"
   ip link show awg0 &>/dev/null && awg syncconf awg0 <(awg-quick strip awg0)
 }
 
-user_add() {  # ИМЯ ПОЧТА
-  local name=$1 email=${2:-} sk
-  valid_name "$name"; valid_email "$email"
-  [[ -f $CL/$name.env ]] && die "пользователь $name уже есть"
-  [[ -z ${CLIENT_LIMIT:-} ]] || (( $(client_count) < CLIENT_LIMIT )) || die "сервер заполнен: уже $CLIENT_LIMIT клиентов"
-  sk=$(awg genkey)
-  ( umask 077; cat > "$CL/$name.env" <<EOF
-NAME=$name
-EMAIL=$email
-IP=$(next_ip)
+user_write() {  # ИМЯ ПОЧТА IP - файл пользователя с новыми ключами и его .conf (в awg0 попадёт после sync_server)
+  local sk; sk=$(awg genkey)
+  ( umask 077; cat > "$CL/$1.env" <<EOF
+NAME=$1
+EMAIL=$2
+IP=$3
 PRIVKEY=$sk
 PUBKEY=$(echo "$sk" | awg pubkey)
 PSK=$(awg genpsk)
 CREATED=$(date -Iseconds)
 EOF
   )
-  render "$name"; sync_server
+  render "$1"
+}
+user_add() {  # ИМЯ ПОЧТА
+  local name=$1 email=${2:-} lim ip
+  valid_name "$name"; valid_email "$email"
+  [[ -f $CL/$name.env ]] && die "пользователь $name уже есть"
+  lim=$(client_limit)
+  [[ -z $lim ]] || (( $(client_count) < lim )) || die "сервер заполнен: уже $lim клиентов"
+  ip=$(next_ip) || exit 1
+  user_write "$name" "$email" "$ip"; sync_server
   [[ -z $email ]] || mailpy "$name"
 }
 
@@ -726,37 +741,33 @@ user_reissue() {  # ИМЯ - новые ключи, старый ключ пер
 }
 
 users_list() {
-  local f t
-  declare -A hs=()
-  while read -r pk ts; do hs[$pk]=$ts; done < <(awg show awg0 latest-handshakes 2>/dev/null || true)
+  local -a fs=("$CL"/*.env)
   echo "ИМЯ                  IP              ПОЧТА                          ПОСЛЕДНЕЕ ПОДКЛЮЧЕНИЕ"
-  for f in "$CL"/*.env; do [[ -f $f ]] || continue
-    ( source "$f"; t=${hs[$PUBKEY]:-0}
-      if [[ $t -gt 0 ]]; then t=$(date -d "@$t" '+%F %T'); else t=никогда; fi
-      printf '%-20s %-15s %-30s %s\n' "$NAME" "$IP" "${EMAIL:--}" "$t" )
-  done
+  [[ -f ${fs[0]} ]] || return 0
+  { awg show awg0 latest-handshakes 2>/dev/null || true; } | awk '
+    function out(  t) { if (v["NAME"] == "") return; t = hs[v["PUBKEY"]] + 0
+      printf "%-20s %-15s %-30s %s\n", v["NAME"], v["IP"], (v["EMAIL"] != "" ? v["EMAIL"] : "-"), (t > 0 ? strftime("%Y-%m-%d %H:%M:%S", t) : "никогда") }
+    FILENAME == "-" { hs[$1] = $2; next }
+    FNR == 1 { out(); split("", v) }
+    { i = index($0, "="); if (i) { x = substr($0, i + 1); gsub(/^["\047]|["\047]$/, "", x); v[substr($0, 1, i - 1)] = x } }
+    END { out() }' - "${fs[@]}"
 }
 
 # Только чтение. По строке на ключ, поля через табуляцию: ИМЯ, IP клиента (или -), последнее рукопожатие (unix, 0 - не было),
 # принято от клиента и отправлено клиенту байт (счётчики awg, сбрасываются при перезапуске интерфейса).
 # Публичные ключи, ключи шифрования и конфиги не выводятся.
 users_peers() {
-  local f pk e h r t
-  declare -A ep=() hs=() rx=() tx=()
-  while IFS=$'\t' read -r pk e h r t; do
-    [[ -n $pk ]] || continue
-    ep[$pk]=$e; hs[$pk]=$h; rx[$pk]=$r; tx[$pk]=$t
-  done < <(awg show awg0 dump 2>/dev/null | awk -F'\t' 'NR>1 && NF>=7 {print $1 "\t" ($3 == "" ? "(none)" : $3) "\t" $5 "\t" $6 "\t" $7}')
-  for f in "$CL"/*.env; do [[ -f $f ]] || continue
-    ( source "$f"
-      e=${ep[$PUBKEY]:-}
-      if [[ $e == \[* ]]; then e=${e#\[}; e=${e%%\]*}; else e=${e%:*}; fi   # адрес без порта, IPv6 в скобках тоже
-      [[ -z $e || $e == '(none)' ]] && e=-
-      h=${hs[$PUBKEY]:-0}; [[ $h =~ ^[0-9]+$ ]] || h=0
-      r=${rx[$PUBKEY]:-0}; [[ $r =~ ^[0-9]+$ ]] || r=0
-      t=${tx[$PUBKEY]:-0}; [[ $t =~ ^[0-9]+$ ]] || t=0
-      printf '%s\t%s\t%s\t%s\t%s\n' "$NAME" "$e" "$h" "$r" "$t" )
-  done
+  local -a fs=("$CL"/*.env); [[ -f ${fs[0]} ]] || return 0
+  { awg show awg0 dump 2>/dev/null || true; } | awk '
+    function num(x) { return x ~ /^[0-9]+$/ ? x : 0 }
+    function out(  k, e) { if (v["NAME"] == "") return; k = v["PUBKEY"]; e = ep[k]
+      if (e ~ /^\[/) { sub(/^\[/, "", e); sub(/\].*$/, "", e) } else sub(/:[^:]*$/, "", e)   # адрес без порта, IPv6 в скобках тоже
+      if (e == "" || e == "(none)") e = "-"
+      printf "%s\t%s\t%s\t%s\t%s\n", v["NAME"], e, num(hs[k]), num(rx[k]), num(tx[k]) }
+    FILENAME == "-" { if (FNR > 1 && split($0, d, "\t") >= 7) { ep[d[1]] = d[3]; hs[d[1]] = d[5]; rx[d[1]] = d[6]; tx[d[1]] = d[7] }; next }
+    FNR == 1 { out(); split("", v) }
+    { i = index($0, "="); if (i) { x = substr($0, i + 1); gsub(/^["\047]|["\047]$/, "", x); v[substr($0, 1, i - 1)] = x } }
+    END { out() }' - "${fs[@]}"
 }
 
 endpoint_change() {  # IP - новый адрес во все конфиги и рассылка ключей
@@ -770,11 +781,20 @@ endpoint_change() {  # IP - новый адрес во все конфиги и 
   mailpy --all --reason "$ROTATION_REASON" && rm -f "$BASE/mail_pending"
 }
 
+users_emails() { # ИМЯ<таб>ПОЧТА по файлам пользователей
+  local -a fs=("$CL"/*.env); [[ -f ${fs[0]} ]] || return 0
+  awk 'function out() { if (n != "") print n "\t" e } FNR == 1 { out(); e = ""; n = FILENAME; sub(/^.*\//, "", n); sub(/\.env$/, "", n) }
+    /^EMAIL=/ && e == "" { e = substr($0, 7) } END { out() }' "${fs[@]}"
+}
+
 sync_users() {  # привести пользователей к /etc/vampn/users.conf (на сервере - копия с homeserv)
-  local USERS=/etc/vampn/users.conf PROTECTED=" homeserv " bad=0 n e extra cur f
+  local USERS=/etc/vampn/users.conf PROTECTED=" homeserv " bad=0 n e extra cur f lim have_n i=0 dirty=0
+  local -a fresh=() ips=()
   [[ -f $USERS ]] || die "нет $USERS"
+  declare -A have=() quiet=()
   declare -A want=()   # =() обязательно: без значения пустой массив при set -u даёт «want: unbound variable» (у ячейки без пользователей)
   while read -r n e extra; do
+    [[ $n == "#spare" && -n $e ]] && quiet[$e]=1   # это запасной ключ, письмо о нём не нужно (homeserv просит, когда людей много)
     [[ -z $n || $n == \#* ]] && continue
     if [[ -n $extra || ! $n =~ ^[a-zA-Z0-9_.-]{1,32}$ || ! $e =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
       echo "users.conf: пропускаю строку '$n $e $extra' (нужно: имя почта)"; bad=1; continue
@@ -782,29 +802,48 @@ sync_users() {  # привести пользователей к /etc/vampn/user
     [[ $PROTECTED == *" $n "* ]] && { echo "users.conf: '$n' - служебное имя, пропускаю"; continue; }
     want[$n]=$e
   done < <(sed 's/\r$//' "$USERS")
+  while IFS=$'\t' read -r n e; do have[$n]=$e; done < <(users_emails)
+  [[ -f $BASE/sync_pending ]] && dirty=1   # прошлый раз прервался между файлами и awg0
   for n in "${!want[@]}"; do
     if [[ ! -f $CL/$n.env ]]; then
-      echo "+ $n ${want[$n]}"; ( user_add "$n" "${want[$n]}" >/dev/null ) || echo "! $n: ошибка добавления/отправки"
+      fresh+=("$n")
     else
-      cur=$(grep -m1 '^EMAIL=' "$CL/$n.env" | cut -d= -f2-)
+      cur=${have[$n]:-}
       if [[ $cur != "${want[$n]}" ]]; then
         echo "~ $n: $cur -> ${want[$n]}"; user_email "$n" "${want[$n]}"
         mailpy "$n" >/dev/null || echo "! $n: ошибка отправки"
       fi
     fi
   done
+  # новые люди заводятся все сразу: один раз раздаются адреса и один раз применяется awg0, письма - после, когда ключи уже работают
+  if (( ${#fresh[@]} )); then
+    lim=$(client_limit); have_n=$(client_count); mapfile -t ips < <(free_ips "${#fresh[@]}"); touch "$BASE/sync_pending"
+    for n in "${fresh[@]}"; do
+      echo "+ $n ${want[$n]}"
+      if [[ -n $lim ]] && (( have_n + i >= lim )); then echo "! $n: ошибка добавления/отправки (сервер заполнен: уже $lim клиентов)"; want[$n]=""; continue; fi
+      if [[ -z ${ips[$i]:-} ]]; then echo "! $n: ошибка добавления/отправки (адреса кончились)"; want[$n]=""; continue; fi
+      if ( user_write "$n" "${want[$n]}" "${ips[$i]}" ) >/dev/null; then dirty=1; else echo "! $n: ошибка добавления/отправки"; rm -f "$CL/$n.env" "$CL/$n.conf"; want[$n]=""; fi
+      i=$(( i + 1 ))
+    done
+    (( ! dirty )) || { sync_server && rm -f "$BASE/sync_pending"; dirty=0; }
+    for n in "${fresh[@]}"; do
+      [[ -n ${want[$n]} && -z ${quiet[$n]:-} ]] || continue
+      ( mailpy "$n" >/dev/null ) || echo "! $n: ошибка добавления/отправки"
+    done
+  fi
   if (( ${#want[@]} == 0 || bad )); then
     (( ${#want[@]} == 0 )) && echo "users.conf пуст - никого не удаляю"
     (( bad )) && echo "в users.conf есть ошибки - никого не удаляю"
   else
     for f in "$CL"/*.env; do
       [[ -f $f ]] || continue
-      n=$(basename "$f" .env)
-      [[ $PROTECTED == *" $n "* || -n ${want[$n]:-} ]] && continue
+      n=${f##*/}; n=${n%.env}
+      [[ $PROTECTED == *" $n "* || -n ${want[$n]+x} ]] && continue
       grep -qx 'LOCAL=1' "$f" && continue      # заведён на самом сервере (vampn add): список homeserv его не трогает
-      echo "- $n"; user_del "$n"
+      echo "- $n"; touch "$BASE/sync_pending"; rm -f "$CL/$n.env" "$CL/$n.conf"; dirty=1
     done
   fi
+  (( ! dirty )) || { sync_server && rm -f "$BASE/sync_pending"; }
   return 0   # пустой список - не ошибка (последняя команда выше при pipefail делала бы код 1, и homeserv каждую минуту считал бы отправку неудачной)
 }
 
@@ -867,6 +906,33 @@ srv_heal_services() {
   if systemctl is-enabled --quiet ssh 2>/dev/null && ! systemctl is-active --quiet ssh && srv_guard ssh 300; then
     srv_log "sshd не запущен - запускаю"; systemctl start ssh
   fi
+}
+
+wide_net() { # 10.77.X (X = 4*(N-1)) -> сеть второго запаса адресов ячейки N: 10.(128+N); сеть другая - пусто
+  [[ ${SUBNET:-} =~ ^10\.77\.([0-9]+)$ ]] || return 0
+  (( BASH_REMATCH[1] % 4 == 0 && BASH_REMATCH[1] <= 252 )) && echo "10.$(( 129 + BASH_REMATCH[1] / 4 ))"
+  return 0
+}
+wide_nft() { # СЕТЬ ИНТЕРФЕЙС - правила второго запаса отдельной таблицей: прежние правила сервера не меняются
+  printf 'table ip vampn_wide {\n    chain postrouting {\n        type nat hook postrouting priority 100;\n        ip saddr %s.0.0/16 oifname "%s" masquerade\n        ip saddr %s.0.0/16 ip daddr %s.3 oifname "awg0" masquerade\n    }\n}\n' "$1" "$2" "$1" "$SUBNET"
+}
+NFT_CONF=/etc/nftables.conf
+srv_widen() { # второй запас адресов: без него на сервере помещается около 1000 ключей. Раз в минуту проверяет и чинит; повтор ничего не меняет
+  local w wan; w=$(wide_net); [[ -n $w ]] || return 0
+  ip link show awg0 >/dev/null 2>&1 || return 0
+  wan=$(wan_if); [[ -n $wan ]] || return 0
+  if [[ -z ${SUBNET_WIDE:-} ]] && { { ip -4 route show table all to root "$w.0.0/16"; ip -4 route show table all to match "$w.0.1" | { grep -v '^default' || true; }; } 2>/dev/null | grep -qv ' awg0 ' \
+       || grep -qE "^nameserver +${w//./\\.}\." /etc/resolv.conf 2>/dev/null; }; then
+    srv_guard wide 86400 && srv_log "сеть $w.0.0/16 занята хостингом - второй запас адресов не включаю, ключей помещается около 1000"
+    return 0
+  fi
+  if ! ip -4 -o addr show dev awg0 | grep -qF " $w.0.1/16"; then ip addr add "$w.0.1/16" dev awg0 || return 0; fi
+  if ! nft list table ip vampn_wide >/dev/null 2>&1; then wide_nft "$w" "$wan" | nft -f - || { srv_log "правила второго запаса адресов не загрузились"; return 0; }; fi
+  grep -qF "$w.0.1/16" "$SRV_AWG_CONF" || sed -i "0,/^Address *=.*/s||&, $w.0.1/16|" "$SRV_AWG_CONF"
+  if [[ -f $NFT_CONF ]] && ! grep -q 'table ip vampn_wide' "$NFT_CONF"; then { echo; wide_nft "$w" "$wan"; } >> "$NFT_CONF"; fi
+  [[ -n ${SUBNET_WIDE:-} ]] && return 0
+  echo "SUBNET_WIDE=$w" >> "$BASE/server.env"; SUBNET_WIDE=$w
+  srv_log "включён второй запас адресов $w.0.0/16: ключей помещается до $WIDE_LIMIT"
 }
 
 srv_pin_expected() { # homeserv сказал, какой адрес выдан серверу; если его нет на внешнем интерфейсе (Timeweb не отдал по DHCP) - закрепляем
@@ -966,7 +1032,7 @@ srv_status() {
 }
 
 srv_users_push() {  # список пользователей приходит с homeserv на stdin
-  local tmp; tmp=$(mktemp); head -c 1000000 > "$tmp"
+  local tmp; tmp=$(mktemp); head -c 16000000 > "$tmp"   # обрезанный список удалил бы людей: предел с большим запасом
   exec 9>/run/vampn.lock; flock -w 300 9
   { echo "# КОПИЯ. Настоящий список - на homeserv: /etc/vampn/users.conf, правьте его там."
     echo "# Этот файл перезаписывается при каждом изменении на homeserv."
@@ -1060,6 +1126,9 @@ srv_testkey() {  # add КЛЮЧ PSK | del КЛЮЧ
           grep -qxF "$base.$((third + o)).$n" <<<"$used" || { ip=$base.$((third + o)).$n; break 2; }
         done
       done
+      if [[ -z $ip && -n ${SUBNET_WIDE:-} ]]; then
+        for (( n = 254; n >= 2; n-- )); do grep -qxF "$SUBNET_WIDE.255.$n" <<<"$used" || { ip=$SUBNET_WIDE.255.$n; break; }; done
+      fi
       [[ -n $ip ]] || die "в подсети нет свободного адреса"
       f=$(mktemp); echo "$psk" > "$f"
       if ! awg set awg0 peer "$pk" preshared-key "$f" allowed-ips "$ip/32"; then rm -f "$f"; die "awg не принял временный ключ"; fi
@@ -1077,7 +1146,7 @@ server_main() {
   case $cmd in
     check)
       exec 9>/run/vampn.lock; flock -n 9 || exit 0
-      data_init; srv_heal_services
+      data_init; srv_heal_services; srv_widen
       srv_pin_expected; srv_heal_network && srv_follow_ip ;;
     status) data_init; srv_status ;;
     add)    data_init; srv_add "${2:-}" "${3:-}" ;;
@@ -1329,6 +1398,7 @@ announce_ip() { # СТАРЫЙ НОВЫЙ - перед удалением ста
 # Пишет $STATE/users.cell (там уже только ИМЯ ПОЧТА, как ждёт сервер) и печатает путь; нет общего файла - ничего не печатает.
 # Строка не по формату уходит как есть: сервер её не примет и тогда никого не удалит.
 # own - только те, у кого эта ячейка основная ($STATE/users.own): им отсюда идут повторы писем и resendall.
+SPARE_MAIL_MAX=${VAMPN_SPARE_MAIL_MAX:-300}   # до стольких людей письмо приходит и о запасных ключах
 users_conf_file() { # [own]
   local src=${VAMPN_USERS:-/etc/vampn/users.conf} o=$STATE/users.cell own=0 ex="" mine="" priv=0 c
   [[ ${1:-} == own ]] && { own=1; o=$STATE/users.own; }
@@ -1339,12 +1409,15 @@ users_conf_file() { # [own]
     for c in $(own_cells); do [[ $c == "$CELL" ]] || ex+=" $(own_names "$c" | tr '\n' ' ')"; done
     if cell_own "$CELL" && ! cell_pool "$CELL"; then priv=1; mine=" $(own_names "$CELL" | tr '\n' ' ') $(pinned_to "$CELL" | tr '\n' ' ') "; fi
   fi
-  sed 's/\r$//' "$src" | awk -v c="$CELL" -v own="$own" -v ex=" $ex " -v priv="$priv" -v mine="$mine" '
+  # людей много - письма о запасных ключах не шлём (десятки серверов завалили бы почту): приложения берут их сами. Строка «#spare ИМЯ»
+  # для прежней версии скрипта на сервере - просто комментарий
+  sed 's/\r$//' "$src" | awk -v c="$CELL" -v own="$own" -v ex=" $ex " -v priv="$priv" -v mine="$mine" -v max="$SPARE_MAIL_MAX" '
     /^[[:space:]]*#/ || NF == 0 { next }
     index(ex, " " $1 " ") { next }
     priv && !((NF == 3 && $3 ~ /^[0-9]+$/ && $3 + 0 == c + 0) || index(mine, " " $1 " ")) { next }
-    NF == 3 && $3 ~ /^[0-9]+$/ { if (!own || $3 + 0 == c) print $1, $2; next }
-    { if (!own || c == 1) print }' > "$o.new" && mv -f "$o.new" "$o"
+    NF == 3 && $3 ~ /^[0-9]+$/ { if (!own || $3 + 0 == c) { print $1, $2; all++ }; if (!own && $3 + 0 != c) spare[++k] = $1; next }
+    { if (!own || c == 1) { print; all++ }; if (!own && c != 1 && NF == 2) spare[++k] = $1 }
+    END { if (all > max) for (i = 1; i <= k; i++) print "#spare", spare[i] }' > "$o.new" && mv -f "$o.new" "$o"
   echo "$o"
 }
 
@@ -1828,6 +1901,33 @@ best_live_cell() { # КРОМЕ МЕСТ - самая свободная жив�
 cell_user_names() { # N - имена пользователей ячейки N из users.conf
   awk -v c="$1" '/^[[:space:]]*#/ || NF==0 {next} { cc=(NF==3 && $3 ~ /^[0-9]+$/) ? $3+0 : 1; if (cc==c) print $1 }' "${VAMPN_USERS:-/etc/vampn/users.conf}" 2>/dev/null
 }
+evacuate_split() { # ОТКУДА "ИМЕНА" - разложить людей по нескольким живым ячейкам, сколько куда помещается (самые свободные первыми)
+  local from=$1 c us lim room rc=0 out res="" bots="" first="" part; local -a left free
+  read -ra left <<<"$2"
+  mapfile -t free < <(for c in $(cell_ids); do
+    [[ $c != "$from" ]] && cell_pool "$c" && cell_live "$c" || continue
+    us=$(cell_users "$c"); lim=$(cell_field "$c" CELL_LIMIT); room=$(( ${lim:-1000} - us )); (( room > 0 )) && echo "$room $c"; done | sort -rn)
+  room=0; for c in "${free[@]}"; do room=$(( room + ${c% *} )); done
+  if (( ${#free[@]} == 0 )); then echo "ячейка $from: перенести ${#left[@]} польз. некуда - нет живой ячейки с местом (vampn emergency add АДРЕС)"; return 1; fi
+  local each=$(( (${#left[@]} + ${#free[@]} - 1) / ${#free[@]} )) pass
+  for pass in even rest; do          # сначала поровну, потом остаток туда, где ещё есть место
+    for c in "${free[@]}"; do
+      (( ${#left[@]} )) || break
+      us=$(cell_users "${c#* }"); lim=$(cell_field "${c#* }" CELL_LIMIT); part=$(( ${lim:-1000} - us ))
+      [[ $pass == rest ]] || (( part <= each )) || part=$each
+      (( part > 0 )) || continue
+      (( part <= ${#left[@]} )) || part=${#left[@]}
+      if out=$(env -u VAMPN_CELL "$SELF" move "${left[@]:0:part}" "${c#* }" 2>&1 </dev/null); then
+        res+="${res:+, }$part в ячейку ${c#* }"; first=${first:-${c#* }}; left=("${left[@]:part}")
+      else rc=1; res+="${res:+, }в ячейку ${c#* } не вышло ($(tail -c 120 <<<"$out" | tr '\n' ' '))"; fi
+    done
+  done
+  if [[ -n $first && $(bots_cell) == "$from" ]] && ! cell_own "$first"; then
+    env -u VAMPN_CELL "$SELF" bots "$first" >/dev/null 2>&1 </dev/null && bots="; боты (Telegram) тоже переведены на ячейку $first" || bots="; боты на ячейку $first не перешли (tg ходит напрямую)"
+  fi
+  echo "ячейка $from: люди разложены по нескольким ячейкам: ${res}${bots}$( (( ${#left[@]} )) && echo "; осталось без места: ${#left[@]} (vampn emergency add АДРЕС)")"
+  (( ${#left[@]} == 0 ))
+}
 evacuate_cell() { # ОТКУДА [КУДА] - у всех, чья основная ячейка ОТКУДА, сделать основной КУДА (без неё - самую свободную живую); печатает итог.
   # Ключ ячейки КУДА у них уже есть (каждый человек есть во всех ячейках): новый ключ не выпускается, тот же уходит на почту как основной
   local from=$1 to=${2:-} names cnt out
@@ -1835,7 +1935,7 @@ evacuate_cell() { # ОТКУДА [КУДА] - у всех, чья основна
   [[ -n $names ]] || { echo "ячейка $from: пользователей нет"; return 0; }
   cnt=$(wc -w <<<"$names")
   [[ -n $to ]] || to=$(best_live_cell "$from" "$cnt")
-  [[ -n $to ]] || { echo "ячейка $from: перенести $cnt польз. некуда - нет живой ячейки с местом (vampn emergency add АДРЕС)"; return 1; }
+  [[ -n $to ]] || { evacuate_split "$from" "$names"; return; }   # все в одну не помещаются - разложить по нескольким
   # move запускается как на homeserv без VAMPN_CELL: он правит общий users.conf и применяет его в обеих ячейках
   # shellcheck disable=SC2086
   if out=$(env -u VAMPN_CELL "$SELF" move $names "$to" 2>&1 </dev/null); then
@@ -3327,9 +3427,12 @@ rescue_main() { # N [--hours Ч] [--dry] - всех «отвалившихся»
   fi
 }
 
+MOVE_MAIL_MAX=${VAMPN_MOVE_MAIL_MAX:-300}
 move_mail() { # N ВЫВОД ИМЯ... - после переноса в ячейку N: кого её сервер только что завёл (строка «+ ИМЯ» в выводе vampn users), тому ключ
   # ушёл сам; остальным ключ этой ячейки уже приходил как запасной - он уходит ещё раз, теперь как основной (тот же ключ, не новый)
   local n=$1 out=$2 u sent="" fail=""; shift 2
+  # сотни писем подряд заняли бы сторожа на час, а ключ этой ячейки у людей уже есть и приложения берут его сами
+  (( $# <= MOVE_MAIL_MAX )) || { echo "людей $#: письма не рассылаю, приложения перейдут сами (разослать: VAMPN_CELL=$n vampn resendall)"; return 0; }
   for u in "$@"; do
     awk -v u="$u" '$1 == "+" && $2 == u { f = 1 } END { exit !f }' <<<"$out" && continue
     if VAMPN_CELL=$n "$SELF" resend "$u" </dev/null >/dev/null 2>&1; then sent+=" $u"; else fail+=" $u"; fi
@@ -4494,20 +4597,23 @@ user_route() { # reissue|resend|link|keyconf ИМЯ - выполнить в яч
 keyconfs_main() { # ИМЯ - .conf ключа во всех готовых ячейках (из копий данных на homeserv, без похода на серверы) для встроенного туннеля:
   # порядок - живые ячейки (основная первой), потом основная, если она лежит; лежащие запасные не отдаются. Перед каждым .conf строка
   # «# vampn-cell N IP primary|backup ИМЯ» (имя ячейки - для выбора ячейки в приложении).
-  local n=${1:-} p c out any=0 cand="" live="" cname
+  local n=${1:-} p c out any=0 cand="" live="" cname td
   valid_name "$n"
   p=$(cell_of_user "$n")
   for c in $(cells_active); do cell_live "$c" && live+=" $c"; done
   [[ -n $p && " $live " == *" $p "* ]] && cand=$p
   for c in $live; do [[ $c == "$p" ]] || cand+=" $c"; done
   [[ -n $p && " $live " != *" $p "* && " $(cells_active | tr '\n' ' ') " == *" $p "* ]] && cand+=" $p"
+  td=$(mktemp -d)   # серверов бывает много: ключ собирается во всех сразу, порядок остаётся
+  for c in $cand; do VAMPN_CELL=$c "$SELF" keyconf "$n" >"$td/$c" 2>/dev/null </dev/null || rm -f "$td/$c" & done; wait
   for c in $cand; do
-    out=$(VAMPN_CELL=$c "$SELF" keyconf "$n" 2>/dev/null </dev/null) || continue
+    [[ -f $td/$c ]] && out=$(cat "$td/$c") || continue
     [[ $out == *"[Interface]"* ]] || continue
     cname=$(cell_field "$c" CELL_NAME); [[ $cname =~ ^[a-zA-Z0-9_.-]{1,32}$ ]] || cname=vampn_$c
     printf '# vampn-cell %s %s %s %s\n%s\n' "$c" "$(cell_ip "$c" | grep . || echo -)" "$([[ $c == "$p" ]] && echo primary || echo backup)" "$cname" "$out"
     any=1
   done
+  rm -rf "$td"
   (( any )) || die "нет ключа $n ни в одной живой ячейке (vampn cells, vampn mirror)"
 }
 
