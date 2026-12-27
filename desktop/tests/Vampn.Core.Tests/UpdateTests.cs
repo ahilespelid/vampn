@@ -331,6 +331,27 @@ public class UpdateTests
     }
 
     [Fact]
+    public async Task VampnServerIsAskedFirstAndGithubIsSpare()
+    {
+        const string latest = "https://srv.test/v1/app/latest?platform=windows";
+        var h = new FakeHandler();
+        // GitHub открыт, но выпуски там старые: верим серверу
+        h.Responses[UpdatePlatform.ReleasesUrl] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes(Feed(Release("desktop-v0.2.0", assets: ["vampn-setup-0.2.0.exe", "SHA256SUMS"]))));
+        h.Responses[latest] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes(
+            $$"""{"platform":"windows","version":"0.3.0","tag":"desktop-v0.3.0","file":"vampn-setup-0.3.0.exe","size":3,"sha256":"{{new string('a', 64)}}","url":"https://srv.test/f","notes":""}"""));
+        using var client = new UpdateClient("t", h);
+        Assert.Equal(new AppVersion(0, 3, 0), (await client.CheckAsync(V020, "win-x64", CancellationToken.None, "https://srv.test"))!.Version);
+        Assert.Equal(latest, h.Requests.Single());
+        // сервер молчит, а на GitHub нового нет: это «не получилось», а не «стоит последняя»
+        h.Responses[latest] = (HttpStatusCode.BadGateway, "{}"u8.ToArray());
+        var e = await Assert.ThrowsAsync<HttpRequestException>(() => client.CheckAsync(V020, "win-x64", CancellationToken.None, "https://srv.test"));
+        Assert.Contains("502", e.Message);
+        // сервер молчит, на GitHub есть новая - берём оттуда
+        h.Responses[UpdatePlatform.ReleasesUrl] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes(Feed(Release("desktop-v0.2.1", assets: ["vampn-setup-0.2.1.exe", "SHA256SUMS"]))));
+        Assert.Equal(new AppVersion(0, 2, 1), (await client.CheckAsync(V020, "win-x64", CancellationToken.None, "https://srv.test"))!.Version);
+    }
+
+    [Fact]
     public async Task GithubClosedFallsBackToVampnServer()
     {
         var data = Encoding.UTF8.GetBytes(new string('y', 3000));

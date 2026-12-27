@@ -25,19 +25,37 @@ public sealed class UpdateClient : IDisposable
     }
 
     /// <summary>
-    /// Новая версия на GitHub; GitHub не открылся (бывает в Китае) и задан server - через сервер vampn (/v1/app/latest),
-    /// который сам берёт выпуск с GitHub и проверяет SHA-256.
+    /// Новая версия: первым отвечает server - сервер vampn (/v1/app/latest), он отдаёт то, что выпущено на vampn.ru. GitHub - запасной,
+    /// когда сервер молчит или не задан: выпуски там могут отставать, и «новее нет» оттуда ничего не значит.
     /// </summary>
     public async Task<UpdateCandidate?> CheckAsync(AppVersion current, string platform, CancellationToken ct, string? server = null)
     {
+        if (server is { Length: > 0 })
+        {
+            try
+            {
+                return await CheckServerAsync(server, current, platform, ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested
+                                      && e is HttpRequestException or OperationCanceledException or TimeoutException or IOException or System.Text.Json.JsonException)
+            {
+                try
+                {
+                    if (await CheckCoreAsync(current, platform, ct) is { } found)
+                    {
+                        return found;
+                    }
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    // и GitHub не открылся: говорим про сервер
+                }
+                throw;
+            }
+        }
         try
         {
             return await CheckCoreAsync(current, platform, ct);
-        }
-        catch (Exception e) when (server is { Length: > 0 } && !ct.IsCancellationRequested
-                                  && e is HttpRequestException or OperationCanceledException or TimeoutException)
-        {
-            return await CheckServerAsync(server, current, platform, ct);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -58,14 +76,14 @@ public sealed class UpdateClient : IDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException("ни GitHub, ни сервер vampn не ответили вовремя");
+            throw new TimeoutException("сервер vampn не ответил вовремя");
         }
         using (response)
         {
             var text = await response.Content.ReadAsStringAsync(cts.Token);
             if (!response.IsSuccessStatusCode)
             {
-                throw new HttpRequestException($"GitHub не открылся, сервер vampn ответил {(int)response.StatusCode}{Short(text)}");
+                throw new HttpRequestException($"сервер vampn ответил {(int)response.StatusCode}{Short(text)}");
             }
             using var doc = System.Text.Json.JsonDocument.Parse(text);
             var r = doc.RootElement;

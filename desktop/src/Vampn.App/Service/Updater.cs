@@ -222,7 +222,7 @@ internal sealed class Updater : BackgroundService
             s.Error = null;
             s.Progress = install ? 0 : null;
         });
-        // GitHub не открылся (бывает в Китае) - выпуск через сервер vampn: он сам берёт его с GitHub и сверяет SHA-256
+        // первым отвечает сервер vampn - то, что выпущено на vampn.ru; GitHub запасной
         var c = await _client.CheckAsync(_current, _platform!, ct, Vampn.Core.Api.VampnApi.DefaultUrl);
         Set(s =>
         {
