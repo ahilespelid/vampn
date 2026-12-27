@@ -6,7 +6,6 @@ import {useAuth} from '../auth';
 import {Chip} from '../Chip';
 import {ToyIcon} from '../ToyIcon';
 import {CountryPicker} from '../CountryPicker';
-import {DesktopUpdate} from '../DesktopUpdate';
 import {FangBtn} from '../FangBtn';
 import {isGuest, keyTitle, powerKeys, receivedKeys} from '../keysModel';
 import {tellDevice} from '../keys/model';
@@ -17,6 +16,7 @@ import {formatBytes, tunnelAvailable} from '../tunnel';
 import {PowerButton, useTunnelPower} from '../TunnelPower';
 import {takeConnect} from '../tunnelSession';
 import {Body, Heading, Notice, Pill, Row, Sheet, TextBtn} from '../ui';
+import {UpdateSquare} from '../UpdateSquare';
 import {useReconnect} from '../useReconnect';
 
 const TITLE = {off: 'VPN выключен', starting: 'Подключаем', on: 'VPN включён', stopping: 'Отключаем'} as const;
@@ -225,7 +225,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           {trouble ? <TextBtn title="Что делать?" onPress={onHelp} testID="home-help" /> : null}
         </View>
       </ScrollView>
-      <DesktopUpdate />
+      <UpdateSquare />
 
       <Sheet visible={choosing} onClose={() => setChoosing(false)} title="Выбор ключа">
         <View>

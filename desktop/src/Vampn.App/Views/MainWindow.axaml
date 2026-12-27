@@ -44,9 +44,7 @@
       </DockPanel>
     </Border>
 
-    <!-- страница; сверху - полоса обновления (как баннер уведомления в приложении) -->
     <DockPanel Grid.Column="1">
-      <v:UpdateBar DockPanel.Dock="Top" Margin="20,16,20,0" />
       <ContentControl Content="{Binding Current}">
         <ContentControl.DataTemplates>
           <DataTemplate DataType="vm:HomeViewModel"><v:HomeView /></DataTemplate>

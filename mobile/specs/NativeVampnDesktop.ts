@@ -8,10 +8,12 @@ export interface Spec extends TurboModule {
   readonly openPage: (page: string) => Promise<void>;
   /** Какая версия программы стоит: «0.2.3», у пробной сборки с её номером - «0.2.2.19». */
   readonly version: () => Promise<string>;
-  /** Вышла новая версия программы: JSON {version, progress}, progress - проценты, пока качается, иначе null. Новой нет - null. */
+  /** Что с обновлением программы: JSON UpdateLook (src/UpdateSquare.tsx). Показывать нечего - null. */
   readonly updateOffer: () => Promise<string | null>;
   /** Поставить новую версию: программа закроется, обновится и откроется сама. */
   readonly updateNow: () => Promise<void>;
+  /** «Обновлено» показали, больше не показывать. */
+  readonly updateSeen: () => Promise<void>;
   /** Программы и сайты (RoutesScreen): что сделать и данные JSON. Ответ - JSON, обычно весь список заново. */
   readonly routes: (what: string, json: string) => Promise<string>;
 }

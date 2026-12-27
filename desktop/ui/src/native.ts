@@ -28,6 +28,7 @@ export const nativeModules = {
       return offer && JSON.stringify(offer);
     },
     updateNow: () => call('update.now'),
+    updateSeen: () => call('update.seen'),
     routes: async (what, json) => JSON.stringify((await call('routes.' + what, JSON.parse(json))) ?? null),
   },
   // по наличию этого модуля приложение понимает, что его шрифты на месте

@@ -51,8 +51,7 @@ public sealed class ShellWindow : Window
         MaxWidth = 620;
         CanMaximize = false;
 
-        Grid.SetRow(_web, 1);
-        Content = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { new UpdateBar { Margin = new Thickness(12, 12, 12, 8) }, _web } };
+        Content = _web;
 
         _web.EnvironmentRequested += (_, e) =>
         {

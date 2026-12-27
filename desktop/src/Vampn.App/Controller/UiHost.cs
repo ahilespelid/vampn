@@ -144,7 +144,10 @@ public sealed class UiHost
                     ? QrImage.Decode(picture) ?? throw new InvalidDataException("На картинке нет QR-кода")
                     : null;
             case "update.offer":
-                return UiBridge.UpdateOffer(_c.Status.Update);
+                return UiBridge.UpdateOffer(_c.Status.Update, _c.State.SeenVersion);
+            case "update.seen":
+                _c.UpdateSeen();
+                return null;
             case "update.now":
                 await _c.UpdateNowAsync();
                 return null;

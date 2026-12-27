@@ -480,10 +480,10 @@ test('на медленном телефоне (10 кадров в секунд�
 test('сам по себе vampn молчит: звуки только в ответ на нажатие, заставка без звука', () => {
   const win = {document: {addEventListener: () => undefined}};
   const {names} = new Function('window', 'document', `${soundJs}; return sound;`)(win, win.document) as {names: string[]};
-  expect([...names].sort()).toEqual(['bad', 'charge', 'discharge', 'off', 'on', 'press', 'splat', 'tick', 'toss']);
+  expect([...names].sort()).toEqual(['bad', 'charge', 'discharge', 'done', 'off', 'on', 'press', 'splat', 'tick', 'toss']);
   // всё, что шар просит сыграть, существует, и других просьб нет
   const asked = [...skyHtml.matchAll(/sound\.play\(([^{};]*)/g)].flatMap(m => [...m[1].matchAll(/'(\w+)'/g)].map(q => q[1]));
-  expect([...new Set(asked)].sort()).toEqual(names.filter(n => n !== 'tick').sort());
+  expect([...new Set(asked)].sort()).toEqual(names.filter(n => n !== 'tick' && n !== 'done').sort());
   expect(introHtml).not.toContain('AudioContext');
 });
 

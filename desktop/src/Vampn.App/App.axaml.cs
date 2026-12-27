@@ -195,7 +195,7 @@ public partial class App : Application
         var other = new NativeMenuItem("Ключи других VPN");
         other.Click += (_, _) => OpenPage("keys");
         _update = new NativeMenuItem("Обновить vampn") { IsVisible = false };
-        _update.Click += (_, _) => ShowMain();   // дальше - кнопка на полосе сверху окна
+        _update.Click += (_, _) => ShowMain();   // дальше - квадратик на главном экране
         var menu = new NativeMenu { _toggle, open, _update, other, new NativeMenuItemSeparator(), quit };
         _tray = new TrayIcon
         {

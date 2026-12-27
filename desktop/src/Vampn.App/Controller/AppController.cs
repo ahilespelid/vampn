@@ -620,26 +620,14 @@ public sealed partial class AppController : ObservableObject
     public event Action? UpdateExitRequested;
 
     private string? _exitFor;
-    /// <summary>Версия, которую человек отложил крестиком: до следующего запуска программы не напоминаем.</summary>
-    private string? _hiddenUpdate;
     /// <summary>Обновление начал человек: после установки открываем окно, а не прячемся в трей.</summary>
     private bool _askedUpdate;
 
-    public UpdateBanner? Banner => UpdateBanner.For(Status.Update, _hiddenUpdate, State.SeenVersion, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-
-    /// <summary>Убрать полосу обновления: новую версию - до следующего запуска, «vampn обновлён» - насовсем.</summary>
-    public void DismissUpdate()
+    /// <summary>«Обновлено» показали: про эту версию больше не говорим.</summary>
+    public void UpdateSeen()
     {
-        if (Banner is { Done: true })
-        {
-            State.SeenVersion = Status.Update!.Current;
-            Save();
-        }
-        else
-        {
-            _hiddenUpdate = Status.Update?.Latest;
-        }
-        StatusChanged?.Invoke();
+        State.SeenVersion = Status.Update?.Current;
+        Save();
     }
 
     private void CheckUpdateExit()
@@ -664,7 +652,6 @@ public sealed partial class AppController : ObservableObject
         if (op == IpcOps.UpdateInstall)
         {
             _askedUpdate = true;
-            _hiddenUpdate = null;
         }
         var request = new JsonObject { ["op"] = op };
         if (auto is { } a)

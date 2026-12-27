@@ -14,6 +14,7 @@ export type UpdatePhase =
   | 'idle'
   | 'checking'
   | 'latest' // стоит последняя версия
+  | 'available' // вышла новая, ждём нажатия
   | 'downloading'
   | 'ready' // скачано и проверено, поставится, когда приложение уйдёт в фон
   | 'installing'
@@ -26,12 +27,16 @@ export type UpdateState = {
   release: AppRelease | null;
   error: string;
   auto: boolean;
+  /** Только что поставленная версия: главный экран один раз покажет «Обновлено». */
+  updated: string | null;
 };
 
-/** Первая проверка - через минуту после запуска, дальше раз в 6 часов (после ошибки - через час). */
-export const FIRST_CHECK_MS = 60 * 1000;
-export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
-export const RETRY_MS = 60 * 60 * 1000;
+/** Первая проверка - сразу после запуска, дальше раз в 15 минут (после ошибки - через 5). */
+export const FIRST_CHECK_MS = 5 * 1000;
+export const CHECK_EVERY_MS = 15 * 60 * 1000;
+export const RETRY_MS = 5 * 60 * 1000;
+/** Какую версию человек поставил кнопкой: после перезапуска по ней видно, что обновление встало. */
+const ASKED = '@vampn/update-asked';
 const PREFS = '@vampn/update';
 
 /** Версия a новее b (X.Y.Z, недостающие части - нули; мусор - ноль). */
@@ -58,6 +63,8 @@ export function updateLabel(s: UpdateState): string {
       return 'Проверяю, есть ли новая версия…';
     case 'latest':
       return 'Стоит последняя версия.';
+    case 'available':
+      return `Вышла версия ${v}.`;
     case 'downloading':
       return `Скачиваю версию ${v}…`;
     case 'ready':
@@ -80,6 +87,8 @@ type UpdateControl = UpdateState & {
   installNow: () => void;
   setAuto: (on: boolean) => void;
   allowInstalls: () => void;
+  /** «Обновлено» показали. */
+  seen: () => void;
 };
 
 const UpdateContext = createContext<UpdateControl | null>(null);
@@ -89,15 +98,18 @@ export function useAppUpdate(): UpdateControl | null {
 }
 
 /**
- * Автообновление Android: проверяет сервер vampn (/v1/app/latest), сам качает новую версию, сверяет SHA-256 и подпись
- * и ставит её, когда приложение уходит в фон (на Android 12+ без вопросов). Выключатель «обновлять автоматически» в настройках.
+ * Обновление Android: проверяет сервер vampn (/v1/app/latest); нашлась новая версия - на главном экране появляется квадратик
+ * (UpdateSquare). После нажатия качает её, сверяет SHA-256 и подпись и ставит. С включённым «обновлять автоматически» качает сам
+ * и ставит, когда приложение уходит в фон.
  */
 export function UpdateProvider({api, children}: {api: ApiClient; children: ReactNode}) {
   const native = getNativeVampnUpdate();
-  const [state, setState] = useState<UpdateState>({phase: native ? 'idle' : 'off', installed: null, release: null, error: '', auto: true});
+  const [state, setState] = useState<UpdateState>({phase: native ? 'idle' : 'off', installed: null, release: null, error: '', auto: false, updated: null});
   const stateRef = useRef(state);
   stateRef.current = state;
   const path = useRef<string | null>(null);
+  /** Скачанное - этой версии. */
+  const pathOf = useRef('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busy = useRef(false);
 
@@ -109,6 +121,7 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
     }
     try {
       patch({phase: 'installing', error: ''});
+      await AsyncStorage.setItem(ASKED, pathOf.current);
       const out = await native.install(path.current);
       if (out === 'permission') {
         patch({phase: 'permission'});
@@ -124,28 +137,33 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         return;
       }
       busy.current = true;
+      const offered = !manual && stateRef.current.phase === 'available';
       if (timer.current) {
         clearTimeout(timer.current);
       }
       let next = CHECK_EVERY_MS;
       try {
         if (manual) {
-          patch({phase: 'checking', error: ''});
+          patch({phase: stateRef.current.release ? 'downloading' : 'checking', error: ''});
         }
         const installed = JSON.parse(await native.info()) as InstalledInfo;
         patch({installed});
         const release = await api.appLatest('android');
         if (!release.version || !release.url || !release.sha256 || !newerVersion(release.version, installed.version)) {
-          patch({phase: 'latest', release: release.version ? release : null});
+          patch({phase: 'latest', release: null});
           return;
         }
         patch({release});
+        if (pathOf.current !== release.version) {
+          path.current = null;
+        }
         if (!stateRef.current.auto && !manual) {
-          patch({phase: 'idle'});
+          patch({phase: 'available', error: ''});
           return;
         }
         patch({phase: 'downloading', error: ''});
         path.current = await native.download(release.url, release.sha256, release.size ?? 0);
+        pathOf.current = release.version;
         patch({phase: installed.canInstall ? 'ready' : 'permission'});
         if (manual && installed.canInstall) {
           await install();
@@ -157,7 +175,8 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         if (text.includes('PREPARING')) {
           next = 2 * 60 * 1000;
         }
-        patch({phase: 'error', error: `Не удалось проверить обновление: ${text.replace('PREPARING: ', '')}`});
+        // новая версия уже найдена, не удалась только очередная проверка - продолжаем её предлагать
+        patch(offered ? {phase: 'available'} : {phase: 'error', error: `Не удалось обновить: ${text.replace('PREPARING: ', '')}`, ...(manual ? {} : {release: null})});
       } finally {
         busy.current = false;
         timer.current = setTimeout(() => run(false), next);
@@ -174,7 +193,16 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
     AsyncStorage.getItem(PREFS)
       .then(raw => {
         if (alive && raw) {
-          patch({auto: (JSON.parse(raw) as {auto?: boolean}).auto !== false});
+          patch({auto: (JSON.parse(raw) as {auto?: boolean}).auto === true});
+        }
+      })
+      .catch(() => undefined);
+    // поставили кнопкой и запустились уже новыми
+    AsyncStorage.getItem(ASKED)
+      .then(async asked => {
+        const installed = asked ? (JSON.parse(await native.info()) as InstalledInfo) : null;
+        if (alive && asked && installed && !newerVersion(asked, installed.version)) {
+          patch({updated: installed.version});
         }
       })
       .catch(() => undefined);
@@ -185,6 +213,10 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
       if (app === 'background' && s.phase === 'ready' && s.auto) {
         install();
       }
+      // система спросила «Установить», а человек отказался: предлагаем снова
+      if (app === 'active' && s.phase === 'installing') {
+        patch({phase: 'ready'});
+      }
       if (app === 'active' && s.phase === 'permission') {
         native
           .info()
@@ -192,6 +224,10 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
             const info = JSON.parse(raw) as InstalledInfo;
             if (info.canInstall) {
               patch({installed: info, phase: 'ready'});
+              // обновить человек уже попросил, второй раз нажимать не нужно
+              if (!s.auto) {
+                install();
+              }
             }
           })
           .catch(() => undefined);
@@ -217,6 +253,10 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
       },
       allowInstalls: () => {
         native?.openInstallSettings().catch(() => undefined);
+      },
+      seen: () => {
+        patch({updated: null});
+        AsyncStorage.removeItem(ASKED).catch(() => undefined);
       },
     }),
     [install, native, patch, run, state],

@@ -28,8 +28,8 @@ const Web = WebView as unknown as ForwardRefExoticComponent<IOSWebViewProps & An
 export type Flight = 'orbit' | 'swoop' | 'scare';
 /** Нить к устройству: золотая живая, спокойная, оборванная, пунктир к свободному месту, работа идёт. Без вида - обычная, к кнопке. */
 export type ThreadTone = 'on' | 'still' | 'cut' | 'free' | 'busy';
-/** Звуки приложения (sound.ts): нажатие вкладки или кнопки, переключатель. */
-export type Cue = 'tap' | 'tick';
+/** Звуки приложения (sound.ts): нажатие вкладки или кнопки, переключатель, «Обновлено». */
+export type Cue = 'tap' | 'tick' | 'done';
 type Mark = {tag?: string; tone?: ThreadTone};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */

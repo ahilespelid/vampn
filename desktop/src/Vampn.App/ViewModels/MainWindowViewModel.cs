@@ -18,7 +18,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _current = Home;
         controller.StatusChanged += () =>
         {
-            OnPropertyChanged(nameof(Banner));
             OnPropertyChanged(nameof(HasUpdate));
             OnPropertyChanged(nameof(UpdateReady));
             OnPropertyChanged(nameof(UpdateProgress));
@@ -51,20 +50,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Окно работает за всю программу. Есть новые экраны - главная и маршруты в них, здесь только остальное.</summary>
     public bool IsWhole => !App.HasShell || !Controller.LoggedIn;
 
-    /// <summary>Полоса обновления: видна на любой странице.</summary>
-    public Vampn.Core.Update.UpdateBanner? Banner => Controller.Banner;
-
-    private System.Text.Json.Nodes.JsonObject? Offer => Vampn.Core.Ui.UiBridge.UpdateOffer(Controller.Status.Update);
+    private System.Text.Json.Nodes.JsonObject? Offer => Vampn.Core.Ui.UiBridge.UpdateOffer(Controller.Status.Update, Controller.Status.Update?.Current);
 
     /// <summary>Квадратик внизу меню: вышла новая версия.</summary>
     public bool HasUpdate => Offer is not null;
 
     /// <summary>Не качается: на квадратике стрелка и его можно нажать.</summary>
-    public bool UpdateReady => UpdateProgress is null;
+    public bool UpdateReady => Offer?["step"]?.ToString() is "offer" or "page" or "fail";
 
-    public string? UpdateProgress => Offer?["progress"] is { } p ? p + "%" : null;
+    public string? UpdateProgress => Offer?["progress"] is { } p ? p + "%" : UpdateReady ? null : "…";
 
-    public string? UpdateTip => Offer is { } o ? (UpdateReady ? "Обновить до версии " : "Скачивается версия ") + o["version"] : null;
+    public string? UpdateTip => Offer is { } o ? (UpdateReady ? "Обновить до версии " : "Обновляется до версии ") + o["version"] : null;
 
     [RelayCommand]
     private async Task UpdateNow()
@@ -78,21 +74,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Controller.LastError = e.Message;
         }
     }
-
-    /// <summary>Кнопка на полосе: «Обновить», «Сейчас», «Повторить»; после обновления - «Понятно».</summary>
-    [RelayCommand]
-    private Task UpdateAction()
-    {
-        if (Banner is { Done: true })
-        {
-            Controller.DismissUpdate();
-            return Task.CompletedTask;
-        }
-        return UpdateNow();
-    }
-
-    [RelayCommand]
-    private void DismissUpdate() => Controller.DismissUpdate();
 
     public AppController Controller { get; }
 

@@ -12,7 +12,7 @@ const mockNative = {
 };
 jest.mock('../specs/NativeVampnUpdate', () => ({getNativeVampnUpdate: () => mockNative}));
 
-import {FIRST_CHECK_MS, newerVersion, updateLabel, UpdateProvider, useAppUpdate} from '../src/appUpdate';
+import {CHECK_EVERY_MS, FIRST_CHECK_MS, newerVersion, updateLabel, UpdateProvider, useAppUpdate} from '../src/appUpdate';
 
 let appState: ((s: string) => void) | null = null;
 jest.spyOn(AppState, 'addEventListener').mockImplementation(((_t: string, h: (s: string) => void) => {
@@ -66,7 +66,8 @@ test('версии: X.Y.Z, недостающие части - нули', () => 
   expect(newerVersion('1.0.9', '1.1')).toBe(false);
 });
 
-test('новая версия качается сама и ставится, когда приложение свернули', async () => {
+test('с автообновлением новая версия качается сама и ставится, когда приложение свернули', async () => {
+  await AsyncStorage.setItem('@vampn/update', '{"auto":true}');
   const client = api('1.2.0');
   const r = await mount(client);
   expect(client.appLatest).toHaveBeenCalledWith('android');
@@ -108,6 +109,7 @@ test('стоит последняя версия - ничего не качае�
 test('нет разрешения ставить приложения - просьба разрешить, потом установка', async () => {
   mockNative.info.mockImplementation(async () => JSON.stringify({version: '1.1.0', code: 1010000, canInstall: false, silent: false, sdk: 30, pending: ''}));
   const r = await mount(api('1.2.0'));
+  await act(async () => control?.installNow());
   expect(control?.phase).toBe('permission');
   await act(async () => control?.allowInstalls());
   expect(mockNative.openInstallSettings).toHaveBeenCalled();
@@ -116,6 +118,51 @@ test('нет разрешения ставить приложения - прос
   await act(async () => {
     await Promise.resolve();
   });
+  expect(mockNative.install).toHaveBeenCalled();   // нажал уже один раз - этого достаточно
+  await act(async () => r.unmount());
+});
+
+test('само ничего не качается: ждёт нажатия, после перезапуска говорит, что обновилось', async () => {
+  const info = (version: string) => async () => JSON.stringify({version, code: 1, canInstall: true, silent: true, sdk: 34, pending: ''});
+  mockNative.info.mockImplementation(info('1.1.0'));
+  let r = await mount(api('1.2.0'));
+  expect(control?.phase).toBe('available');
+  expect(mockNative.download).not.toHaveBeenCalled();
+  await act(async () => appState?.('background'));
+  expect(mockNative.install).not.toHaveBeenCalled();
+  await act(async () => control?.installNow());
+  expect(mockNative.install).toHaveBeenCalled();
+  await act(async () => appState?.('active'));   // система спросила, человек отказался
   expect(control?.phase).toBe('ready');
+  await act(async () => r.unmount());
+
+  r = await mount(api('1.2.0'));   // не встало - ничего не говорим
+  expect(control?.updated).toBeNull();
+  await act(async () => r.unmount());
+
+  mockNative.info.mockImplementation(info('1.2.0'));
+  r = await mount(api('1.2.0'));
+  expect(control?.updated).toBe('1.2.0');
+  await act(async () => control?.seen());
+  expect(control?.updated).toBeNull();
+  await act(async () => r.unmount());
+  r = await mount(api('1.2.0'));
+  expect(control?.updated).toBeNull();
+  await act(async () => r.unmount());
+});
+
+test('новая версия найдена, а следующая проверка не удалась - предложение остаётся', async () => {
+  const client = api('1.2.0');
+  mockNative.info.mockImplementation(async () => JSON.stringify({version: '1.1.0', code: 1, canInstall: true, silent: true, sdk: 34, pending: ''}));
+  const r = await mount(client);
+  (client.appLatest as jest.Mock).mockRejectedValue(new Error('нет сети'));
+  await act(async () => {
+    jest.advanceTimersByTime(CHECK_EVERY_MS + 10);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(client.appLatest).toHaveBeenCalledTimes(2);
+  expect(control?.phase).toBe('available');
   await act(async () => r.unmount());
 });

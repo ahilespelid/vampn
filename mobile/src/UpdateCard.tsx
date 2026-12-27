@@ -35,8 +35,8 @@ export function UpdateCard({onlyReady = false}: {onlyReady?: boolean}) {
       )}
       {update.phase === 'permission' ? (
         <Btn title="разрешить обновления" onPress={update.allowInstalls} testID="update-allow" />
-      ) : update.phase === 'ready' ? (
-        <Btn title={`обновить до ${update.release?.version ?? ''} сейчас`} onPress={update.installNow} testID="update-now" />
+      ) : update.phase === 'ready' || update.phase === 'available' ? (
+        <Btn title={`обновить до ${update.release?.version ?? ''}`} onPress={update.installNow} testID="update-now" />
       ) : (
         <Btn
           small

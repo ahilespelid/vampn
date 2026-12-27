@@ -9,11 +9,13 @@ type IntroControl = {
   /** Показывать ли заставку при запуске (настройка). */
   enabled: boolean;
   setEnabled: (on: boolean) => void;
+  /** Заставка сейчас на экране. */
+  showing: boolean;
   /** Показать заставку ещё раз сейчас. */
   replay: () => void;
 };
 
-const IntroContext = createContext<IntroControl>({enabled: true, setEnabled: () => undefined, replay: () => undefined});
+const IntroContext = createContext<IntroControl>({enabled: true, showing: false, setEnabled: () => undefined, replay: () => undefined});
 
 export function useIntroControl(): IntroControl {
   return useContext(IntroContext);
@@ -60,7 +62,7 @@ export function IntroHost({children}: {children: ReactNode}) {
   const onDone = useCallback(() => setShowing(false), []);
 
   return (
-    <IntroContext.Provider value={{enabled: prefs?.enabled !== false, setEnabled, replay}}>
+    <IntroContext.Provider value={{enabled: prefs?.enabled !== false, showing, setEnabled, replay}}>
       {children}
       {showing ? (
         prefs && bat ? (

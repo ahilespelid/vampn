@@ -2,7 +2,7 @@ using Vampn.Core.Ipc;
 
 namespace Vampn.App.ViewModels;
 
-/// <summary>Состояние обновления словами: строка в «Настройках» (полоса сверху окна - UpdateBanner).</summary>
+/// <summary>Состояние обновления словами: строка в «Настройках» (на главном экране - квадратик, UiBridge.UpdateOffer).</summary>
 internal static class UpdateFormat
 {
     public static string Describe(UpdateStatus? u)

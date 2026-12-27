@@ -53,13 +53,29 @@ public static partial class UiBridge
     }
 
     /// <summary>
-    /// Квадратик со стрелкой: вышла версия новее. progress - проценты, пока служба её качает. Новой нет или уже ставится - null.
-    /// Не встала сама (error) - квадратик остаётся: нажатие пробует ещё раз.
+    /// Квадратик обновления (mobile/src/UpdateSquare.tsx). step: offer - вышла новая версия, page - то же, но скачать её с сайта,
+    /// load - качается (progress - проценты), install - ставится, fail - не получилось, нажатие пробует ещё раз, done - новая уже стоит.
+    /// seen - версия, про установку которой человеку уже показали «Обновлено». Показывать нечего - null.
     /// </summary>
-    public static JsonObject? UpdateOffer(UpdateStatus? u) =>
-        u is { Latest: { Length: > 0 } latest, State: "available" or "manual" or "ready" or "downloading" or "error" }
-            ? new JsonObject { ["version"] = latest, ["progress"] = u.State == "downloading" ? u.Progress ?? 0 : null }
+    public static JsonObject? UpdateOffer(UpdateStatus? u, string? seen = null)
+    {
+        if (u is { Latest: { Length: > 0 } latest })
+        {
+            var step = u.State switch
+            {
+                "available" => "offer",
+                "manual" => "page",
+                "downloading" => "load",
+                "ready" or "installing" => "install",
+                "error" => "fail",
+                _ => null,
+            };
+            return step is null ? null : new JsonObject { ["step"] = step, ["version"] = latest, ["progress"] = step == "load" ? u.Progress ?? 0 : null };
+        }
+        return u is { UpdatedFrom.Length: > 0 } && u.Current != seen
+            ? new JsonObject { ["step"] = "done", ["version"] = u.Current, ["progress"] = null }
             : null;
+    }
 
     /// <summary>Ключ программы по имени ключа на экране: свой - по имени, переданный мне - по номеру передачи.</summary>
     public static string? KeyId(string name, IEnumerable<string> known, IEnumerable<(int Id, string? Name)> incoming)

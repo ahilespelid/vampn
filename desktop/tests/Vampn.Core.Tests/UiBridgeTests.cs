@@ -99,7 +99,8 @@ public class UiBridgeTests
     [InlineData("error", "0.2.3", true)]
     [InlineData("error", null, false)]
     [InlineData("uptodate", null, false)]
-    [InlineData("installing", "0.2.3", false)]
+    [InlineData("installing", "0.2.3", true)]
+    [InlineData("checking", "0.2.3", false)]
     public void UpdateIsOfferedOnlyWhenThereIsOne(string state, string? latest, bool offered) =>
         Assert.Equal(offered, UiBridge.UpdateOffer(new UpdateStatus { State = state, Latest = latest }) is not null);
 
@@ -109,6 +110,19 @@ public class UiBridgeTests
         Assert.Equal(40, UiBridge.UpdateOffer(new UpdateStatus { State = "downloading", Latest = "0.2.3", Progress = 40 })!["progress"]!.GetValue<int>());
         Assert.Null(UiBridge.UpdateOffer(new UpdateStatus { State = "ready", Latest = "0.2.3" })!["progress"]);
         Assert.Null(UiBridge.UpdateOffer(null));
+    }
+
+    [Fact]
+    public void UpdateGoesStepByStepAndSaysDoneOnce()
+    {
+        static string? Step(UpdateStatus u, string? seen = null) => UiBridge.UpdateOffer(u, seen)?["step"]?.ToString();
+        Assert.Equal(["offer", "page", "load", "install", "install", "fail"],
+            new[] { "available", "manual", "downloading", "ready", "installing", "error" }.Select(s => Step(new UpdateStatus { State = s, Latest = "0.2.6" })));
+        var after = new UpdateStatus { State = "uptodate", Current = "0.2.6", UpdatedFrom = "0.2.5" };
+        Assert.Equal("done", Step(after, "0.2.5"));
+        Assert.Null(Step(after, "0.2.6"));
+        after.UpdatedFrom = null;
+        Assert.Null(Step(after));
     }
 
     [Fact]
