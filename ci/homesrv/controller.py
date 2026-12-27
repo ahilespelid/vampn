@@ -12,6 +12,7 @@ import sys
 import tempfile
 import zipfile
 import circle
+from ios_share import receive_ios
 
 from transfer import unpack
 from storage import deliver, webdav, local_share, SHARE
@@ -41,7 +42,7 @@ def git(repo, *args):
 
 def worker_command(repo, platform, version):
     root = repo.parent.parent
-    if platform in ('android', 'windows') and (root / 'keys' / (platform + '.local')).is_file():
+    if platform in ('android', 'windows', 'macos') and (root / 'keys' / (platform + '.local')).is_file():
         return ['/bin/sh', str(root / 'bin' / (platform + '.sh')), version]
     return ['ssh', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
             '-oConnectTimeout=15', 'vampn-' + platform,
@@ -148,7 +149,8 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     continue
                 if preview:
                     continue
-                if ((workers is not None and platform not in workers)
+                shared_ios = platform == 'ios' and (state.parent / 'keys/ios.share').is_file()
+                if ((workers is not None and platform not in workers and not shared_ios)
                         or (approve is not None and not approve(version, sha, platform))):
                     if not pending.exists():
                         pending.write_text(sha + '\n')
@@ -159,7 +161,13 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     with tempfile.TemporaryDirectory(dir=folder) as tmp:
                         stage = Path(tmp) / 'files'
                         stage.mkdir()
-                        if cloud and platform in ('ios', 'macos'):
+                        local_mac = platform == 'macos' and (state.parent / 'keys/macos.local').is_file()
+                        if shared_ios:
+                            if not receive_ios(local_share(SHARE), version, sha, stage):
+                                pending.write_text(sha + '\n')
+                                print('waiting for verified IPA on share:', version)
+                                continue
+                        elif cloud and platform in ('ios', 'macos') and not local_mac:
                             if not git(repo, 'ls-tree', '--name-only', sha, '--', 'ci/homesrv/circle.yml'):
                                 raise ValueError('missing CircleCI config in tagged master')
                             cloud.build(folder, selected[platform], sha, version, platform, stage)
@@ -176,6 +184,10 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                                         digest.update(chunk)
                                 print(digest.hexdigest(), file.name, sep='  ', file=sums)
                         stage.rename(output)
+                        if shared_ios:
+                            (folder / 'ios.delivered').write_text(sha + '\n')
+                            print('verified shared IPA:', output)
+                            continue
                         print('saved locally; delivery on next check:', output)
                 except circle.Pending:
                     pending.write_text(sha + '\n')
@@ -190,6 +202,8 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
 
 def executors(keys, preview):
     workers = {name for name in SOURCES if (keys / (name + '.enabled')).is_file()}
+    if (keys / 'macos.local-only').is_file() and not (keys / 'macos.local').is_file():
+        workers.discard('macos')
     cloud = None
     config = keys / 'circle.json'
     if not preview and config.exists() and workers.intersection({'ios', 'macos'}):
@@ -197,7 +211,9 @@ def executors(keys, preview):
             cloud = circle.load(config)
         except (OSError, ValueError, KeyError, TypeError):
             print('invalid CircleCI config; Apple workers paused', file=sys.stderr)
-            workers.difference_update({'ios', 'macos'})
+            workers.discard('ios')
+            if not (keys / 'macos.local').is_file():
+                workers.discard('macos')
     return workers, cloud
 
 

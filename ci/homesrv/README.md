@@ -17,7 +17,21 @@
 
 ## Серверная схема без личного Mac
 
-Android и Windows собираются на Debian. Для iOS и macOS можно подключить CircleCI через GitHub App. Службы `apple.py` и `mac_delivery.py` на личных компьютерах для этой схемы не нужны. Настройки CircleCI и доступ к каталогу выдаёт владелец. До этого Apple остаётся в очереди, а результаты Debian хранятся в `state/releases`.
+Android, Windows и macOS собираются на Debian. Для iOS нужен исполнитель с Xcode. Службы `apple.py` и `mac_delivery.py` на личных компьютерах для этой схемы не нужны. До подключения исполнителя iOS остаётся в очереди, а результаты Debian хранятся в `state/releases`.
+
+### macOS на Debian
+
+`keys/macos.local`, `keys/macos.local-only` и `keys/macos.enabled` включают `macos.sh`. Если удалить `macos.local`, маркер `macos.local-only` блокирует переход к SSH и облаку. Для остановки отключите `macos.enabled`. Нужен коммит `master` с `desktop/installer/macos/on-linux/build.sh` и `bomcheck.py` (проверено на `c0c5761`). Приложение .NET и ядро Go собираются отдельно для Intel и Apple Silicon. Тесты ядра используют Linux. Установщики сохраняются как `vampn-osx-arm64.pkg` и `vampn-osx-x64.pkg`. Подпись приложения ad hoc, без Developer ID и нотариального заверения.
+
+Поместите в `macos-tools/bin/` программы `mkbom`, `lsbom` из `hogliux/bomutils` на `c247002e2f49878bab32dd0fcf805810ae0992cb` и `rcodesign` из `indygreg/apple-platform-rs` версии 0.29.0 (SHA-256 архива x86_64 Linux musl `dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002`). Распакуйте пакеты Debian `xar` и `libxar1` 1.8.0.498-2 в `macos-tools/` с сохранением `usr/`. В `macos-tools/box.git` нужен bare-клон `amnezia-vpn/amnezia-box` с тегом `CORE_TAG` и коммитом `CORE` из `worker.py`.
+
+Сборка работает без сети. В `mac-check-cache/` хранятся заранее загруженные зависимости `npm`, `nuget`, `go` и `go-build`. Каждая сборка получает свою временную копию. При изменении зависимостей сначала обновите кеш в отдельной среде и проверьте сборку до повторного запуска. Если зависимостей нет, автоматического выхода в сеть не будет.
+
+`seal_mac.py` добавляет контрольные суммы файлов .NET и интерфейса в CodeResources до упаковки. При смене инструментов распакуйте оба PKG командой `pkgutil --expand-full`, проверьте `lsbom -f -s`, `lipo -archs` и `codesign --verify --deep --strict` на распакованном приложении. Установка для проверки архива не нужна.
+
+### Получение iOS из командного каталога
+
+Опциональный `keys/ios.share` включает только чтение уже доставленного IPA для тега из `master`. Сначала подготовьте и проверьте задание доставки на macOS с последующей отдельной загрузкой на WebDAV. При включении `ios.share` контроллер не запускает сборку iOS в CircleCI или по SSH. Он сверяет `commit.txt`, `vampn-unsigned.ipa.sha256`, версию, идентификаторы приложения и расширения, наличие AmneziaWG. Неполная загрузка остаётся в ожидании. Пароль на сервер переносить не нужно. Неподписанный IPA нельзя установить на обычный iPhone.
 
 ### Локальная запись на шару
 

@@ -152,16 +152,82 @@ def prepare_macos(script):
         script.write_text(re.sub('(?m)^' + re.escape(old) + '$', new, text), encoding='utf-8')
 
 
+def check_macho(mac, arch):
+    cpu = {'arm64': 12, 'x64': 7}[arch]
+    for file in (mac / 'vampn', mac / 'core/amnezia-box'):
+        if not file.is_file() or file.is_symlink() or not os.access(file, os.X_OK):
+            raise ValueError('missing executable: ' + str(file))
+        with file.open('rb') as binary:
+            if binary.read(8) != b'\xcf\xfa\xed\xfe' + bytes([cpu, 0, 0, 1]):
+                raise ValueError('wrong Mach-O architecture: ' + arch)
+
+
+def distribution(arch, version):
+    host = {'arm64': 'arm64', 'x64': 'x86_64'}[arch]
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+  <title>vampn</title>
+  <options customize="never" require-scripts="false" hostArchitectures="{host}"/>
+  <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+  <volume-check><allowed-os-versions><os-version min="12.0"/></allowed-os-versions></volume-check>
+  <choices-outline><line choice="{arch}"/></choices-outline>
+  <choice id="{arch}" visible="false" start_selected="true"><pkg-ref id="com.vampn.pkg.{arch}"/></choice>
+  <pkg-ref id="com.vampn.pkg.{arch}" version="{version}" auth="Root">#vampn-{arch}.pkg</pkg-ref>
+</installer-gui-script>
+'''
+
+
+def linux_packages(app, version):
+    # These absolute paths exist only inside macos.sh's private mount namespace.
+    scripts = app / 'installer/macos/on-linux'
+    for arch in ('arm64', 'x64'):
+        rid = 'osx-' + arch
+        job = app / 'out' / rid
+        stage = Path('/in/t-' + rid)
+        stage.mkdir()
+        (stage / 'publish').symlink_to(job / 'publish')
+        (stage / 'amnezia-box').symlink_to(job / 'core/amnezia-box')
+        (stage / 'desktop').symlink_to(app)
+    # Sign the complete resource manifest before the upstream script freezes the payload.
+    script = (scripts / 'build.sh').read_text()
+    marker = '  (cd "$R" && find . | sort | cpio'
+    if script.count(marker) != 1 or 'rcodesign sign "$A"' not in script.split(marker)[0]:
+        raise ValueError('review changed macOS packaging script')
+    patched = app / 'out/package-linux.sh'
+    patched.write_text(script.replace(marker, '  python3 /ci/seal_mac.py "$A"\n' + marker))
+    run(app, 'bash', patched, version)
+    results = {}
+    for arch in ('arm64', 'x64'):
+        payload = Path('/chk/r' + arch)
+        mac = payload / 'Applications/vampn.app/Contents/MacOS'
+        check_macho(mac, arch)
+        run(app, 'diff', '-rq', payload, Path('/w') / arch / 'root')
+        run(app, 'cmp', mac / 'Ui/index.html', app / 'src/Vampn.App/Ui/index.html')
+        component = 'vampn-' + arch + '.pkg'
+        report = subprocess.check_output(['python3', scripts / 'bomcheck.py',
+                                          Path('/chk') / component / 'Bom', payload], text=True)
+        print(report, file=sys.stderr)
+        if not report.rstrip().endswith('лишних 0, расхождений 0'):
+            raise ValueError('macOS bill of materials mismatch')
+        # Preserve the two architecture-specific artifacts expected by the controller.
+        dest = app / 'out' / component
+        (Path('/chk') / 'Distribution').write_text(distribution(arch, version))
+        run(Path('/chk'), 'xar', '--compression', 'none', '-cf', dest, 'Distribution', component)
+        results['vampn-osx-' + arch + '.pkg'] = dest
+    return results
+
+
 def desktop(root, platform, version):
     windows = platform == 'windows'
-    cross = windows and sys.platform == 'linux'
+    cross = sys.platform == 'linux'
     app = root / 'desktop'
-    if platform == 'macos':
+    if platform == 'macos' and not cross:
         prepare_macos(app / 'installer/macos/build-pkg.sh')
     page = build_screens(root)
     out = app / 'out'
     src = root / 'amnezia-box'
-    run(root, 'git', 'clone', '--depth=1', '--branch', CORE_TAG, 'https://github.com/amnezia-vpn/amnezia-box', src)
+    origin = 'file:///mac/box.git' if cross and not windows else 'https://github.com/amnezia-vpn/amnezia-box'
+    run(root, 'git', 'clone', '--depth=1', '--branch', CORE_TAG, origin, src)
     if subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=src, text=True).strip() != CORE:
         raise ValueError('unexpected amnezia-box revision')
     results = {}
@@ -205,9 +271,11 @@ def desktop(root, platform, version):
                     '/Qp', '/DAppVersion=' + version, 'installer/windows/vampn.iss')
             results['vampn-setup.exe'] = out / f'vampn-setup-{version}.exe'
             results['vampn-portable.zip'] = Path(shutil.make_archive(str(out / 'portable'), 'zip', publish))
-        else:
+        elif not cross:
             run(root, 'bash', 'desktop/installer/macos/build-pkg.sh', rid, version, publish, binary)
             results[f'vampn-{rid}.pkg'] = out / f'vampn-{version}-{rid}.pkg'
+    if platform == 'macos' and cross:
+        return linux_packages(app, version)
     return results
 
 
@@ -225,7 +293,8 @@ if __name__ == '__main__':
     platform, version = sys.argv[1:]
     if platform not in OUTPUTS or not re.fullmatch(r'[1-9][0-9]{0,3}\.0\.0', version):
         sys.exit('invalid target')
-    if platform in ('ios', 'macos') and sys.platform != 'darwin':
+    linux_mac = platform == 'macos' and sys.platform == 'linux' and os.getenv('VAMPN_MAC_SANDBOX') == '1'
+    if platform in ('ios', 'macos') and sys.platform != 'darwin' and not linux_mac:
         sys.exit('macOS worker required')
     if platform == 'windows' and sys.platform not in ('win32', 'linux'):
         sys.exit('Windows worker required')
