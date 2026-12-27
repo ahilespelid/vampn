@@ -207,6 +207,13 @@ describe('связь с сервером', () => {
     expect(noAnswer.message).toBe(TIMEOUT_MESSAGE);
   });
 
+  test('502 с ошибкой самого сервера: связь есть, не вышла одна команда', async () => {
+    const one = probe(answer(502, JSON.stringify({error: 'command_failed', message: 'отказ: команда не разрешена'})));
+    const error = (await one.api.status().catch(e => e)) as ApiError;
+    expect(one.states).toEqual(['ok']);
+    expect(error.message).toBe('отказ: команда не разрешена');
+  });
+
   test('502–504 от шлюза: сервер не отвечает, а не «ошибка 502»', async () => {
     const gateway = probe(answer(502, '<html>Bad gateway</html>'));
     const error = (await gateway.api.status().catch(e => e)) as ApiError;

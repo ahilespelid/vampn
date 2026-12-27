@@ -624,10 +624,6 @@ export class ApiClient {
       clearTimeout(timer);
     }
 
-    // Шлюз (Caddy) отвечает 502–504, когда сам API не работает: для человека это «сервер не отвечает».
-    const gateway = response.status >= 502 && response.status <= 504;
-    this.onLink?.(gateway ? 'timeout' : 'ok');
-
     let text: string;
     try {
       text = await response.text();
@@ -641,6 +637,10 @@ export class ApiClient {
     } catch {
       data = null;
     }
+    // Шлюз (Caddy) отвечает 502–504, когда сам API не работает: для человека это «сервер не отвечает».
+    // Тот же код с нашей ошибкой внутри - API на связи, не вышла одна команда: плашку не показываем.
+    const gateway = response.status >= 502 && response.status <= 504 && typeof data?.error !== 'string';
+    this.onLink?.(gateway ? 'timeout' : 'ok');
     // В журнал идёт то, что вывела команда на сервере (поле text), а при ошибке тело ответа как есть.
     finish(response.ok, response.status, data && typeof data.text === 'string' ? data.text : text);
 
