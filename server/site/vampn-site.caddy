@@ -1,0 +1,13 @@
+# vampn.ru и vampn.tech: сайт vampn (контейнер vampn_site, статика). Основной адрес для поисковиков - vampn.ru.
+vampn.ru, vampn.tech {
+	encode zstd gzip
+	reverse_proxy vampn_site:80
+}
+
+www.vampn.ru {
+	redir https://vampn.ru{uri} permanent
+}
+
+www.vampn.tech {
+	redir https://vampn.tech{uri} permanent
+}

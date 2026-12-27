@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#c01f40"/><g transform="translate(5 17) scale(.45)">
+  <defs>
+    <mask id="cut">
+      <rect width="120" height="66" fill="#fff"/>
+      <g stroke="#000" stroke-width="2.2" stroke-linecap="round" fill="none">
+        <path d="M45 26 L33 48 M43 24 L13 38 M75 26 L87 48 M77 24 L107 38"/>
+      </g>
+      <path d="M52.5 26 L58 29.5 L53.5 30 Z M67.5 26 L62 29.5 L66.5 30 Z" fill="#000"/>
+    </mask>
+  </defs>
+  <path mask="url(#cut)" fill="#f8ead2" d="M60 64 L50 42 C46 37 38 38 33 49 C31 37 23 33 12 39 C13 27 9 17 1 10 C18 6 37 9 47 22 L51 4 L57.5 17 L62.5 17 L69 4 L73 22 C83 9 102 6 119 10 C111 17 107 27 108 39 C97 33 89 37 87 49 C82 38 74 37 70 42 Z"/>
+
+</g></svg>

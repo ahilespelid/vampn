@@ -1,6 +1,17 @@
 # vampn
 
-Mobile app lives in [`mobile/`](mobile). Server-side code can be added later beside that folder.
+Одно приложение для Windows, Mac и телефонов, сервер с админкой и сайт. Всё в этом репозитории:
+
+| Что | Папка | Где работает |
+|---|---|---|
+| Экраны приложения (общие для всех) и телефоны | [`mobile/`](mobile/README.md) | vampn.ru |
+| Программа для Windows и Mac | [`desktop/`](desktop/README.md) | vampn.ru |
+| Сервер, личный кабинет и админка | [`server/backend/`](server/backend/README.md) | vamp.new.litewms.ru |
+| Программа `vampn` на самом сервере (ячейки, ключи) | [`server/vampn/`](server/vampn/README.md) | homeserv, `/usr/local/sbin/vampn` |
+| Сайт | `site/`, его настройки `server/site/` | vampn.ru |
+
+Отправка в GitHub сама ничего не выкладывает ни на сервер, ни на сайт.
+Реквизиты и ссылки сайта - только в `site/site.js`. Готовые установщики в гит не кладём, они лежат на сайте в `download/`.
 
 GitHub Actions:
 

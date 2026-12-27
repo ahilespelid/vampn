@@ -11,3 +11,8 @@ desktop/installer/macos/scripts/* text eol=lf
 desktop/installer/macos/vampn-mac.sh text eol=lf
 desktop/installer/macos/on-linux/* text eol=lf
 mobile/android/gradlew text eol=lf
+# сайт уходит на сервер как есть, publish.ps1 сверяет site.js по сумме
+site/** -text
+server/site/docker-compose.yml text eol=lf
+server/site/nginx.conf text eol=lf
+server/site/vampn-site.caddy text eol=lf
