@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Vampn.Core.Ipc;
+using Vampn.Core.Keys;
 
 namespace Vampn.Core.Ui;
 
@@ -23,7 +24,8 @@ public static partial class UiBridge
     /// Состояние VPN словами телефона (mobile/specs/NativeVampnTunnel.ts). handshake - время последнего ответа сервера: VPN включён,
     /// но сервер ключа не отвечает или трафик идёт мимо него - ноль, и экран честно говорит, что связи нет.
     /// </summary>
-    public static JsonObject Tunnel(CoreStatus s, string? serviceError, string? mainKeyId, string name, long nowMs)
+    public static JsonObject Tunnel(CoreStatus s, string? serviceError, string? mainKeyId, string name, long nowMs,
+        IEnumerable<KeyServer>? servers = null)
     {
         var (state, error) = serviceError is { Length: > 0 } ? ("error", serviceError)
             : s.State switch
@@ -44,6 +46,9 @@ public static partial class UiBridge
             ["tx"] = live ? s.Up : 0,
             ["error"] = error,
             ["name"] = live ? name : "",
+            // серверы меняет сама служба, экрану переподключать VPN не нужно; cell - через какой идёт работа сейчас
+            ["auto"] = true,
+            ["cell"] = (live && group is not null ? servers?.FirstOrDefault(x => x.Label == group.CurrentLabel)?.Cell : null) ?? 0,
         };
     }
 

@@ -3,7 +3,7 @@ import {Pressable, Text, View} from 'react-native';
 
 import {useAuth} from './auth';
 import {Chip} from './Chip';
-import {choices, loadPlaces, placesOf, savePlaces, type Place} from './countries';
+import {choices, loadPlaces, placesOf, savePlaces, UNKNOWN_COUNTRY, withKnownCountries, type Place} from './countries';
 import {confList} from './failover';
 import {Flag} from './Flag';
 import {describeError} from './format';
@@ -76,7 +76,8 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
       if (known.length && current.current === name) {
         setPlaces(known);
       }
-      const fresh = placesOf(confList(shareId === undefined ? await api.keyLink(name) : await api.shareConf(shareId)));
+      const confs = confList(shareId === undefined ? await api.keyLink(name) : await api.shareConf(shareId));
+      const fresh = placesOf(await withKnownCountries(name, confs));
       if (current.current === name) {
         setPlaces(fresh);
       }
@@ -97,7 +98,7 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
   };
 
   const list = choices(places);
-  const now = chosen === null ? null : list.find(c => c.cells.includes(chosen)) ?? {title: `Сервер ${chosen}`, country: null};
+  const now = chosen === null ? null : list.find(c => c.cells.includes(chosen)) ?? {title: UNKNOWN_COUNTRY, country: null};
   const title = now ? now.title : 'Авто';
 
   const option = (id: string, label: string, mark: string | null, selected: boolean, cell: number | null, note?: string) => (
@@ -125,8 +126,13 @@ export function CountryPicker({name, shareId}: {name: string; shareId?: number})
       <Sheet visible={open} onClose={() => setOpen(false)} title="Страна">
         <View accessibilityRole="radiogroup">
           {option('auto', 'Авто', null, chosen === null, null, 'Сами подберём рабочий сервер')}
-          {list.map(c => option(c.id, c.title, c.country, chosen !== null && c.cells.includes(chosen), chosen !== null && c.cells.includes(chosen) ? chosen : c.cells[0]))}
+          {list.map(c => option(c.id, c.title, c.country, chosen !== null && c.cells.includes(chosen), chosen !== null && c.cells.includes(chosen) ? chosen : c.cells[0], c.country ? undefined : 'Страну этих серверов ещё узнаём'))}
         </View>
+        {list.length ? (
+          <Body muted style={{fontSize: 14, lineHeight: 19, marginTop: 12}}>
+            {list.filter(c => c.country).length < 2 ? 'Новые страны появятся здесь сами.' : 'Перестанет отвечать выбранная страна, подключим к другой, чтобы интернет не пропал.'}
+          </Body>
+        ) : null}
         {loading && !list.length ? <Body muted>Загружаем страны…</Body> : null}
         {error && !list.length ? <Notice kind="error" text={error} /> : null}
       </Sheet>

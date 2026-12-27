@@ -4,6 +4,7 @@ import {ActivityIndicator, Image, Pressable, ScrollView, Text, View} from 'react
 import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
 import {useAuth} from '../auth';
 import {FangBtn} from '../FangBtn';
+import {Flag, countryName} from '../Flag';
 import {describeError} from '../format';
 import {keyTitle, receivedKeys} from '../keysModel';
 import {phoneAsk} from '../phoneRoutes';
@@ -12,9 +13,9 @@ import {Body, Field, Label, Notice, Page, Row, Segmented, Sheet, TextBtn, Toggle
 
 /** Дорога: через VPN, напрямую или закрыто совсем. */
 type Way = 'vpn' | 'direct' | 'block';
-type Rule = {id: string; app: string | null; title: string; way: Way; key: string | null};
-type RouteKey = {id: string; name: string; account: string};
-type Routes = {other: boolean; kill: boolean; lan: boolean; keys: RouteKey[]; rules: Rule[]; bad?: string[]; dirty?: boolean; vpn?: 'applied' | 'off' | 'failed'; problem?: string | null};
+type Rule = {id: string; app: string | null; title: string; way: Way; key: string | null; country?: string | null};
+type RouteKey = {id: string; name: string; account: string; countries?: string[]};
+type Routes = {other: boolean; kill: boolean; lan: boolean; main?: string | null; keys: RouteKey[]; rules: Rule[]; bad?: string[]; dirty?: boolean; vpn?: 'applied' | 'off' | 'failed'; problem?: string | null};
 type AppItem = {name: string; path: string};
 
 /** Сколько программ видно сразу; остальные находятся поиском. */
@@ -60,13 +61,62 @@ const WAYS: {value: 'vpn' | 'direct'; label: string}[] = [
   {value: 'direct', label: 'Напрямую'},
 ];
 
+/** Страны, где у ключа есть серверы, по алфавиту. */
+const countriesOf = (routes: Routes, key: string | null) =>
+  [...((routes.keys.find(k => k.id === (key ?? routes.main)) ?? routes.keys[0])?.countries ?? [])].sort((a, b) => countryName(a).localeCompare(countryName(b), 'ru'));
+
+/** Через какую страну идёт программа или сайт. Нажатие на выбранную ничего не меняет, «Как весь VPN» возвращает общую. */
+function CountryChoice({list, value, onChange}: {list: string[]; value: string | null; onChange: (code: string | null) => void}) {
+  const t = useTheme();
+  if (!list.length) {
+    return null;
+  }
+  const chip = (code: string | null, title: string) => {
+    const on = value === code;
+    return (
+      <Pressable
+        key={code ?? 'main'}
+        testID={`route-country-${code ?? 'main'}`}
+        accessibilityRole="radio"
+        accessibilityState={{selected: on}}
+        accessibilityLabel={title}
+        onPress={() => (on ? undefined : onChange(code))}
+        style={({pressed}) => ({
+          minHeight: 44,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          paddingHorizontal: 14,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: on ? t.signalSoft : t.border,
+          backgroundColor: on ? t.surfaceAlt : 'transparent',
+          opacity: pressed ? 0.6 : 1,
+        })}>
+        {code ? <Flag code={code} width={22} /> : null}
+        <Text style={{color: t.text, ...fontStyle(t, 'sans', on ? '600' : '400'), fontSize: 15}}>{title}</Text>
+      </Pressable>
+    );
+  };
+  return (
+    <View style={{gap: 10}}>
+      <Label>Через какую страну</Label>
+      <View accessibilityRole="radiogroup" style={{flexDirection: 'row', flexWrap: 'wrap', gap: 8}}>
+        {chip(null, 'Как весь VPN')}
+        {list.map(code => chip(code, countryName(code)))}
+      </View>
+    </View>
+  );
+}
+
 /** Добавить программы: сначала открытые сейчас, остальные поиском. */
-function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; start: 'vpn' | 'direct'; known: Set<string>; onClose: () => void; onDone: (r: Routes) => void}) {
+function AddApps({visible, start, known, countries, onClose, onDone}: {visible: boolean; start: 'vpn' | 'direct'; known: Set<string>; countries: string[]; onClose: () => void; onDone: (r: Routes) => void}) {
   const phone = !getNativeVampnDesktop();
   const [apps, setApps] = useState<AppItem[] | null>(null);
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [way, setWay] = useState(start);
+  const [country, setCountry] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -76,6 +126,7 @@ function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; st
     setSearch('');
     setPicked(new Set());
     setWay(start);
+    setCountry(null);
     setError('');
     ask<AppItem[]>('apps').then(setApps, e => setError(describeError(e)));
   }, [start, visible]);
@@ -85,7 +136,7 @@ function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; st
 
   const add = async (what: string, data: object) => {
     try {
-      const next = await ask<Routes | null>(what, {...data, way});
+      const next = await ask<Routes | null>(what, {...data, way, ...(way === 'vpn' && country ? {country} : {})});
       if (next) {
         onDone(next);
       }
@@ -120,6 +171,7 @@ function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; st
         {found.length > SHOWN ? <Body muted style={{paddingVertical: 12}}>Остальные найдутся по названию.</Body> : null}
       </ScrollView>
       <Segmented value={way} onChange={setWay} options={WAYS} />
+      {way === 'vpn' ? <CountryChoice list={countries} value={country} onChange={setCountry} /> : null}
       <FangBtn
         loose
         title={picked.size > 1 ? `Добавить ${picked.size}` : 'Добавить'}
@@ -132,15 +184,17 @@ function AddApps({visible, start, known, onClose, onDone}: {visible: boolean; st
   );
 }
 
-function AddSite({visible, start, onClose, onDone}: {visible: boolean; start: 'vpn' | 'direct'; onClose: () => void; onDone: (r: Routes) => void}) {
+function AddSite({visible, start, countries, onClose, onDone}: {visible: boolean; start: 'vpn' | 'direct'; countries: string[]; onClose: () => void; onDone: (r: Routes) => void}) {
   const [text, setText] = useState('');
   const [way, setWay] = useState(start);
+  const [country, setCountry] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (visible) {
       setText('');
       setWay(start);
+      setCountry(null);
       setError('');
     }
   }, [start, visible]);
@@ -150,7 +204,7 @@ function AddSite({visible, start, onClose, onDone}: {visible: boolean; start: 'v
       return;
     }
     try {
-      const next = await ask<Routes>('add', {text, way});
+      const next = await ask<Routes>('add', {text, way, ...(way === 'vpn' && country ? {country} : {})});
       onDone(next);
       if (next.bad?.length) {
         setText(next.bad.join(', '));
@@ -168,6 +222,7 @@ function AddSite({visible, start, onClose, onDone}: {visible: boolean; start: 'v
       <Field label="Адрес сайта" value={text} onChangeText={setText} placeholder="youtube.com" autoFocus onSubmitEditing={add} testID="site-text" />
       {error ? <Notice kind="error" text={error} /> : <Body muted>Можно несколько через запятую.</Body>}
       <Segmented value={way} onChange={setWay} options={WAYS} />
+      {way === 'vpn' ? <CountryChoice list={countries} value={country} onChange={setCountry} /> : null}
       <FangBtn loose title="Добавить" disabled={!text.trim()} onPress={add} testID="site-add" />
     </Sheet>
   );
@@ -247,7 +302,8 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
   const leave = () => (saving ? undefined : dirty ? setLeaving(true) : onBack());
   const about = (r: Rule) => {
     const key = keys.find(k => k.id === r.key);
-    return r.way === 'block' ? 'Интернет закрыт' : r.way === 'direct' ? 'Напрямую' : key ? `Через VPN, ключ ${nameOf(key)}` : 'Через VPN';
+    const way = r.country ? `Через VPN, ${countryName(r.country)}` : 'Через VPN';
+    return r.way === 'block' ? 'Интернет закрыт' : r.way === 'direct' ? 'Напрямую' : key ? `${way}, ключ ${nameOf(key)}` : way;
   };
 
   return (
@@ -314,13 +370,14 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
         visible={adding === 'app'}
         start={start}
         known={known}
+        countries={countriesOf(routes, null)}
         onClose={() => setAdding(null)}
         onDone={next => {
           added(next);
           setAdding(null);
         }}
       />
-      <AddSite visible={adding === 'site'} start={start} onClose={() => setAdding(null)} onDone={added} />
+      <AddSite visible={adding === 'site'} start={start} countries={countriesOf(routes, null)} onClose={() => setAdding(null)} onDone={added} />
 
       <Sheet visible={!!open} onClose={() => setOpenId(null)} title={open?.title ?? ''}>
         {open ? (
@@ -330,6 +387,9 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
               <Row title="Напрямую" mark={open.way === 'direct'} onPress={() => run('rule', {id: open.id, way: 'direct'})} testID="way-direct" />
               {phone ? null : <Row title="Закрыть интернет" mark={open.way === 'block'} onPress={() => run('rule', {id: open.id, way: 'block'})} testID="way-block" />}
             </View>
+            {open.way === 'vpn' ? (
+              <CountryChoice list={countriesOf(routes, open.key)} value={open.country ?? null} onChange={country => run('rule', {id: open.id, way: 'vpn', country})} />
+            ) : null}
             {open.way === 'vpn' && keys.length > 1 ? (
               <View>
                 <Label>Каким ключом</Label>

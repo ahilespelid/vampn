@@ -29,7 +29,7 @@ internal sealed class CoreRunner : IAsyncDisposable
     private readonly LogRing _lines = new(3000);
     private readonly Dictionary<string, int> _fails = new();
     private readonly Dictionary<string, DateTime> _primaryChecked = new();
-    private readonly Dictionary<string, DateTime> _probed = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _probed = new();   // запасные проверяются одновременно
     private readonly TrafficWatch _traffic = new();
 
     /// <summary>Ключи, про которые уже сказано в журнале «не отвечает ни один сервер, трафик заблокирован»: не повторять каждую проверку.</summary>
@@ -511,7 +511,7 @@ internal sealed class CoreRunner : IAsyncDisposable
         {
             try
             {
-                await Task.Delay(3000, ct);
+                await Task.Delay(2000, ct);
                 var p = _proc;
                 if (_desired && (p is null || p.HasExited))
                 {
@@ -653,7 +653,7 @@ internal sealed class CoreRunner : IAsyncDisposable
     private TimeSpan? SinceProbe(string member) => _probed.TryGetValue(member, out var at) ? DateTime.UtcNow - at : null;
 
     /// <summary>
-    /// Сервер группы ключа: жив ли; не отвечает дважды подряд - следующий; основной ожил - назад на основной.
+    /// Сервер группы ключа: жив ли; не отвечает дважды подряд - первый живой по порядку; основной ожил - назад на основной.
     /// Жив - значит, через него только что приходили данные или ответил проверочный запрос.
     /// </summary>
     private async Task CheckGroupAsync(CoreGroup g, CancellationToken ct)
@@ -707,26 +707,33 @@ internal sealed class CoreRunner : IAsyncDisposable
             await MaybeBackToPrimaryAsync(g, current, ct);
             return;
         }
+        // Промолчал: сразу переспрашиваем его и одновременно ищем живой запасной, чтобы человек не ждал. Уходим, только если свой
+        // промолчал дважды, а запасной ответил: когда пропала вся сеть, молчат все, и метаться между серверами незачем.
+        var again = ProbeAsync(current, ct);
+        var spare = await FirstAliveAsync(g.Members.Where(m => m != current && m != ConfigBuilder.DirectTag).ToList(), ct);
+        delay = await again;
+        if (delay is not null)
+        {
+            _fails[current] = 0;
+            _blocked.Remove(g.Tag);
+            UpdateGroup(g.Tag, current, delay, true);
+            return;
+        }
+        if (spare is { } found && await api.SelectAsync(g.Tag, found.Member, ct))
+        {
+            Line($"{g.KeyName}: {Label(g, current)} не отвечает, переход на {Label(g, found.Member)}");
+            _fails[found.Member] = 0;
+            _blocked.Remove(g.Tag);
+            _primaryChecked[g.Tag] = DateTime.UtcNow;   // только что молчал: возвращаться пробуем не сразу
+            UpdateGroup(g.Tag, found.Member, found.Delay, true);
+            return;
+        }
         fails++;
         _fails[current] = fails;
         UpdateGroup(g.Tag, current, null, false);
-        if (fails < HealthPolicy.FailsToSwitch || g.Members.Count < 2)
+        if (fails < HealthPolicy.FailsToDirect || g.Members.Count < 2)
         {
             return;
-        }
-        // Следующие по кругу; «напрямую» - только когда не ответил ни один сервер.
-        var start = g.Members.IndexOf(current);
-        var order = Enumerable.Range(1, g.Members.Count - 1).Select(i => g.Members[(start + i) % g.Members.Count]).ToList();
-        foreach (var m in order.Where(m => m != ConfigBuilder.DirectTag))
-        {
-            if (await ProbeAsync(m, ct) is { } d && await api.SelectAsync(g.Tag, m, ct))
-            {
-                Line($"{g.KeyName}: {Label(g, current)} не отвечает, переход на {Label(g, m)}");
-                _fails[m] = 0;
-                _blocked.Remove(g.Tag);
-                UpdateGroup(g.Tag, m, d, true);
-                return;
-            }
         }
         if (g.DirectFallback && await api.SelectAsync(g.Tag, ConfigBuilder.DirectTag, ct))
         {
@@ -737,6 +744,23 @@ internal sealed class CoreRunner : IAsyncDisposable
         {
             Line($"{g.KeyName}: не отвечает ни один сервер, трафик ключа заблокирован (kill switch)");
         }
+    }
+
+    /// <summary>Первый по порядку сервер, который отвечает. Спрашиваются по несколько сразу: мёртвый в начале списка не задерживает живых.</summary>
+    private async Task<(string Member, int Delay)?> FirstAliveAsync(List<string> members, CancellationToken ct)
+    {
+        foreach (var batch in members.Chunk(6))
+        {
+            var answers = await Task.WhenAll(batch.Select(m => ProbeAsync(m, ct)));
+            for (var i = 0; i < batch.Length; i++)
+            {
+                if (answers[i] is { } delay)
+                {
+                    return (batch[i], delay);
+                }
+            }
+        }
+        return null;
     }
 
     private async Task MaybeBackToPrimaryAsync(CoreGroup g, string current, CancellationToken ct)

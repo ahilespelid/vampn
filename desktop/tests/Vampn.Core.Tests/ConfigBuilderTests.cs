@@ -124,16 +124,15 @@ public class ConfigBuilderTests
     };
 
     [Fact]
-    public void KeyCell_Chosen_OnlyThatCell_Missing_AutoWithWarning()
+    public void KeyCell_Chosen_IsFirst_Missing_AutoWithWarning()
     {
         var auto = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna" });
         Assert.Equal(new[] { "k0-0", "k0-1" }, Assert.Single(auto.Groups).Members);
 
         var pinned = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna", KeyCells = new() { ["acc:anna"] = 5 } });
         var g = Assert.Single(pinned.Groups);
-        Assert.Equal(new[] { "k0-0" }, g.Members);   // только выбранная ячейка, без запасных
-        Assert.Equal("ячейка 5 · ams-main", g.Labels[0]);
-        Assert.Equal("203.0.113.50", (string?)pinned.Config["endpoints"]!.AsArray().Single()!["peers"]![0]!["address"]);
+        Assert.Equal(new[] { "ячейка 5 · ams-main", "ячейка 4 · основная" }, g.Labels);   // выбранная первой, замолчит - другая
+        Assert.Equal("203.0.113.50", (string?)pinned.Config["endpoints"]!.AsArray()[0]!["peers"]![0]!["address"]);
         Assert.Empty(pinned.Warnings);
 
         var gone = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna", KeyCells = new() { ["acc:anna"] = 9 } });
@@ -141,7 +140,57 @@ public class ConfigBuilderTests
         Assert.Contains(gone.Warnings, w => w.Contains("выбрана ячейка 9"));
 
         var killOff = ConfigBuilder.Build([AccountWithCells()], new RoutingProfile { MainKeyId = "acc:anna", KillSwitch = false, KeyCells = new() { ["acc:anna"] = 5 } });
-        Assert.Equal(new[] { "k0-0", "direct" }, Assert.Single(killOff.Groups).Members);   // «напрямую» - по выключенному kill switch, не другая ячейка
+        Assert.Equal(new[] { "k0-0", "k0-1", "direct" }, Assert.Single(killOff.Groups).Members);   // «напрямую» - только после всех серверов
+    }
+
+    private static VpnKey World() => new()
+    {
+        Id = "acc:anna",
+        Name = "anna",
+        Source = KeySource.Account,
+        Servers = new[] { (4, "NL"), (5, "DE"), (6, "CN"), (7, "DE") }.Select(x => new KeyServer
+        {
+            Label = $"{x.Item2}{x.Item1}", Primary = x.Item1 == 4, Protocol = "AmneziaWG", Cell = x.Item1, Country = x.Item2,
+            Outbound = WgConf.Parse(Samples.VampnConf($"203.0.113.{x.Item1}", 40000, x.Item1, false)).ToServer("x", false).Outbound,
+        }).ToList(),
+    };
+
+    [Fact]
+    public void CountryPerRule_OwnGroup_ServersAreShared()
+    {
+        var profile = new RoutingProfile
+        {
+            MainKeyId = "acc:anna",
+            Rules =
+            [
+                new RouteRule { Kind = RuleKind.App, Value = "a.exe", Country = "CN" },
+                new RouteRule { Kind = RuleKind.App, Value = "b.exe", Country = "DE" },
+                new RouteRule { Kind = RuleKind.Site, Value = "youtube.com", Country = "DE" },
+                new RouteRule { Kind = RuleKind.App, Value = "c.exe", Country = "JP" },
+            ],
+        };
+        var r = ConfigBuilder.Build([World()], profile, new BuildOptions { Windows = true });
+        Assert.Equal(new[] { "k0", "k0-CN", "k0-DE" }, r.Groups.Select(g => g.Tag));
+        Assert.All(r.Groups, g => Assert.Equal("acc:anna", g.KeyId));
+        Assert.Equal(new[] { "NL4", "DE5", "CN6", "DE7" }, r.Groups[0].Labels);
+        Assert.Equal(new[] { "CN6", "NL4", "DE5", "DE7" }, r.Groups[1].Labels);   // замолчит вся страна - остальные, чтобы интернет не пропал
+        Assert.Equal(new[] { "DE5", "DE7", "NL4", "CN6" }, r.Groups[2].Labels);
+        Assert.Equal(new[] { "k0-2", "k0-0", "k0-1", "k0-3" }, r.Groups[1].Members);   // тот же сервер - то же подключение, второго нет
+        Assert.Equal(4, r.Config["endpoints"]!.AsArray().Count);
+        Assert.Equal("k0-CN", Rules(r).OfType<JsonObject>().First(x => x["process_path_regex"] is JsonArray v && v[0]!.ToString().Contains('a'))["outbound"]!.ToString());
+        Assert.Equal("k0-DE", Outbound(r, "domain_suffix", "youtube.com"));
+        Assert.Contains(DnsRules(r), x => (string?)x["server"] == "dns-k0-DE");
+        Assert.Contains(r.Warnings, w => w.Contains("JP"));   // серверов там нет - вместе со всем VPN
+        Assert.Equal("k0", (string?)r.Config["route"]!["final"]);
+    }
+
+    [Fact]
+    public void CountryPerRule_EverythingElseDirect_NoExtraGroup()
+    {
+        var profile = new RoutingProfile { MainKeyId = "acc:anna", OtherViaVpn = false, Rules = [new RouteRule { Kind = RuleKind.App, Value = "a.exe", Country = "DE" }] };
+        var g = Assert.Single(ConfigBuilder.Build([World()], profile, new BuildOptions { Windows = true }).Groups);
+        Assert.Equal("k0-DE", g.Tag);
+        Assert.Equal(new[] { "k0-0", "k0-1", "k0-2", "k0-3" }, g.Members);
     }
 
     [Fact]

@@ -43,7 +43,7 @@ class Countries
         $key = 'vampn.country.'.$ip;
         $saved = Cache::get($key);
         if ($saved !== null || !$ask) {
-            return $saved ?: null;   // '' - недавно узнать не вышло
+            return $saved ?: $this->last($ip);   // '' - недавно узнать не вышло
         }
         try {
             $code = Http::connectTimeout(1)->timeout(2)->get(sprintf($url, $ip))->throw()->json('country');
@@ -53,6 +53,15 @@ class Countries
         }
         $code = is_string($code) && preg_match('/^[A-Z]{2}$/', $code) ? $code : '';
         Cache::put($key, $code, $code === '' ? 600 : 30 * 86400);
-        return $code ?: null;
+        if ($code !== '') {
+            Cache::forever('vampn.country.last.'.$ip, $code);
+        }
+        return $code ?: $this->last($ip);
+    }
+
+    /** Что узнали об этом адресе раньше: сайт со странами замолчал, а сервер никуда не переехал - страна не должна пропадать с экрана. */
+    private function last(string $ip): ?string
+    {
+        return Cache::get('vampn.country.last.'.$ip);
     }
 }

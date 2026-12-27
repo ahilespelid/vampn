@@ -1,4 +1,5 @@
 import {getNativeVampnTunnel} from '../specs/NativeVampnTunnel';
+import type {KeyConf} from './api';
 
 export type TunnelState = 'down' | 'connecting' | 'up' | 'disconnecting' | 'error';
 
@@ -12,6 +13,10 @@ export type TunnelStatus = {
   error: string;
   /** Имя поднятого туннеля (ключа), если есть. */
   name: string;
+  /** Туннель сам уходит с замолчавшего сервера (Android, компьютер): экрану переподключать его не нужно. */
+  auto?: boolean;
+  /** Номер ячейки, через которую сейчас идёт работа; 0 - неизвестно. */
+  cell?: number;
 };
 
 export const TUNNEL_DOWN: TunnelStatus = {state: 'down', handshakeAt: null, rx: 0, tx: 0, error: '', name: ''};
@@ -48,6 +53,8 @@ export function parseTunnelStatus(raw: string): TunnelStatus {
       tx: num(data.tx),
       error: typeof data.error === 'string' ? data.error : '',
       name: typeof data.name === 'string' ? data.name : '',
+      auto: data.auto === true,
+      cell: num(data.cell),
     };
   } catch {
     return TUNNEL_DOWN;
@@ -62,8 +69,8 @@ export async function tunnelStatus(): Promise<TunnelStatus> {
   return parseTunnelStatus(await mod.status());
 }
 
-/** Спросить разрешение на VPN и поднять туннель по .conf ключа. */
-export async function tunnelConnect(name: string, conf: string): Promise<void> {
+/** Спросить разрешение на VPN и поднять туннель по .conf ключа. servers - все его серверы по порядку, с conf первым. */
+export async function tunnelConnect(name: string, conf: string, servers: Pick<KeyConf, 'cell' | 'conf'>[] = []): Promise<void> {
   const mod = need();
   if (!conf.trim()) {
     throw new Error('У этого ключа нет файла настроек (.conf). Откройте ключ заново.');
@@ -72,6 +79,7 @@ export async function tunnelConnect(name: string, conf: string): Promise<void> {
   if (!allowed) {
     throw new Error('Система не разрешила приложению создавать VPN-подключение.');
   }
+  await mod.setServers?.(JSON.stringify(servers.map(({cell, conf: text}) => ({cell, conf: text}))));
   await mod.connect(name, conf);
 }
 

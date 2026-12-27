@@ -141,6 +141,12 @@ static NSString *JsonString(NSDictionary *object)
   }];
 }
 
+// Серверы на iPhone меняет открытый экран (failover.ts): список туннелю пока не нужен.
+- (void)setServers:(NSString *)json resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  resolve(nil);
+}
+
 - (void)disconnect:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   [self loadManager:^(NETunnelProviderManager *manager, NSError *error) {

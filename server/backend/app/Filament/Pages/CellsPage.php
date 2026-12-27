@@ -227,6 +227,13 @@ class CellsPage extends Page implements HasTable
                     Action::make('spawnStatus')->label('Ход аренды и замены')->icon(Heroicon::OutlinedClock)
                         ->modalHeading('Ход аренды и замены сервера')->modalWidth('4xl')
                         ->modalContent(fn () => self::spawnView())->modalSubmitAction(false)->modalCancelActionLabel('Закрыть'),
+                    Action::make('pool')->label('Сколько серверов держать')->icon(Heroicon::OutlinedServerStack)
+                        ->modalHeading('Сколько рабочих серверов держать')
+                        ->modalDescription('Станет меньше - vampn сам арендует недостающие, это платно. Больше можно всегда: лишние серверы не удаляются и служат запасными.')
+                        ->fillForm(fn () => ['count' => self::poolCount()])
+                        ->schema([TextInput::make('count')->label('Серверов')->integer()->minValue(1)->maxValue(50)->required()])
+                        ->modalSubmitActionLabel('Сохранить')
+                        ->action(fn (array $data) => Admin::run('Сколько серверов держать', fn (AdminOps $ops, string $by) => $ops->pool((int) $data['count'], $by))),
                     Action::make('people')->label('Люди по ячейкам')->icon(Heroicon::OutlinedUsers)
                         ->modalHeading('Люди по ячейкам (vampn list)')->modalWidth('5xl')
                         ->modalContent(fn () => Admin::output(fn (AdminOps $ops, string $by) => $ops->cellsUsers($by)))
@@ -240,7 +247,7 @@ class CellsPage extends Page implements HasTable
                     Action::make('move')->label('Перенести людей')->icon(Heroicon::OutlinedArrowsRightLeft)
                         ->modalHeading('Перенести людей в ячейку')
                         ->schema([
-                            Callout::make('Каждому уйдёт новый ключ, старый перестанет работать.')->warning(),
+                            Callout::make('Каждому уйдёт новый ключ. Прежний останется запасным и продолжит работать.')->warning(),
                             TagsInput::make('names')->label('Кого (имена ключей)')->required()->placeholder('имя и Enter')
                                 ->suggestions(fn () => \App\Models\User::query()->where('active', 1)->orderBy('name')->pluck('name')->all()),
                             Select::make('cell')->label('Куда')->options(fn () => Admin::cellOptions(auto: false))->required(),
@@ -327,6 +334,16 @@ class CellsPage extends Page implements HasTable
                 .($a['status'] !== 'ok' ? ' · '.$a['status'] : '');
         }
         return $out;
+    }
+
+    /** Сколько живых серверов держит сторож сейчас; не ответил - пусто, число можно вписать и так. */
+    private static function poolCount(): ?int
+    {
+        try {
+            return Admin::ops()->pool(null, Admin::by())['count'];
+        } catch (ApiError) {
+            return null;
+        }
     }
 
     private static function spawnView(): HtmlString

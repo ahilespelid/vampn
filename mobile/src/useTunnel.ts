@@ -46,12 +46,12 @@ export function useTunnel() {
   }, [available, refresh]);
 
   const connect = useCallback(
-    async (name: string, conf: string): Promise<boolean> => {
+    async (name: string, conf: string, servers?: Parameters<typeof tunnelConnect>[2]): Promise<boolean> => {
       setBusy('connect');
       setError('');
       let ok = false;
       try {
-        await tunnelConnect(name, conf);
+        await tunnelConnect(name, conf, servers);
         await rememberTunnelKey(name);
         ok = true;
       } catch (e) {

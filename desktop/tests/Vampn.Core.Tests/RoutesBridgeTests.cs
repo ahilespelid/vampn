@@ -57,6 +57,29 @@ public class RoutesBridgeTests
     }
 
     [Fact]
+    public void CountryOfEntry()
+    {
+        var p = new RoutingProfile();
+        RoutesBridge.AddApp(p, @"C:\A\App.exe", null, "vpn");
+        var id = p.Rules[0].Id;
+        var draft = RoutesBridge.Draft(p);
+        RoutesBridge.SetRule(draft, new JsonObject { ["id"] = id, ["way"] = "vpn", ["country"] = "DE" });
+        Assert.True(RoutesBridge.Changed(draft, p));
+        RoutesBridge.Commit(draft, p);
+        Assert.Equal("DE", Rule(p, 0)["country"]!.ToString());
+        RoutesBridge.SetRule(p, new JsonObject { ["id"] = id, ["way"] = "direct" });   // страну не назвали - она помнится
+        Assert.Equal("DE", p.Rules[0].Country);
+        RoutesBridge.SetRule(p, new JsonObject { ["id"] = id, ["way"] = "vpn", ["country"] = "Германия" });
+        Assert.Null(p.Rules[0].Country);
+        RoutesBridge.AddApp(p, @"C:\A\App.exe", null, "vpn", "CN");
+        RoutesBridge.AddText(p, "a.ru", "vpn", "DE");
+        RoutesBridge.AddText(p, "b.ru", "vpn", "");
+        Assert.Equal(["CN", "DE", null], p.Rules.Select(r => r.Country));
+        var keys = RoutesBridge.View(p, [new RouteKey("acc:a", "a", "a", ["NL", "DE"])])["keys"]![0]!["countries"]!.AsArray();
+        Assert.Equal(["NL", "DE"], keys.Select(x => x!.ToString()));
+    }
+
+    [Fact]
     public void AllAtOnceKeepsBlocked()
     {
         var p = new RoutingProfile();

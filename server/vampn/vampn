@@ -42,6 +42,7 @@
 #   vampn ai key|limit|mode|status|log|run  ИИ-оператор (Claude по API через живую ячейку): разбирает беды, с которыми не справились
 #                         правила (живых меньше двух, аренда не выходит, ячейка лежит 10 мин); первые сутки - советчик. Ключ - vampn ai key
 #                         (ввод скрыт); предел 2 $ в сутки, добавить на сегодня: vampn ai limit +2; журнал: vampn ai log
+#   vampn pool [N | delete on|off]  сколько живых серверов держать и можно ли сторожу самому удалять серверы (по умолчанию 3 и нельзя)
 #   vampn spawn [КАБИНЕТ]  арендовать сервер vampn_N и развернуть ячейку; ход: vampn spawnstatus. Timeweb - Амстердам, самый дешёвый, Debian;
 #                         OneDash - на 30 дней самый дешёвый, в локации, где наших ячеек меньше (чередование), Debian 13/12
 #   (spawn сам удаляет нерабочий сервер и ячейку, если развёртывание упало, и берёт новый сервер - до 2 попыток; отказ хостинга
@@ -1865,12 +1866,36 @@ auto_rescue() { # FAILS - из check(): ячейка лежит RESCUE_AT мин
 # почти незаметно. Сторож ячейки 1 раз в минуту считает живые ячейки:
 #  - меньше POOL_MIN (2) - тревога (Telegram и почта) не чаще раза в 6 часов, вернулось две - одно сообщение «запас восстановлен»;
 #  - меньше POOL_TARGET (3: 2 живые + 1 запасная) - аренда сервера в самом дешёвом из добавленных кабинетов (pool_rent);
-#  - больше POOL_TARGET (сервер подключили вручную) - люди самого пустого арендованного сервера переезжают на ручной, арендованный
-#    удаляется (pool_trim);
+#  - больше POOL_TARGET - ничего: купленные серверы остаются и работают запасными. Удалять лишний арендованный (pool_trim) сторож
+#    станет, только если владелец сам это разрешил: vampn pool delete on;
 #  - раз в 6 часов - на сколько дней хватит денег в кабинетах (money_watch).
 POOL_MIN=2 POOL_TARGET=3 POOL_ALERT_EVERY=$((6*3600))
+# Решения владельца о серверах: сколько живых ячеек держать (POOL_TARGET) и можно ли сторожу самому удалять серверы (SERVERS_DELETE=1).
+# Файла нет - держим 3 и ничего не удаляем: сервер куплен, и что с ним делать, решает человек.
+POOL_ENV=${VAMPN_POOL:-${VAMPN_ETC:-/etc/vampn}/pool.env}
+POOL_TARGET_MAX=50
+pool_conf() { sed -n "s/^$1=//p" "$POOL_ENV" 2>/dev/null | tail -n 1; }
+pool_target_load() { local v; v=$(pool_conf POOL_TARGET); [[ $v =~ ^[1-9][0-9]?$ ]] && (( v <= POOL_TARGET_MAX )) && POOL_TARGET=$v; return 0; }
+servers_keep() { [[ $(pool_conf SERVERS_DELETE) != 1 ]]; }   # код 0 - сторож серверы не удаляет
+pool_set() { # КЛЮЧ ЗНАЧЕНИЕ
+  local tmp; install -d -m 700 "$(dirname "$POOL_ENV")"; tmp=$(mktemp "$POOL_ENV.XXXXXX")
+  { grep -v "^$1=" "$POOL_ENV" 2>/dev/null; echo "$1=$2"; } > "$tmp"; chmod 600 "$tmp"; mv -f "$tmp" "$POOL_ENV"
+}
+pool_main() { # [ЧИСЛО | delete on|off]
+  case ${1:-} in
+    "") ;;
+    delete) case ${2:-} in on) pool_set SERVERS_DELETE 1 ;; off) pool_set SERVERS_DELETE 0 ;; *) die "vampn pool delete on|off" ;; esac ;;
+    *) [[ $1 =~ ^[1-9][0-9]?$ ]] && (( $1 <= POOL_TARGET_MAX )) || die "сколько серверов держать: число от 1 до $POOL_TARGET_MAX"
+       pool_set POOL_TARGET "$1" ;;
+  esac
+  pool_target_load
+  echo "держать живых серверов: $POOL_TARGET (меньше - сторож арендует сам)"
+  if servers_keep; then echo "удаление: сторож серверы не удаляет"
+  else echo "удаление: сторож сам удаляет лишние арендованные серверы и те, что не ожили за $RETIRE_AT мин"; fi
+}
 pool_watch() {
   local c n; local -a alive=()
+  pool_target_load
   orphans_rescue
   own_watch
   pins_watch
@@ -1978,7 +2003,7 @@ pool_rent() { # N_ЖИВЫХ - из pool_watch
   env -u VAMPN_CELL "$SELF" spawn "$a" </dev/null >/dev/null 2>&1 || notify "аренда в кабинете $a не запустилась: vampn spawnstatus"
 }
 
-# Ручной сервер вместо арендованного: живых ячеек больше POOL_TARGET уже TRIM_AFTER (подключили сервер: adopt, emergency add) - люди
+# Только с разрешения владельца (vampn pool delete on). Ручной сервер вместо арендованного: живых ячеек больше POOL_TARGET уже TRIM_AFTER (подключили сервер: adopt, emergency add) - люди
 # самого пустого арендованного сервера переезжают на ручной (самый новый из ручных; ручного нет - в самую свободную живую ячейку),
 # арендованный сервер удаляется у хостинга, чтобы за него не платить. Не чаще раза в TRIM_GAP; ячейку 1 и ручные серверы не трогает.
 TRIM_AFTER=$((30*60)) TRIM_GAP=3600
@@ -1991,7 +2016,7 @@ cell_rented() { # N - сервер ячейки арендовал сам сто
 pool_trim() { # N_ЖИВЫХ - из pool_watch
   local n=$1 t since c from="" fu=-1 to="" tc="" us cr out r
   t=$(now)
-  if (( n <= POOL_TARGET )); then rm -f "$STATE/pool_surplus_since"; return 0; fi
+  if servers_keep || (( n <= POOL_TARGET )); then rm -f "$STATE/pool_surplus_since"; return 0; fi
   since=$(get pool_surplus_since); (( since > 0 )) || { put pool_surplus_since "$t"; return 0; }
   (( t - since >= TRIM_AFTER && t - $(get trim_last) >= TRIM_GAP )) || return 0
   install -d -m 700 "$SPAWN_DIR"
@@ -2014,7 +2039,7 @@ pool_trim() { # N_ЖИВЫХ - из pool_watch
   fi
   sed -i "/ vampn-mailrelay-$from\$/d" "${HOME_AK:-/root/.ssh/authorized_keys}" 2>/dev/null || true
   r=$( (cell_del "$from" --yes) 2>&1 | tr '\n' ' ')
-  notify "♻️ живых ячеек $n при нужных $POOL_TARGET (2 живые + 1 запасная): $out. Сервер арендованной ячейки $from удалён, чтобы за него не платить. ${r% }" mail
+  notify "♻️ живых ячеек $n при нужных $POOL_TARGET: $out. Сервер арендованной ячейки $from удалён, чтобы за него не платить. ${r% }" mail
 }
 
 # Деньги: раз в MONEY_EVERY - на сколько дней хватит денег в кабинетах Timeweb (он списывает по часам, и на нём же может висеть не только
@@ -2047,9 +2072,15 @@ money_watch() {
 # попытки кончились или сервер не включается) - сторож шлёт админу (ALERT_EMAIL) отчёт со всем, что о ячейке известно, кладёт
 # архив её данных на homeserv и удаляет сервер в Timeweb вместе с адресом, чтобы не платить за неработающий. Ячейка 2 и дальше
 # убирается из системы целиком; у ячейки 1 остаётся пустой слот (сервер в него ставит vampn cellswap 1 --yes).
+# Всё это - только с разрешения владельца (vampn pool delete on). Без него сервер остаётся, админу раз в сутки уходит письмо, а если
+# сервер ожил, ячейка возвращается в работу сама.
 # Не удаляет, если ни одна другая ячейка не отвечает (значит, дело в канале homeserv, а не в сервере) и если письмо не ушло.
 RETIRE_AT=60
 ARCHIVE_DIR=${VAMPN_ARCHIVE:-/var/lib/vampn/archive}
+dead_kept() { # FAILS ПРИЧИНА - сервер лежит, но сторож его не удаляет: сказать об этом (раз в сутки). Код 1 - удалять разрешено
+  servers_keep || return 1
+  throttle retire_keep 86400 "ячейка $CELL: сервер $(tun_endpoint) не отвечает $1 мин ($2). Люди уже на других серверах. Сервер не удаляю: оживёт - вернётся в работу сам, не нужен - удалите его в админке" mail
+}
 retired() { [[ -f $STATE/server_deleted ]]; }   # у ячейки 1 сервер удалён, слот пустой
 retire_reason() { # FAILS - почему сервер не оживить; пусто - ещё можно пробовать
   local st
@@ -2075,6 +2106,7 @@ retire_check() { # FAILS - из check()
     throttle retire_wait 3600 "ячейка $CELL: сервер не оживить ($why), но ни одна другая ячейка тоже не отвечает - похоже, дело в канале homeserv. Сервер не удаляю"
     return 0
   fi
+  dead_kept "$fails" "$why" && return 0
   retire_server "$fails" "$why"
 }
 foreign_detach() { # FAILS - из check(): ячейка на чужом сервере (без Timeweb) лежит RETIRE_AT мин, основной она ни у кого не осталась, другая
@@ -2087,6 +2119,7 @@ foreign_detach() { # FAILS - из check(): ячейка на чужом серв
     throttle retire_wait 3600 "ячейка $CELL: сервер не отвечает $fails мин, но ни одна другая ячейка тоже не отвечает - похоже, дело в канале homeserv. Ячейку не убираю"
     return 0
   fi
+  dead_kept "$fails" "чужой хостинг: проверьте, оплачен ли он" && return 0
   ip=$(cell_ip "$CELL")
   notify "ячейка $CELL (сервер $ip, не Timeweb) не отвечает $fails мин, основной она ни у кого не осталась - убираю её из системы. На самом сервере ничего не удалено; ожил и нужен - vampn emergency add $ip" mail
   reserve_detach "$CELL" >/dev/null 2>&1 || true
@@ -2832,6 +2865,7 @@ od_cell_check() { # FAILS - из check() ячейки на сервере OneDas
     throttle retire_wait 3600 "ячейка $CELL: сервер OneDash не отвечает $fails мин, но ни одна другая ячейка тоже не отвечает - похоже, дело в канале homeserv. Сервер не удаляю"
     return 0
   fi
+  dead_kept "$fails" "перезагрузка через OneDash не помогла" && return 0
   r=$(od_delete "$tok" "$CELL_SERVER_ID")
   notify "ячейка $CELL: сервер OneDash $CELL_SERVER_ID ($(tun_endpoint)) не ожил за $fails мин, основной он ни у кого не остался - удаляю его и убираю ячейку. $r" mail
   reserve_detach "$CELL" >/dev/null 2>&1 || true
@@ -3635,7 +3669,7 @@ swap_run() { # N КАБИНЕТ - сама замена
 # «убрать насовсем» стирается только это - файлы её сторожа, туннеля, смены IP и копия данных её сервера (архив остаётся на homeserv).
 CELL1_STATE_FILES="att_next att_total deploy_try_srv deployed_srv_1 deployed_srv_2 down_since expect_ip expect_pushed fails gone_next ip_creations
   keys_pending last_attempt last_mirror last_reboot last_start net_fails reboots retire_try rot_blind rot_blocked_until rot_paused_until
-  rotated_in_outage rotations server_deleted thr_att_fail thr_att_max thr_limit thr_retire_api thr_retire_mail thr_retire_wait thr_rot_day
+  rotated_in_outage rotations server_deleted thr_att_fail thr_att_max thr_limit thr_retire_api thr_retire_keep thr_retire_mail thr_retire_wait thr_rot_day
   users.cell users.own users_pushed mail_alerted active_target last_rotation rot_fails rot_limit_notified"
 cell1_forget() { # ячейка 1 убрана: её файлы на homeserv. Каталог состояния общий - стираются только файлы ячейки 1 (список выше), ключ кабинета main остаётся
   local sd f; sd=$(cell_state 1)
@@ -5784,6 +5818,7 @@ SWAP_MIN = 1                                  # ячейка 1 - такая же
 MOVE_MAX_NAMES = 50                           # сколько пользователей переносить за один раз
 HOURS_MAX = 720                               # порог «отвалившегося» в rescue и adopt, часов (до 30 суток)
 _MAIL_ARG = re.compile(r"^[A-Za-z0-9._%+][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+$")   # почта в аргументе команды: ни пробелов, ни ведущего дефиса
+LOGIN_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")          # логин на сервере своей ячейки (не root - через sudo)
 ALERT_TEST_ARG = "test"                                        # единственное, с чем API вызывает vampn alert
 # Команды, которые vampn умеет выполнять для одной ячейки (VAMPN_CELL=N); остальные работают сразу со всем homeserv.
 CELL_SUBS = ("status", "rotate", "reboot", "users", "mirror", "sync", "resendall")
@@ -5850,6 +5885,48 @@ def build_argv(sub: str, arg: str = "") -> list:
         if len(parts) == 2:
             out += ["--port", _small_int(parts[1], 1, 65535, "порт ssh: от 1 до 65535")]
         return out
+    # ---- свои ячейки людей и закрепление ключа за ячейкой (кому что можно - проверяет API: владелец - своё, суперадмин - всё) ----
+    if sub == "owncell-add":
+        # «IP ПОЧТА [ПОРТ [ЛОГИН]]»: пароль или ключ ssh vampn читает со стандартного ввода (в argv их нет)
+        parts = arg.split()
+        if not 2 <= len(parts) <= 4:
+            raise Refused("нужны IP сервера, почта владельца и, если нужно, порт ssh и логин")
+        if not _MAIL_ARG.match(parts[1]):
+            raise Refused("плохая почта")
+        out = ["owncell", "add", _public_ipv4(parts[0]), "--owner", parts[1]]
+        if len(parts) >= 3:
+            out += ["--port", _small_int(parts[2], 1, 65535, "порт ssh: от 1 до 65535")]
+        if len(parts) == 4:
+            if not LOGIN_RE.match(parts[3]):
+                raise Refused("плохой логин")
+            out += ["--login", parts[3]]
+        return out
+    if sub in ("owncell-list", "pins"):
+        if arg:
+            raise Refused("команда без аргументов")
+        return ["owncell", "list", "--json"] if sub == "owncell-list" else ["pins", "--json"]
+    if sub == "owncell-status":
+        return ["owncell", "status", _public_ipv4(arg), "--json"]
+    if sub == "owncell-key":
+        parts = arg.split()
+        if len(parts) != 3:
+            raise Refused("нужны номер ячейки, имя ключа и почта владельца")
+        if not valid_name(parts[1]) or parts[1].startswith("-"):
+            raise Refused("плохое имя пользователя")
+        if not _MAIL_ARG.match(parts[2]):
+            raise Refused("плохая почта")
+        return ["owncell", "key", _cell_number(parts[0], CELL_MIN), parts[1], parts[2]]
+    if sub == "owncell-del":
+        return ["owncell", "del", _cell_number(arg, CELL_MIN), "--yes"]
+    if sub == "pin":
+        parts = arg.split()
+        if len(parts) != 2 or not valid_name(parts[0]) or parts[0].startswith("-"):
+            raise Refused("нужны имя ключа и номер ячейки")
+        return ["pin", parts[0], _cell_number(parts[1], SWAP_MIN)]
+    if sub == "unpin":
+        if not valid_name(arg) or arg.startswith("-"):
+            raise Refused("плохое имя пользователя")
+        return ["unpin", arg]
     # ---- ячейки и аренда серверов (только суперадмин; доступ проверяет main.py) ----
     if sub == "cells":
         if arg:
@@ -5864,6 +5941,9 @@ def build_argv(sub: str, arg: str = "") -> list:
         if arg and not ACCT_RE.match(arg):
             raise Refused("плохое имя кабинета")
         return [sub] + ([arg] if arg else [])
+    if sub == "pool":
+        # сколько живых серверов держать (число) или пусто - показать; разрешить удаление (vampn pool delete on) из админки нельзя
+        return [sub] + ([_small_int(arg, 1, 50, "сколько серверов держать: от 1 до 50")] if arg else [])
     if sub == "account-list":
         if arg:
             raise Refused("команда без аргументов")
@@ -6199,6 +6279,21 @@ def selftest():
     assert job_argv("celldel", "1", None)[0] == [VAMPN, "celldel", "1", "--yes"]
     assert job_argv("celltest", "2", None)[0] == [VAMPN, "celltest", "2", "--json"]
     assert job_argv("notify", "a\x07b", None)[0][3] == "a b"
+    assert job_argv("owncell-add", "8.8.8.8 o@x.io", None)[0] == [VAMPN, "owncell", "add", "8.8.8.8", "--owner", "o@x.io"]
+    assert job_argv("owncell-add", "8.8.8.8 o@x.io 2222 deploy", None)[0][5:] == ["o@x.io", "--port", "2222", "--login", "deploy"]
+    assert job_argv("owncell-list", "", None)[0] == [VAMPN, "owncell", "list", "--json"]
+    assert job_argv("owncell-key", "5 k1 o@x.io", None)[0] == [VAMPN, "owncell", "key", "5", "k1", "o@x.io"]
+    assert job_argv("owncell-del", "5", None)[0] == [VAMPN, "owncell", "del", "5", "--yes"]
+    assert job_argv("pin", "ivan 5", None)[0] == [VAMPN, "pin", "ivan", "5"]
+    assert job_argv("pins", "", None)[0] == [VAMPN, "pins", "--json"]
+    for sub, arg in (("owncell-add", "10.0.0.1 o@x.io"), ("owncell-add", "8.8.8.8 -o@x"), ("owncell-add", "8.8.8.8 o@x.io 22 Root"),
+                     ("owncell-add", "8.8.8.8 o@x.io 99999"), ("owncell-add", "8.8.8.8"), ("owncell-key", "1 k o@x.io"), ("owncell-key", "5 -k o@x.io"),
+                     ("owncell-del", "5 --force"), ("pin", "ivan"), ("pin", "$(id) 5"), ("unpin", "-x"), ("pins", "x"), ("owncell-status", "1.1.1.1 x")):
+        try:
+            job_argv(sub, arg, None)
+        except Refused:
+            continue
+        raise AssertionError("пропущено: %s %r" % (sub, arg))
     print("selftest: ok")
     return 0
 
@@ -6949,6 +7044,7 @@ home_main() {
     add)        shift; home_add "$@"; return ;;
     del)        shift; home_del "$@"; return ;;
     cells)      cells_main; return ;;
+    pool)       shift; pool_main "$@"; return ;;
     bots)       shift; bots_main "$@"; return ;;
     account)    shift; account_main "$@"; return ;;
     ai)         shift; ai_main "$@"; return ;;

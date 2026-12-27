@@ -19,6 +19,7 @@ echo "Endpoint = 1.1.1.1:49029" > "$TUN_CONF"
 # shellcheck disable=SC1090
 source "$T/seg.sh"
 MIRROR=$STATE/mirror; TUN_CONF=$T/vampn.conf; IFACE=lo; EM_ENV=$T/em.env
+POOL_ENV=$T/pool.env; echo SERVERS_DELETE=1 > "$POOL_ENV"   # разделы об удалении серверов проверяют работу с разрешением владельца; без него - раздел 25
 
 pass=0; failn=0
 ok() { if eval "$2"; then pass=$((pass+1)); printf '  OK   %s\n' "$1"; else failn=$((failn+1)); printf '  FAIL %s\n' "$1"; fi; }
@@ -299,6 +300,13 @@ c6 '' 70; put rot_blocked_until $((FAKE_NOW+3600)); TW_NOW=unknown; check >/dev/
 ok "сервер удалён в этой же проверке: дальше ни сообщения о статусе, ни попытки сменить IP, ни перезагрузки" "grep -q '^retire 71' $CALLS && ! grep -q 'ONCE status\\|создавать нельзя\\|POST-\\|reboot' $CALLS"
 once() { :; }
 retire_server() { echo "retire $1 | $2" >> "$CALLS"; }
+echo "-- удалять серверы не разрешено (так по умолчанию)"
+POOL_SAVE=$POOL_ENV; POOL_ENV=$T/none.env
+c6 '' 70; touch "$STATE/rot_blind"; check >/dev/null 2>&1
+ok "без разрешения: сервер не удаляется, админу сказано, что он не отвечает" "! grep -q '^retire' $CALLS && grep -q 'Сервер не удаляю: оживёт - вернётся в работу сам' $CALLS"
+c6 '' 70; NO_TW=1; CELL=2; LIVE="1 2"; touch "$STATE/rot_blind"; check >/dev/null 2>&1; LIVE=2; CELL=1; NO_TW=""
+ok "без разрешения: ячейка на чужом сервере остаётся в системе" "[[ -z \$(grep 'убираю её из системы' $CALLS) ]] && grep -q 'Сервер не удаляю' $CALLS"
+POOL_ENV=$POOL_SAVE
 echo "-- ячейка без сервера в Timeweb (резервная на чужом сервере)"
 c6 'ann a@x 1\n' 0; NO_TW=1; echo R1 > "$T/ep"; check >/dev/null 2>&1
 ok "резервная: в Timeweb не ходит, перезагрузки и смены IP нет, минута записана" "! grep -q 'POST-\|reboot\|DELETE' $CALLS && [[ \$(get fails) == 1 ]]"
@@ -1645,6 +1653,8 @@ OCUSERS=ann oc 60
 ok "OneDash-ячейка: 60 мин, но у кого-то она основная - не удаляет" '! grep -q delete "$OD_LOG"'
 OCLIVE=3 oc 60
 ok "OneDash-ячейка: живых других нет (канал homeserv) - не удаляет" '! grep -q delete "$OD_LOG"'
+POOL_SAVE=$POOL_ENV; POOL_ENV=$T/none.env; oc 60; POOL_ENV=$POOL_SAVE
+ok "OneDash-ячейка: удалять не разрешено - сервер и ячейка на месте" '! grep -q delete "$OD_LOG" && ! grep -q "^detach" $CALLS && grep -q "Сервер не удаляю" $CALLS'
 oc 60
 ok "OneDash-ячейка: 60 мин, основной ни у кого, другая жива - сервер удалён через API (с возвратом), ячейка убрана, письмо" 'grep -q "^POST /vps/7001/delete {\"confirm\":true}" "$OD_LOG" && grep -q "^detach 3$" $CALLS && grep -q "NOTIFY ячейка 3: сервер OneDash 7001 .* удаляю его.*120 RUB" $CALLS'
 printf 'CELL_NAME=vampn_3\nCELL_NET=10.77.8\nCELL_ACCOUNT=od\nCELL_PROVIDER=onedash\nCELL_SERVER_ID=7001\nCELL_STATE=активна\n' > "$CELLS_DIR/3.env"; : > "$OD_LOG"
@@ -2256,7 +2266,7 @@ ok "лишняя ячейка: через 29 мин - ещё ждёт (ручн�
 FAKE_NOW=$(( 3000000 + 31*60 )); PLIVE="2 3 4 5" PU_2=6 PU_3=1 PU_4=3 pt 4
 ok "лишняя ячейка: через 31 мин - люди самого пустого арендованного (3) переезжают на ручной (5), его сервер удалён" 'grep -qx "evac 3 -> 5" $CALLS && grep -qx "celldel 3 --yes" $CALLS'
 ok "лишняя ячейка: ключ почты удалённого сервера убран с homeserv, чужие ключи на месте" '! grep -q mailrelay-3 $P/ak && grep -q AAAAOTHER $P/ak'
-ok "лишняя ячейка: сообщение в Telegram и на почту - кто куда переехал и что сервер удалён" 'grep -q "NOTIFY ♻️ живых ячеек 4 при нужных 3 (2 живые + 1 запасная): ячейка 3 -> 5: основная ячейка у 1 (ann) теперь 5. Сервер арендованной ячейки 3 удалён, чтобы за него не платить. Timeweb: запрос принят ячейка 3 убрана из системы mail" $CALLS'
+ok "лишняя ячейка: сообщение в Telegram и на почту - кто куда переехал и что сервер удалён" 'grep -q "NOTIFY ♻️ живых ячеек 4 при нужных 3: ячейка 3 -> 5: основная ячейка у 1 (ann) теперь 5. Сервер арендованной ячейки 3 удалён, чтобы за него не платить. Timeweb: запрос принят ячейка 3 убрана из системы mail" $CALLS'
 : > "$CALLS"; FAKE_NOW=$(( 3000000 + 50*60 )); PLIVE="2 3 4 5" pt 4
 ok "лишняя ячейка: не чаще раза в час" '[[ ! -s $CALLS ]]'
 ptr; put_p() { mkdir -p "$P/st"; echo "$2" > "$P/st/$1"; }; put_p pool_surplus_since 1
@@ -2268,6 +2278,13 @@ ptr; put_p pool_surplus_since 1; PLIVE="2 3 4" PU_2=6 PU_3=1 PU_4=3 pt 4
 ok "ручного нет (лишняя аренда) - люди самого пустого арендованного едут в самую свободную живую, сервер удалён" 'grep -qx "evac 3 -> авто" $CALLS && grep -qx "celldel 3 --yes" $CALLS'
 ptr; put_p pool_surplus_since 1; PLIVE="2 3 4 5" PU_2=6 PU_3=1 PU_4=3 PEVAC=1 pt 4
 ok "перенос не удался - сервер НЕ удаляется, сообщение с причиной" '! grep -q celldel $CALLS && grep -q "NOTIFY живых ячеек 4 при нужных 3, но людей арендованной ячейки 3 перенести не вышло (ячейка 3: перенести некуда) - её сервер не удаляю mail" $CALLS'
+ptr; put_p pool_surplus_since 1; POOL_SAVE=$POOL_ENV; POOL_ENV=$T/none.env; PLIVE="2 3 4 5" PU_2=6 PU_3=1 PU_4=3 pt 4; POOL_ENV=$POOL_SAVE
+ok "лишний сервер: удалять не разрешено (так по умолчанию) - ничего не трогает" '[[ ! -s $CALLS && ! -e $P/st/pool_surplus_since ]]'
+pm() { ( POOL_ENV=$P/pool.env; POOL_TARGET=3; pool_main "$@" ) 2>&1; }
+ok "pool: по умолчанию держать 3 и не удалять" '[[ $(pm) == *"живых серверов: 3 "*"сторож серверы не удаляет"* ]]'
+ok "pool 12: число запомнено, файл закрыт от чужих" 'pm 12 >/dev/null; [[ $(pm) == *"живых серверов: 12 "* && $(stat -c %a $P/pool.env) == 600 ]]'
+ok "pool delete on/off: число серверов не теряется" 'pm delete on >/dev/null; [[ $(pm) == *": 12 "*"сам удаляет"* ]] && pm delete off >/dev/null && [[ $(pm) == *": 12 "*"не удаляет"* ]]'
+ok "pool: ерунда вместо числа - отказ, прежнее число на месте" '! pm 0 >/dev/null; ! pm 51 >/dev/null; ! pm "3;id" >/dev/null; ! pm delete maybe >/dev/null; [[ $(pm) == *": 12 "* ]]'
 ptr; put_p pool_surplus_since 1; PLIVE="2 3 5" pt 3
 ok "ровно 3 живые - ничего, отсчёт лишнего сброшен" '[[ ! -s $CALLS && ! -e $P/st/pool_surplus_since ]]'
 ptr; put_p pool_surplus_since 1; exec 8>"$P/spawn/lock"; flock -n 8; PLIVE="2 3 4 5" PU_3=1 pt 4; exec 8>&-

@@ -229,7 +229,7 @@ test('чужой ключ забрали: туннель на нём разры�
   await act(async () => tree.unmount());
 });
 
-test('у ключа два сервера: основной молчит 20 с - туннель сам переходит на запасной того же ключа', async () => {
+test('у ключа два сервера: основной молчит 10 с - туннель сам переходит на запасной того же ключа', async () => {
   jest.useFakeTimers();
   try {
     mockModule = makeModule();
@@ -239,7 +239,7 @@ test('у ключа два сервера: основной молчит 20 с -
     });
     const confs = [
       {cell: 4, ip: '192.0.2.4', primary: true, conf: '[Interface]\nPrivateKey = A'},
-      {cell: 2, ip: '192.0.2.2', primary: false, conf: '[Interface]\nPrivateKey = B'},
+      {cell: 2, ip: '192.0.2.2', primary: false, country: 'DE', conf: '[Interface]\nPrivateKey = B'},
     ];
     mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: confs[0].conf, confs});
     await mount(['anna']);
@@ -247,13 +247,12 @@ test('у ключа два сервера: основной молчит 20 с -
       await power.press();
     });
     expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = A'));
-    expect(power.server).toBe('основной сервер');
-    for (let i = 0; i < 18; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       await act(async () => {
         jest.advanceTimersByTime(1000);
       });
     }
-    expect(mockModule.connect).toHaveBeenCalledTimes(1);   // 18 с - ещё ждём рукопожатия
+    expect(mockModule.connect).toHaveBeenCalledTimes(1);   // 8 с - ещё ждём рукопожатия
     for (let i = 0; i < 8; i += 1) {
       await act(async () => {
         jest.advanceTimersByTime(1000);
@@ -261,8 +260,8 @@ test('у ключа два сервера: основной молчит 20 с -
     }
     expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = B'));
     expect(power.phase).toBe('on');
-    expect(power.server).toBe('запасной сервер 192.0.2.2');
-    expect(power.label).toBe('VPN включён · запасной');
+    expect(power.server).toBe('Германия');
+    expect(power.label).toBe('VPN включён · Германия');
     expect(power.error).toBe('');
     const calls = mockModule.connect.mock.calls.length;
     for (let i = 0; i < 60; i += 1) {
@@ -293,7 +292,7 @@ test('ни один сервер ключа не отвечает: понятн�
     await act(async () => {
       await power.press();
     });
-    for (let i = 0; i < 60; i += 1) {
+    for (let i = 0; i < 35; i += 1) {
       await act(async () => {
         jest.advanceTimersByTime(1000);
       });
@@ -307,40 +306,66 @@ test('ни один сервер ключа не отвечает: понятн�
 
 // ---------- ячейка, выбранная у ключа на этом устройстве ----------
 
-test('у ключа выбрана ячейка: туннель только через неё, без перехода на запасные; подпись - эта ячейка', async () => {
+const WORLD = [
+  {cell: 4, ip: '192.0.2.4', primary: true, country: 'NL', conf: '[Interface]\nPrivateKey = A'},
+  {cell: 2, ip: '192.0.2.2', primary: false, country: 'DE', conf: '[Interface]\nPrivateKey = B'},
+];
+
+test('выбранная страна замолчала - VPN переходит в другую и говорит об этом', async () => {
   jest.useFakeTimers();
   try {
     mockModule = makeModule();
-    mockModule.connect.mockImplementation(async () => {
+    mockModule.connect.mockImplementation(async (_name: string, conf: string) => {
       mockState = 'up';
-      mockHandshake = 0;   // выбранная ячейка молчит
+      mockHandshake = conf.includes('PrivateKey = A') ? Date.now() : 0;
     });
-    const confs = [
-      {cell: 4, ip: '192.0.2.4', primary: true, name: 'vampn_4', conf: '[Interface]\nPrivateKey = A'},
-      {cell: 2, ip: '192.0.2.2', primary: false, name: 'ams-main', conf: '[Interface]\nPrivateKey = B'},
-    ];
-    mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: confs[0].conf, confs});
+    mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: WORLD[0].conf, confs: WORLD});
     await AsyncStorage.setItem('@vampn/key-cells', JSON.stringify({anna: 2}));
     await mount(['anna']);
     await act(async () => {
       await power.press();
     });
-    expect(mockModule.connect).toHaveBeenCalledTimes(1);
     expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = B'));
-    expect(power.server).toBe('ячейка 2 · ams-main');
-    for (let i = 0; i < 60; i += 1) {
+    expect(power.notice).toBe('');
+    for (let i = 0; i < 16; i += 1) {
       await act(async () => {
         jest.advanceTimersByTime(1000);
       });
     }
-    expect(mockModule.connect).toHaveBeenCalledTimes(1);   // выбранная ячейка молчит - на другую не уходим
-    mockHandshake = Date.now();
-    for (let i = 0; i < 3; i += 1) {
+    expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = A'));
+    expect(power.label).toBe('VPN включён · Нидерланды');
+    expect(power.notice).toBe('Германия: серверы сейчас не отвечают. Пока подключили через страну Нидерланды.');
+    await act(async () => {
+      await power.press();
+    });
+    expect(power.notice).toBe('');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('туннель меняет серверы сам: экран VPN не трогает, только показывает новую страну', async () => {
+  jest.useFakeTimers();
+  try {
+    let cell = 4;
+    const setServers = jest.fn(async () => undefined);
+    mockModule = Object.assign(makeModule(), {setServers});
+    mockModule.status.mockImplementation(async () => JSON.stringify({state: mockState, handshake: 0, rx: 0, tx: 9999, name: 'anna', auto: true, cell}));
+    mockApi.keyLink.mockResolvedValue({name: 'anna', link: 'vpn://x', conf: WORLD[0].conf, confs: WORLD});
+    await mount(['anna']);
+    await act(async () => {
+      await power.press();
+    });
+    expect(setServers).toHaveBeenCalledWith(JSON.stringify(WORLD.map(({cell: c, conf}) => ({cell: c, conf}))));
+    expect(power.server).toBe('Нидерланды');
+    cell = 2;
+    for (let i = 0; i < 40; i += 1) {
       await act(async () => {
         jest.advanceTimersByTime(1000);
       });
     }
-    expect(power.label).toBe('VPN включён · ячейка 2 · ams-main');
+    expect(power.server).toBe('Германия');
+    expect(mockModule.connect).toHaveBeenCalledTimes(1);
   } finally {
     jest.useRealTimers();
   }
@@ -359,7 +384,6 @@ test('выбранной ячейки у ключа сейчас нет: под�
     await power.press();
   });
   expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = A'));
-  expect(power.server).toBe('основной сервер');
   expect(power.notice).toContain('Выбранный сервер сейчас не отвечает');
 });
 
@@ -395,7 +419,6 @@ test('ячейку у ключа включённого VPN сменили - VPN
     expect(mockModule.disconnect).toHaveBeenCalledTimes(1);
     expect(mockModule.connect).toHaveBeenCalledTimes(2);
     expect(mockModule.connect).toHaveBeenLastCalledWith('anna', expect.stringContaining('PrivateKey = B'));
-    expect(power.server).toBe('ячейка 2 · ams-main');
     await act(async () => {
       await saveKeyCell('boris', 4);   // другой ключ - VPN не трогаем
     });

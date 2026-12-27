@@ -32,10 +32,11 @@ test('смена выбора оповещает подписчиков (вкл�
   expect(seen).toEqual(['anna']);
 });
 
-test('что поднимать: выбранная ячейка - только она; её нет - все, как «авто», с предупреждением', () => {
+test('что поднимать: выбранная ячейка первой; её нет - все, как «авто», с предупреждением', () => {
   expect(pickConfs(CONFS, undefined)).toEqual({confs: CONFS, pinned: null, notice: ''});
   const hit = pickConfs(CONFS, 2);
-  expect(hit.confs).toEqual([CONFS[1]]);
+  expect(hit.confs[0]).toBe(CONFS[1]);
+  expect(hit.confs).toHaveLength(CONFS.length);
   expect(hit.pinned).toBe(CONFS[1]);
   expect(hit.notice).toBe('');
   const miss = pickConfs(CONFS, 7);
@@ -47,10 +48,10 @@ test('что поднимать: выбранная ячейка - только 
   expect(pickConfs(legacy, 2).confs).toEqual(legacy);
 });
 
-test('страна: замолчал выбранный сервер - следующий в той же стране, в чужую не уходим', () => {
+test('страна: замолчал выбранный сервер - следующий в той же стране, молчит вся страна - остальные', () => {
   const at = (cell: number, country: string) => ({...CONFS[0], cell, country});
   const all = [at(1, 'NL'), at(2, 'DE'), at(3, 'NL'), at(4, 'DE')];
-  expect(pickConfs(all, 4).confs.map(c => c.cell)).toEqual([4, 2]);
+  expect(pickConfs(all, 4).confs.map(c => c.cell)).toEqual([4, 2, 1, 3]);
 });
 
 test('подпись ячейки: номер и имя; без имени (старый сервер) - «ячейка N»', () => {

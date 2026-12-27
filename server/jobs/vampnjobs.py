@@ -187,6 +187,9 @@ def build_argv(sub: str, arg: str = "") -> list:
         if arg and not ACCT_RE.match(arg):
             raise Refused("плохое имя кабинета")
         return [sub] + ([arg] if arg else [])
+    if sub == "pool":
+        # сколько живых серверов держать (число) или пусто - показать; разрешить удаление (vampn pool delete on) из админки нельзя
+        return [sub] + ([_small_int(arg, 1, 50, "сколько серверов держать: от 1 до 50")] if arg else [])
     if sub == "account-list":
         if arg:
             raise Refused("команда без аргументов")

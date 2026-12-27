@@ -83,7 +83,7 @@ class EmergencyPage extends Page
                 ->action(fn () => Admin::run('Проверка аварийного сервера', fn (AdminOps $ops, string $by) => $ops->emergencyTest($by))),
             Action::make('add')->label('Подключить сервер')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
                 ->modalHeading('Подключить аварийный сервер')
-                ->modalDescription('Нужен root-доступ. Пароль или ключ уходят vampn напрямую и нигде не сохраняются; прежний аварийный сервер отключится. Не больше 5 попыток за 10 минут.')
+                ->modalDescription('Нужен root-доступ. Пароль или ключ уходят vampn напрямую и нигде не сохраняются; уже подключённые серверы останутся работать. Не больше 5 попыток за 10 минут.')
                 ->schema([
                     TextInput::make('host')->label('IP сервера')->required()->maxLength(15)->placeholder('203.0.113.10'),
                     TextInput::make('port')->label('Порт ssh')->numeric()->minValue(1)->maxValue(65535)->default(22),

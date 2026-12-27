@@ -205,7 +205,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             </BatSpot>
           </View>
 
-          {power.server.startsWith('запасной') ? <Body muted>Запасной сервер</Body> : null}
+          {phase === 'on' && power.server ? <Body muted>Страна: {power.server}</Body> : null}
 
           {/* место под трафик занято всегда: при включении кнопка и шар не прыгают */}
           {power.visible ? <View style={{minHeight: 46}}>{phase === 'on' && power.rx + power.tx > 0 ? <Traffic down={power.rx} up={power.tx} /> : null}</View> : null}

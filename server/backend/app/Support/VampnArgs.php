@@ -176,6 +176,9 @@ final class VampnArgs
                     throw ApiError::badRequest('плохое имя кабинета');
                 }
                 return $arg === '' ? [$sub] : [$sub, $arg];
+            case 'pool':
+                // сколько живых серверов держать; пусто - показать. Разрешить сторожу удалять серверы из админки нельзя
+                return $arg === '' ? [$sub] : [$sub, self::smallInt($arg, 1, 50, 'сколько серверов держать: от 1 до 50')];
             case 'account-list':
                 self::noArg($arg);
                 return ['account', 'list', '--tsv'];

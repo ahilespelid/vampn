@@ -68,7 +68,7 @@ export function cellTitle(c: Pick<KeyConf, 'cell' | 'name'>): string {
 }
 
 export type CellPick = {
-  /** что поднимать: выбранная ячейка (за ней другие той же страны) или весь список (основная первой) */
+  /** что поднимать: выбранная ячейка (за ней другие той же страны, потом остальные) или весь список (основная первой) */
   confs: KeyConf[];
   /** выбранная ячейка, если она есть в списке */
   pinned: KeyConf | null;
@@ -77,7 +77,8 @@ export type CellPick = {
 };
 
 /**
- * Что поднять для ключа: выбрана ячейка и она в списке - её, а замолчит - другую в той же стране, но не в чужой;
+ * Что поднять для ключа: выбрана ячейка и она в списке - её, а замолчит - другую в той же стране; молчит вся страна
+ * (блокировка, авария) - остальные, чтобы интернет не пропал, и экран говорит, через какую страну идёт работа;
  * выбрана, но её нет (сервер не отвечает или ячейку убрали) - весь список, как «авто», с предупреждением.
  */
 export function pickConfs(confs: KeyConf[], cell: number | undefined): CellPick {
@@ -86,8 +87,9 @@ export function pickConfs(confs: KeyConf[], cell: number | undefined): CellPick 
   }
   const hit = confs.find(c => c.cell === cell);
   if (hit) {
-    const near = hit.country ? confs.filter(c => c !== hit && c.country === hit.country) : [];
-    return {confs: [hit, ...near], pinned: hit, notice: ''};
+    const near = confs.filter(c => c !== hit && !!hit.country && c.country === hit.country);
+    const far = confs.filter(c => c !== hit && !near.includes(c));
+    return {confs: [hit, ...near, ...far], pinned: hit, notice: ''};
   }
   if (confs.every(c => c.cell === 0)) {
     return {confs, pinned: null, notice: 'Выбрать страну сейчас нельзя, подключаем как обычно.'};

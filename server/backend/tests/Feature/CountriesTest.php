@@ -37,6 +37,17 @@ class CountriesTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_known_country_stays_when_site_is_down(): void
+    {
+        config(['vampn.countries.url' => 'https://geo.test/%s']);
+        Http::fake(['geo.test/*' => Http::sequence()->push(['country' => 'NL'])->whenEmpty(Http::response('', 500))]);
+        $this->assertSame([1 => 'NL'], $this->mark([1 => '192.0.2.1']));
+        $this->travel(31)->days();
+        $this->assertSame([1 => 'NL'], $this->mark([1 => '192.0.2.1']));   // спросили заново, ответа нет - показываем прежнюю
+        $this->assertSame([1 => 'NL'], $this->mark([1 => '192.0.2.1']));
+        Http::assertSentCount(2);
+    }
+
     public function test_broken_cache_does_not_break_the_key(): void
     {
         config(['vampn.countries.url' => 'https://geo.test/%s', 'vampn.countries.cells' => '2:NL']);

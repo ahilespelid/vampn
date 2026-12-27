@@ -12,8 +12,9 @@ const start = {
   other: true,
   kill: true,
   lan: true,
+  main: 'acc:grigo',
   keys: [
-    {id: 'acc:grigo', name: 'grigo', account: 'grigo'},
+    {id: 'acc:grigo', name: 'grigo', account: 'grigo', countries: ['NL', 'DE']},
     {id: 'x', name: 'Чужой', account: ''},
   ],
   rules: [
@@ -80,6 +81,22 @@ test('в записи меняются дорога и ключ, запись у
     {id: '1', way: 'vpn', key: null},
   ]);
   expect(calls('remove')).toEqual([{id: '1'}]);
+});
+
+test('у программы своя страна: видна в списке, выбирается в записи и при добавлении', async () => {
+  await press('rule-Claude');
+  await press('route-country-DE');
+  expect(calls('rule')).toEqual([{id: '1', way: 'vpn', country: 'DE'}]);
+  await act(async () => node('route-country-main').props.onPress());   // и так «как весь VPN» - менять нечего
+  expect(calls('rule')).toHaveLength(1);
+  mockRoutes.mockResolvedValueOnce(JSON.stringify({...start, other: false, rules: [{...start.rules[0], key: null, country: 'DE'}]}));
+  await press('way-vpn');
+  expect(shows('Через VPN, Германия')).toBe(true);
+  await press('routes-add-app');
+  await press('app-Telegram');
+  await press('route-country-NL');
+  await press('apps-add');
+  expect(calls('addApps')).toEqual([{apps: [{name: 'Telegram', path: 'C:\\T.exe'}], way: 'vpn', country: 'NL'}]);
 });
 
 test('добавленной программы в выборе нет, новая добавляется напрямую', async () => {

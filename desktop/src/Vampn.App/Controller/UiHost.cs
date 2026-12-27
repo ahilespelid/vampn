@@ -117,7 +117,7 @@ public sealed class UiHost
                 return null;
             case "tunnel.status":
                 return UiBridge.Tunnel(_c.Status, _c.ServiceError, _c.State.Routing.MainKeyId, UiBridge.KeyName(_c.State.Routing.MainKeyId, Incoming()),
-                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _c.Keys.FirstOrDefault(k => k.Id == _c.State.Routing.MainKeyId)?.Servers);
             case "tunnel.connect":
                 await ConnectAsync(Text("name"));
                 return null;
@@ -176,7 +176,7 @@ public sealed class UiHost
                 return Routes(p => RoutesBridge.SetAll(p, d["via"] is JsonValue via && via.TryGetValue<bool>(out var on) && on));
             case "routes.add":
                 List<string> bad = [];
-                var added = Routes(p => bad = RoutesBridge.AddText(p, Text("text"), Text("way")));
+                var added = Routes(p => bad = RoutesBridge.AddText(p, Text("text"), Text("way"), Text("country")));
                 added["bad"] = new JsonArray(bad.Select(b => (JsonNode)b).ToArray());
                 return added;
             case "routes.addApps":
@@ -184,11 +184,11 @@ public sealed class UiHost
                 {
                     foreach (var a in (d["apps"] as JsonArray ?? []).OfType<JsonObject>().Where(a => a["path"]?.ToString() is { Length: > 0 }))
                     {
-                        RoutesBridge.AddApp(p, a["path"]!.ToString(), a["name"]?.ToString(), Text("way"));
+                        RoutesBridge.AddApp(p, a["path"]!.ToString(), a["name"]?.ToString(), Text("way"), Text("country"));
                     }
                 });
             case "routes.browse":
-                return await BrowseAppAsync() is { } program ? Routes(p => RoutesBridge.AddApp(p, program, null, Text("way"))) : null;
+                return await BrowseAppAsync() is { } program ? Routes(p => RoutesBridge.AddApp(p, program, null, Text("way"), Text("country"))) : null;
             case "routes.apps":
                 // сначала то, что есть в меню «Пуск» (открытое - выше), фоновые службы - в конце
                 return new JsonArray((await AppCatalog.ListAsync()).OrderByDescending(a => a.Installed).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["path"] = a.Path }).ToArray());
@@ -220,7 +220,7 @@ public sealed class UiHost
         {
             _draft = null;
         }
-        var view = RoutesBridge.View(_draft ?? _c.State.Routing, _c.Keys.Where(k => k.Enabled).Select(k => new RouteKey(k.Id, k.Name, UiBridge.KeyName(k.Id, Incoming()))).ToList());
+        var view = RoutesBridge.View(_draft ?? _c.State.Routing, _c.Keys.Where(k => k.Enabled).Select(k => new RouteKey(k.Id, k.Name, UiBridge.KeyName(k.Id, Incoming()), k.Servers.Where(s => s.Country is not null).Select(s => s.Country!).Distinct().ToList())).ToList());
         view["dirty"] = _draft is not null;
         return view;
     }

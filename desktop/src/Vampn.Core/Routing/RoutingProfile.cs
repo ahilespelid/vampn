@@ -29,6 +29,9 @@ public sealed class RouteRule
     /// <summary>Ключ записи; null - основной ключ.</summary>
     public string? KeyId { get; set; }
 
+    /// <summary>Страна записи двумя буквами (DE); null - там же, где весь VPN. Молчат все серверы страны - запись идёт через другую.</summary>
+    public string? Country { get; set; }
+
     public bool Block { get; set; }
 }
 
@@ -54,7 +57,7 @@ public sealed class RoutingProfile
 
     /// <summary>
     /// Ячейка у ключа vampn на этом компьютере: id ключа -> номер ячейки. Нет записи - «авто» (основная первой, при сбое -
-    /// запасные). С выбранной ячейкой ключ идёт только через неё; сервер и другие устройства не меняются.
+    /// запасные). Выбранная ячейка - первая, за ней серверы той же страны, потом остальные; сервер и другие устройства не меняются.
     /// </summary>
     public Dictionary<string, int> KeyCells { get; set; } = new();
 

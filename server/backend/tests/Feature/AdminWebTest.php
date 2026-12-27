@@ -164,6 +164,11 @@ class AdminWebTest extends TestCase
         $this->assertContains(['celldel', '2'], $this->vampn->calls);
         $this->assertContains(['celldel', '1'], $this->vampn->calls);
         $this->assertContains(['cellname', '1 home'], $this->vampn->calls);
+        $lw->mountAction('pool')->assertActionDataSet(['count' => 3])->unmountAction();
+        $lw->callAction('pool', ['count' => 0])->assertHasActionErrors(['count']);
+        Livewire::test(CellsPage::class)->callAction('pool', ['count' => 12])->assertHasNoActionErrors();
+        $this->assertContains(['pool', '12'], $this->vampn->calls);
+        $lw = Livewire::test(CellsPage::class);
         $lw->callAction('spawn', ['account' => 'od']);
         $lw->callAction('move', ['names' => ['ivan', 'petr'], 'cell' => 1]);
         $lw->callAction('rescue', ['cell' => 2, 'hours' => 3, 'real' => false]);

@@ -1,3 +1,4 @@
+using Vampn.Core.Keys;
 using System.Text.Json.Nodes;
 using Vampn.Core.Ipc;
 using Vampn.Core.Ui;
@@ -26,6 +27,19 @@ public class UiBridgeTests
         Assert.Equal(state, t["state"]!.ToString());
         Assert.Equal(answers ? 1000 : 0, t["handshake"]!.GetValue<long>());
         Assert.Equal(state == "down" ? "" : "oleg", t["name"]!.ToString());
+    }
+
+    [Fact]
+    public void Status_SaysWhichCellWorks_AndThatServiceSwitchesItself()
+    {
+        KeyServer[] servers = [new() { Label = "a", Cell = 4, Protocol = "x", Outbound = new() }, new() { Label = "b", Cell = 5, Protocol = "x", Outbound = new() }];
+        var s = Status("running", true);
+        s.Groups[0].CurrentLabel = "b";
+        var t = UiBridge.Tunnel(s, null, "acc:oleg", "oleg", 1, servers);
+        Assert.Equal(5, (int)t["cell"]!);
+        Assert.True((bool)t["auto"]!);
+        s.Groups[0].CurrentLabel = "напрямую";
+        Assert.Equal(0, (int)UiBridge.Tunnel(s, null, "acc:oleg", "oleg", 1, servers)["cell"]!);
     }
 
     [Fact]

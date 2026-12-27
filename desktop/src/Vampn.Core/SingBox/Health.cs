@@ -23,10 +23,10 @@ public static class HealthProbe
     ];
 
     /// <summary>Срок одной проверки. Ядро читает его как 16-битное число: больше 32767 мс задавать нельзя.</summary>
-    public const int TimeoutMs = 8000;
+    public const int TimeoutMs = 3000;
 
     /// <summary>Сначала спрашиваем адрес, ответивший в прошлый раз; остальные подключаются, если он молчит дольше этого.</summary>
-    public const int StaggerMs = 1500;
+    public const int StaggerMs = 800;
 
     /// <summary>Порядок адресов для сервера: ответивший в прошлый раз - первым.</summary>
     public static List<string> Order(string? lastGood)
@@ -43,17 +43,17 @@ public static class HealthProbe
 /// <summary>Когда проверять сервер запросом, а когда хватает того, что через него и так идут данные.</summary>
 public static class HealthPolicy
 {
-    /// <summary>Данные через сервер приходили не раньше этого срока - сервер жив, проверка не нужна (соединения опрашиваются раз в 3 с).</summary>
-    public static readonly TimeSpan Fresh = TimeSpan.FromSeconds(8);
+    /// <summary>Данные через сервер приходили не раньше этого срока - сервер жив, проверка не нужна (соединения опрашиваются раз в 2 с).</summary>
+    public static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5);
 
     /// <summary>Сколько помнится, что сервером пользовались или что в журнале ядра были признаки неполадок.</summary>
     public static readonly TimeSpan Recent = TimeSpan.FromSeconds(20);
 
     /// <summary>Проверка провалилась: следующая - через столько после неё (а не через обычный срок).</summary>
-    public static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(2);
 
     /// <summary>Сервером пользуются, а данные через него не приходят.</summary>
-    public static readonly TimeSpan BusyProbeEvery = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan BusyProbeEvery = TimeSpan.FromSeconds(6);
 
     /// <summary>Сервером никто не пользуется: проверяем редко, чтобы не тратить трафик впустую.</summary>
     public static readonly TimeSpan IdleProbeEvery = TimeSpan.FromSeconds(60);
@@ -61,8 +61,11 @@ public static class HealthPolicy
     /// <summary>Ключ идёт «напрямую»: его серверы проверяются часто, чтобы вернуться в туннель как можно раньше.</summary>
     public static readonly TimeSpan DirectProbeEvery = TimeSpan.FromSeconds(5);
 
-    /// <summary>Сколько проверок подряд должно провалиться, чтобы уйти с сервера.</summary>
-    public const int FailsToSwitch = 2;
+    /// <summary>
+    /// Сколько кругов подряд не должен ответить ни один сервер ключа, чтобы пустить его «напрямую» (kill switch выключен).
+    /// На запасной сервер служба уходит раньше, в первом же круге: свой промолчал дважды, а запасной ответил.
+    /// </summary>
+    public const int FailsToDirect = 2;
 
     /// <summary>
     /// Нужна ли проверка запросом сейчас.

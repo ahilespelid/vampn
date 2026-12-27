@@ -1,11 +1,12 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, Pressable, StyleSheet, View} from 'react-native';
 
+import type {KeyConf} from './api';
 import {useAuth} from './auth';
-import {placesOf, savePlaces} from './countries';
-import {advance, confList, failoverStep, newPlan, serverLabel, settle, type FailoverPlan} from './failover';
+import {placeName, placesOf, savePlaces, withKnownCountries} from './countries';
+import {advance, confList, failoverStep, newPlan, restarted, settle, type FailoverPlan} from './failover';
 import {describeError} from './format';
-import {cellTitle, loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
+import {loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
 import {ThreadEnd, useSkyHands} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
 import {lastTunnelKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
@@ -38,7 +39,17 @@ export function useTunnelPower(
   const plan = useRef<FailoverPlan | null>(null);
   const switching = useRef(false);
   const gaveUp = useRef(false);
-  const [server, setServer] = useState('');
+  /** Сервер, через который идёт работа, и выбранный человеком (null - «Авто»). */
+  const [place, setPlace] = useState<KeyConf | null>(null);
+  const pinned = useRef<KeyConf | null>(null);
+  const settled = useRef('');
+  /** Работаем через этот сервер: подпись и, если это не та страна, что выбрана, - предупреждение. */
+  const arrive = useCallback((conf: KeyConf | null) => {
+    setPlace(conf);
+    const want = placeName(pinned.current?.country);
+    const have = placeName(conf?.country);
+    setNotice(!conf ? '' : want && want !== have ? `${want}: серверы сейчас не отвечают. Пока подключили ${have ? `через страну ${have}` : 'другой сервер'}.` : settled.current);
+  }, []);
   /** Каким ключом включали и какие ключи сейчас в туннеле: смена ячейки у такого ключа переподключает VPN. */
   const startedWith = useRef('');
   const liveKeys = useRef<string[]>([]);
@@ -98,7 +109,7 @@ export function useTunnelPower(
   const stalled = phase === 'starting' && !!tunnelWarning(status, upSince, now);
 
   // Подключиться ключом name: свой ключ - через «показать ключ», чужой (друга) - через передачу.
-  // У ключа выбрана ячейка (на вкладке «ключи») - только она, без перехода на запасные.
+  // У ключа выбрана страна - сначала она, а замолчит вся - остальные.
   const start = useCallback(
     async (name: string) => {
       const mine = ++attempt.current;
@@ -113,7 +124,10 @@ export function useTunnelPower(
         if (mine !== attempt.current) {
           return;
         }
-        const all = confList(token);
+        const all = await withKnownCountries(name, confList(token));
+        if (mine !== attempt.current) {
+          return;
+        }
         if (all.length === 0) {
           setError(`Сервер не отдал файл настроек ключа «${name}». Откройте ключ на вкладке «ключи».`);
           return;
@@ -125,11 +139,12 @@ export function useTunnelPower(
         plan.current = newPlan(name, confs, Date.now());
         gaveUp.current = false;
         liveKeys.current = [name];
-        setServer(picked.pinned ? `ячейка ${cellTitle(picked.pinned)}` : serverLabel(plan.current));
-        setNotice(picked.notice);
-        await connect(name, confs[0].conf);
+        pinned.current = picked.pinned;
+        settled.current = picked.notice;
+        arrive(confs[0]);
+        await connect(name, confs[0].conf, confs);
         if (mine === attempt.current && plan.current) {
-          plan.current = {...plan.current, startedAt: Date.now()};   // ждать рукопожатия - с момента, когда туннель поднят
+          plan.current = restarted(plan.current, Date.now());   // ждать рукопожатия - с момента, когда туннель поднят
         }
       } catch (e) {
         if (mine === attempt.current) {
@@ -141,10 +156,10 @@ export function useTunnelPower(
         }
       }
     },
-    [api, connect, foreign, setError],
+    [api, arrive, connect, foreign, setError],
   );
 
-  // Сервер не отвечает (нет рукопожатия 20 с после подключения или оно застыло на 3,5 мин) - тот же ключ на следующем сервере.
+  // Сервер не отвечает (нет рукопожатия 10 с после подключения или отправляем, а ответа нет 14 с) - тот же ключ на следующем сервере.
   useEffect(() => {
     const current = plan.current;
     if (!current || switching.current || busy !== '' || fetching) {
@@ -152,18 +167,27 @@ export function useTunnelPower(
     }
     if (status.name && status.name !== current.name) {
       plan.current = null;   // туннель поднят другим ключом (или чужим приложением) - это уже не наш план
-      setServer('');
+      arrive(null);
       return;
     }
-    plan.current = settle(current, status);
-    if (plan.current !== current) {
+    if (status.auto) {
+      // серверы меняет сам туннель, экран только показывает, через какой идёт работа
+      const index = current.confs.findIndex(c => c.cell === status.cell);
+      if (index >= 0 && index !== current.index) {
+        plan.current = {...current, index};
+        arrive(current.confs[index]);
+      }
+      return;
+    }
+    plan.current = settle(current, status, now);
+    if (plan.current.failed < current.failed) {
       gaveUp.current = false;
     }
     const step = failoverStep(plan.current, status, now);
     if (step === 'giveup') {
       if (!gaveUp.current) {
         gaveUp.current = true;
-        setError('Ни один сервер vampn сейчас не отвечает. Приложение пробует снова каждые 2 минуты, пока открыто.');
+        setError('Ни один сервер vampn сейчас не отвечает. Приложение пробует снова каждые полминуты, пока открыто.');
       }
       return;
     }
@@ -172,15 +196,15 @@ export function useTunnelPower(
     }
     const next = advance(plan.current, Date.now());
     plan.current = next;
-    setServer(serverLabel(next));
+    arrive(next.confs[next.index]);
     switching.current = true;
     connect(next.name, next.confs[next.index].conf).finally(() => {
       switching.current = false;
       if (plan.current === next) {
-        plan.current = {...next, startedAt: Date.now()};
+        plan.current = restarted(next, Date.now());
       }
     });
-  }, [now, status, busy, fetching, connect, setError]);
+  }, [now, status, busy, fetching, arrive, connect, setError]);
 
   const press = useCallback(async () => {
     if (phase === 'stopping') {
@@ -189,7 +213,7 @@ export function useTunnelPower(
     if (phase === 'on' || phase === 'starting') {
       attempt.current += 1; // отменяет подключение, если ключ ещё загружается
       plan.current = null;
-      setServer('');
+      arrive(null);
       setFetching(false);
       await disconnect();
       return;
@@ -197,7 +221,7 @@ export function useTunnelPower(
     if (keyName) {
       await start(keyName);
     }
-  }, [disconnect, keyName, phase, start]);
+  }, [arrive, disconnect, keyName, phase, start]);
 
   /** Подключиться именно этим ключом (например, ключом друга, когда есть и свои): прежний туннель сначала закрывается. */
   const connectWith = useCallback(
@@ -236,12 +260,13 @@ export function useTunnelPower(
   };
   useEffect(() => onKeyCellChange(name => restart.current(name)), []);
 
-  const suffix = phase !== 'on' ? '' : server.startsWith('запасной') ? ' · запасной' : server.startsWith('ячейка ') ? ` · ${server}` : '';
+  const server = placeName(place?.country);
+  const suffix = phase === 'on' && server ? ` · ${server}` : '';
   return {
     visible: available && !!keyName,
     phase,
     label: powerLabel(phase, stalled) + suffix,
-    /** Через какой сервер идёт туннель: «основной сервер» / «запасной сервер IP» или выбранная у ключа «ячейка 3 · vampn_3». */
+    /** Через какую страну идёт туннель; неизвестно - пусто. */
     server,
     keyName,
     stalled,

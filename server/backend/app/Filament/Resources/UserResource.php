@@ -307,7 +307,7 @@ class UserResource extends Resource
             ->modalHeading(fn (User $u) => 'Перенести '.$u->name.' в другую ячейку')
             ->modalSubmitActionLabel('Перенести')
             ->schema(fn (User $u) => [
-                Callout::make('Человеку уйдёт новый ключ, старый перестанет работать.')->warning(),
+                Callout::make('Человеку уйдёт новый ключ. Прежний останется запасным и продолжит работать.')->warning(),
                 Select::make('cell')->label('Куда')->options(fn () => Admin::cellOptions(auto: false, except: $u->cell))->required(),
             ])
             ->action(fn (User $u, array $data) => Admin::run("Перенос {$u->name} в ячейку {$data['cell']}",

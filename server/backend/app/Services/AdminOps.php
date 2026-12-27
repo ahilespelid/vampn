@@ -769,6 +769,18 @@ class AdminOps
         return $this->cmd($by, 'spawn', $acct);
     }
 
+    /** Сколько живых серверов держит сторож (меньше - арендует сам); $count - новое число, null - только узнать. */
+    public function pool(?int $count, string $by): array
+    {
+        if ($count !== null) {
+            Log::warning("POOL держать серверов: {$count} by {$by}");
+        }
+        $r = $this->cmd($by, 'pool', $count === null ? '' : (string) $count);
+        $r['text'] = trim($r['text']);
+        $r['count'] = preg_match('/живых серверов: (\d+)/u', $r['text'], $m) ? (int) $m[1] : null;
+        return $r;
+    }
+
     public function spawnStatus(string $by): array
     {
         return Cells::parseSpawn($this->vampn($by)->runOk('spawnstatus'));

@@ -9,8 +9,13 @@ export interface Spec extends TurboModule {
   readonly prepare: () => Promise<boolean>;
   /** Поднять туннель по тексту .conf (формат wg-quick с параметрами AmneziaWG). Уже поднятый туннель заменяется. */
   readonly connect: (name: string, config: string) => Promise<void>;
+  /**
+   * Серверы ключа по порядку - до connect. JSON: [{"cell":4,"conf":"..."}]. Android уходит с замолчавшего сервера сам, в том числе
+   * когда приложение свёрнуто; iPhone список не использует (status.auto = false), там серверы меняет открытый экран.
+   */
+  readonly setServers: (json: string) => Promise<void>;
   readonly disconnect: () => Promise<void>;
-  /** JSON: {"state":"down|connecting|up|disconnecting|error","handshake":мс с 1970|0,"rx":байты,"tx":байты,"error":"текст","name":"имя туннеля"} */
+  /** JSON: {"state":"down|connecting|up|disconnecting|error","handshake":мс с 1970|0,"rx":байты,"tx":байты,"error":"текст","name":"имя туннеля","auto":туннель сам меняет серверы,"cell":номер ячейки} */
   readonly status: () => Promise<string>;
   /** Последние строки журнала туннеля (сообщения AmneziaWG этого приложения) для диагностики. Ключей в журнале нет. */
   readonly log: () => Promise<string>;

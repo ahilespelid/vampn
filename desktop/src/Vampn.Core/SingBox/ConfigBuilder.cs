@@ -50,7 +50,7 @@ public static class ConfigBuilder
     /// Поколение конфига. Растёт, когда меняется то, как он собирается: окно по нему видит, что включённый VPN работает
     /// на конфиге прежней сборки (например, после обновления), и собирает его заново.
     /// </summary>
-    public const int Revision = 7;
+    public const int Revision = 8;
 
     /// <summary>Сколько ключей могут участвовать в режимах DNS (режимов - два в этой степени). Остальным DNS не переключается.</summary>
     public const int MaxDnsBits = 6;
@@ -79,7 +79,7 @@ public static class ConfigBuilder
         Key,
     }
 
-    private readonly record struct Target(TargetKind Kind, string? KeyId);
+    private readonly record struct Target(TargetKind Kind, string? KeyId, string? Country = null);
 
     public static BuildResult Build(IReadOnlyList<VpnKey> keys, RoutingProfile profile, BuildOptions? options = null)
     {
@@ -108,15 +108,24 @@ public static class ConfigBuilder
             {
                 return new Target(TargetKind.Direct, null);
             }
-            if (r.KeyId is { } k && byId.ContainsKey(k))
-            {
-                return new Target(TargetKind.Key, k);
-            }
-            if (r.KeyId is not null)
+            var id = r.KeyId is { } k && byId.ContainsKey(k) ? k : main;
+            if (r.KeyId is not null && id != r.KeyId)
             {
                 warnings.Add($"Ключ записи «{r.Title ?? r.Value}» недоступен - она идёт основным ключом.");
             }
-            return main is not null ? new Target(TargetKind.Key, main) : NoKey();
+            if (id is null)
+            {
+                return NoKey();
+            }
+            if (r.Country is { Length: > 0 } country)
+            {
+                if (byId[id].Servers.Any(x => x.Country == country))
+                {
+                    return new Target(TargetKind.Key, id, country);
+                }
+                warnings.Add($"Для записи «{r.Title ?? r.Value}» выбрана страна {country}, но серверов в ней сейчас нет - она идёт вместе со всем VPN.");
+            }
+            return new Target(TargetKind.Key, id);
         }
 
         var other = profile.OtherViaVpn
@@ -148,73 +157,82 @@ public static class ConfigBuilder
         }
 
         // Ключи, которые реально нужны, по порядку списка ключей: k0, k1, ...
-        var used = new HashSet<string>(rules.Where(x => x.Target.Kind == TargetKind.Key).Select(x => x.Target.KeyId!));
-        if (other.Kind == TargetKind.Key)
-        {
-            used.Add(other.KeyId!);
-        }
-        var tagOf = new Dictionary<string, string>();
+        // У ключа своя группа на каждую выбранную страну; первой - группа без страны, она и есть «весь VPN» этого ключа.
+        var used = rules.Select(x => x.Target).Append(other).Where(x => x.Kind == TargetKind.Key).Distinct().ToList();
+        var tagOf = new Dictionary<Target, string>();
         var endpoints = new JsonArray();
         var outbounds = new JsonArray { new JsonObject { ["type"] = "direct", ["tag"] = DirectTag } };
         var groups = new List<CoreGroup>();
-        var serversOf = new Dictionary<string, List<KeyServer>>();
+        var serversOf = new Dictionary<Target, List<KeyServer>>();
         var n = 0;
-        foreach (var key in usable.Where(k => used.Contains(k.Id)))
+        foreach (var key in usable.Where(k => used.Any(t => t.KeyId == k.Id)))
         {
-            var tag = "k" + n++;
-            tagOf[key.Id] = tag;
-            var members = new List<string>();
-            var labels = new List<string>();
-            var ordered = key.Servers.Select((s, i) => (s, i)).OrderBy(x => x.s.Primary ? 0 : 1).ThenBy(x => x.i).Select(x => x.s).ToList();
-            // выбрана ячейка у ключа: она, а замолчит - другая в той же стране, но не в чужой; её сейчас нет - все, как «авто»
-            if (profile.KeyCells is { } keyCells && keyCells.TryGetValue(key.Id, out var pinnedCell))
+            var keyTag = "k" + n++;
+            // Сервер ключа в конфиге один, сколько бы стран ни выбрали: два подключения одним ключом к одному серверу мешали бы друг другу.
+            var serverTags = new Dictionary<KeyServer, string>(ReferenceEqualityComparer.Instance);
+            foreach (var target in used.Where(t => t.KeyId == key.Id).OrderBy(t => t.Country is null ? 0 : 1))
             {
-                var pinned = ordered.Where(x => x.Cell == pinnedCell).ToList();
-                if (pinned.Count > 0)
+                var tag = target.Country is null ? keyTag : $"{keyTag}-{target.Country}";
+                tagOf[target] = tag;
+                var members = new List<string>();
+                var labels = new List<string>();
+                var ordered = ServerOrder(key, target.Country);
+                serversOf[target] = ordered;
+                foreach (var server in ordered)
                 {
-                    var country = pinned[0].Country;
-                    ordered = [.. pinned, .. ordered.Where(x => country is not null && x.Country == country && x.Cell != pinnedCell)];
+                    if (!serverTags.TryGetValue(server, out var stag))
+                    {
+                        stag = $"{keyTag}-{serverTags.Count}";
+                        serverTags[server] = stag;
+                        var ob = (JsonObject)server.Outbound.DeepClone();
+                        ob["tag"] = stag;
+                        (server.IsEndpoint ? endpoints : outbounds).Add(ob);
+                    }
+                    members.Add(stag);
+                    labels.Add(server.Label);
                 }
-                else
+                if (!profile.KillSwitch)
+                {
+                    members.Add(DirectTag);
+                    labels.Add("напрямую");
+                }
+                var selectorMembers = new JsonArray();
+                foreach (var mtag in members)
+                {
+                    selectorMembers.Add(mtag);
+                }
+                outbounds.Add(new JsonObject
+                {
+                    ["type"] = "selector",
+                    ["tag"] = tag,
+                    ["outbounds"] = selectorMembers,
+                    ["default"] = members[0],
+                    ["interrupt_exist_connections"] = true,
+                });
+                groups.Add(new CoreGroup(tag, key.Id, target.Country is null ? key.Name : $"{key.Name} · {target.Country}", members, labels, !profile.KillSwitch));
+            }
+        }
+
+        // Порядок серверов: что выбрал человек, потом та же страна, потом остальные. Выбранная страна замолчала целиком (блокировка,
+        // авария) - интернет не должен пропасть: работа идёт через другую, а служба возвращает на выбранный сервер, как только он ожил.
+        List<KeyServer> ServerOrder(VpnKey key, string? country)
+        {
+            var ordered = key.Servers.OrderBy(x => x.Primary ? 0 : 1).ToList();
+            if (country is null && profile.KeyCells is { } keyCells && keyCells.TryGetValue(key.Id, out var pinnedCell))
+            {
+                if (ordered.FirstOrDefault(x => x.Cell == pinnedCell) is not { } pinned)
                 {
                     warnings.Add($"У ключа «{key.Name}» выбрана ячейка {pinnedCell}, но её сейчас нет (сервер не отвечает или её убрали) - ключ идёт автоматически.");
+                    return ordered;
                 }
+                return [.. ordered.OrderBy(x => ReferenceEquals(x, pinned) ? 0 : pinned.Country is not null && x.Country == pinned.Country ? 1 : 2)];
             }
-            serversOf[key.Id] = ordered;
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                var server = ordered[i];
-                var stag = $"{tag}-{i}";
-                var ob = (JsonObject)server.Outbound.DeepClone();
-                ob["tag"] = stag;
-                (server.IsEndpoint ? endpoints : outbounds).Add(ob);
-                members.Add(stag);
-                labels.Add(server.Label);
-            }
-            if (!profile.KillSwitch)
-            {
-                members.Add(DirectTag);
-                labels.Add("напрямую");
-            }
-            var selectorMembers = new JsonArray();
-            foreach (var mtag in members)
-            {
-                selectorMembers.Add(mtag);
-            }
-            outbounds.Add(new JsonObject
-            {
-                ["type"] = "selector",
-                ["tag"] = tag,
-                ["outbounds"] = selectorMembers,
-                ["default"] = members[0],
-                ["interrupt_exist_connections"] = true,
-            });
-            groups.Add(new CoreGroup(tag, key.Id, key.Name, members, labels, !profile.KillSwitch));
+            return country is null ? ordered : [.. ordered.OrderBy(x => x.Country == country ? 0 : 1)];
         }
 
         string TagFor(Target t) => t.Kind switch
         {
-            TargetKind.Key => tagOf[t.KeyId!],
+            TargetKind.Key => tagOf[t],
             _ => DirectTag,
         };
 
@@ -231,9 +249,9 @@ public static class ConfigBuilder
         // Имена для прямых соединений: и IPv4, и IPv6 - что умеет сеть. Имена для ключа, в туннеле которого IPv6 нет, - только IPv4:
         // иначе программы получают IPv6-адрес, идут на него через ключ и упираются в стену.
         const string bothFamilies = "prefer_ipv4";
-        string StrategyOf(string keyId)
+        string StrategyOf(Target t)
         {
-            var servers = serversOf[keyId];
+            var servers = serversOf[t];
             if (!servers.All(HasIpv6))
             {
                 return "ipv4_only";
@@ -248,13 +266,12 @@ public static class ConfigBuilder
             {
                 return DnsDirectTag;
             }
-            var key = byId[t.KeyId!];
-            var tag = tagOf[key.Id];
+            var tag = tagOf[t];
             if (!dnsTagOf.TryGetValue(tag, out var dtag))
             {
                 dtag = "dns-" + tag;
                 dnsTagOf[tag] = dtag;
-                var server = serversOf[key.Id].FirstOrDefault(s => s.Primary)?.Dns ?? serversOf[key.Id][0].Dns ?? "1.1.1.1";
+                var server = serversOf[t].FirstOrDefault(s => s.Primary)?.Dns ?? serversOf[t][0].Dns ?? "1.1.1.1";
                 dnsServers.Add(new JsonObject { ["type"] = "tcp", ["tag"] = dtag, ["server"] = server, ["detour"] = tag });
             }
             return dtag;
@@ -267,8 +284,8 @@ public static class ConfigBuilder
         // а какая-то программа через ключ, имя, которого DNS сети не отдал (провайдер скрывает сайт), переспрашивается через ключ:
         // иначе сайт не откроется и в этой программе.
         var askKey = other.Kind == TargetKind.Key
-            ? null
-            : rules.Where(x => x.Rule.Kind == RuleKind.App && x.Target.Kind == TargetKind.Key).Select(x => x.Target.KeyId).FirstOrDefault();
+            ? (Target?)null
+            : rules.Where(x => x.Rule.Kind == RuleKind.App && x.Target.Kind == TargetKind.Key).Select(x => (Target?)x.Target).FirstOrDefault();
 
         // Ключ ушёл «напрямую» (kill switch выключен, серверы не отвечают) - его имена должен разрешать DNS сети, а не DNS
         // за туннелем: запрос к нему пошёл бы мимо туннеля на чужой адрес, а там, где такие запросы режут, имена перестали бы
@@ -279,12 +296,12 @@ public static class ConfigBuilder
             var dnsKeys = new List<string>();
             if (other.Kind == TargetKind.Key)
             {
-                dnsKeys.Add(tagOf[other.KeyId!]);
+                dnsKeys.Add(tagOf[other]);
             }
-            dnsKeys.AddRange(siteTargets.Where(x => x.Target.Kind == TargetKind.Key).Select(x => tagOf[x.Target.KeyId!]));
+            dnsKeys.AddRange(siteTargets.Where(x => x.Target.Kind == TargetKind.Key).Select(x => tagOf[x.Target]));
             if (askKey is not null)
             {
-                dnsKeys.Add(tagOf[askKey]);
+                dnsKeys.Add(tagOf[askKey.Value]);
             }
             foreach (var tag in dnsKeys.Distinct().Take(MaxDnsBits))
             {
@@ -329,7 +346,7 @@ public static class ConfigBuilder
                 dnsRules.Add(new JsonObject { ["domain_suffix"] = Arr(values), ["server"] = DnsDirectTag, ["strategy"] = bothFamilies });
                 continue;
             }
-            if (maskOf.TryGetValue(tagOf[target.KeyId!], out var bit))
+            if (maskOf.TryGetValue(tagOf[target], out var bit))
             {
                 dnsRules.Add(new JsonObject
                 {
@@ -340,7 +357,7 @@ public static class ConfigBuilder
                     ["strategy"] = bothFamilies,
                 });
             }
-            dnsRules.Add(new JsonObject { ["domain_suffix"] = Arr(values), ["server"] = DnsFor(target), ["strategy"] = StrategyOf(target.KeyId!) });
+            dnsRules.Add(new JsonObject { ["domain_suffix"] = Arr(values), ["server"] = DnsFor(target), ["strategy"] = StrategyOf(target) });
         }
         // Имена локальной сети (роутер, принтер, адреса без точки) знает только DNS самой сети.
         if (profile.LanDirect)
@@ -354,8 +371,8 @@ public static class ConfigBuilder
             });
         }
         var dnsFinal = DnsFor(other);
-        var dnsStrategy = other.Kind == TargetKind.Key ? StrategyOf(other.KeyId!) : bothFamilies;
-        if (other.Kind == TargetKind.Key && maskOf.TryGetValue(tagOf[other.KeyId!], out var otherBit))
+        var dnsStrategy = other.Kind == TargetKind.Key ? StrategyOf(other) : bothFamilies;
+        if (other.Kind == TargetKind.Key && maskOf.TryGetValue(tagOf[other], out var otherBit))
         {
             var whenDirect = WhenDirect(otherBit);
             whenDirect["server"] = DnsDirectTag;
@@ -364,7 +381,7 @@ public static class ConfigBuilder
         }
         if (askKey is not null)
         {
-            if (maskOf.TryGetValue(tagOf[askKey], out var askBit))
+            if (maskOf.TryGetValue(tagOf[askKey.Value], out var askBit))
             {
                 var whenDirect = WhenDirect(askBit);
                 whenDirect["server"] = DnsDirectTag;
@@ -382,8 +399,8 @@ public static class ConfigBuilder
             dnsRules.Add(new JsonObject
             {
                 ["query_type"] = new JsonArray("A", "AAAA"),
-                ["server"] = DnsFor(new Target(TargetKind.Key, askKey)),
-                ["strategy"] = StrategyOf(askKey),
+                ["server"] = DnsFor(askKey.Value),
+                ["strategy"] = StrategyOf(askKey.Value),
             });
         }
         groups = groups.Select(g => g with { DnsMask = maskOf.GetValueOrDefault(g.Tag) }).ToList();
@@ -397,14 +414,14 @@ public static class ConfigBuilder
         };
         // Программа через ключ без IPv6: её IPv6-соединения отклоняются сразу, до разбора, и она переходит на IPv4.
         // Имена программам отдаёт общий DNS, по программе их не разделить, поэтому IPv6-адреса они получают и так.
-        var noIpv6Apps = rules.Where(x => x.Rule.Kind == RuleKind.App && x.Target.Kind == TargetKind.Key && !serversOf[x.Target.KeyId!].All(HasIpv6))
+        var noIpv6Apps = rules.Where(x => x.Rule.Kind == RuleKind.App && x.Target.Kind == TargetKind.Key && !serversOf[x.Target].All(HasIpv6))
             .Select(x => x.Value).Distinct().ToList();
-        if (other.Kind == TargetKind.Key && !serversOf[other.KeyId!].All(HasIpv6))
+        if (other.Kind == TargetKind.Key && !serversOf[other].All(HasIpv6))
         {
             // Всё остальное идёт через ключ без IPv6. Имена программа может узнать и мимо нашего DNS (macOS спрашивает роутер сама,
             // браузер - свой DNS) и получить IPv6-адрес. Без отказа ядро такое соединение принимает, программа считает его удавшимся,
             // на IPv4 не переходит, и сайты не открываются. DNS-запросы не трогаем: на них отвечает само ядро.
-            bool KeepsIpv6(Target t) => t.Kind == TargetKind.Direct || (t.Kind == TargetKind.Key && serversOf[t.KeyId!].All(HasIpv6));
+            bool KeepsIpv6(Target t) => t.Kind == TargetKind.Direct || (t.Kind == TargetKind.Key && serversOf[t].All(HasIpv6));
             var also = new List<JsonObject> { new() { ["port"] = 53, ["invert"] = true } };
             var apps = Distinct(rules.Where(x => x.Rule.Kind == RuleKind.App && KeepsIpv6(x.Target)).Select(x => x.Value));
             if (apps.Count > 0)

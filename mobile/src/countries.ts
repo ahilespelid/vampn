@@ -4,20 +4,34 @@ import type {KeyConf} from './api';
 import {countryName} from './Flag';
 
 /** Сервер ключа без самих настроек: только то, что нужно для выбора страны. */
-export type Place = {cell: number; country: string | null; primary: boolean};
+export type Place = {cell: number; country: string | null; primary: boolean; ip?: string | null};
 
 /** Строка выбора. cells - серверы этой страны, первым тот, что запомним как выбранный. */
 export type Choice = {id: string; title: string; country: string | null; cells: number[]};
 
 const STORAGE_KEY = '@vampn/places';
 
+export const UNKNOWN_COUNTRY = 'Другие серверы';
+
 export function placesOf(confs: KeyConf[]): Place[] {
   return confs
     .filter(c => c.cell > 0)
-    .map(c => ({cell: c.cell, country: /^[A-Z]{2}$/.test(c.country ?? '') ? c.country! : null, primary: c.primary}));
+    .map(c => ({cell: c.cell, country: /^[A-Z]{2}$/.test(c.country ?? '') ? c.country! : null, primary: c.primary, ip: c.ip}));
 }
 
-/** Страны по алфавиту, в каждой основной сервер первым. Страна неизвестна (старый сервер vampn) - «Сервер 2». */
+/** Название места для человека: страна, а пока её не узнали - пусто. Номера серверов людям ничего не говорят. */
+export const placeName = (country: string | null | undefined) => (country ? countryName(country) : '');
+
+/**
+ * Страна не пришла (сервер vampn сейчас не смог её узнать), а раньше для этого же сервера была известна - берём прежнюю,
+ * чтобы на экране не появлялось то «Нидерланды», то безымянный сервер.
+ */
+export async function withKnownCountries(name: string, confs: KeyConf[]): Promise<KeyConf[]> {
+  const known = await loadPlaces(name);
+  return confs.map(c => (c.country || !c.ip ? c : {...c, country: known.find(p => p.cell === c.cell && p.ip === c.ip)?.country ?? null}));
+}
+
+/** Страны по алфавиту, в каждой основной сервер первым. Серверы, чью страну ещё не узнали, - одной строкой в конце. */
 export function choices(places: Place[]): Choice[] {
   const known = new Map<string, Place[]>();
   const rest: Place[] = [];
@@ -35,8 +49,8 @@ export function choices(places: Place[]): Choice[] {
     cells: [...list].sort((a, b) => Number(b.primary) - Number(a.primary)).map(p => p.cell),
   }));
   named.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
-  rest.sort((a, b) => a.cell - b.cell);
-  return [...named, ...rest.map(p => ({id: String(p.cell), title: `Сервер ${p.cell}`, country: null, cells: [p.cell]}))];
+  rest.sort((a, b) => Number(b.primary) - Number(a.primary) || a.cell - b.cell);
+  return rest.length ? [...named, {id: 'other', title: UNKNOWN_COUNTRY, country: null, cells: rest.map(p => p.cell)}] : named;
 }
 
 async function all(): Promise<Record<string, Place[]>> {

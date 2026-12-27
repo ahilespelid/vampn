@@ -4,7 +4,7 @@ import {act, create, type ReactTestRenderer} from 'react-test-renderer';
 const mockApi = {keyLink: jest.fn(), shareConf: jest.fn()};
 jest.mock('../src/auth', () => ({useAuth: () => ({api: mockApi})}));
 
-import {choices} from '../src/countries';
+import {choices, placesOf, savePlaces, withKnownCountries} from '../src/countries';
 import {CountryPicker} from '../src/CountryPicker';
 import {loadKeyCells} from '../src/keyCells';
 
@@ -28,9 +28,9 @@ beforeEach(async () => {
   jest.clearAllMocks();
 });
 
-test('страны по алфавиту, основной сервер первым; без страны - «Сервер N»', () => {
+test('страны по алфавиту, основной сервер первым; без страны - одной строкой в конце', () => {
   const list = choices([{cell: 3, country: 'NL', primary: false}, {cell: 1, country: 'NL', primary: true}, {cell: 9, country: null, primary: false}, {cell: 2, country: 'DE', primary: false}]);
-  expect(list.map(c => [c.title, c.cells])).toEqual([['Германия', [2]], ['Нидерланды', [1, 3]], ['Сервер 9', [9]]]);
+  expect(list.map(c => [c.title, c.cells])).toEqual([['Германия', [2]], ['Нидерланды', [1, 3]], ['Другие серверы', [9]]]);
 });
 
 test('выбрал страну - запомнилась и видна с флагом, в том числе после перезапуска; «Авто» возвращает как было', async () => {
@@ -50,6 +50,13 @@ test('выбрал страну - запомнилась и видна с фла
   await tap(again, 'country-auto');
   expect(await loadKeyCells()).toEqual({});
   await act(async () => again.unmount());
+});
+
+test('страна не пришла, а раньше была известна - остаётся прежняя; сервер сменили - нет', async () => {
+  const at = (cell: number, country: string | null, ip: string) => ({...conf(cell, country), ip});
+  await savePlaces('anna', placesOf([at(1, 'NL', '192.0.2.1'), at(2, 'DE', '192.0.2.2')]));
+  const now = await withKnownCountries('anna', [at(1, null, '192.0.2.1'), at(2, null, '192.0.2.9')]);
+  expect(now.map(c => c.country)).toEqual(['NL', null]);
 });
 
 test('чужой ключ - через передачу; нет связи - понятная ошибка, «Авто» остаётся', async () => {

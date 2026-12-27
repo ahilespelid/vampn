@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Vampn.Core.Api;
 using Vampn.Core.Keys;
 using Vampn.Core.Routing;
 using Vampn.Core.SingBox;
@@ -60,6 +61,22 @@ public class SingBoxCheckTests
                 Assert.Equal(keys.Count, r.Groups.Count);
                 Check(r.Config.ToJsonString());
             }
+        }
+        foreach (var killSwitch in new[] { true, false })
+        {
+            // один ключ, программы через разные страны: у ядра общие серверы в нескольких группах
+            var world = AccountKeys.FromToken(new KeyToken("anna", null, null,
+            [
+                new(1, "203.0.113.1", true, Samples.VampnConf("203.0.113.1", 40000, 1, false), null, "NL"),
+                new(2, "203.0.113.2", false, Samples.VampnConf("203.0.113.2", 40000, 2, false), null, "DE"),
+            ]), null);
+            var profile = new RoutingProfile
+            {
+                MainKeyId = world.Id,
+                KillSwitch = killSwitch,
+                Rules = [new() { Kind = RuleKind.App, Value = "a.exe", Country = "DE" }, new() { Kind = RuleKind.Site, Value = "b.example", Country = "NL" }],
+            };
+            Check(ConfigBuilder.Build([world], profile, new BuildOptions { Windows = true }).Config.ToJsonString());
         }
         Check(ConfigBuilder.Build([], new RoutingProfile { KillSwitch = true }).Config.ToJsonString());
     }

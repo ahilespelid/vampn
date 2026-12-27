@@ -72,7 +72,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         Log.i(TAG, "connect: ${describeConfig(parsed)}")
         val be = TunnelCore.backend(reactContext)
         Log.i(TAG, "backend: amneziawg-go ${runCatching { be.version }.getOrDefault("?")}")
-        TunnelCore.connect(reactContext, name, text, parsed)
+        TunnelCore.connect(reactContext, name, text, parsed, config)
         promise.resolve(null)
       } catch (error: Exception) {
         TunnelCore.phase = "error"
@@ -81,6 +81,11 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         promise.reject("TUNNEL_ERROR", TunnelCore.lastError, error)
       }
     }
+  }
+
+  override fun setServers(json: String, promise: Promise) = answer(promise) {
+    TunnelCore.offer(json)
+    null
   }
 
   override fun appRoutes(promise: Promise) = answer(promise) { AppRoutes.load(reactContext) }
@@ -100,7 +105,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
     }
   }
 
-  private fun answer(promise: Promise, job: () -> String) {
+  private fun answer(promise: Promise, job: () -> String?) {
     executor.execute {
       try {
         promise.resolve(job())
@@ -155,6 +160,8 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         result.put("tx", tx)
         result.put("error", TunnelCore.lastError)
         result.put("name", tunnel?.name ?: "")
+        result.put("auto", true)
+        result.put("cell", TunnelCore.cell())
         promise.resolve(result.toString())
       } catch (error: Exception) {
         promise.reject("TUNNEL_ERROR", TunnelCore.describe(error), error)

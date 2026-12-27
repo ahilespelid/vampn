@@ -5,7 +5,8 @@ using Vampn.Core.Routing;
 namespace Vampn.Core.Ui;
 
 /// <summary>Ключ для выбора на экране: account - имя ключа vampn (экран покажет имя, данное человеком), у чужих VPN пусто.</summary>
-public sealed record RouteKey(string Id, string Name, string Account);
+/// <remarks>Countries - страны, в которых у ключа есть серверы (NL, DE).</remarks>
+public sealed record RouteKey(string Id, string Name, string Account, IReadOnlyCollection<string>? Countries = null);
 
 /// <summary>
 /// Экран «Программы и сайты» (mobile/src/screens/RoutesScreen.tsx): один список вместо трёх разделов. Дорога записи - vpn, direct
@@ -18,7 +19,8 @@ public static class RoutesBridge
         ["other"] = p.OtherViaVpn,
         ["kill"] = p.KillSwitch,
         ["lan"] = p.LanDirect,
-        ["keys"] = new JsonArray(keys.Select(k => (JsonNode)new JsonObject { ["id"] = k.Id, ["name"] = k.Name, ["account"] = k.Account }).ToArray()),
+        ["main"] = p.MainKeyId,
+        ["keys"] = new JsonArray(keys.Select(k => (JsonNode)new JsonObject { ["id"] = k.Id, ["name"] = k.Name, ["account"] = k.Account, ["countries"] = new JsonArray((k.Countries ?? []).Select(c => (JsonNode)c).ToArray()) }).ToArray()),
         ["rules"] = new JsonArray(p.Rules.Select(r => (JsonNode)new JsonObject
         {
             ["id"] = r.Id,
@@ -26,6 +28,7 @@ public static class RoutesBridge
             ["title"] = Title(r),
             ["way"] = r.Block ? "block" : r.ViaVpn ? "vpn" : "direct",
             ["key"] = keys.Any(k => k.Id == r.KeyId) ? r.KeyId : null,
+            ["country"] = r.Country,
         }).ToArray()),
     };
 
@@ -54,9 +57,9 @@ public static class RoutesBridge
     }
 
     private static RouteRule Copy(RouteRule r) =>
-        new() { Id = r.Id, Kind = r.Kind, Value = r.Value, Title = r.Title, ViaVpn = r.ViaVpn, KeyId = r.KeyId, Block = r.Block };
+        new() { Id = r.Id, Kind = r.Kind, Value = r.Value, Title = r.Title, ViaVpn = r.ViaVpn, KeyId = r.KeyId, Country = r.Country, Block = r.Block };
 
-    private static (RuleKind, string, bool, string?, bool) Mark(RouteRule r) => (r.Kind, r.Value, r.ViaVpn, r.KeyId, r.Block);
+    private static (RuleKind, string, bool, string?, string?, bool) Mark(RouteRule r) => (r.Kind, r.Value, r.ViaVpn, r.KeyId, r.Country, r.Block);
 
     public static void Set(RoutingProfile p, JsonObject d)
     {
@@ -65,7 +68,7 @@ public static class RoutesBridge
         p.LanDirect = Flag(d, "lan") ?? p.LanDirect;
     }
 
-    /// <summary>Сменить дорогу записи. Ключ меняется, только если он назван: null - основной.</summary>
+    /// <summary>Сменить дорогу записи. Ключ и страна меняются, только если названы: null - как у всего VPN.</summary>
     public static void SetRule(RoutingProfile p, JsonObject d)
     {
         if (p.Rules.FirstOrDefault(r => r.Id == d["id"]?.ToString()) is not { } rule)
@@ -76,6 +79,10 @@ public static class RoutesBridge
         if (d.ContainsKey("key"))
         {
             rule.KeyId = d["key"]?.ToString();
+        }
+        if (d.ContainsKey("country"))
+        {
+            rule.Country = CountryOf(d["country"]?.ToString());
         }
     }
 
@@ -91,20 +98,20 @@ public static class RoutesBridge
     }
 
     /// <summary>Сайты и адреса из одного поля. Возвращает то, что не разобралось.</summary>
-    public static List<string> AddText(RoutingProfile p, string text, string? way)
+    public static List<string> AddText(RoutingProfile p, string text, string? way, string? country = null)
     {
         var bad = new List<string>();
         foreach (var raw in text.Split(['\n', ',', ';', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (RuleValues.NormalizeCidr(raw) is { } address)
             {
-                Add(p, new RouteRule { Kind = RuleKind.Address, Value = address }, way);
+                Add(p, new RouteRule { Kind = RuleKind.Address, Value = address }, way, country);
             }
             else if (RuleValues.NormalizeDomain(raw) is { } site)
             {
                 // адрес копируют из браузера с www, а имеют в виду весь сайт
                 var whole = site.StartsWith("www.", StringComparison.Ordinal) && site.IndexOf('.', 4) > 0 ? site[4..] : site;
-                Add(p, new RouteRule { Kind = RuleKind.Site, Value = whole }, way);
+                Add(p, new RouteRule { Kind = RuleKind.Site, Value = whole }, way, country);
             }
             else
             {
@@ -114,11 +121,11 @@ public static class RoutesBridge
         return bad;
     }
 
-    public static void AddApp(RoutingProfile p, string path, string? name, string? way) =>
-        Add(p, new RouteRule { Kind = RuleKind.App, Value = path, Title = name is { Length: > 0 } ? name : RuleValues.AppTitle(path) }, way);
+    public static void AddApp(RoutingProfile p, string path, string? name, string? way, string? country = null) =>
+        Add(p, new RouteRule { Kind = RuleKind.App, Value = path, Title = name is { Length: > 0 } ? name : RuleValues.AppTitle(path) }, way, country);
 
-    /// <summary>Уже есть в списке - меняется только дорога: второй такой записи не бывает.</summary>
-    private static void Add(RoutingProfile p, RouteRule rule, string? way)
+    /// <summary>Уже есть в списке - меняются только дорога и страна: второй такой записи не бывает.</summary>
+    private static void Add(RoutingProfile p, RouteRule rule, string? way, string? country)
     {
         var known = p.Rules.FirstOrDefault(r => r.Kind == rule.Kind && string.Equals(r.Value, rule.Value, StringComparison.OrdinalIgnoreCase));
         if (known is null)
@@ -126,7 +133,11 @@ public static class RoutesBridge
             p.Rules.Add(rule);
         }
         SetWay(known ?? rule, way);
+        (known ?? rule).Country = CountryOf(country);
     }
+
+    private static string? CountryOf(string? text) =>
+        text is { Length: 2 } code && code.All(char.IsAsciiLetterUpper) ? code : null;
 
     private static void SetWay(RouteRule rule, string? way)
     {

@@ -24,6 +24,7 @@ class SupportTest extends TestCase
             ['bots', '', ['bots']], ['move', 'a b 3', ['move', 'a', 'b', '3']], ['add', 'ivan i@example.com 2', ['add', 'ivan', 'i@example.com', '2']],
             ['rescue', '2 --hours 48 --dry', ['rescue', '2', '--hours', '48', '--dry']], ['adopt', '8.8.4.4 --no-rescue', ['adopt', '8.8.4.4', '--no-rescue']],
             ['alert', 'test', ['alert', 'test']], ['spawnstatus', '', ['spawnstatus', '40']],
+            ['pool', '', ['pool']], ['pool', '12', ['pool', '12']],
             ['owncell-add', '8.8.8.8 o@example.com', ['owncell', 'add', '8.8.8.8', '--owner', 'o@example.com']],
             ['owncell-add', '8.8.8.8 o@example.com 2222 deploy', ['owncell', 'add', '8.8.8.8', '--owner', 'o@example.com', '--port', '2222', '--login', 'deploy']],
             ['owncell-list', '', ['owncell', 'list', '--json']], ['owncell-status', '8.8.8.8', ['owncell', 'status', '8.8.8.8', '--json']],
@@ -51,7 +52,7 @@ class SupportTest extends TestCase
             ['owncell-add', '10.0.0.1 o@example.com'], ['owncell-add', '8.8.8.8'], ['owncell-add', '8.8.8.8 bad'], ['owncell-add', '8.8.8.8 o@example.com 0'],
             ['owncell-add', '8.8.8.8 o@example.com 22 Root'], ['owncell-add', '8.8.8.8 o@example.com 22 a b'], ['owncell-key', '1 k o@example.com'],
             ['owncell-key', '5 -k o@example.com'], ['owncell-key', '5 k'], ['owncell-del', '5 --force'], ['owncell-list', 'x'], ['owncell-status', 'x'],
-            ['pin', 'ivan'], ['pin', '$(id) 5'], ['pin', 'ivan 31'], ['unpin', '-x'], ['pins', 'x'],
+            ['pool', '0'], ['pool', '51'], ['pool', '07'], ['pool', 'delete on'], ['pin', 'ivan'], ['pin', '$(id) 5'], ['pin', 'ivan 31'], ['unpin', '-x'], ['pins', 'x'],
         ]);
     }
 
