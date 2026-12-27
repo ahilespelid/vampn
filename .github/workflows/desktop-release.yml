@@ -1,14 +1,19 @@
 name: Desktop release
 
-# Выпуск десктопного vampn: тег desktop-vX.Y.Z -> сборки Windows и macOS (те же windows.yml и macos.yml) с версией из тега ->
+# Выпуск десктопного vampn: мажорный тег desktop-vN.0.0 -> сборки Windows и macOS (те же windows.yml и macos.yml) с версией из тега ->
 # выпуск на GitHub: установщики, архив без установки и SHA256SUMS. Установленные vampn находят его сами (служба раз в 6 часов
 # смотрит выпуски), качают свой установщик, сверяют SHA-256 и ставят. Текст выпуска - сообщение аннотированного тега
-# (git tag -a desktop-v0.2.0 -m "что нового"), без него - сообщение коммита. Сборки без тега - ПОСЛЕДНИЙ_ВЫПУСК.N (0.2.2.137).
+# (git tag -a desktop-v1.0.0 -m "что нового"), без него - сообщение коммита. Сборки без тега - ПОСЛЕДНИЙ_ВЫПУСК.N (0.2.2.137).
 
 on:
   push:
     tags:
-      - 'desktop-v*'
+      - 'desktop-v[1-9].0.0'
+      - 'desktop-v[1-9][0-9].0.0'
+      - 'desktop-v[1-9][0-9][0-9].0.0'
+      - 'desktop-v[1-9][0-9][0-9][0-9].0.0'
+      - 'desktop-v[1-9][0-9][0-9][0-9][0-9].0.0'
+      - 'desktop-v[1-9][0-9][0-9][0-9][0-9][0-9].0.0'
 
 concurrency:
   group: desktop-release-${{ github.ref }}
@@ -16,18 +21,35 @@ concurrency:
 
 jobs:
   version:
+    if: github.event.created && !github.event.deleted && !github.event.forced
+    permissions:
+      contents: read
     name: Version from tag
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: v
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           v="${GITHUB_REF_NAME#desktop-v}"
-          if ! [[ "$v" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]]; then
-            echo "::error::тег $GITHUB_REF_NAME: нужен desktop-vX.Y.Z"
-            exit 1
-          fi
+          [[ "$GITHUB_REF_NAME" == desktop-v* && "$v" =~ ^[1-9][0-9]{0,5}\.0\.0$ ]] || exit 1
+          commit=$(git rev-parse --verify "refs/tags/$GITHUB_REF_NAME^{commit}")
+          test "$commit" = "$(git rev-parse --verify "$GITHUB_SHA^{commit}")"
+          git rev-list --first-parent refs/remotes/origin/master | grep -Fx "$commit" >/dev/null
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/releases.txt"
+          while read -r other; do
+            if [[ "$other" =~ ^desktop-v([0-9]{1,6})\.[0-9]+\.[0-9]+$ ]]; then
+              (( 10#${BASH_REMATCH[1]} < 10#${v%%.*} )) || exit 1
+            fi
+          done < "$RUNNER_TEMP/releases.txt"
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -43,6 +65,7 @@ jobs:
       version: ${{ needs.version.outputs.version }}
 
   release:
+    concurrency: publish-desktop
     name: GitHub release
     needs: [version, windows, macos]
     runs-on: ubuntu-latest
@@ -81,6 +104,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          v="$VERSION"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/releases.txt"
+          while read -r other; do
+            if [[ "$other" =~ ^desktop-v([0-9]{1,6})\.[0-9]+\.[0-9]+$ ]]; then
+              (( 10#${BASH_REMATCH[1]} < 10#${v%%.*} )) || exit 1
+            fi
+          done < "$RUNNER_TEMP/releases.txt"
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$(git rev-parse HEAD)"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "vampn desktop $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
             "dist/vampn-setup-$VERSION.exe" "dist/vampn-$VERSION-osx-arm64.pkg" "dist/vampn-$VERSION-osx-x64.pkg" \

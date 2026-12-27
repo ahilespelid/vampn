@@ -1,10 +1,6 @@
 name: iOS
 
 on:
-  push:
-    # только ветки: теги (выпуски desktop-vX.Y.Z и mobile-vX.Y.Z) эту сборку не запускают
-    branches: ['**']
-  pull_request:
   workflow_dispatch:
 
 concurrency:

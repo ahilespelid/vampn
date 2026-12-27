@@ -5,16 +5,6 @@ name: macOS
 # первый запуск пакета - правый клик -> «Открыть» или «Всё равно открыть» в «Конфиденциальность и безопасность».
 
 on:
-  push:
-    # только ветки: тег desktop-vX.Y.Z собирает desktop-release.yml (он вызывает этот файл с версией из тега)
-    branches: ['**']
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/macos.yml'
-  pull_request:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/macos.yml'
   workflow_dispatch:
   workflow_call:
     inputs:
