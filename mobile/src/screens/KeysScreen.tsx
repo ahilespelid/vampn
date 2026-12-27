@@ -138,6 +138,8 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   /** Куда можно выпустить ключ: null - обычный сервер vampn, число - свой. */
   const targets: (number | null)[] = !mine || legacy ? [] : [...(limit === null || mine.count < limit ? [null] : []), ...cells.filter(c => c.keys < c.keys_max).map(c => c.cell)];
   const full = !!mine && !legacy && !targets.length;
+  /** Один бесплатный ключ: второй и передача - с подпиской. */
+  const free = limit === 1 && pool.some(k => k.state === 'free');
   const v2 = !legacy && !!mine && (!mine.keys.length || mine.keys.some(k => k.pinned !== undefined));
   const incoming = pinnedFirst(mine?.incoming ?? []);
   const offers = incoming.filter(k => k.status === 'offered');
@@ -345,7 +347,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       several={ids.length > 1}
       notice={notice}
       onName={v2 ? rename : undefined}
-      onShare={legacy ? undefined : k => setSharing(k.name)}
+      onShare={legacy || free ? undefined : k => setSharing(k.name)}
       onRecall={recall}
       onPay={k => openPaywall(k.name)}
       onReissue={reissue}
@@ -426,7 +428,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         {asList ? null : panel}
 
         <View style={{marginTop: 24}}>
-          {full ? <Row title="Новый ключ" value={pool.length > (mine?.count ?? 0) ? 'Все заняты' : `${mine?.count} из ${limit}`} onPress={() => Alert.alert('Все ключи заняты', 'Удалите ненужный ключ или замените его новым.')} testID="key-full" /> : null}
+          {full ? <Row title="Новый ключ" value={pool.length > (mine?.count ?? 0) ? 'Все заняты' : `${mine?.count} из ${limit}`} onPress={() => free ? Alert.alert('У вас один бесплатный ключ', 'Ещё ключи появятся вместе с подпиской.') : Alert.alert('Все ключи заняты', 'Удалите ненужный ключ или замените его новым.')} testID="key-full" /> : null}
           {legacy ? null : <Row title="Вставить ключ" onPress={() => setAdding(true)} disabled={!!busy} testID="key-scan" />}
           <Row title="История" onPress={() => setHistory(true)} testID="key-history" />
         </View>

@@ -93,7 +93,7 @@ export function StepHead({title, now, size = 23}: {title: string; now?: number; 
   );
 }
 
-const PATH = ['Почта', 'Код', 'Подписка'];
+const PATH = ['Почта', 'Код', 'Доступ'];
 
 /** Путь нового человека: где он сейчас и что впереди. now - номер шага с нуля. */
 function StepPath({now}: {now: number}) {

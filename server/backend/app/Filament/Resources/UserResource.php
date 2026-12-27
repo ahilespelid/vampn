@@ -56,7 +56,7 @@ class UserResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Люди и оплата';
     protected static ?int $navigationSort = 1;
 
-    public const STATE = ['admin' => 'суперадмин', 'exempt' => 'без подписки', 'active' => 'оплачено', 'unpaid' => 'без срока',
+    public const STATE = ['admin' => 'суперадмин', 'exempt' => 'без подписки', 'active' => 'оплачено', 'free' => 'бесплатный ключ', 'unpaid' => 'без срока',
         'pending' => 'ждёт оплаты', 'suspended' => 'отключён', 'paused' => 'отозван владельцем'];
 
     public const REASON = ['revoked_in_app' => 'отозван суперадмином', 'revoked_by_owner' => 'отозван владельцем',
@@ -72,12 +72,12 @@ class UserResource extends Resource
     public static function state(User $u): string
     {
         return Subs::accountState(['role' => $u->role, 'subscription_exempt' => $u->subscription_exempt, 'active' => $u->active,
-            'revoked_reason' => $u->revoked_reason, 'paid_until' => $u->paid_until ? Time::parse($u->paid_until) : null], Time::now());
+            'revoked_reason' => $u->revoked_reason, 'paid_until' => $u->paid_until ? Time::parse($u->paid_until) : null, 'free' => $u->free], Time::now());
     }
 
     public static function stateColor(string $s): string
     {
-        return match ($s) { 'active', 'admin', 'exempt' => 'success', 'unpaid', 'paused' => 'gray', 'pending' => 'warning', default => 'danger' };
+        return match ($s) { 'active', 'admin', 'exempt', 'free' => 'success', 'unpaid', 'paused' => 'gray', 'pending' => 'warning', default => 'danger' };
     }
 
     /** «оплачено до 12.01.2027», «без подписки», «без срока»… - как видит суперадмин. */
@@ -129,7 +129,9 @@ class UserResource extends Resource
                         'admin' => $query->where('users.role', 'admin'),
                         'exempt' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 1),
                         'active' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)->where('users.paid_until', '>', $now),
-                        'unpaid' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)
+                        'free' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)->where('users.free', 1)
+                            ->where(fn ($q) => $q->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', $now)),
+                        'unpaid' => $query->where('users.free', 0)->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)
                             ->where(fn ($q) => $q->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', $now)),
                         'pending' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 0)->where('users.revoked_reason', 'awaiting_payment'),
                         'suspended' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 0)

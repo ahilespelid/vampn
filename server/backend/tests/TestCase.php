@@ -32,6 +32,7 @@ abstract class TestCase extends BaseTestCase
         $this->app->instance(Vampn::class, $this->vampn);
         $this->app->instance(Mailer::class, $this->mailer);
         $this->app->instance(Push::class, $this->push);
+        \App\Support\Settings::set('free_key', '0');   // по умолчанию в тестах новый человек сначала платит; бесплатный ключ - FreeKeyTest
         config(['vampn.receipts_dir' => sys_get_temp_dir().'/vampn-receipts-test']);
     }
 

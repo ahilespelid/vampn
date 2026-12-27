@@ -12,6 +12,8 @@ final class Subs
     public const REMIND_DAYS = 3;
     /** admin - суперадмин; exempt - «без подписки»; active - оплачено */
     public const ALLOWED_STATES = ['admin', 'exempt', 'active'];
+    /** ключом можно пользоваться; free - бесплатный ключ при регистрации: он один, новые и передача - с подпиской */
+    public const WORKING_STATES = [...self::ALLOWED_STATES, 'free'];
     public const NAME_MAX = 15;
 
     public const ADJECTIVES = [
@@ -77,7 +79,7 @@ final class Subs
             return ($user['revoked_reason'] ?? null) === 'awaiting_payment' ? 'pending' : 'suspended';
         }
         $paid = $user['paid_until'] ?? null;
-        return $paid && $paid > $now ? 'active' : 'unpaid';
+        return $paid && $paid > $now ? 'active' : (! empty($user['free']) ? 'free' : 'unpaid');
     }
 
     public static function subscriptionView(array $user, CarbonImmutable $now): array

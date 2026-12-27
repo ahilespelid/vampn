@@ -374,7 +374,7 @@ export function LoginScreen() {
         </>
       ) : (
         <>
-          <Hint text="Введите код из письма" />
+          <Hint text={busy && mode === 'fresh' && code.length === CODE_LENGTH ? 'Готовим ваш ключ' : 'Введите код из письма'} />
           <TextBtn title={email.trim()} icon="edit" onPress={back} disabled={busy} testID="login-back" />
           <CodeField value={code} onChange={typeCode} disabled={busy} />
           <StepError text={error} />

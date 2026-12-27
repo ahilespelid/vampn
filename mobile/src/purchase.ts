@@ -53,6 +53,8 @@ export function subscriptionLabel(sub: Subscription | undefined): string {
       return 'суперадмин: подписка не нужна';
     case 'exempt':
       return 'без подписки';
+    case 'free':
+      return 'бесплатный ключ';
     case 'active':
       return `оплачено до ${day(sub.paid_until)}`;
     case 'pending':
@@ -87,7 +89,7 @@ export type SubscriptionInfo = {
 };
 
 /** Сначала то, что требует внимания: подписка одна на человека, но новый ключ может ещё ждать оплаты. */
-const URGENCY: Subscription['state'][] = ['suspended', 'unpaid', 'pending', 'active', 'exempt', 'admin'];
+const URGENCY: Subscription['state'][] = ['suspended', 'unpaid', 'pending', 'active', 'free', 'exempt', 'admin'];
 
 /** Подписка человека словами: одна на все его ключи. */
 export function subscriptionInfo(user: SessionUser | null, now: number = Date.now()): SubscriptionInfo | null {
@@ -104,6 +106,8 @@ export function subscriptionInfo(user: SessionUser | null, now: number = Date.no
       return {state: 'admin', title: 'Доступ без оплаты', note: 'Вы суперадмин, подписка не нужна', due: false};
     case 'exempt':
       return {state: 'exempt', title: 'Бесплатный доступ', note: 'Без срока, платить ничего не нужно', due: false};
+    case 'free':
+      return {state: 'free', title: 'Бесплатный доступ', note: 'Один ключ для одного устройства', pay, due: false};
     case 'active': {
       const left = until ? Math.max(0, Math.ceil((until.getTime() - now) / 86400000)) : 0;
       return {state: 'active', title: until ? `Оплачена до ${longDay(until)}` : 'Оплачена', note: until ? (left > 1 ? `Осталось ${daysLabel(left)}` : 'Заканчивается сегодня') : '', pay, due: left <= 14};

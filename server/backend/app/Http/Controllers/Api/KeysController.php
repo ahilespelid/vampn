@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Services\Countries;
 use App\Services\Vampn;
+use App\Services\Principal;
 use App\Support\ApiError;
 use App\Support\KeyConfs;
 use App\Support\KeyPool;
@@ -11,6 +12,7 @@ use App\Support\Security;
 use App\Support\Subs;
 use App\Support\Time;
 use App\Support\VampnArgs;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -99,11 +101,19 @@ class KeysController extends Base
                 'own_cell' => KeyPool::isOwnCell($k) ? (int) $k['own_cell'] : null,
                 'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) : KeyPool::prefsView(null));
         }
-        return ['limit' => KeyPool::limitFor($p->isAdmin()), 'count' => count(KeyPool::counted($keys)), 'keys' => $out,
+        $limit = $this->onlyFree($p, $keys, $now) ? 1 : KeyPool::limitFor($p->isAdmin());
+        return ['limit' => $limit, 'count' => count(KeyPool::counted($keys)), 'keys' => $out,
             'incoming' => array_map(function ($sh) use ($pref) {
                 $v = $this->core->incomingView($sh);
                 return $v + $pref($v['name']);
             }, $this->core->liveIncoming($p->email))];
+    }
+
+    /** Подписки нет, есть только бесплатный ключ при регистрации. */
+    private function onlyFree(Principal $p, array $keys, CarbonImmutable $now): bool
+    {
+        $states = array_map(fn ($k) => Subs::accountState($k, $now), KeyPool::pool($keys));
+        return ! $p->isAdmin() && in_array('free', $states, true) && ! array_intersect($states, Subs::ALLOWED_STATES);
     }
 
     /** Новый ключ: пока ключей меньше трёх - добавляется (имя-2, имя-3); replace - новый ключ под тем же именем, старый - в историю. */
@@ -119,6 +129,8 @@ class KeysController extends Base
         foreach ($live as $k) {
             $ok = $ok || in_array(Subs::accountState($k, $now), Subs::ALLOWED_STATES, true);
         }
+        // заменить бесплатный ключ новым можно, второй - только с подпиской
+        $ok = $ok || (! empty($b['replace']) && $this->onlyFree($p, $keys, $now));
         if (! $p->isAdmin() && ! $ok) {
             throw ApiError::paymentRequired('нужна подписка', ['name' => $live[0]['name'] ?? null,
                 'state' => $live ? Subs::accountState($live[0], $now) : 'pending']);
@@ -155,6 +167,9 @@ class KeysController extends Base
         $store = $this->core->store;
         $key = $this->core->ownKey($p, $name);
         $acc = $this->core->accountFor($p, $key['name']);   // без подписки делиться нельзя
+        if ($this->onlyFree($p, $store->keysByEmail($p->email), $this->core->now())) {
+            throw ApiError::paymentRequired('бесплатный ключ - для одного устройства, передавать ключи можно с подпиской', ['name' => $key['name'], 'state' => 'free']);
+        }
         if (! $acc['active']) {
             throw ApiError::conflict('ключ отключён');
         }

@@ -89,7 +89,7 @@ class Orders
             $this->store->setPaidUntilEmail($user['email'], $newUntil);
             $off = [];
             foreach (KeyPool::pool($this->store->keysByEmail($user['email'])) as $k) {
-                if ($k['active'] && ! in_array(Subs::accountState($k, $now), Subs::ALLOWED_STATES, true)) {
+                if ($k['active'] && ! in_array(Subs::accountState($k, $now), Subs::WORKING_STATES, true)) {
                     $this->subs->suspend($k['name'], (int) $k['id'], 'payment_rejected', $now);
                     $off[] = $k['name'];
                 }

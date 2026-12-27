@@ -28,6 +28,9 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
   const [methods, setMethods] = useState<PayKind[] | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const closed = methods?.length === 0;
+  // бесплатный ключ: пока платить нечем, тарифы не показываем
+  const free = info?.state === 'free';
+  const offer = payable && (!free || !!methods?.length);
 
   const load = useCallback(() => {
     if (payable) {
@@ -63,7 +66,7 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
         </View>
       ) : null}
 
-      {info?.pay ? (
+      {info?.pay && offer ? (
         <View>
           <Label>{info.state === 'active' ? 'продлить на срок' : 'выберите срок'}</Label>
           {plans.map(p => (
@@ -79,17 +82,21 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
         </View>
       ) : null}
 
-      <View style={{gap: 12}}>
-        <Label>что входит</Label>
-        {INCLUDED.map(line => (
-          <View key={line} style={{flexDirection: 'row', gap: 12}}>
-            <View style={{paddingTop: 1}}>
-              <Icon name="check" size={20} color={t.signalSoft} />
+      {free ? <Row title="Ввести код доступа" onPress={() => openPaywall(info?.pay)} testID="subscription-code" /> : null}
+
+      {free && !offer ? null : (
+        <View style={{gap: 12}}>
+          <Label>что входит</Label>
+          {INCLUDED.map(line => (
+            <View key={line} style={{flexDirection: 'row', gap: 12}}>
+              <View style={{paddingTop: 1}}>
+                <Icon name="check" size={20} color={t.signalSoft} />
+              </View>
+              <Body style={{flex: 1, fontSize: 16}}>{line}</Body>
             </View>
-            <Body style={{flex: 1, fontSize: 16}}>{line}</Body>
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
+      )}
 
       {orders.length ? (
         <View testID="subscription-orders" style={{gap: 14}}>

@@ -78,6 +78,34 @@ class Subscriptions
         return $note;
     }
 
+    /**
+     * Зарегистрировался сам: первый ключ включается сразу, бесплатно и без срока (настройка free_key).
+     * Только тем, кто ещё ни разу не платил и ждёт оплаты; чек на проверке ведёт обычным путём.
+     */
+    public function welcome(string $email, CarbonImmutable $now): bool
+    {
+        if (Settings::get('free_key') !== '1') {
+            return false;
+        }
+        $keys = KeyPool::pool($this->store->keysByEmail($email));
+        foreach ($keys as $k) {
+            if ($k['active'] || $k['revoked_reason'] !== 'awaiting_payment') {
+                return false;
+            }
+        }
+        if (! $keys || $this->store->listOrders(array_column($keys, 'id'), 'receipt_uploaded', 1)) {
+            return false;
+        }
+        $first = end($keys);
+        if (! $this->store->claimFree((int) $first['id'])) {
+            return false;
+        }
+        $this->store->addEvent((int) $first['id'], 'subscription_changed', null, 'бесплатный ключ', 'app');
+        $this->activate($first, $now);   // $first прочитан до включения: vampn add ещё не было
+        Log::warning("FREE KEY {$first['name']}");
+        return true;
+    }
+
     private static function byEmail(array $rows): array
     {
         $g = [];
