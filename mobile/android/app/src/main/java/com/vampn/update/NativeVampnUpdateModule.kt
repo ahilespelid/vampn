@@ -30,6 +30,14 @@ class NativeVampnUpdateModule(private val reactContext: ReactApplicationContext)
 
   private val executor = Executors.newSingleThreadExecutor()
 
+  override fun diagnostics(clear: Boolean, promise: Promise) {
+    try {
+      promise.resolve(com.vampn.Diagnostics.snapshot(reactContext, clear))
+    } catch (e: Exception) {
+      promise.reject("DIAGNOSTICS", e)
+    }
+  }
+
   @Suppress("DEPRECATION")
   private fun installed(): PackageInfo {
     val pm = reactContext.packageManager

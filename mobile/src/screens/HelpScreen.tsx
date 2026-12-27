@@ -5,6 +5,7 @@ import type {Vote} from '../api';
 import {receivedKeys} from '../keysModel';
 import {useServerControl, voteLine} from '../serverControl';
 import {useAuth} from '../auth';
+import {DiagnosticsButton} from '../DiagnosticsButton';
 import {useTheme} from '../theme';
 import {Body, Card, ErrorNote, Label, Notice, Page, Pill, Row} from '../ui';
 import {useTunnel} from '../useTunnel';
@@ -83,6 +84,10 @@ export function HelpScreen({onBack}: {onBack: () => void}) {
         </View>
       )}
       <VpnTestSheet visible={testOpen} onClose={() => setTestOpen(false)} keyName={tunnel.name || null} tunnelUp={up} />
+
+      <View>
+        <DiagnosticsButton />
+      </View>
 
       {guest || isAdmin ? null : (
         <View>

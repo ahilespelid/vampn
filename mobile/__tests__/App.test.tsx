@@ -287,6 +287,8 @@ test('без сессии показывается вход по почте', as
     byTestId(renderer, 'login-hello', 'onLongPress').props.onLongPress();
   });
   expect(propOf(renderer, 'api-url', 'value')).toBe('https://vamp.new.litewms.ru');
+  // журнал для поддержки доступен и до входа
+  expect(hasTestId(renderer, 'diagnostics')).toBe(true);
   // перешёл на свой сервер: кнопка появилась, чтобы можно было вернуться
   await act(async () => {
     byTestId(renderer, 'api-url', 'onChangeText').props.onChangeText('https://own.example.com');
@@ -3080,5 +3082,19 @@ test('персонаж: по умолчанию мальчик, девочку �
   await press(renderer, 'bat-she');
   expect([checked('bat-she'), checked('bat-he')]).toEqual([true, false]);
   expect(await AsyncStorage.getItem('@vampn/bat')).toBe('she');
+  await act(async () => renderer.unmount());
+});
+
+test('журнал работы лежит в «Не работает VPN?» и открывается без сервера', async () => {
+  mockServer('user');
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'tab-settings');
+  expect(hasTestId(renderer, 'diagnostics')).toBe(false);
+  await press(renderer, 'open-help');
+  await press(renderer, 'diagnostics');
+  await flush();
+  expect(hasTestId(renderer, 'diagnostics-export')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('Диагностика (UTC)');
   await act(async () => renderer.unmount());
 });

@@ -5,6 +5,7 @@ import type {KeyConf} from './api';
 import {useAuth} from './auth';
 import {placeName, placesOf, savePlaces, withKnownCountries} from './countries';
 import {advance, confList, failoverStep, newPlan, restarted, settle, type FailoverPlan} from './failover';
+import {record} from './diagnostics';
 import {describeError} from './format';
 import {loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
 import {ThreadEnd, useSkyHands} from './sky/Sky';
@@ -129,6 +130,7 @@ export function useTunnelPower(
           return;
         }
         if (all.length === 0) {
+          record('config');
           setError(`Сервер не отдал файл настроек ключа «${name}». Откройте ключ на вкладке «ключи».`);
           return;
         }
@@ -147,6 +149,7 @@ export function useTunnelPower(
           plan.current = restarted(plan.current, Date.now());   // ждать рукопожатия - с момента, когда туннель поднят
         }
       } catch (e) {
+        record('config', e);
         if (mine === attempt.current) {
           setError(describeError(e));
         }
