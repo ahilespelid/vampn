@@ -37,7 +37,8 @@ final class People
         return User::query()->joinSub($one, 'one', fn ($j) => $j->on('one.id', '=', 'users.id')->where('one.n', 1))->select('users.*')
             ->selectSub($keys()->leftJoin('key_prefs as p', fn ($j) => $j->on('p.email', '=', 'k.email')->on('p.key_name', '=', 'k.name'))
                 ->selectRaw("GROUP_CONCAT(COALESCE(p.kind, '-') ORDER BY k.id)"), 'kinds')
-            ->selectSub($keys()->join('key_stats as s', 's.key_name', '=', 'k.name')->selectRaw('MAX(s.last_seen_at)'), 'seen_at')
+            ->selectSub($keys()->join('key_stats as s', 's.key_name', '=', 'k.name')->selectRaw('MAX(s.last_seen_at)'), 'stat_seen_at')
+            ->selectSub($keys()->selectRaw('GROUP_CONCAT(k.name)'), 'key_names')
             ->selectSub($keys()->selectRaw('MIN(k.created_at)'), 'joined_at');
     }
 
@@ -119,6 +120,18 @@ final class People
         return KeyPool::count(count($kinds)).($named ? ': '.implode(', ', $named) : '');
     }
 
+    /** Последнее подключение человека по любому его ключу (запись из query()). */
+    public static function seenAt(User $u): ?string
+    {
+        return Seen::at($u->stat_seen_at, ...array_filter(explode(',', (string) $u->key_names)));
+    }
+
+    /** Чем пользуются: своё название или тип, рядом модель, которую сообщило приложение. */
+    public static function device(User $k): string
+    {
+        return implode(', ', array_filter([$k->label ?: (self::KINDS[$k->kind] ?? null), $k->device])) ?: 'устройство не выбрано';
+    }
+
     /** Когда подключался: [текст, класс цвета]. */
     public static function seen(?string $at): array
     {
@@ -131,8 +144,10 @@ final class People
 
     public static function online(): int
     {
-        return DB::table('key_stats as s')->join('users as u', 'u.name', '=', 's.key_name')
-            ->where('s.last_seen_at', '>=', Time::db(Time::now()->subMinutes(self::ONLINE_MINUTES)))->distinct()->count('u.email');
+        $from = Time::db(Time::now()->subMinutes(self::ONLINE_MINUTES));
+        $live = array_map('strval', array_keys(array_filter(Seen::all(), fn (string $at) => $at >= $from)));
+        return DB::table('users as u')->leftJoin('key_stats as s', 's.key_name', '=', 'u.name')
+            ->where(fn ($w) => $w->where('s.last_seen_at', '>=', $from)->orWhereIn('u.name', $live))->distinct()->count('u.email');
     }
 
     public static function date(mixed $at): string

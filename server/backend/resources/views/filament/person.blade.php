@@ -17,7 +17,7 @@
         @foreach ($keys->where('gone', false) as $k)
             @php([$seen, $color] = $k->active ? People::seen($k->seen_at) : [UserResource::REASON[$k->revoked_reason ?? ''] ?? 'отключён', 'vp-bad'])
             <div class="vp-keyrow" wire:key="key-{{ $k->id }}">
-                <div><b>{{ $k->name }}</b><div class="vp-muted vp-small">{{ $k->label ?: (People::KINDS[$k->kind] ?? 'устройство не выбрано') }}</div></div>
+                <div><b>{{ $k->name }}</b><div class="vp-muted vp-small">{{ People::device($k) }}</div></div>
                 <div class="vp-small">{{ $k->cell ? "Сервер {$k->cell}" : 'сервер ещё не выбран' }}
                     <div class="vp-muted">{{ number_format(($k->up_total + $k->down_total) / 1073741824, 1, ',', ' ') }} ГБ всего</div></div>
                 <div class="vp-small {{ $color }}">{{ $seen }}</div>

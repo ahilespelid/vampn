@@ -54,7 +54,7 @@ class ConnectPage extends Page
             $state = UserResource::state($u);
             $stage = match (true) {
                 ! $u->active => 1,
-                (bool) $u->seen_at => 4,
+                (bool) People::seenAt($u) => 4,
                 $u->cell || isset($added[$u->name]) => 3,
                 default => 2,
             };
