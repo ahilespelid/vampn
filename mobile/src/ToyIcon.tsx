@@ -200,38 +200,29 @@ export function ToyIcon({name, size = 32, bat = 'he', dull = false}: {name: ToyN
   );
 }
 
-/** Большая кнопка VPN: тёмный обод и глянцевый купол с вдавленным знаком в тон, голубой - выключено, красный - включено. busy - вместо знака крутится ожидание. */
+/** Большая кнопка VPN без WebGL: то же тёмное стекло, что в sky/glass.ts, но рисунком. Красная - выключено, синяя - включено. */
 export function PowerToy({size, on, pressed, busy}: {size: number; on: boolean; pressed: boolean; busy: boolean}) {
   const id = useId().replace(/\W/g, '');
-  const [light, mid, deep, sign] = on ? ['#ff8da2', '#dc2f55', '#7a1230', '#560a20'] : ['#c4d8ff', '#7199f3', '#2b4ca8', '#172f74'];
+  const [light, mid, deep] = on ? ['#8fb8ff', '#2b6eff', '#0b1c42'] : ['#ff7d78', '#cc0c1c', '#2a060b'];
   const round = {strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none'};
   return (
     <Svg width={size} height={size} viewBox="0 0 120 120" pointerEvents="none">
       <Defs>
-        <LinearGradient id={id + 'rim'} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#2e2e37" />
-          <Stop offset="1" stopColor="#131318" />
-        </LinearGradient>
-        <RadialGradient id={id + 'dome'} cx="0.42" cy="0.26" r="0.8">
-          <Stop offset="0" stopColor={light} />
-          <Stop offset="0.48" stopColor={mid} />
-          <Stop offset="1" stopColor={deep} />
+        <RadialGradient id={id + 'pool'} cx="0.5" cy="0.98" r="0.85">
+          <Stop offset="0" stopColor={mid} />
+          <Stop offset="0.55" stopColor={deep} />
+          <Stop offset="1" stopColor="#08080c" />
         </RadialGradient>
+        <LinearGradient id={id + 'shine'} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#ffffff" stopOpacity={0.34} />
+          <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+        </LinearGradient>
       </Defs>
-      <Circle cx={60} cy={60} r={59} fill={`url(#${id}rim)`} />
-      <Circle cx={60} cy={61} r={52} fill={INK} />
-      <G transform={`translate(${-4.8} ${pressed ? -2 : -5}) scale(1.08)`}>
-        <Circle cx={60} cy={59} r={44.500} fill={`url(#${id}dome)`} />
-        {/* отсвет снизу и блик сверху, как на глазах крылана */}
-        <Path d="M28 80a38.500 38.500 0 0 0 64 0" stroke={light} strokeOpacity={0.4} strokeWidth={4} {...round} />
-        <Path d="M25 47C29 34 38 25.500 50 22.500" stroke="#fff" strokeOpacity={0.55} strokeWidth={6} {...round} />
-        <Circle cx={62} cy={21.500} r={3.400} fill="#fff" fillOpacity={0.55} />
-        {busy ? null : (
-          <>
-            <Path d="M60 39v20M45.500 47a21.500 21.500 0 1 0 29 0" stroke={light} strokeOpacity={0.55} strokeWidth={10} transform="translate(0 2)" {...round} />
-            <Path d="M60 39v20M45.500 47a21.500 21.500 0 1 0 29 0" stroke={sign} strokeWidth={10} {...round} />
-          </>
-        )}
+      <G transform={pressed ? 'translate(1.800 3) scale(0.970)' : undefined}>
+        <Circle cx={60} cy={60} r={58} fill={`url(#${id}pool)`} stroke={light} strokeOpacity={0.35} strokeWidth={1.500} />
+        <Ellipse cx={58} cy={27} rx={34} ry={16} fill={`url(#${id}shine)`} />
+        <Path d="M27 97a50 50 0 0 0 66 0" stroke={light} strokeOpacity={0.6} strokeWidth={3} {...round} />
+        {busy ? null : <Path d="M60 37v18M47.500 43a21.500 21.500 0 1 0 25 0" stroke={light} strokeWidth={5} {...round} />}
       </G>
     </Svg>
   );

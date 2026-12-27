@@ -199,7 +199,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           {power.visible ? <PowerButton phase={phase} onPress={toggle} /> : null}
           <View testID="tunnel-power-pill" accessibilityLiveRegion="polite" style={{marginTop: 14}}>
             <BatSpot name="word">
-              <Heading size={25} style={{textAlign: 'center', color: phase === 'off' ? t.idle : t.text}}>
+              <Heading size={25} style={{textAlign: 'center', color: phase === 'off' ? t.idle : phase === 'on' ? t.shield : t.text}}>
                 {title}
               </Heading>
             </BatSpot>

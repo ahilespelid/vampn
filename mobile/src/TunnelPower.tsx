@@ -8,7 +8,7 @@ import {advance, confList, failoverStep, newPlan, restarted, settle, type Failov
 import {record} from './diagnostics';
 import {describeError} from './format';
 import {loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
-import {ThreadEnd, useSkyHands} from './sky/Sky';
+import {ThreadEnd, useSky} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
 import {lastTunnelKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {PowerToy} from './ToyIcon';
@@ -287,17 +287,19 @@ export function useTunnelPower(
 /** Диаметр кнопки VPN. */
 export const POWER_SIZE = 96;
 
-/** Большая кнопка VPN - узел, к которому от шара тянется нить: голубая - выключено, красная - туннель работает. */
+/** Большая кнопка VPN - узел, к которому от шара тянется нить: красная - выключено, синяя - туннель работает. Стекло рисует живой шар (sky/glass.ts), здесь - нажатие и запасной рисунок. */
 export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () => void}) {
-  // красная только при рабочем туннеле; после нажатия на красную сразу снова голубая (с индикатором, пока туннель закрывается)
+  // синяя только при рабочем туннеле; после нажатия на синюю сразу снова красная
   const on = phase === 'on';
   const spinning = phase === 'starting' || phase === 'stopping';
-  const sky = useSkyHands();
+  const sky = useSky();
+  const {act, glass, onBat} = sky;
+  useEffect(() => () => act({touch: null}), [act]);
   /** Крылан прыгнул на кнопку: она проседает под ним и пружинит. */
   const sag = useRef(new Animated.Value(0)).current;
   useEffect(
     () =>
-      sky.onBat(what => {
+      onBat(what => {
         if (what === 'bat:thump') {
           Animated.sequence([
             Animated.timing(sag, {toValue: 1, duration: 70, useNativeDriver: true}),
@@ -305,14 +307,24 @@ export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () =>
           ]).start();
         }
       }),
-    [sky, sag],
+    [onBat, sag],
   );
   const sink = sag.interpolate({inputRange: [-1, 1], outputRange: [-5, 5]});
   const flat = sag.interpolate({inputRange: [-1, 1], outputRange: [1.06, 0.94]});
   return (
-    <Animated.View style={{transform: [{translateY: sink}, {scaleY: flat}]}}>
+    <Animated.View
+      onPointerMove={e => {
+        // мышь водит светом внутри стекла; палец об этом говорит нажатием
+        if (e.nativeEvent.pointerType === 'mouse' && phase !== 'stopping') {
+          act({touch: [e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.buttons ? 1 : 0]});
+        }
+      }}
+      style={{transform: [{translateY: sink}, {scaleY: flat}]}}>
       <Pressable
         onPress={onPress}
+        onPressIn={e => act({touch: [e.nativeEvent.pageX, e.nativeEvent.pageY, 1]})}
+        onPressOut={() => act({touch: null})}
+        onHoverOut={() => act({touch: null})}
         disabled={phase === 'stopping'}
         accessibilityRole="button"
         accessibilityLabel={phase === 'off' ? 'Включить VPN' : 'Выключить VPN'}
@@ -320,6 +332,7 @@ export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () =>
         testID={`tunnel-power-${phase}`}>
         {({pressed}) => (
           <ThreadEnd
+            power
             style={{
               // нить подходит к самому ободу
               padding: 2,
@@ -327,8 +340,10 @@ export function PowerButton({phase, onPress}: {phase: PowerPhase; onPress: () =>
               borderRadius: POWER_SIZE,
               transform: [{scale: pressed ? 0.95 : 1}],
             }}>
-            <PowerToy size={POWER_SIZE} on={on} pressed={pressed} busy={spinning} />
-            {spinning ? (
+            <View style={{opacity: glass ? 0 : 1}}>
+              <PowerToy size={POWER_SIZE} on={on} pressed={pressed} busy={spinning} />
+            </View>
+            {spinning && !glass ? (
               <View pointerEvents="none" style={[StyleSheet.absoluteFill, {alignItems: 'center', justifyContent: 'center'}]}>
                 <ActivityIndicator color="#ffffff" size="large" />
               </View>
