@@ -22,8 +22,15 @@ jobs:
       COCOAPODS_DISABLE_STATS: "true"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
+      npm_config_prefer_offline: "true"
     steps:
       - checkout
+      - restore_cache:
+          keys:
+            - 'apple-sdk-v1-<< pipeline.parameters.target >>-{{ checksum "ci/homesrv/cloud-apple.sh" }}'
+      - restore_cache:
+          keys:
+            - 'apple-npm-v1-<< pipeline.parameters.target >>-{{ checksum "mobile/package-lock.json" }}-{{ checksum "desktop/ui/package-lock.json" }}'
       - run:
           name: Verify tagged checkout and build Apple package
           command: bash ci/homesrv/cloud-apple.sh
@@ -31,6 +38,14 @@ jobs:
       - store_artifacts:
           path: /tmp/vampn-output
           destination: vampn
+      - save_cache:
+          key: 'apple-sdk-v1-<< pipeline.parameters.target >>-{{ checksum "ci/homesrv/cloud-apple.sh" }}'
+          paths:
+            - ~/.cache/vampn-apple
+      - save_cache:
+          key: 'apple-npm-v1-<< pipeline.parameters.target >>-{{ checksum "mobile/package-lock.json" }}-{{ checksum "desktop/ui/package-lock.json" }}'
+          paths:
+            - ~/.npm/_cacache
 workflows:
   apple-release:
     when:

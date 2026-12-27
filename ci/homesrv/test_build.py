@@ -10,6 +10,43 @@ from transfer import unpack
 
 
 class Routing(unittest.TestCase):
+    def test_apple_cache_reuses_only_verified_archives(self):
+        import hashlib
+        script = Path(__file__).with_name('cloud-apple.sh').read_text()
+        self.assertIn('fetch_verified() {', script)
+        helper = script[script.index('fetch_verified() {'):].split('\n}', 1)[0] + '\n}'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for bits in ('256', '512'):
+                data = ('sdk' + bits).encode()
+                digest = hashlib.new('sha' + bits, data).hexdigest()
+                source, cached = root / 'source', root / 'archive'
+                source.write_bytes(data)
+                cached.write_bytes(b'bad')
+                cmd = ['bash', '-ec', helper + '\nfetch_verified "$@"', '_',
+                       source.as_uri(), str(cached), bits, digest]
+                subprocess.run(cmd, check=True, capture_output=True)
+                self.assertEqual(cached.read_bytes(), data)
+                source.unlink()
+                subprocess.run(cmd, check=True, capture_output=True)
+                source.write_bytes(b'invalid')
+                cached.unlink()
+                self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+                self.assertFalse(cached.exists())
+
+    def test_macos_relocation_key_works_when_missing(self):
+        from worker import prepare_macos
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'build-pkg.sh'
+            script.write_text("""/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$STAGE/parts.plist"\n""")
+            prepare_macos(script)
+            prepare_macos(script)
+            self.assertEqual(script.read_text(),
+                             '/usr/bin/plutil -replace 0.BundleIsRelocatable -bool NO "$STAGE/parts.plist"\n')
+            script.write_text('echo custom\n')
+            prepare_macos(script)
+            self.assertEqual(script.read_text(), 'echo custom\n')
+
     def test_local_android_dispatch_only_for_explicit_opt_in(self):
         from controller import worker_command
         with tempfile.TemporaryDirectory() as tmp:
@@ -29,7 +66,33 @@ class Routing(unittest.TestCase):
             gradle.write_text('    versionCode 1\n    versionName "1.0"\n    signingConfig signingConfigs.debug\n')
             android_version(gradle, '2.0.0')
             self.assertEqual(gradle.read_text(),
-                             '    versionCode 200000\n    versionName "2.0.0"\n    signingConfig signingConfigs.debug\n')
+                             '    versionCode 2000000\n    versionName "2.0.0"\n    signingConfig signingConfigs.debug\n')
+
+    def test_owner_gradle_code_and_limit(self):
+        from worker import android_version
+        with tempfile.TemporaryDirectory() as tmp:
+            gradle = Path(tmp) / 'build.gradle'
+            text = 'vampnVersionCode vampnVersionName'
+            gradle.write_text(text)
+            self.assertEqual(android_version(gradle, '2.0.0'), '2000000')
+            self.assertEqual(gradle.read_text(), text)
+            with self.assertRaises(ValueError):
+                android_version(gradle, '1000.0.0')
+
+    def test_mobile_packages_require_tunnels(self):
+        from worker import verify_tunnel
+        for os_name in ['android', 'ios']:
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, 'w') as archive:
+                archive.writestr('lib/arm64-v8a/libwg-go.so', b'\x7fELF')
+            with self.assertRaises(ValueError):
+                verify_tunnel(data, os_name)
+            with zipfile.ZipFile(data, 'a') as archive:
+                for abi in ('armeabi-v7a', 'x86', 'x86_64'):
+                    archive.writestr(f'lib/{abi}/libwg-go.so', b'\x7fELF')
+                archive.writestr('Payload/vampn.app/PlugIns/VampnTunnel.appex/VampnTunnel',
+                                 b'PacketTunnelProvider amneziawg')
+            verify_tunnel(data, os_name)
 
     def test_mobile_only_source_and_failed_worker(self):
         with tempfile.TemporaryDirectory() as tmp:

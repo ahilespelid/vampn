@@ -24,7 +24,9 @@ def run(folder, *command, **env):
 
 
 def android_version(gradle, version):
-    code = str(int(version.split('.')[0]) * 100000)
+    if not re.fullmatch(r'[1-9][0-9]{0,2}\.0\.0', version):
+        raise ValueError('Android requires major version 1..999')
+    code = str(int(version.split('.')[0]) * 1000000)
     text = gradle.read_text(encoding='utf-8')
     if 'vampnVersionName' not in text or 'vampnVersionCode' not in text:
         for field, literal, value in [('versionCode', '1', code), ('versionName', '"1.0"', f'"{version}"')]:
@@ -34,6 +36,20 @@ def android_version(gradle, version):
                 raise ValueError('unknown Android version layout: ' + field)
         gradle.write_text(text, encoding='utf-8')
     return code
+
+
+def verify_tunnel(file, platform):
+    with zipfile.ZipFile(file) as package:
+        if platform == 'android':
+            for abi in ('armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'):
+                name = f'lib/{abi}/libwg-go.so'
+                if name not in package.namelist() or not package.read(name).startswith(b'\x7fELF'):
+                    raise ValueError('missing or invalid ' + name)
+        else:
+            name = 'Payload/vampn.app/PlugIns/VampnTunnel.appex/VampnTunnel'
+            binary = package.read(name) if name in package.namelist() else b''
+            if b'PacketTunnelProvider' not in binary or b'amneziawg' not in binary:
+                raise ValueError('IPA missing AmneziaWG tunnel extension')
 
 
 def mobile(root, platform, version):
@@ -50,6 +66,7 @@ def mobile(root, platform, version):
         if not info.startswith(f"package: name='com.vampn' versionCode='{code}' versionName='{version}'"):
             raise ValueError('APK metadata does not match release tag')
         run(android, tools / 'apksigner', 'verify', apk)
+        verify_tunnel(apk, platform)
         # Current master signs release builds with debug.keystore. Never promote to OTA.
         return {'vampn-test.apk': apk}
     ios = app / 'ios'
@@ -66,6 +83,7 @@ def mobile(root, platform, version):
     payload.mkdir()
     run(root, 'ditto', ios / 'build/Release/Build/Products/Release-iphoneos/vampn.app', payload / 'vampn.app')
     run(root, 'zip', '-qry', 'vampn-unsigned.ipa', 'Payload')
+    verify_tunnel(root / 'vampn-unsigned.ipa', platform)
     return {'vampn-unsigned.ipa': root / 'vampn-unsigned.ipa'}
 
 
@@ -125,10 +143,21 @@ def cross_setup(app, compiler):
         'installer/windows/ui/SetupWindow.cs', 'installer/windows/ui/Sky.cs')
 
 
+def prepare_macos(script):
+    # pkgbuild may omit the key. PlistBuddy Set fails if it is absent.
+    old = "/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' \"$STAGE/parts.plist\""
+    new = '/usr/bin/plutil -replace 0.BundleIsRelocatable -bool NO "$STAGE/parts.plist"'
+    text = script.read_text(encoding='utf-8')
+    if old in text.splitlines():
+        script.write_text(re.sub('(?m)^' + re.escape(old) + '$', new, text), encoding='utf-8')
+
+
 def desktop(root, platform, version):
     windows = platform == 'windows'
     cross = windows and sys.platform == 'linux'
     app = root / 'desktop'
+    if platform == 'macos':
+        prepare_macos(app / 'installer/macos/build-pkg.sh')
     page = build_screens(root)
     out = app / 'out'
     src = root / 'amnezia-box'
