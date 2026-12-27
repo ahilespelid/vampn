@@ -340,7 +340,7 @@ function paint(t, dt, st, out) {
   /* луна становится Землёй: тем же шаром и в том же повороте, что ждёт под заставкой */
   if (st.out > 0) {
     cx.globalAlpha = st.out;
-    earth.draw(cx, globe.x, globe.y, globe.r, {turn: earth.turner((1 - st.out) * -1.2, 0), night: true, full: stage && stage.goal !== undefined ? stage.goal : .26, flash: 0, hurt: 0, lamp: stage && stage.live ? '255,92,112' : stage && stage.idle ? '126,166,255' : '226,228,242', on: stage && stage.live ? 1 : 0, sig: '255,206,190', t: 0, band: 0, rush: 0, waves: [], bend: null, sigs: []});
+    earth.draw(cx, globe.x, globe.y, globe.r, {turn: earth.turner((1 - st.out) * -1.2, 0), night: true, full: stage && stage.goal !== undefined ? stage.goal : .26, flash: 0, hurt: 0, lamp: stage && stage.live ? '126,166,255' : stage && stage.idle ? '235,62,82' : '226,228,242', on: stage && stage.live ? 1 : 0, sig: '255,206,190', t: 0, band: 0, rush: 0, waves: [], bend: null, sigs: []});
     cx.globalAlpha = 1;
   }
   if (t > .7 || out > 0) {

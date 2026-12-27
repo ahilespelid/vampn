@@ -2,7 +2,7 @@
     use App\Filament\Support\People;
     $u = $getRecord();
     [$main, $more, $color] = People::subscription($u);
-    [$seen, $seenColor] = People::seen($u->seen_at);
+    [$seen, $seenColor] = People::seen(People::seenAt($u));
 @endphp
 <div class="vp-person">
     {{ People::moon($u) }}

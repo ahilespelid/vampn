@@ -43,7 +43,22 @@ class AdminPeoplePageTest extends TestCase
         DB::table('key_prefs')->insert(['email' => 'ivan@example.com', 'key_name' => 'laptop', 'kind' => 'laptop']);
         DB::table('key_stats')->insert(['key_name' => 'laptop', 'last_seen_at' => Time::db(Time::now()->subMinute())]);
         $ivan = People::find('ivan@example.com');
-        $this->assertSame(['2 ключа: ноутбук', 'сейчас в сети', 'осталось 5 дней'], [People::keys($ivan), People::seen($ivan->seen_at)[0], People::subscription($ivan)[1]]);
+        $this->assertSame(['2 ключа: ноутбук', 'сейчас в сети', 'осталось 5 дней'], [People::keys($ivan), People::seen(People::seenAt($ivan))[0], People::subscription($ivan)[1]]);
+    }
+
+    public function test_device_and_last_connection_come_from_app_and_servers(): void
+    {
+        $row = fn (string $name, string $last) => sprintf("%-20s 2       10.77.0.9       ivan@example.com               %s\n", $name, $last);
+        $msk = fn (int $min) => Time::now()->subMinutes($min)->setTimezone('Europe/Moscow')->format('Y-m-d H:i:s');
+        $this->vampn->outputs['list'] = $row('laptop', $msk(1)).$row('ivan', 'никогда');
+        DB::table('key_prefs')->insert(['email' => 'ivan@example.com', 'key_name' => 'laptop', 'device' => 'Samsung SM-A336B']);
+        Livewire::test(ViewUser::class, ['record' => User::where('name', 'laptop')->value('id')])
+            ->assertSee('Samsung SM-A336B')->assertSee('сейчас в сети')->assertSee('ещё не подключался');
+        $this->assertSame(['сейчас в сети', 1], [People::seen(People::seenAt(People::find('ivan@example.com')))[0], People::online()]);
+        // сервер перезапустился и забыл подключения, потом не ответил: известное время остаётся
+        $this->vampn->outputs['list'] = $row('laptop', 'никогда').$row('ivan', 'ячейка не отвечает');
+        $this->travel(10)->minutes();
+        $this->assertSame(['11 минут назад', 0], [People::seen(People::seenAt(People::find('ivan@example.com')))[0], People::online()]);
     }
 
     public function test_search_finds_person_by_any_key(): void

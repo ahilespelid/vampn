@@ -6,6 +6,7 @@ use App\Filament\Resources\UserResource;
 use App\Filament\Support\ActsOnKeys;
 use App\Filament\Support\IssuesAccess;
 use App\Filament\Support\People;
+use App\Filament\Support\Seen;
 use App\Models\Order;
 use App\Models\User;
 use App\Support\KeyPool;
@@ -38,8 +39,8 @@ class ViewUser extends ViewRecord
         return User::query()->leftJoin('key_stats as s', 's.key_name', '=', 'users.name')
             ->leftJoin('key_prefs as p', fn ($j) => $j->on('p.email', '=', 'users.email')->on('p.key_name', '=', 'users.name'))
             ->where('users.email', $this->record->email)->orderBy('users.id')
-            ->get(['users.*', 's.last_seen_at as seen_at', 's.up_total', 's.down_total', 'p.kind', 'p.label'])
-            ->map(fn (User $k) => $k->setAttribute('gone', KeyPool::gone($k->toArray())));
+            ->get(['users.*', 's.last_seen_at as seen_at', 's.up_total', 's.down_total', 'p.kind', 'p.label', 'p.device'])
+            ->map(fn (User $k) => $k->setAttribute('gone', KeyPool::gone($k->toArray()))->setAttribute('seen_at', Seen::at($k->seen_at, $k->name)));
     }
 
     public function orders(): Collection

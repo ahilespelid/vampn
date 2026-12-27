@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Resources\UserResource\Pages\ViewUser;
 use App\Filament\Support\Admin;
+use App\Filament\Support\Seen;
 use App\Models\User;
 use App\Services\AdminOps;
 use App\Support\ApiError;
@@ -107,7 +108,7 @@ class UserResource extends Resource
                 TextColumn::make('state')->label('Подписка')->getStateUsing(fn (User $u) => self::subscriptionText($u))->badge()
                     ->color(fn (User $u) => self::stateColor(self::state($u))),
                 TextColumn::make('paid_until')->label('Оплачено до')->dateTime('d.m.Y')->placeholder('-')->sortable()->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('seen_at')->label('Подключался')->since()->placeholder('ни разу')->sortable(),
+                TextColumn::make('seen_at')->label('Подключался')->state(fn (User $u) => Seen::at($u->seen_at, $u->name))->since()->placeholder('ни разу')->sortable(),
                 TextColumn::make('traffic')->label('Трафик')->formatStateUsing(fn ($state) => $state ? number_format($state / 1073741824, 2, ',', ' ').' ГБ' : '-')->sortable()->toggleable(),
                 TextColumn::make('revoked_reason')->label('Почему не работает')->formatStateUsing(fn ($state) => self::REASON[$state] ?? $state)
                     ->placeholder('-')->toggleable(isToggledHiddenByDefault: true),

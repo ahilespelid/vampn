@@ -30,7 +30,7 @@ export type Flight = 'orbit' | 'swoop' | 'scare';
 export type ThreadTone = 'on' | 'still' | 'cut' | 'free' | 'busy';
 /** Звуки приложения (sound.ts): нажатие вкладки или кнопки, переключатель, «Обновлено». */
 export type Cue = 'tap' | 'tick' | 'done';
-type Mark = {tag?: string; tone?: ThreadTone};
+type Mark = {tag?: string; tone?: ThreadTone; /** Большая кнопка VPN: стекло на её месте рисует сам шар. */ power?: boolean};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
 type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; idle?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
@@ -45,7 +45,7 @@ export type Place = {y: number; h: number; goal?: number; live?: boolean; idle?:
  * Разовое: полёт, вспышка, волна по точкам, поворот пальцем, касание; charge - заряд от кнопки в шар (1) или обратно (-1),
  * shield - от шара расходится защитный круг. to - заряд только по нити с этим tag, ping - по ней пробегает огонёк.
  */
-type Act = {/** Заставка уходит: шару под ней пора просыпаться. */ stir?: boolean; to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; press?: [number, number]; pointer?: [number, number]; /** Сыграть звук приложения. */ sound?: Cue; /** Покрутить персонажа на экране выбора: кто, сдвиг пальца; третьим - с какой скоростью отпустили. */ twirl?: [BatKind, number] | [BatKind, number, number]};
+type Act = {/** Палец или мышь у кнопки VPN: где и нажата ли (1); null - ушёл. */ touch?: [number, number, 0 | 1] | null; /** Заставка уходит: шару под ней пора просыпаться. */ stir?: boolean; to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; press?: [number, number]; pointer?: [number, number]; /** Сыграть звук приложения. */ sound?: Cue; /** Покрутить персонажа на экране выбора: кто, сдвиг пальца; третьим - с какой скоростью отпустили. */ twirl?: [BatKind, number] | [BatKind, number, number]};
 
 type Sky = {
   pose: (next: Pose & {duo?: boolean}) => void;
@@ -65,6 +65,8 @@ type Sky = {
   spot: (name: SpotName, view: Box | null) => void;
   /** Что крылан сделал с кнопкой или надписью: bat:perch (и bat:perchKey, bat:perchSound), bat:tug, bat:snap, bat:thump (прыгнул на кнопку VPN). Возвращает «больше не слушать». */
   onBat: (hear: (what: string) => void) => () => void;
+  /** Шар рисует стеклянную кнопку VPN; нет - кнопка рисует себя сама. */
+  glass: boolean;
   /** Включён ли звук; null - настройка ещё не прочитана. */
   sound: boolean | null;
   setSound: (on: boolean) => void;
@@ -79,7 +81,7 @@ type Sky = {
 
 const SkyContext = createContext<Sky | null>(null);
 const nothing = new Animated.Value(0);
-const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, bat: 'he', setBat: () => undefined, spot: () => undefined, onBat: () => () => undefined, sound: null, setSound: () => undefined, working: false, setWorking: () => undefined, holding: () => false, scroll: nothing};
+const NO_SKY: Sky = {pose: () => undefined, act: () => undefined, hold: () => () => undefined, node: () => undefined, measure: () => undefined, rest: () => () => undefined, locate: () => undefined, bat: 'he', glass: false, setBat: () => undefined, spot: () => undefined, onBat: () => () => undefined, sound: null, setSound: () => undefined, working: false, setWorking: () => undefined, holding: () => false, scroll: nothing};
 
 export function useSky(): Sky {
   return useContext(SkyContext) ?? NO_SKY;
@@ -115,6 +117,7 @@ export function SkyHost({children}: {children: ReactNode}) {
   const [bat, setBatKind] = useState<BatKind | null>(null);
   const [sound, setSoundOn] = useState<boolean | null>(null);
   const [working, setAtWork] = useState(false);
+  const [glass, setGlass] = useState(false);
   const left = useRef(false);
 
   const send = useCallback((o: object) => {
@@ -318,11 +321,12 @@ export function SkyHost({children}: {children: ReactNode}) {
   const revive = () => {
     held.current = false;
     ready.current = false;
+    setGlass(false);
     setRound(r => r + 1);
   };
 
   const hands = useMemo<SkyHands>(() => ({pose, act: send, hold, node, measure, rest, locate, spot, onBat, holding, scroll}), [pose, send, hold, node, measure, rest, locate, spot, onBat, holding, scroll]);
-  const value = useMemo<Sky>(() => ({...hands, bat, setBat, sound, setSound, working, setWorking}), [hands, bat, setBat, sound, setSound, working, setWorking]);
+  const value = useMemo<Sky>(() => ({...hands, bat, setBat, glass, sound, setSound, working, setWorking}), [hands, bat, setBat, glass, sound, setSound, working, setWorking]);
 
   return (
     <SkyContext.Provider value={value}><HandsContext.Provider value={hands}>
@@ -344,6 +348,8 @@ export function SkyHost({children}: {children: ReactNode}) {
                 send(state.current);
               } else if (e.nativeEvent.data === 'bat:held' || e.nativeEvent.data === 'bat:free') {
                 held.current = e.nativeEvent.data === 'bat:held';
+              } else if (e.nativeEvent.data.startsWith('sky:glass')) {
+                setGlass(e.nativeEvent.data.endsWith('1'));
               } else if (e.nativeEvent.data.startsWith('sky:bed')) {
                 const [x, y] = e.nativeEvent.data.split(' ').slice(1).filter(Boolean).map(Number);
                 bed.current = y === undefined ? null : {x, y};
@@ -387,7 +393,7 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, idle = fal
   busy?: boolean;
   flow?: -1 | 0 | 1;
   live?: boolean;
-  /** VPN выключен: вокруг шара холодный круг. */
+  /** VPN выключен: вокруг шара тихий красный круг. */
   idle?: boolean;
   lens?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -538,7 +544,7 @@ export function BatPick() {
 let nextNode = 1;
 
 /** Точка, к которой от шара тянется нить: ставится вокруг кнопки или устройства. tag - имя нити, tone - её вид. */
-export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; style?: StyleProp<ViewStyle>} & Mark) {
+export function ThreadEnd({children, style, tag, tone, power}: {children: ReactNode; style?: StyleProp<ViewStyle>} & Mark) {
   const sky = useSkyHands();
   const id = useRef(0);
   const box = useRef<Box>(null);
@@ -555,7 +561,7 @@ export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; st
     }
   }, [sky, tag, tone]);
   return (
-    <View ref={box} collapsable={false} onLayout={() => sky.node(id.current, box.current, {tag, tone})} style={style}>
+    <View ref={box} collapsable={false} onLayout={() => sky.node(id.current, box.current, {tag, tone, power})} style={style}>
       {children}
     </View>
   );

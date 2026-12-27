@@ -18,6 +18,10 @@ namespace Vampn.App.Views;
 /// </summary>
 public sealed class ShellWindow : Window
 {
+    private const double PageWidth = 500;
+    private const double PageHeight = 1000;
+    /// <summary>Шапка окна и просвет до края экрана.</summary>
+    private const double Caption = 48;
     private static readonly Color Night = Color.Parse("#08080b");
     private readonly NativeWebView _web = new() { Background = new SolidColorBrush(Night) };
     private readonly UiHost _host;
@@ -41,14 +45,13 @@ public sealed class ShellWindow : Window
         Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://vampn/Assets/vampn.ico")));
         Background = new SolidColorBrush(Night);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        // окно узкое, как телефон: экраны рассчитаны на него; на маленьком мониторе - ниже
+        // окно одного размера на всех компьютерах, растянуть нельзя (решение владельца 27.12.2026): экраны рассчитаны на него.
+        // На мониторе, куда 1000 не помещается (обычный ноутбук, MacBook), окно той же ширины, но ниже
         var screen = Screens.Primary;
-        var room = screen is null ? 800 : screen.WorkingArea.Height / screen.Scaling - 60;
-        Width = 440;
-        Height = Math.Clamp(room, 560, 860);
-        MinWidth = 360;
-        MinHeight = 560;
-        MaxWidth = 620;
+        var room = screen is null ? PageHeight : Math.Floor(screen.WorkingArea.Height / screen.Scaling) - Caption;
+        Width = PageWidth;
+        Height = Math.Clamp(room, 480, PageHeight);
+        CanResize = false;
         CanMaximize = false;
 
         Content = _web;

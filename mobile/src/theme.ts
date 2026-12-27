@@ -18,8 +18,10 @@ export type AppTheme = {
   signalSoft: string;
   signalText: string;
   ok: string;
-  /** VPN выключен: холодный лунный голубой, рядом с красным «включён» их не спутать. */
+  /** VPN выключен: красный (решение владельца 27.12.2026, раньше было наоборот). */
   idle: string;
+  /** VPN включён: синий, как стеклянная кнопка и серверы на шаре. */
+  shield: string;
   /** Ключ на связи: тёплое золото в тон глазам крылана. ok остаётся зелёным для проверок и отметок «готово». */
   live: string;
   /** Цвет глаз крылана: закреплённое и выбранное. */
@@ -85,7 +87,8 @@ export const lightTheme: AppTheme = {
   signalText: '#ffffff',
   ok: '#1a7f45',
   live: '#8f5a10',
-  idle: '#2f56b8',
+  idle: '#b01c3a',
+  shield: '#2f56b8',
   gold: '#8a5a14',
   goldLine: '#a2a2b0',
   button: '#c01f40',
@@ -110,7 +113,8 @@ export const darkTheme: AppTheme = {
   signalText: '#fff1e2',
   ok: '#46c08a',
   live: '#f2b65c',
-  idle: '#9dbcff',
+  idle: '#ff8090',
+  shield: '#9dbcff',
   gold: '#f5c542',
   goldLine: '#5a5a67',
   button: '#e0284a',
