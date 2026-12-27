@@ -214,7 +214,7 @@ function drawDuo(w, t, dt) {
 var dust = []; for (i = 0; i < 34; i++) dust.push({x: Math.random(), y: Math.random(), z: rnd(.25, 1.6), o: rnd(0, 6.28)});
 function place(w, h) {
   var top = reg ? reg.y : 0, hh = reg ? reg.h : h * .56;
-  return {R: Math.max(20, Math.min(w * .39, hh * .4)), X: w / 2, Y: top + hh * .53};
+  return {R: Math.max(20, Math.min(w * .35, hh * .36)), X: w / 2, Y: top + hh * .53};
 }
 /* нить от шара к кнопке: мягкая дуга, по ней изредка проходит свет */
 function bezier(n, G) {

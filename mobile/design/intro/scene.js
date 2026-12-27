@@ -277,7 +277,7 @@ function along(t) {
 /* bed - под кнопкой страны, где он спит, пока VPN выключен: улетает туда, закутывается и засыпает; nest - куда решил лететь, уходя */
 /* earth - сам шар (globe.ts), globe дальше - где он сейчас на экране */
 var earth = window.globe, stage = null, nest = null, globe = moon;
-window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .39, o.h * .4)), goal: o.goal === undefined ? .26 : o.goal, live: !!o.live, idle: !!o.idle, bed: o.bed}; };
+window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .35, o.h * .36)), goal: o.goal === undefined ? .26 : o.goal, live: !!o.live, idle: !!o.idle, bed: o.bed}; };
 var tilt = {x: 0, y: 0, gx: 0, gy: 0, at: -9}, zero = null;
 addEventListener('deviceorientation', function (e) { if (e.gamma === null || e.beta === null) return; if (!zero) zero = {b: e.beta, g: e.gamma}; tilt.gx = clamp((e.gamma - zero.g) / 22, -1, 1); tilt.gy = clamp((e.beta - zero.b) / 22, -1, 1); tilt.at = T; });
 addEventListener('pointermove', function (e) { tilt.gx = clamp((e.clientX / W - .5) * 2, -1, 1); tilt.gy = clamp((e.clientY / H - .5) * 2, -1, 1); tilt.at = T; });
@@ -301,7 +301,7 @@ function step(dt) {
   up += ((poemAt > 0 && t < poemEnd ? 1 : 0) - up) * Math.min(1, dt * 2.2);
   var e = soft(0, .85, out), p = along(t), hover = soft(5, 6, t) * (1 - e), to = stage || moon;
   globe = {x: moon.x, y: mix(moon.y, to.y, e), r: mix(moon.r, to.r, e)};
-  var size = mix(mix(p[2], .4, up), globe.r / 158 * 228 / U, e), fx = globe.x + (p[0] * (1 - e) + Math.sin(t * .9) * .022 * hover) * U + tilt.x * 9 * p[2] * (1 - e), fy = globe.y + mix(p[1], Math.min(-.2, (H * .26 - moon.y) / U), up) * (1 - e) * U + Math.sin(t * 1.35) * .014 * hover * U + tilt.y * 7 * p[2] * (1 - e);
+  var size = mix(mix(p[2], .4, up) * .9, globe.r / 158 * 228 / U, e), fx = globe.x + (p[0] * (1 - e) + Math.sin(t * .9) * .022 * hover) * U + tilt.x * 9 * p[2] * (1 - e), fy = globe.y + mix(p[1], Math.min(-.2, (H * .26 - moon.y) / U), up) * (1 - e) * U + Math.sin(t * 1.35) * .014 * hover * U + tilt.y * 7 * p[2] * (1 - e);
   if (nest) { fx = mix(fx, nest.x, e); fy = mix(fy, nest.y, e) - Math.sin(Math.PI * e) * .05 * U; }
   if (!was) was = [fx, fy];
   var vx = (fx - was[0]) / U / Math.max(dt, .004), vy = (fy - was[1]) / U / Math.max(dt, .004); was = [fx, fy];

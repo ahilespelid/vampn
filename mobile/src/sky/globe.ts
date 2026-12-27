@@ -82,6 +82,8 @@ function draw(c, X, Y, R, o) {
   /* волна от касания и полоса света идут по самой поверхности */
   if (o.rush > .02) { var by = o.band * R; g = c.createLinearGradient(0, by - R * .34, 0, by + R * .34); g.addColorStop(0, 'rgba(' + o.sig + ',0)'); g.addColorStop(.5, 'rgba(' + o.sig + ',' + .34 * o.rush + ')'); g.addColorStop(1, 'rgba(' + o.sig + ',0)'); c.fillStyle = g; c.fillRect(-R, by - R * .34, R * 2, R * .68); }
   o.waves.forEach(function (q) { if (q.k > 0 && q.k < 2) wave(c, R, q.p, .08 + q.k * 1.25, o.sig, clamp(q.a, 0, 1.4) * Math.pow(1 - q.k / 2, 1.5) * .6); });
+  /* воздух между нами и Землёй: она стоит в глубине, а крылан - перед ней */
+  c.fillStyle = o.night ? 'rgba(8,8,11,.2)' : 'rgba(241,241,244,.24)'; c.fillRect(-R, -R, R * 2, R * 2);
   c.restore();
   /* тонкий светлый край с той стороны, откуда светит */
   g = c.createLinearGradient(gx - R * .2, -R, -gx * .6, R * .7); g.addColorStop(0, 'rgba(' + N.rim + ',' + (.38 + o.full * .3) * dim + ')'); g.addColorStop(1, 'rgba(' + N.rim + ',.05)'); c.strokeStyle = g; c.lineWidth = 1.2; c.beginPath(); c.arc(0, 0, R - .6, 0, TAU); c.stroke();
