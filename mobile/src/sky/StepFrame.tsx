@@ -1,9 +1,10 @@
 import {useEffect, useRef, type ReactNode} from 'react';
-import {BackHandler, KeyboardAvoidingView, Platform, ScrollView, Text, View} from 'react-native';
+import {BackHandler, KeyboardAvoidingView, ScrollView, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useTheme} from '../theme';
 import {Heading, TextBtn} from '../ui';
+import {useKeyboardOpen} from '../useKeyboardOpen';
 import {SkyStage, useSkyHands} from './Sky';
 
 type Corner = {title: string; onPress: () => void; testID?: string; disabled?: boolean};
@@ -25,6 +26,7 @@ export function StepFrame({goal, busy, lens, left, right, head, back, stage, chi
   testID?: string;
 }) {
   const insets = useSafeAreaInsets();
+  const typing = useKeyboardOpen();
   const goBack = useRef(back);
   goBack.current = back;
 
@@ -36,10 +38,11 @@ export function StepFrame({goal, busy, lens, left, right, head, back, stage, chi
     return () => sub.remove();
   }, []);
 
+  // на Android экран занимает всё окно (edge-to-edge), и система больше не сжимает его под клавиатуру: место отводим сами
   return (
-    <KeyboardAvoidingView testID={testID} behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{flex: 1}}>
+    <KeyboardAvoidingView testID={testID} behavior="padding" style={{flex: 1}}>
       {head ? <View style={{paddingTop: insets.top + 8}}>{head}</View> : null}
-      <SkyStage goal={goal} busy={busy} lens={lens} style={{flex: 1, minHeight: head ? 60 : 130, paddingTop: head ? 0 : insets.top}}>
+      <SkyStage goal={goal} busy={busy} lens={lens} style={{flex: 1, minHeight: typing ? 24 : head ? 60 : 130, paddingTop: head ? 0 : insets.top}}>
         {stage}
       </SkyStage>
       <View pointerEvents="box-none" style={{position: 'absolute', top: insets.top + 8, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between'}}>
@@ -48,7 +51,7 @@ export function StepFrame({goal, busy, lens, left, right, head, back, stage, chi
       </View>
       <ScrollView
         style={{flexGrow: 0, flexShrink: 1}}
-        contentContainerStyle={{paddingHorizontal: 28, paddingTop: 8, paddingBottom: insets.bottom + 28}}
+        contentContainerStyle={{paddingHorizontal: 28, paddingTop: 8, paddingBottom: typing ? 14 : insets.bottom + 28}}
         keyboardShouldPersistTaps="handled"
         bounces={false}
         showsVerticalScrollIndicator={false}>
@@ -79,12 +82,13 @@ export function Hint({text}: {text: string}) {
 
 /** Верх экрана: что происходит и, для нового человека, на каком он шаге. Строка названия вровень с кнопками в углах. */
 export function StepHead({title, now, size = 23}: {title: string; now?: number; size?: number}) {
+  const typing = useKeyboardOpen();
   return (
     <View style={{alignItems: 'center', gap: 10}}>
       <View style={{height: 48, justifyContent: 'center'}}>
         <Heading size={size}>{title}</Heading>
       </View>
-      {now === undefined ? null : <StepPath now={now} />}
+      {now === undefined || typing ? null : <StepPath now={now} />}
     </View>
   );
 }
@@ -104,7 +108,9 @@ function StepPath({now}: {now: number}) {
         <View key={name} style={{width: 92, alignItems: 'center', gap: 7}}>
           {i ? <View style={{position: 'absolute', top: 5, right: 56, width: 72, height: 1, backgroundColor: i <= now ? t.signal : t.goldLine}} /> : null}
           <View style={{width: 11, height: 11, borderRadius: 6, borderWidth: 1, borderColor: i <= now ? t.signal : t.goldLine, backgroundColor: i <= now ? t.signal : t.bg}} />
-          <Text style={{color: i === now ? t.text : t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 18}}>{name}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.2} style={{alignSelf: 'stretch', textAlign: 'center', color: i === now ? t.text : t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 18}}>
+            {name}
+          </Text>
         </View>
       ))}
     </View>

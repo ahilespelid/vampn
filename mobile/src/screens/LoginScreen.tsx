@@ -279,7 +279,7 @@ export function LoginScreen() {
         </Pressable>
       ) : step === 'who' ? (
         <View style={{paddingTop: 44, paddingHorizontal: 20}}>
-          <Ask title="Выберите своего персонажа" note="Покрутите пальцем и нажмите на того, кто нравится" />
+          <Ask title="Выберите Крылана" />
         </View>
       ) : step === 'invite' ? undefined : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
       right={

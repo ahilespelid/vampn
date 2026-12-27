@@ -510,9 +510,10 @@ function BatHalf({kind, label}: {kind: BatKind; label: string}) {
         accessibilityRole="radio"
         accessibilityState={{checked: chosen}}
         accessibilityLabel={label}
+        hitSlop={12}
         onPress={() => choose.current()}
         style={[styles.name, {borderColor: chosen ? t.signal : t.goldLine, backgroundColor: chosen ? t.signal : t.bg}]}>
-        <Text style={{color: chosen ? '#fff' : t.text, fontFamily: t.font.sans, fontSize: 16, lineHeight: 22}}>{label}</Text>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{color: chosen ? '#fff' : t.text, fontFamily: t.font.sans, fontSize: 13, lineHeight: 18}}>{label}</Text>
       </Pressable>
     </View>
   );
@@ -560,4 +561,4 @@ export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; st
   );
 }
 
-const styles = StyleSheet.create({fill: {flex: 1}, spot: {flexShrink: 1}, half: {flex: 1, alignItems: 'flex-start', justifyContent: 'flex-end', paddingHorizontal: 20, paddingBottom: 14}, name: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, borderWidth: 1}});
+const styles = StyleSheet.create({fill: {flex: 1}, spot: {flexShrink: 1}, half: {flex: 1, alignItems: 'flex-end', justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 14}, name: {paddingVertical: 4, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1}});
