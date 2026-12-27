@@ -75,10 +75,10 @@ return [
     // подпись APK приложения (SHA-256 сертификата, через запятую - несколько) для App Links: /share/КОД открывает vampn
     'android_cert_sha256' => env('ANDROID_CERT_SHA256', 'FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C'),
 
-    // выпуски приложений для автообновления: сервер берёт их с GitHub (выпуски mobile-vX.Y.Z и desktop-vX.Y.Z), проверяет
-    // SHA-256 по SHA256SUMS и раздаёт сам - так обновление доходит и туда, где GitHub не открывается (Китай)
+    // выпуски приложений для автообновления: что выпущено всем, написано в release.json на сайте, рядом лежат установщики.
+    // Сервер сверяет SHA-256 и раздаёт файл сам
     'releases' => [
-        'repo' => env('RELEASES_REPO', 'ahilespelid/vampn'),
+        'url' => env('RELEASES_URL', 'https://vampn.ru/download'),
         'dir' => env('RELEASES_DIR', storage_path('app/releases')),
         'cache_seconds' => (int) env('RELEASES_CACHE_SECONDS', 600),
     ],

@@ -9,27 +9,30 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Выпуски приложений vampn на GitHub для автообновления.
- * Android - тег mobile-vX.Y.Z, файл vampn-X.Y.Z.apk; desktop - тег desktop-vX.Y.Z, установщики Windows и macOS.
- * Рядом в выпуске SHA256SUMS: сервер отдаёт файл, только если его сумма совпала.
+ * Выпуски приложений vampn для автообновления: сервер берёт их с сайта vampn.ru.
+ * Что выпущено всем, написано в download/release.json (его меняет только server/site/release.ps1). Просто файл на сайте
+ * никого не обновляет. Сервер отдаёт установщик, только если его размер и SHA-256 совпали с release.json.
  */
 class Releases
 {
-    /** платформа => [префикс тега, имя файла по версии, тип] */
+    /**
+     * платформа => [префикс выпуска, имя файла для приложения, имя файла на сайте, ключ в release.json, тип].
+     * Имена для приложения не менять: установленные vampn сверяют их. На сайте пакет для Mac один на оба процессора.
+     */
     public const PLATFORMS = [
-        'android' => ['mobile-v', 'vampn-%s.apk', 'application/vnd.android.package-archive'],
-        'windows' => ['desktop-v', 'vampn-setup-%s.exe', 'application/vnd.microsoft.portable-executable'],
-        'macos-arm64' => ['desktop-v', 'vampn-%s-osx-arm64.pkg', 'application/octet-stream'],
-        'macos-x64' => ['desktop-v', 'vampn-%s-osx-x64.pkg', 'application/octet-stream'],
+        'android' => ['mobile-v', 'vampn-%s.apk', 'vampn-%s.apk', 'android', 'application/vnd.android.package-archive'],
+        'windows' => ['desktop-v', 'vampn-setup-%s.exe', 'vampn-setup-%s.exe', 'windows', 'application/vnd.microsoft.portable-executable'],
+        'macos-arm64' => ['desktop-v', 'vampn-%s-osx-arm64.pkg', 'vampn-%s.pkg', 'macos', 'application/octet-stream'],
+        'macos-x64' => ['desktop-v', 'vampn-%s-osx-x64.pkg', 'vampn-%s.pkg', 'macos', 'application/octet-stream'],
     ];
 
-    public const TAG_RE = '/^(mobile|desktop)-v(\d{1,6}\.\d{1,6}\.\d{1,6})$/';
+    private const VERSION_RE = '/^\d{1,6}\.\d{1,6}\.\d{1,6}$/D';
 
-    public const FILE_RE = '/^vampn[A-Za-z0-9._-]{1,80}\.(apk|exe|pkg|zip)$/';
+    private const TAG_RE = '/^(?:mobile|desktop)-v(\d{1,6}\.\d{1,6}\.\d{1,6})$/D';
 
-    private function repo(): string
+    private function site(): string
     {
-        return (string) config('vampn.releases.repo');
+        return rtrim((string) config('vampn.releases.url'), '/');
     }
 
     private function dir(): string
@@ -39,129 +42,76 @@ class Releases
 
     private function http()
     {
-        return Http::withHeaders(['User-Agent' => 'vampn-server', 'Accept' => 'application/vnd.github+json'])->connectTimeout(10);
+        return Http::withHeaders(['User-Agent' => 'vampn-server'])->connectTimeout(10);
     }
 
-    /** Список выпусков (без черновиков и предварительных); GitHub не ответил - последний удачный список. */
-    public function all(): array
+    /** release.json сайта: ключ => {version, size, sha256, notes, published_at}. Файла нет - ничего не выпущено; сайт не ответил - последний удачный. */
+    private function all(): array
     {
-        $ttl = (int) config('vampn.releases.cache_seconds');
-        $list = Cache::get('vampn.releases.list');
+        $list = Cache::get('vampn.releases.site');
         if (is_array($list)) {
             return $list;
         }
         try {
-            $raw = $this->http()->timeout(20)->get("https://api.github.com/repos/{$this->repo()}/releases", ['per_page' => 50])->throw()->json();
+            $res = $this->http()->timeout(20)->get("{$this->site()}/release.json");
+            $raw = $res->status() === 404 ? [] : $res->throw()->json();
+            if (! is_array($raw)) {
+                throw new \UnexpectedValueException('release.json не разобрался');
+            }
             $list = [];
-            foreach (is_array($raw) ? $raw : [] as $r) {
-                if (! empty($r['draft']) || ! empty($r['prerelease']) || ! preg_match(self::TAG_RE, (string) ($r['tag_name'] ?? ''))) {
+            foreach ($raw as $key => $r) {
+                if (! is_array($r) || ! preg_match(self::VERSION_RE, (string) ($r['version'] ?? ''))
+                    || ! preg_match('/^[0-9a-f]{64}$/D', (string) ($r['sha256'] ?? '')) || (int) ($r['size'] ?? 0) <= 0) {
+                    Log::warning("release.json: запись {$key} пропущена, в ней ошибка");
                     continue;
                 }
-                $assets = [];
-                foreach ($r['assets'] ?? [] as $a) {
-                    $assets[(string) $a['name']] = ['size' => (int) ($a['size'] ?? 0), 'url' => (string) ($a['browser_download_url'] ?? ''),
-                        'digest' => (string) ($a['digest'] ?? '')];
-                }
-                $list[] = ['tag' => $r['tag_name'], 'notes' => (string) ($r['body'] ?? ''), 'published_at' => $r['published_at'] ?? null, 'assets' => $assets];
+                $list[$key] = ['version' => $r['version'], 'size' => (int) $r['size'], 'sha256' => $r['sha256'],
+                    'notes' => (string) ($r['notes'] ?? ''), 'published_at' => $r['published_at'] ?? null];
             }
-            Cache::put('vampn.releases.list', $list, $ttl);
-            Cache::forever('vampn.releases.last', $list);
+            Cache::put('vampn.releases.site', $list, (int) config('vampn.releases.cache_seconds'));
+            Cache::forever('vampn.releases.site.last', $list);
             return $list;
         } catch (Throwable $e) {
-            Log::warning('выпуски GitHub: '.$e->getMessage());
-            $last = Cache::get('vampn.releases.last');
+            Log::warning('выпуски на сайте: '.$e->getMessage());
+            $last = Cache::get('vampn.releases.site.last');
             if (is_array($last)) {
-                Cache::put('vampn.releases.list', $last, 60);
+                Cache::put('vampn.releases.site', $last, 60);
                 return $last;
             }
-            throw ApiError::commandFailed('сервер не достучался до выпусков на GitHub, повторите позже');
+            throw ApiError::commandFailed('сервер не достучался до сайта с выпусками, повторите позже');
         }
     }
 
-    public static function version(string $tag): ?string
-    {
-        return preg_match(self::TAG_RE, $tag, $m) ? $m[2] : null;
-    }
-
-    /** Самый новый выпуск для платформы: {version, tag, file, size, sha256, notes, published_at} или null. */
+    /** Что выпущено для платформы: {version, tag, file, size, sha256, notes, published_at} или null. */
     public function latest(string $platform): ?array
     {
-        [$prefix, $pattern] = self::PLATFORMS[$platform] ?? throw ApiError::badRequest('нет такой платформы');
-        $best = null;
-        foreach ($this->all() as $r) {
-            if (! str_starts_with($r['tag'], $prefix)) {
-                continue;
-            }
-            $v = self::version($r['tag']);
-            $file = sprintf($pattern, $v);
-            if (! isset($r['assets'][$file], $r['assets']['SHA256SUMS'])) {
-                continue;
-            }
-            if ($best === null || version_compare($v, $best['version'], '>')) {
-                $best = ['version' => $v, 'tag' => $r['tag'], 'file' => $file, 'size' => $r['assets'][$file]['size'],
-                    'notes' => $r['notes'], 'published_at' => $r['published_at']];
-            }
-        }
-        if ($best === null) {
+        [$prefix, $file, , $key] = self::PLATFORMS[$platform] ?? throw ApiError::badRequest('нет такой платформы');
+        $r = $this->all()[$key] ?? null;
+        if (! $r) {
             return null;
         }
-        $best['sha256'] = $this->sums($best['tag'])[$best['file']] ?? null;
-        return $best['sha256'] ? $best : null;
-    }
-
-    private function release(string $tag): ?array
-    {
-        foreach ($this->all() as $r) {
-            if ($r['tag'] === $tag) {
-                return $r;
-            }
-        }
-        return null;
-    }
-
-    /** SHA256SUMS выпуска: имя файла => сумма (выпуск не меняется, хранится насовсем). */
-    public function sums(string $tag): array
-    {
-        $cached = Cache::get("vampn.releases.sums.{$tag}");
-        if (is_array($cached)) {
-            return $cached;
-        }
-        $r = $this->release($tag);
-        $url = $r['assets']['SHA256SUMS']['url'] ?? null;
-        if (! $url) {
-            return [];
-        }
-        try {
-            $text = $this->http()->timeout(20)->get($url)->throw()->body();
-        } catch (Throwable $e) {
-            Log::warning("SHA256SUMS {$tag}: ".$e->getMessage());
-            return [];
-        }
-        $out = [];
-        foreach (preg_split('/\R/', $text) ?: [] as $line) {
-            if (preg_match('/^([0-9a-f]{64})\s+\*?(\S+)$/i', trim($line), $m)) {
-                $out[$m[2]] = strtolower($m[1]);
-            }
-        }
-        Cache::forever("vampn.releases.sums.{$tag}", $out);
-        return $out;
+        return ['version' => $r['version'], 'tag' => $prefix.$r['version'], 'file' => sprintf($file, $r['version'])] + $r;
     }
 
     /**
-     * Путь к проверенному файлу выпуска; нет на диске - скачать с GitHub и сверить SHA-256 (и размер, и digest от GitHub).
+     * Путь к проверенному файлу выпуска; нет на диске - скачать с сайта и сверить размер и SHA-256.
      * Пока файл качается для другого запроса - ApiError 503 с Retry-After.
      */
     public function file(string $tag, string $file): string
     {
-        if (! preg_match(self::TAG_RE, $tag) || ! preg_match(self::FILE_RE, $file)) {
+        $r = null;
+        foreach (preg_match(self::TAG_RE, $tag) ? self::PLATFORMS : [] as $platform => [, , $source]) {
+            $l = $this->latest($platform);
+            if ($l && $l['tag'] === $tag && $l['file'] === $file) {
+                $r = $l;
+                $url = $this->site().'/'.sprintf($source, $l['version']);
+                break;
+            }
+        }
+        if (! $r) {
             throw ApiError::notFound('нет такого файла');
         }
-        $r = $this->release($tag);
-        $asset = $r['assets'][$file] ?? null;
-        $sha = $this->sums($tag)[$file] ?? null;
-        if (! $asset || ! $sha) {
-            throw ApiError::notFound('нет такого файла');
-        }
+        $sha = $r['sha256'];
         $path = "{$this->dir()}/{$tag}/{$file}";
         if (is_file($path) && @file_get_contents("{$path}.sha256") === $sha) {
             return $path;
@@ -174,10 +124,9 @@ class Releases
             File::ensureDirectoryExists(dirname($path), 0755);
             $tmp = "{$path}.part";
             @unlink($tmp);
-            $this->http()->timeout(900)->sink($tmp)->get($asset['url'])->throw();
+            $this->http()->timeout(900)->sink($tmp)->get($url)->throw();
             $got = hash_file('sha256', $tmp);
-            $digest = str_starts_with($asset['digest'], 'sha256:') ? strtolower(substr($asset['digest'], 7)) : null;
-            if ($got !== $sha || ($digest && $digest !== $sha) || ($asset['size'] && filesize($tmp) !== $asset['size'])) {
+            if ($got !== $sha || filesize($tmp) !== $r['size']) {
                 @unlink($tmp);
                 Log::error("выпуск {$tag}/{$file}: сумма не сошлась ({$got} вместо {$sha})");
                 throw ApiError::commandFailed('файл обновления не прошёл проверку, обновление отложено');
@@ -190,7 +139,7 @@ class Releases
             throw $e;
         } catch (Throwable $e) {
             Log::warning("выпуск {$tag}/{$file}: ".$e->getMessage());
-            throw ApiError::commandFailed('сервер не смог скачать обновление с GitHub, повторите позже');
+            throw ApiError::commandFailed('сервер не смог скачать обновление с сайта, повторите позже');
         } finally {
             $lock->release();
         }
@@ -202,9 +151,8 @@ class Releases
         $kind = explode('-v', $tag)[0];
         $dirs = [];
         foreach (glob("{$this->dir()}/{$kind}-v*", GLOB_ONLYDIR) ?: [] as $d) {
-            $v = self::version(basename($d));
-            if ($v !== null) {
-                $dirs[$v] = $d;
+            if (preg_match(self::TAG_RE, basename($d), $m)) {
+                $dirs[$m[1]] = $d;
             }
         }
         uksort($dirs, fn ($a, $b) => version_compare($b, $a));
@@ -215,9 +163,8 @@ class Releases
 
     public static function mime(string $file): string
     {
-        foreach (self::PLATFORMS as [, $pattern, $mime]) {
-            $suffix = substr($pattern, strrpos($pattern, '%s') + 2);
-            if (str_ends_with($file, $suffix)) {
+        foreach (self::PLATFORMS as [, $pattern, , , $mime]) {
+            if (str_ends_with($file, substr($pattern, strrpos($pattern, '%s') + 2))) {
                 return $mime;
             }
         }

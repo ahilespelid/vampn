@@ -10,7 +10,10 @@ class AppReleaseTest extends TestCase
 {
     private string $dir;
 
-    /** GitHub «упал»: все запросы к нему - 503 */
+    /** что лежит на сайте: имя => содержимое */
+    private array $site = [];
+
+    /** сайт «упал»: все запросы к нему - 503 */
     private bool $down = false;
 
     protected function setUp(): void
@@ -18,7 +21,16 @@ class AppReleaseTest extends TestCase
         parent::setUp();
         $this->dir = sys_get_temp_dir().'/vampn-releases-'.getmypid();
         File::deleteDirectory($this->dir);
-        config(['vampn.releases.dir' => $this->dir, 'vampn.releases.repo' => 'owner/vampn']);
+        config(['vampn.releases.dir' => $this->dir, 'vampn.releases.url' => 'https://site.test/download']);
+        cache()->flush();
+        Http::preventStrayRequests();
+        Http::fake(function ($request) {
+            if ($this->down) {
+                return Http::response('', 503);
+            }
+            $name = str_replace('https://site.test/download/', '', $request->url());
+            return isset($this->site[$name]) ? Http::response($this->site[$name]) : Http::response('', 404);
+        });
     }
 
     protected function tearDown(): void
@@ -27,77 +39,88 @@ class AppReleaseTest extends TestCase
         parent::tearDown();
     }
 
-    private function fakeGithub(string $apk, ?string $sumOverride = null): void
+    private function release(array $entries): void
     {
-        $sum = $sumOverride ?? hash('sha256', $apk);
-        $old = 'old-apk-body';
-        $routes = [
-            'api.github.com/repos/owner/vampn/releases*' => Http::response([
-                ['tag_name' => 'mobile-v1.2.0', 'draft' => false, 'prerelease' => false, 'body' => 'новое', 'published_at' => '2026-12-20T10:00:00Z',
-                    'assets' => [
-                        ['name' => 'vampn-1.2.0.apk', 'size' => strlen($apk), 'browser_download_url' => 'https://gh.test/a/vampn-1.2.0.apk', 'digest' => 'sha256:'.hash('sha256', $apk)],
-                        ['name' => 'SHA256SUMS', 'size' => 90, 'browser_download_url' => 'https://gh.test/a/SHA256SUMS'],
-                    ]],
-                ['tag_name' => 'mobile-v1.10.0', 'draft' => true, 'prerelease' => false, 'assets' => []],          // черновик - мимо
-                ['tag_name' => 'mobile-v1.1.0', 'draft' => false, 'prerelease' => false, 'body' => '', 'published_at' => '2026-12-01T10:00:00Z',
-                    'assets' => [
-                        ['name' => 'vampn-1.1.0.apk', 'size' => strlen($old), 'browser_download_url' => 'https://gh.test/b/vampn-1.1.0.apk'],
-                        ['name' => 'SHA256SUMS', 'size' => 90, 'browser_download_url' => 'https://gh.test/b/SHA256SUMS'],
-                    ]],
-                ['tag_name' => 'desktop-v0.2.0', 'draft' => false, 'prerelease' => false, 'body' => '', 'assets' => []],
-            ]),
-            'gh.test/a/SHA256SUMS' => Http::response("{$sum}  vampn-1.2.0.apk\n"),
-            'gh.test/a/vampn-1.2.0.apk' => Http::response($apk),
-            'gh.test/b/SHA256SUMS' => Http::response(hash('sha256', $old)."  vampn-1.1.0.apk\n"),
-            'gh.test/b/vampn-1.1.0.apk' => Http::response($old),
-        ];
-        Http::fake(function ($request) use ($routes) {
-            if ($this->down) {
-                return Http::response('', 503);
-            }
-            foreach ($routes as $pattern => $response) {
-                if (\Illuminate\Support\Str::is($pattern, preg_replace('#^https?://#', '', $request->url()))) {
-                    return $response;
-                }
-            }
-            return Http::response('', 404);
-        });
+        $this->site['release.json'] = json_encode($entries);
+        cache()->forget('vampn.releases.site');
+    }
+
+    private function entry(string $version, string $body, array $over = []): array
+    {
+        return $over + ['version' => $version, 'size' => strlen($body), 'sha256' => hash('sha256', $body), 'notes' => 'новое', 'published_at' => '2026-12-27T10:00:00Z'];
+    }
+
+    public function test_file_on_site_without_release_updates_nobody(): void
+    {
+        $this->site['vampn-setup-0.2.3.exe'] = 'сборка для проверки';
+        foreach (['windows', 'android', 'macos-arm64', 'macos-x64'] as $p) {
+            $this->getJson("/v1/app/latest?platform={$p}")->assertOk()->assertExactJson(['platform' => $p, 'version' => null]);
+        }
+        $this->get('/v1/app/download/desktop-v0.2.3/vampn-setup-0.2.3.exe')->assertNotFound();
+        $this->getJson('/v1/app/latest?platform=nokia')->assertStatus(400);
     }
 
     public function test_latest_android_and_download_checked_by_sha256(): void
     {
         $apk = random_bytes(5000);
-        $this->fakeGithub($apk);
+        $this->site['vampn-1.2.0.apk'] = $apk;
+        $this->release(['android' => $this->entry('1.2.0', $apk)]);
         $l = $this->getJson('/v1/app/latest?platform=android')->assertOk()->json();
         $this->assertSame(['android', '1.2.0', 'mobile-v1.2.0', 'vampn-1.2.0.apk', strlen($apk), hash('sha256', $apk), 'новое'],
             [$l['platform'], $l['version'], $l['tag'], $l['file'], $l['size'], $l['sha256'], $l['notes']]);
         $this->assertStringEndsWith('/v1/app/download/mobile-v1.2.0/vampn-1.2.0.apk', $l['url']);
         $this->getJson('/v1/app/latest?platform=windows')->assertOk()->assertExactJson(['platform' => 'windows', 'version' => null]);
-        $this->getJson('/v1/app/latest?platform=nokia')->assertStatus(400);
 
         $r = $this->get('/v1/app/download/mobile-v1.2.0/vampn-1.2.0.apk')->assertOk();
         $this->assertSame($apk, file_get_contents($r->baseResponse->getFile()->getPathname()));
         $this->assertSame(hash('sha256', $apk), $r->headers->get('X-Content-SHA256'));
         $this->assertSame('application/vnd.android.package-archive', $r->headers->get('Content-Type'));
-        // второй раз - с диска, GitHub не нужен
+        // второй раз - с диска, сайт не нужен
         $this->down = true;
         $this->get('/v1/app/download/mobile-v1.2.0/vampn-1.2.0.apk')->assertOk();
         $this->get('/v1/app/download/mobile-v1.2.0/../../etc/passwd')->assertNotFound();
         $this->get('/v1/app/download/mobile-v1.2.0/vampn-9.apk')->assertNotFound();
+        $this->get('/v1/app/download/desktop-v1.2.0/vampn-1.2.0.apk')->assertNotFound();
+    }
+
+    /** Имена и адреса такие, каких ждут уже установленные vampn; для Mac на сайте один пакет на оба процессора. */
+    public function test_installed_desktop_gets_file_names_it_expects(): void
+    {
+        $this->site += ['vampn-setup-0.2.3.exe' => 'exe', 'vampn-0.2.3.pkg' => 'pkg'];
+        $this->release(['windows' => $this->entry('0.2.3', 'exe'), 'macos' => $this->entry('0.2.3', 'pkg')]);
+        foreach (['windows' => ['vampn-setup-0.2.3.exe', 'exe'], 'macos-arm64' => ['vampn-0.2.3-osx-arm64.pkg', 'pkg'], 'macos-x64' => ['vampn-0.2.3-osx-x64.pkg', 'pkg']] as $p => [$file, $body]) {
+            $l = $this->getJson("/v1/app/latest?platform={$p}")->assertOk()->json();
+            $this->assertSame([$file, 'desktop-v0.2.3', hash('sha256', $body)], [$l['file'], $l['tag'], $l['sha256']]);
+            $r = $this->get(parse_url($l['url'], PHP_URL_PATH))->assertOk();
+            $this->assertSame($body, file_get_contents($r->baseResponse->getFile()->getPathname()));
+        }
     }
 
     public function test_tampered_file_is_not_served(): void
     {
-        $this->fakeGithub('подменённый файл', hash('sha256', 'настоящий файл'));
+        $this->site['vampn-1.2.0.apk'] = 'подменённый файл';
+        $this->release(['android' => $this->entry('1.2.0', 'настоящий файл')]);
         $this->getJson('/v1/app/download/mobile-v1.2.0/vampn-1.2.0.apk')->assertStatus(502);
         $this->assertFileDoesNotExist($this->dir.'/mobile-v1.2.0/vampn-1.2.0.apk');
     }
 
-    public function test_github_down_uses_last_known_list(): void
+    public function test_broken_entries_are_skipped(): void
     {
-        $this->fakeGithub('x');
+        $this->release([
+            'android' => $this->entry('1.2.0', 'x', ['sha256' => 'abc']),
+            'windows' => $this->entry('../../0.2.3', 'x'),
+            'macos' => $this->entry('0.2.3', 'x', ['size' => 0]),
+        ]);
+        foreach (['windows', 'android', 'macos-arm64'] as $p) {
+            $this->getJson("/v1/app/latest?platform={$p}")->assertOk()->assertJson(['version' => null]);
+        }
+    }
+
+    public function test_site_down_uses_last_known_release(): void
+    {
+        $this->release(['android' => $this->entry('1.2.0', 'x')]);
         $this->getJson('/v1/app/latest?platform=android')->assertOk()->assertJson(['version' => '1.2.0']);
-        cache()->forget('vampn.releases.list');
+        cache()->forget('vampn.releases.site');
         $this->down = true;
         $this->getJson('/v1/app/latest?platform=android')->assertOk()->assertJson(['version' => '1.2.0']);
         cache()->flush();
