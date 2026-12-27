@@ -5,20 +5,6 @@ name: Windows
 # Артефакт vampn-windows: vampn-setup-ВЕРСИЯ.exe и архив без установки.
 
 on:
-  push:
-    # только ветки: тег desktop-vX.Y.Z собирает desktop-release.yml (он вызывает этот файл с версией из тега)
-    branches: ['**']
-    paths:
-      - 'desktop/**'
-      - 'mobile/App.tsx'
-      - 'mobile/src/**'
-      - '.github/workflows/windows.yml'
-  pull_request:
-    paths:
-      - 'desktop/**'
-      - 'mobile/App.tsx'
-      - 'mobile/src/**'
-      - '.github/workflows/windows.yml'
   workflow_dispatch:
   workflow_call:
     inputs:

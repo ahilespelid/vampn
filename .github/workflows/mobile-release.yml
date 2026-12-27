@@ -1,15 +1,17 @@
 name: Mobile release
 
-# Выпуск мобильного vampn (Android): тег mobile-vX.Y.Z -> сборка android.yml с версией из тега -> выпуск на GitHub:
+# Выпуск мобильного vampn (Android): мажорный тег mobile-vN.0.0 -> сборка android.yml с версией из тега -> выпуск на GitHub:
 # vampn-X.Y.Z.apk и SHA256SUMS. Установленные приложения находят его сами через свой сервер (/v1/app/latest): сервер берёт
 # APK с GitHub, проверяет сумму и раздаёт; приложение сверяет SHA-256, подпись и ставит поверх. Текст выпуска - сообщение
-# аннотированного тега (git tag -a mobile-v1.1.0 -m "что нового"), без него - сообщение коммита.
+# аннотированного тега (git tag -a mobile-v2.0.0 -m "что нового"), без него - сообщение коммита.
 # Версии выпусков начинаются с 1.1.0 (старые сборки - 1.0), сборки без тега - 0.0.N.
 
 on:
   push:
     tags:
-      - 'mobile-v*'
+      - 'mobile-v[1-9].0.0'
+      - 'mobile-v[1-9][0-9].0.0'
+      - 'mobile-v[1-9][0-9][0-9].0.0'
 
 concurrency:
   group: mobile-release-${{ github.ref }}
@@ -17,18 +19,35 @@ concurrency:
 
 jobs:
   version:
+    if: github.event.created && !github.event.deleted && !github.event.forced
+    permissions:
+      contents: read
     name: Version from tag
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: v
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           v="${GITHUB_REF_NAME#mobile-v}"
-          if ! [[ "$v" =~ ^[0-9]{1,3}\.[0-9]{1,2}\.[0-9]{1,2}$ ]]; then
-            echo "::error::тег $GITHUB_REF_NAME: нужен mobile-vX.Y.Z (Y и Z до 99)"
-            exit 1
-          fi
+          [[ "$GITHUB_REF_NAME" == mobile-v* && "$v" =~ ^[1-9][0-9]{0,2}\.0\.0$ ]] || exit 1
+          commit=$(git rev-parse --verify "refs/tags/$GITHUB_REF_NAME^{commit}")
+          test "$commit" = "$(git rev-parse --verify "$GITHUB_SHA^{commit}")"
+          git rev-list --first-parent refs/remotes/origin/master | grep -Fx "$commit" >/dev/null
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/releases.txt"
+          while read -r other; do
+            if [[ "$other" =~ ^mobile-v([0-9]{1,6})\.[0-9]+\.[0-9]+$ ]]; then
+              (( 10#${BASH_REMATCH[1]} < 10#${v%%.*} )) || exit 1
+            fi
+          done < "$RUNNER_TEMP/releases.txt"
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
   android:
@@ -38,6 +57,7 @@ jobs:
       version: ${{ needs.version.outputs.version }}
 
   release:
+    concurrency: publish-mobile
     name: GitHub release
     needs: [version, android]
     runs-on: ubuntu-latest
@@ -77,6 +97,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          v="$VERSION"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/releases.txt"
+          while read -r other; do
+            if [[ "$other" =~ ^mobile-v([0-9]{1,6})\.[0-9]+\.[0-9]+$ ]]; then
+              (( 10#${BASH_REMATCH[1]} < 10#${v%%.*} )) || exit 1
+            fi
+          done < "$RUNNER_TEMP/releases.txt"
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$(git rev-parse HEAD)"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "vampn для Android $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
             "dist/vampn-$VERSION.apk" dist/SHA256SUMS

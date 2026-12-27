@@ -1,10 +1,6 @@
 name: Android
 
 on:
-  push:
-    # только ветки: тег mobile-vX.Y.Z собирает mobile-release.yml (он вызывает этот файл с версией из тега)
-    branches: ['**']
-  pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
