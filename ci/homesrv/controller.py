@@ -14,6 +14,7 @@ import time
 import syslog
 import zipfile
 import circle
+import github_ios
 from ios_share import receive_ios
 from guard import validate_outputs
 
@@ -110,18 +111,26 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
         tags = git(repo, 'tag', '--list', 'homesrv-v*').splitlines()
         print('master', git(repo, 'rev-parse', 'refs/heads/master'), 'tags', len(tags))
         releases = {}
+        duplicate_ios = set()
         ok = True
         for tag in tags:
             parsed = parse_tag(tag)
             if not parsed:
                 continue
-            sha = git(repo, 'rev-parse', '--verify', 'refs/tags/' + tag + '^{commit}')
+            try:
+                sha = git(repo, 'rev-parse', '--verify', '--quiet', 'refs/tags/' + tag + '^{commit}')
+            except subprocess.CalledProcessError:
+                print('invalid commit tag:', tag, file=sys.stderr)
+                ok = False
+                continue
             if sha not in history:
                 print('skip outside master:', tag)
                 continue
             version, platforms = parsed
             selected = releases.setdefault(version, {}).setdefault(sha, {})
             for platform in platforms:
+                if platform == 'ios' and platform in selected:
+                    duplicate_ios.add(version)
                 selected.setdefault(platform, tag)
         # Pins survive tag deletion. Keep pending platforms and delivery retries eligible.
         recorded = (state / 'releases').glob('*/commit')
@@ -145,6 +154,11 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
             for platform, path in SOURCES.items():
                 output = folder / platform
                 if platform not in selected:
+                    continue
+                if (platform == 'ios' and version in duplicate_ios
+                        and (state.parent / 'keys/ios.actions').is_file()):
+                    print('ambiguous iOS tags:', version, file=sys.stderr)
+                    ok = False
                     continue
                 pending = folder / (platform + '.pending')
                 if output.exists():
@@ -192,7 +206,8 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                 if preview:
                     continue
                 shared_ios = platform == 'ios' and (state.parent / 'keys/ios.share').is_file()
-                if ((workers is not None and platform not in workers and not shared_ios)
+                actions_ios = platform == 'ios' and (state.parent / 'keys/ios.actions').is_file()
+                if ((workers is not None and platform not in workers and not shared_ios and not actions_ios)
                         or (approve is not None and not approve(version, sha, platform))):
                     if not pending.exists():
                         pending.write_text(sha + '\n')
@@ -205,7 +220,22 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                         stage = Path(tmp) / 'files'
                         stage.mkdir()
                         local_mac = platform == 'macos' and (state.parent / 'keys/macos.local').is_file()
-                        if shared_ios:
+                        if actions_ios and shared_ios:
+                            raise ValueError('choose only one iOS importer')
+                        if actions_ios:
+                            try:
+                                received = github_ios.receive(state.parent / 'keys', selected[platform],
+                                                              sha, version, stage)
+                            except (TimeoutError, ConnectionError, http.client.HTTPException):
+                                print('temporary GitHub failure; retry on next check', file=sys.stderr)
+                                received = False
+                                ok = False
+                            if not received:
+                                pending.write_text(sha + '\n')
+                                failed.unlink(missing_ok=True)
+                                print('waiting for GitHub iOS:', version)
+                                continue
+                        elif shared_ios:
                             if not receive_ios(local_share(SHARE), version, sha, stage):
                                 pending.write_text(sha + '\n')
                                 failed.unlink(missing_ok=True)
