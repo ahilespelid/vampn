@@ -28,6 +28,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 SetupIconFile=..\..\src\Vampn.App\Assets\vampn.ico
 UninstallDisplayIcon={app}\vampn.exe
+; после установки Windows перечитывает значки
+ChangesAssociations=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
@@ -44,9 +46,12 @@ Name: "desktopicon"; Description: "Значок на рабочем столе";
 Source: "..\..\out\setup-ui\vampn-setup-ui.exe"; Flags: dontcopy
 Source: "..\..\out\app\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
+; Windows помнит значок по пути к файлу и после обновления показывает прежний. Рисунок поменялся - поменять и число в имени
+Source: "..\..\src\Vampn.App\Assets\vampn.ico"; DestDir: "{app}"; DestName: "vampn-2.ico"; Flags: ignoreversion
+
 [Icons]
-Name: "{group}\vampn"; Filename: "{app}\vampn.exe"
-Name: "{autodesktop}\vampn"; Filename: "{app}\vampn.exe"; Tasks: desktopicon
+Name: "{group}\vampn"; Filename: "{app}\vampn.exe"; IconFilename: "{app}\vampn-2.ico"
+Name: "{autodesktop}\vampn"; Filename: "{app}\vampn.exe"; IconFilename: "{app}\vampn-2.ico"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "vampn"; ValueData: """{app}\vampn.exe"" --tray"; Tasks: autostart; Flags: uninsdeletevalue
