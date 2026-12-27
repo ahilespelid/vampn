@@ -72,9 +72,17 @@ export function FangBtn({title, note, onPress, busy, disabled, side, half, loose
                 <Path d={bite(width, height, pressed && !off)} fill={`url(#${id})`} stroke={side ? t.goldLine : 'none'} strokeWidth={1} strokeLinejoin="round" />
               </Svg>
             ) : null}
-            <View style={{flexDirection: 'row', alignItems: 'center', gap: 10}}>
+            <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, maxWidth: '100%', alignSelf: half ? 'stretch' : 'center'}}>
               {busy ? <ActivityIndicator size="small" color={ink} /> : null}
-              <Text style={{color: ink, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 24, textAlign: 'center'}}>{title}</Text>
+              {/* всегда одной строкой: при крупном шрифте в телефоне слово сжимается, а не переносится */}
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                maxFontSizeMultiplier={1.2}
+                style={{color: ink, ...fontStyle(t, 'sans', '600'), fontSize: half ? 16 : 18, lineHeight: 24, textAlign: 'center', flexShrink: 1, flexGrow: half && !busy ? 1 : 0}}>
+                {title}
+              </Text>
             </View>
             {note ? <Text numberOfLines={1} adjustsFontSizeToFit style={{color: ink, opacity: 0.88, fontFamily: t.font.sans, fontSize: 14, lineHeight: 18, textAlign: 'center'}}>{note}</Text> : null}
           </View>

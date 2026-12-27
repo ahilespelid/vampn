@@ -112,6 +112,20 @@ public class UiBridgeTests
         Assert.Null(UiBridge.UpdateOffer(null));
     }
 
+    [Theory]
+    [InlineData("uptodate", 99, false, false, null)]   // ответ прошлой проверки, эта ещё не началась
+    [InlineData("checking", 99, true, true, null)]
+    [InlineData("uptodate", 100, false, false, "latest")]
+    [InlineData("uptodate", 99, true, false, "latest")]
+    [InlineData("uptodate", 99, false, true, "latest")] // проверяли только что
+    [InlineData("available", 99, false, false, "offer")]
+    [InlineData("error", 99, false, false, null)]
+    [InlineData("error", 99, true, false, "fail")]
+    [InlineData("idle", null, false, true, "fail")]
+    [InlineData("off", null, false, false, "off")]
+    public void CheckAnswersOnlyWithFreshResult(string state, int? at, bool started, bool waited, string? answer) =>
+        Assert.Equal(answer, UiBridge.CheckAnswer(new UpdateStatus { State = state, CheckedAt = at }, 100, started, waited));
+
     [Fact]
     public void UpdateGoesStepByStepAndSaysDoneOnce()
     {

@@ -143,6 +143,23 @@
   .vp-field select { background: var(--vp-night); color: var(--vp-moon); border: 1px solid var(--vp-edge); border-radius: 10px; padding: 9px 13px; min-height: 42px; max-width: 320px; width: 100%; }
   .vp-steps { margin: 0; padding-left: 1.3em; display: grid; gap: 12px; list-style: decimal; }
 
+  /* серверы */
+  .vp-now { background: var(--vp-wine); border-radius: 16px; padding: 22px 26px; display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+  .vp-now h2 { font: 600 28px/1.15 var(--vp-serif); margin-bottom: 4px; }
+  .vp-trouble { background: #3a0d1a; }
+  .vp-land { padding-bottom: 10px; } .vp-land span { font-weight: 400; margin-left: 8px; }
+  .vp-srv { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, .9fr) auto; gap: 18px; align-items: center; padding: 14px 10px; border-top: 1px solid var(--vp-line); }
+  .vp-srv:hover { background: var(--vp-wine); }
+  .vp-nm { font-weight: 600; font-size: 16.5px; text-align: left; cursor: pointer; overflow-wrap: anywhere; } .vp-nm:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .vp-st { display: flex; gap: 9px; align-items: baseline; }
+  .vp-st::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--vp-muted); }
+  .vp-st-ok::before { background: var(--vp-ok); } .vp-st-wait::before { background: var(--vp-gold); } .vp-st-bad::before { background: var(--vp-rose); }
+  .vp-fold { border-top: 1px solid var(--vp-line); padding-top: 14px; }
+  .vp-fold summary { cursor: pointer; color: var(--vp-muted); } .vp-fold summary:hover { color: var(--vp-moon); } .vp-fold[open] summary { margin-bottom: 8px; }
+  .vp-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 11px 0; border-top: 1px solid var(--vp-line); }
+  .vp-act b { font-weight: 600; display: block; }
+  .vp-sheet { display: grid; gap: 26px; } .vp-sheet h3 { margin-bottom: 8px; }
+
   /* просьбы людей: шкала критической массы */
   .vp-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); }
   .vp-card { border: 1px solid var(--vp-line); border-radius: 14px; padding: 1rem 1.1rem; }
@@ -187,6 +204,8 @@
     .vp-todo li { grid-template-columns: 34px minmax(0, 1fr); } .vp-todo .vp-acts { grid-column: 2; justify-content: flex-start; }
     .vp-ways, .vp-set, .vp-flow > li, .vp-key-grid { grid-template-columns: 1fr; gap: 14px; }
     .vp-flow .vp-acts { justify-content: flex-start; }
+    .vp-now { flex-direction: column; align-items: flex-start; padding: 18px; }
+    .vp-srv { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 14px 0; } .vp-srv > :nth-child(-n+3) { grid-column: 1; } .vp-srv > :last-child { grid-column: 2; grid-row: 1 / span 3; }
   }
 @if ($vpLogin)
   /* ---------- вход: ночной город и заставка ---------- */

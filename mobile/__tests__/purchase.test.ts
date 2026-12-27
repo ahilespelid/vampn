@@ -59,3 +59,15 @@ describe('подписка человека словами', () => {
     expect(DEFAULT_PLANS.map(p => planNote(p, DEFAULT_PLANS))).toEqual([undefined, '200 ₽ в месяц, дешевле на 150 ₽', '180 ₽ в месяц, дешевле на 840 ₽']);
   });
 });
+
+describe('бесплатный ключ при регистрации', () => {
+  const user = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'free', paid_until: null, exempt: false}}]} as never;
+
+  it('приложение открывается сразу, без экрана оплаты', () => {
+    expect(mustPayFirst(user)).toBe(false);
+  });
+
+  it('подписка называется бесплатной и ничего не требует', () => {
+    expect(subscriptionInfo(user)).toMatchObject({state: 'free', title: 'Бесплатный доступ', due: false, pay: 'amber-fox'});
+  });
+});

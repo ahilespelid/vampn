@@ -110,7 +110,9 @@ class AuthController extends Base
     public function me(Request $r)
     {
         $p = $this->p($r);
-        return $this->core->userView($p->email, $p->accounts) + ['expires_at' => Time::iso($p->expiresAt)];
+        // вошёл раньше и так и не оплатил: бесплатный ключ получает и он
+        $accounts = $this->core->subs->welcome($p->email, $this->core->now()) ? $this->core->store->loginAccountsByEmail($p->email) : $p->accounts;
+        return $this->core->userView($p->email, $accounts) + ['expires_at' => Time::iso($p->expiresAt)];
     }
 
     public function devices(Request $r)

@@ -3073,7 +3073,7 @@ test('персонаж: по умолчанию мальчик, девочку �
   mockServer('user');
   const renderer = await mount();
   await press(renderer, 'login-new');
-  expect(textOf(renderer.toJSON())).toContain('Выберите своего персонажа');
+  expect(textOf(renderer.toJSON())).toContain('Выберите Крылана');
   const checked = (id: string) => renderer.root.findAll(n => n.props.testID === id && n.props.accessibilityState)[0].props.accessibilityState.checked;
   expect([checked('bat-she'), checked('bat-he')]).toEqual([false, true]);
   expect(await AsyncStorage.getItem('@vampn/bat')).toBeNull();

@@ -1,7 +1,8 @@
 /* eslint-env browser */
 /* Заставка: луна над сказочным городом у воды, от луны прилетает крылан, смотрит на человека,
    встаёт надпись vampn, луна превращается в точечный шар экрана входа.
-   Небо, облака, город и вода - шейдер (#night); крылан, пыльца и шар - обычный canvas (#actor). */
+   Небо, облака и город - тяжёлый шейдер: он рисует свою картину полосами, по одной за кадр, а на экран (#night) её каждый кадр выводит лёгкий, с водой и бликами.
+   Крылан, пыльца и шар - обычный canvas (#actor). Всё готовится до первого кадра мелкими порциями (boot): в полёте ничего уже не лепится. */
 (function () {
 'use strict';
 var root = document.documentElement, box = document.getElementById('vp-intro');
@@ -52,8 +53,9 @@ function placeTitle() {
   sign = {x: W / 2, y: top + sky * .5, w: w}; word.style.width = w + 'px'; word.style.height = h + 'px'; word.style.top = sign.y - h * .5 + 'px'; dusk.style.height = Math.max(0, moon.y - moon.r) + 'px';
 }
 /* появление: буквы расходятся от середины, как раскрываются крылья; тонкий контур прорисовывается, потом его заливает лунный свет */
+var titled = -1;
 function drawTitle(k) {
-  if (k < 0) k = 0;
+  k = clamp(k, 0, 3); if (k === titled) return; titled = k; /* слово стоит - трогать его незачем */
   dusk.style.opacity = soft(0, .7, k);
   letters.forEach(function (q) {
     var far = (q.x - 280) / 280, a = k - Math.abs(far) * .34, open = 1 - Math.pow(1 - clamp(a / 1.15, 0, 1), 4), full = soft(.42, 1.05, a);
@@ -120,11 +122,13 @@ function city(layer, seed) {
 }
 
 /* ---------- шейдер ---------- */
+var NOISE = 'precision highp float;' +
+'float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}' +
+'float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}';
+/* небо и город: в свою картину, она вдвое темнее, чтобы яркая луна не обрезалась */
 var FRAG = [
-'precision highp float;',
-'uniform vec2 uRes,uSize,uMoon,uTilt; uniform float uK,uT,uU,uR,uHor,uOpen,uDim,uOut,uFlash; uniform vec3 uCity; uniform sampler2D uA,uB,uC;',
-'float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}',
-'float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}',
+NOISE,
+'uniform vec2 uRes,uSize,uMoon,uTilt; uniform float uT,uU,uR,uHor; uniform vec3 uCity; uniform sampler2D uA,uB,uC;',
 'const mat2 M=mat2(.8,.6,-.6,.8);',
 'float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*ns(p);p=M*p*2.03+3.1;a*=.5;}return s/.9375;}',
 'float fb3(vec2 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*ns(p);p=M*p*2.03+3.1;a*=.5;}return s/.875;}',
@@ -140,12 +144,12 @@ var FRAG = [
 ' c+=vec3(.98,.46,.42)*exp(-d*1.05)*.52+vec3(1.,.80,.62)*exp(-max(d-1.,0.)*4.5)*.40;',
 /* звёзды */
 ' vec2 g=q/23.,gi=floor(g);float hs=h1(gi+3.);if(hs>.62){vec2 o=vec2(h1(gi+7.),h1(gi+13.))*.7+.15;float r=length(fract(g)-o)*23.;float tw=.55+.45*sin(uT*(.6+hs*2.2)+hs*90.);float m=step(.62,hs)*tw*smoothstep(.95,.35,v)*smoothstep(1.,1.7,d);c+=vec3(1.,.88,.80)*m*(exp(-r*r*1.3)*(.35+hs*.7)+step(.965,hs)*exp(-r*.75)*.45);}',
-' vec4 k=cloud(p+uTilt*.010,d,v,uT*.012+uOpen*.35,mix(.41,.60,exp(-d*d*.5))+.13*smoothstep(.5,0.,v));c=mix(c,k.rgb,k.a*.9*smoothstep(.92,.62,v));',
+' vec4 k=cloud(p+uTilt*.010,d,v,uT*.012+.35,mix(.41,.60,exp(-d*d*.5))+.13*smoothstep(.5,0.,v));c=mix(c,k.rgb,k.a*.9*smoothstep(.92,.62,v));',
 /* луна: мягкие моря, тёплый край */
 ' if(d<1.03){vec2 s=p*uU/uR;float z=sqrt(max(0.,1.-d*d));vec2 b=s/(.55+.45*z);float m=fbm(b*1.9+vec2(4.2,1.7));float m2=ns(b*7.+2.);vec3 l=mix(vec3(1.,.965,.87),vec3(.93,.70,.62),smoothstep(.43,.72,m)*.62+m2*.05);l*=.84+.16*z;l=mix(l,vec3(1.,.86,.74),pow(1.-z,3.)*.5);c=mix(c,l,smoothstep(1.006,.985,d));}',
 /* лучи */
 ' vec2 e=p/(length(p)+1e-4);float ra=ns(e*3.4+vec2(uT*.05,2.))*ns(e*8.+vec2(5.,-uT*.06));c+=vec3(1.,.70,.56)*pow(ra,1.4)*exp(-d*.62)*smoothstep(.98,1.5,d)*.62;',
-' vec4 k2=cloud(p*.82+vec2(3.7,.22)+uTilt*.022,d,v,uT*.022-uOpen*.3,mix(.45,.66,exp(-d*d*.42))+.12*smoothstep(.6,.1,v));c=mix(c,k2.rgb*1.06,k2.a*.84*smoothstep(.92,.62,v));',
+' vec4 k2=cloud(p*.82+vec2(3.7,.22)+uTilt*.022,d,v,uT*.022-.3,mix(.45,.66,exp(-d*d*.42))+.12*smoothstep(.6,.1,v));c=mix(c,k2.rgb*1.06,k2.a*.84*smoothstep(.92,.62,v));',
 ' float up=(uHor-q.y)/uU;vec3 haze=vec3(.94,.46,.42);',
 ' vec4 a=row(uA,q,uCity.x,3.,vec3(.72,.30,.34),vec3(.40,.13,.25),.55);c=mix(c,a.rgb,a.a*.92);',
 ' c=mix(c,haze,clamp(exp(-up*11.)*(.35+.7*fb3(vec2(p.x*3.+uT*.03,up*9.))),0.,1.)*.62);',
@@ -153,11 +157,17 @@ var FRAG = [
 ' c=mix(c,haze*vec3(.86,.72,.80),clamp(exp(-up*19.)*(.2+.8*fb3(vec2(p.x*4.-uT*.05,up*13.+4.))),0.,1.)*.5);',
 ' a=row(uC,q,uCity.z,17.,vec3(.075,.022,.065),vec3(.045,.016,.055),1.);c=mix(c,a.rgb,a.a);',
 ' return c;}',
+'void main(){vec2 q=vec2(gl_FragCoord.x/uRes.x*uSize.x,(1.-gl_FragCoord.y/uRes.y)*uHor);gl_FragColor=vec4(scene(q)*.5+(h1(gl_FragCoord.xy)-.5)/255.,1.);}'
+].join('\n');
+/* на экран: готовая картина, под ней вода с отражением. uMove - луна уходит к месту шара, и небо едет с ней */
+var SHOW = [NOISE,
+'uniform vec2 uRes,uSize,uMoon,uMove; uniform float uK,uT,uU,uR,uHor,uOpen,uDim,uOut,uFlash; uniform sampler2D uS,uN; uniform float uMix;',
+'vec3 sky(vec2 q){q-=uMove;vec2 v=vec2(q.x/uSize.x,1.-q.y/uHor);return mix(texture2D(uS,v).rgb,texture2D(uN,v).rgb,uMix)*2.;}',
 'void main(){vec2 q=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uK;vec3 c;',
-' if(q.y<=uHor){c=scene(q);}else{float dp=q.y-uHor,k=dp/(uSize.y-uHor),ln=log(1.+k*9.);',
+' if(q.y<=uHor){c=sky(q);}else{float dp=q.y-uHor,k=dp/(uSize.y-uHor),ln=log(1.+k*9.);',
 '  float r1=ns(vec2(q.x/uU*5.,ln*13.-uT*.55))-.5,r2=ns(vec2(q.x/uU*15.+uT*.2,ln*30.-uT*.9))-.5;',
 '  vec2 m=vec2(q.x+(r1*.055+r2*.03)*uU*(.12+k*1.6),uHor-dp*1.35-(r1*.06+r2*.03)*uU*k);m.y=min(m.y,uHor-.5);',
-'  c=scene(m)*vec3(.66,.52,.64)*(1.-.45*k);c+=vec3(.02,.006,.03);',
+'  c=sky(m)*vec3(.66,.52,.64)*(1.-.45*k);c+=vec3(.02,.006,.03);',
 '  float x=(q.x-uMoon.x)/(uR*(.30+k*.75));float gl=ns(vec2(q.x/uU*17.+r1*2.,ln*34.-uT*1.1))*ns(vec2(q.x/uU*41.-uT*.5,ln*52.+uT*.6));',
 '  c+=vec3(1.,.74,.56)*(smoothstep(.34,.62,gl)*1.15+.10)*exp(-x*x)*(1.-.35*k);c+=vec3(1.,.62,.52)*exp(-dp/uU*90.)*.35;}',
 ' c*=1.+uFlash*.5;c=mix(c,c*vec3(.30,.24,.34),uDim);vec2 vg=q/uSize-.5;c*=1.-dot(vg,vg)*.55;c=c*(1.03+.12*c)/(1.+.13*c*c);',
@@ -165,39 +175,58 @@ var FRAG = [
 ' c=mix(c,n,uOut);c*=smoothstep(0.,.8,uOpen+.0);c+=(h1(gl_FragCoord.xy+fract(uT)*7.)-.5)/150.;gl_FragColor=vec4(c,1.);}'
 ].join('\n');
 
-var nightCv = document.getElementById('night'), gl = null, loc = {}, quality = 1;
-function shader(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
-function setup() {
-  try {
-    gl = nightCv.getContext('webgl', {alpha: false, antialias: false, powerPreference: 'high-performance'});
-    if (!gl) return;
-    var p = gl.createProgram();
-    gl.attachShader(p, shader(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}')); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, FRAG));
-    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link'); gl.useProgram(p);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'a');
-    gl.vertexAttribPointer(gl.getAttribLocation(p, 'a'), 2, gl.FLOAT, false, 0, 0);
-    ['uRes', 'uSize', 'uMoon', 'uTilt', 'uK', 'uT', 'uU', 'uR', 'uHor', 'uOpen', 'uDim', 'uOut', 'uFlash', 'uCity', 'uA', 'uB', 'uC'].forEach(function (n) { loc[n] = gl.getUniformLocation(p, n); });
-  } catch (e) { if (window.console) console.error('intro', e.message); gl = null; }
+var ANDROID = /Android/.test(navigator.userAgent), nightCv = document.getElementById('night'), gl = null, par = null, paintP = null, showP = null, quality = 1;
+/* сборка только начинается: спрашивать, готово ли, можно позже - иначе телефон встанет и будет ждать */
+function begin(src) {
+  var p = gl.createProgram(); p.parts = [[gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'], [gl.FRAGMENT_SHADER, src]].map(function (q) { var s = gl.createShader(q[0]); gl.shaderSource(s, q[1]); gl.compileShader(s); gl.attachShader(p, s); return s; });
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); return p;
 }
-var texs = [], heights = [1, 1, 1];
-function buildCity() {
+function built(p) { return !par || gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR); }
+function finish(p, names) {
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(p.parts.map(function (s) { return gl.getShaderInfoLog(s); }).join(' ') || 'link');
+  var o = {p: p}; names.forEach(function (n) { o[n] = gl.getUniformLocation(p, n); }); return o;
+}
+function guard(f) { try { f(); } catch (e) { if (window.console) console.error('intro', e.message); gl = null; } }
+var texs = [], heights = [1, 1, 1], views = null, VW = 1, VH = 1, STRIPS = 14, strip = 0, snap = null;
+function buildCity(i) {
   if (!gl) return;
-  [11, 47, 83].forEach(function (seed, i) {
-    var c = city(i, seed * 131); heights[i] = c.hh; texs[i] = texs[i] || gl.createTexture();
-    gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, texs[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(function (q) { gl.texParameteri(gl.TEXTURE_2D, q[0], q[1]); });
-  });
+  var c = city(i, [11, 47, 83][i] * 131); heights[i] = c.hh; texs[i] = texs[i] || gl.createTexture(); picture(i, texs[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+}
+function picture(unit, tex) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(function (q) { gl.texParameteri(gl.TEXTURE_2D, q[0], q[1]); }); }
+/* три листа: на экране первый плавно переходит во второй, а в третьем по полосам готовится следующая картина - вся на один и тот же миг, поэтому стыков нет */
+function canvasOfNight() {
+  if (!gl) return; var k = Math.min(devicePixelRatio || 1, ANDROID ? 1.15 : 1.6), big = gl.getParameter(gl.MAX_TEXTURE_SIZE); VW = Math.min(big, Math.round(W * k)); VH = Math.min(big, Math.round(hor * k)); views = views || [0, 1, 2].map(function () { return {t: gl.createTexture(), f: gl.createFramebuffer()}; });
+  views.forEach(function (view) { picture(3, view.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, VW, VH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindFramebuffer(gl.FRAMEBUFFER, view.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, view.t, 0); }); gl.bindFramebuffer(gl.FRAMEBUFFER, null); strip = 0;
+}
+/* одна полоса следующей картины. Готова вся - листы меняются по кругу */
+function paintStrip(t) {
+  if (!gl) return; if (strip % STRIPS === 0) { if (strip) views.push(views.shift()); snap = {t: t, x: tilt.x, y: tilt.y}; }
+  var n = strip++ % STRIPS, a = Math.floor(VH * n / STRIPS), b = Math.floor(VH * (n + 1) / STRIPS), u = paintP, view = views[2];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, view.f); gl.viewport(0, 0, VW, VH); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, a, VW, b - a); gl.useProgram(u.p);
+  gl.uniform2f(u.uRes, VW, VH); gl.uniform2f(u.uSize, W, H); gl.uniform2f(u.uMoon, moon.x, moon.y); gl.uniform2f(u.uTilt, snap.x, snap.y); gl.uniform1f(u.uT, snap.t); gl.uniform1f(u.uU, U); gl.uniform1f(u.uR, moon.r); gl.uniform1f(u.uHor, hor);
+  gl.uniform3f(u.uCity, heights[0], heights[1], heights[2]); gl.uniform1i(u.uA, 0); gl.uniform1i(u.uB, 1); gl.uniform1i(u.uC, 2); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 function drawNight(t, st) {
   if (!gl) { nightCv.style.background = 'linear-gradient(#0a0518,#7a2244 70%,#e98a6c 80%,#2a0a1c)'; nightCv.style.opacity = 1 - st.out; return; }
-  var k = Math.min(devicePixelRatio || 1, 1.6) * quality, w = Math.round(W * k), h = Math.round(H * k);
+  if (st.out <= 0) paintStrip(t);
+  var k = Math.min(devicePixelRatio || 1, ANDROID ? 1.3 : 1.6) * quality, w = Math.round(W * k), h = Math.round(H * k), u = showP;
   if (nightCv.width !== w || nightCv.height !== h) { nightCv.width = w; nightCv.height = h; }
-  gl.viewport(0, 0, w, h); gl.uniform2f(loc.uRes, w, h); gl.uniform2f(loc.uSize, W, H); gl.uniform2f(loc.uMoon, globe.x, globe.y + (1 - st.rise) * U * .22); gl.uniform2f(loc.uTilt, tilt.x, tilt.y);
-  gl.uniform1f(loc.uK, k); gl.uniform1f(loc.uT, t); gl.uniform1f(loc.uU, U); gl.uniform1f(loc.uR, globe.r); gl.uniform1f(loc.uHor, hor);
-  gl.uniform1f(loc.uOpen, st.open); gl.uniform1f(loc.uDim, st.dim); gl.uniform1f(loc.uOut, st.out); gl.uniform1f(loc.uFlash, st.flash);
-  gl.uniform3f(loc.uCity, heights[0], heights[1], heights[2]); gl.uniform1i(loc.uA, 0); gl.uniform1i(loc.uB, 1); gl.uniform1i(loc.uC, 2);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.viewport(0, 0, w, h); gl.useProgram(u.p); gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uSize, W, H); gl.uniform2f(u.uMoon, globe.x, globe.y); gl.uniform2f(u.uMove, globe.x - moon.x, globe.y - moon.y);
+  gl.uniform1f(u.uK, k); gl.uniform1f(u.uT, t); gl.uniform1f(u.uU, U); gl.uniform1f(u.uR, globe.r); gl.uniform1f(u.uHor, hor); gl.uniform1f(u.uMix, ((strip - 1) % STRIPS + 1) / STRIPS); gl.uniform1i(u.uS, 3); gl.uniform1i(u.uN, 4); [0, 1].forEach(function (i) { gl.activeTexture(gl.TEXTURE3 + i); gl.bindTexture(gl.TEXTURE_2D, views[i].t); });
+  gl.uniform1f(u.uOpen, st.open); gl.uniform1f(u.uDim, st.dim); gl.uniform1f(u.uOut, st.out); gl.uniform1f(u.uFlash, st.flash); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
+/* ---------- подготовка ---------- по одному делу за кадр; отвечает, всё ли готово */
+var hurry = false, jobs = [
+  function () { guard(function () { gl = nightCv.getContext('webgl', {alpha: false, antialias: false, powerPreference: 'high-performance'}); if (!gl) return; par = gl.getExtension('KHR_parallel_shader_compile'); paintP = begin(FRAG); showP = begin(SHOW); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); }); },
+  /* сначала крылан: его шейдер собирается, пока рисуется город */
+  function () { puppet.warm(); puppet.warm(); }, function () { buildCity(0); }, function () { buildCity(1); }, function () { buildCity(2); }, canvasOfNight,
+  function () { return puppet.warm(hurry); },
+  function () { if (gl && !hurry && !(built(paintP) && built(showP))) return false; if (gl) guard(function () { paintP = finish(paintP, ['uRes', 'uSize', 'uMoon', 'uTilt', 'uT', 'uU', 'uR', 'uHor', 'uCity', 'uA', 'uB', 'uC']); showP = finish(showP, ['uRes', 'uSize', 'uMoon', 'uMove', 'uK', 'uT', 'uU', 'uR', 'uHor', 'uOpen', 'uDim', 'uOut', 'uFlash', 'uS', 'uN', 'uMix']); }); },
+  function () { if (!gl) return; do { paintStrip(0); paintStrip(0); } while (hurry && strip < STRIPS * 2); return strip >= STRIPS * 2; }
+];
+/* all - всё сразу, не дожидаясь кадров */
+function boot(all) { hurry = !!all; while (jobs.length && jobs[0]() !== false) { jobs.shift(); if (!all) break; } return !jobs.length; }
 
 /* ---------- крылан ----------
    Тот же, что на экране входа: рисует его src/sky/puppet.ts, здесь только полёт и взмах. */
@@ -246,8 +275,9 @@ function along(t) {
 }
 /* где на экране под заставкой стоит шар: к нему сходятся луна и крылан */
 /* bed - под кнопкой страны, где он спит, пока VPN выключен: улетает туда, закутывается и засыпает; nest - куда решил лететь, уходя */
-var stage = null, nest = null, globe = moon;
-window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .39, o.h * .4)), goal: o.goal === undefined ? .26 : o.goal, live: !!o.live, bed: o.bed}; };
+/* earth - сам шар (globe.ts), globe дальше - где он сейчас на экране */
+var earth = window.globe, stage = null, nest = null, globe = moon;
+window.vampnStage = function (o) { if (o && o.h) stage = {y: o.y + o.h * .53, r: Math.max(20, Math.min(W * .35, o.h * .36)), goal: o.goal === undefined ? .26 : o.goal, live: !!o.live, idle: !!o.idle, bed: o.bed}; };
 var tilt = {x: 0, y: 0, gx: 0, gy: 0, at: -9}, zero = null;
 addEventListener('deviceorientation', function (e) { if (e.gamma === null || e.beta === null) return; if (!zero) zero = {b: e.beta, g: e.gamma}; tilt.gx = clamp((e.gamma - zero.g) / 22, -1, 1); tilt.gy = clamp((e.beta - zero.b) / 22, -1, 1); tilt.at = T; });
 addEventListener('pointermove', function (e) { tilt.gx = clamp((e.clientX / W - .5) * 2, -1, 1); tilt.gy = clamp((e.clientY / H - .5) * 2, -1, 1); tilt.at = T; });
@@ -271,7 +301,7 @@ function step(dt) {
   up += ((poemAt > 0 && t < poemEnd ? 1 : 0) - up) * Math.min(1, dt * 2.2);
   var e = soft(0, .85, out), p = along(t), hover = soft(5, 6, t) * (1 - e), to = stage || moon;
   globe = {x: moon.x, y: mix(moon.y, to.y, e), r: mix(moon.r, to.r, e)};
-  var size = mix(mix(p[2], .4, up), globe.r / 158 * 228 / U, e), fx = globe.x + (p[0] * (1 - e) + Math.sin(t * .9) * .022 * hover) * U + tilt.x * 9 * p[2] * (1 - e), fy = globe.y + mix(p[1], Math.min(-.2, (H * .26 - moon.y) / U), up) * (1 - e) * U + Math.sin(t * 1.35) * .014 * hover * U + tilt.y * 7 * p[2] * (1 - e);
+  var size = mix(mix(p[2], .4, up) * .9, globe.r / 158 * 228 / U, e), fx = globe.x + (p[0] * (1 - e) + Math.sin(t * .9) * .022 * hover) * U + tilt.x * 9 * p[2] * (1 - e), fy = globe.y + mix(p[1], Math.min(-.2, (H * .26 - moon.y) / U), up) * (1 - e) * U + Math.sin(t * 1.35) * .014 * hover * U + tilt.y * 7 * p[2] * (1 - e);
   if (nest) { fx = mix(fx, nest.x, e); fy = mix(fy, nest.y, e) - Math.sin(Math.PI * e) * .05 * U; }
   if (!was) was = [fx, fy];
   var vx = (fx - was[0]) / U / Math.max(dt, .004), vy = (fy - was[1]) / U / Math.max(dt, .004); was = [fx, fy];
@@ -299,24 +329,18 @@ function step(dt) {
   paint(t, dt, st, out);
   if (out >= 1) done();
 }
-var pts = []; (function () { for (var i = 0; i < 1500; i++) { var y = 1 - 2 * (i + .5) / 1500, r = Math.sqrt(1 - y * y), a = i * 2.399963; pts.push([Math.cos(a) * r, y, Math.sin(a) * r]); } })();
 function paint(t, dt, st, out) {
   drawNight(t, st);
-  var d = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
+  var d = Math.min(ANDROID ? 1.75 : 2, devicePixelRatio || 1); if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
   cx.setTransform(d, 0, 0, d, 0, 0); cx.clearRect(0, 0, W, H);
   var snowy = festive.on && !calm, many = .75 * soft(.4, 2.4, t); if (snowy) festive.snow(cx, W, H, t, many, false, '255,246,242', tilt.x, tilt.y);
   /* стайка вдалеке */
   cx.fillStyle = 'rgba(40,8,28,' + .75 * (1 - st.out) * (1 - st.dim) + ')';
   for (var i = 0; i < 6; i++) { var fx = moon.x + (-.62 + t * .075 + (i % 3) * .055 + i * .02) * U, fy = moon.y + (.17 + Math.sin(i * 2.1) * .045 - t * .012) * U, fs = U * (.010 + (i % 3) * .003), fl = Math.sin(t * 9 + i * 1.9) * fs * .7; cx.beginPath(); cx.moveTo(fx - fs * 1.7, fy - fl); cx.quadraticCurveTo(fx - fs * .7, fy - fs * .5 - fl * .4, fx, fy); cx.quadraticCurveTo(fx + fs * .7, fy - fs * .5 - fl * .4, fx + fs * 1.7, fy - fl); cx.quadraticCurveTo(fx + fs * .6, fy + fs * .25, fx, fy + fs * .55); cx.quadraticCurveTo(fx - fs * .6, fy + fs * .25, fx - fs * 1.7, fy - fl); cx.fill(); }
-  /* луна становится точечным шаром */
+  /* луна становится Землёй: тем же шаром и в том же повороте, что ждёт под заставкой */
   if (st.out > 0) {
-    var rot = (1 - st.out) * -1.2, c = Math.cos(rot), s = Math.sin(rot), ang = Math.PI * (1 - (stage ? stage.goal : .26)), lx = Math.sin(ang), lz = Math.cos(ang), low = [48, 49, 58], mid = [132, 134, 148], top = [246, 240, 230];
     cx.globalAlpha = st.out;
-    pts.forEach(function (p) {
-      var x = p[0] * c + p[2] * s, z = p[2] * c - p[0] * s; if (z < .02) return;
-      var l = Math.min(1, Math.pow(Math.max(0, x * lx * .96 - p[1] * .2 * lx + z * lz), .75)), a = l < .5 ? low : mid, b = l < .5 ? mid : top, k = l < .5 ? l * 2 : Math.min(1, (l - .5) * 1.7);
-      cx.fillStyle = 'rgb(' + a.map(function (v, n) { return Math.round(mix(v, b[n], k)); }) + ')'; cx.beginPath(); cx.arc(globe.x + x * globe.r, globe.y + p[1] * globe.r, (.75 + l * 1.6) * (.45 + z * .55) * globe.r / 140, 0, TAU); cx.fill();
-    });
+    earth.draw(cx, globe.x, globe.y, globe.r, {turn: earth.turner((1 - st.out) * -1.2, 0), night: true, full: stage && stage.goal !== undefined ? stage.goal : .26, flash: 0, hurt: 0, lamp: stage && stage.live ? '255,92,112' : stage && stage.idle ? '126,166,255' : '226,228,242', on: stage && stage.live ? 1 : 0, sig: '255,206,190', t: 0, band: 0, rush: 0, waves: [], bend: null, sigs: []});
     cx.globalAlpha = 1;
   }
   if (t > .7 || out > 0) {
@@ -324,22 +348,23 @@ function paint(t, dt, st, out) {
   }
   if (snowy) festive.snow(cx, W, H, t, many, true, '255,246,242', tilt.x, tilt.y);
 }
-function leave(len) { if (outAt >= 0) return; nest = stage && stage.bed; outAt = T; outLen = nest ? Math.max(1.1, len) : len; root.classList.add('leave'); }
+function leave(len) { if (outAt >= 0) return; nest = stage && stage.bed; outAt = T; outLen = nest ? Math.max(1.1, len) : len; root.classList.add('leave'); try { window.ReactNativeWebView.postMessage('vampn:intro-leave'); } catch (e) { /* открыта не в приложении */ } }
 box.addEventListener('click', function () { leave(.75); }); addEventListener('keydown', function () { leave(.75); });
-/* телефон мог не успевать: тогда небо считается мельче */
+/* телефон не успевает - проще становится крылан, потом вода */
 var last = 0, slow = 0, seen = 0, frozen = false;
 function frame(ms) {
   if (frozen || sent) return;
   requestAnimationFrame(frame);
+  if (jobs.length) { last = ms; if (boot() && performance.mark) performance.mark('intro-go'); return; } /* часы пойдут, когда всё готово */
   var dt = last ? (ms - last) / 1000 : .016; last = ms; seen++;
-  if (seen > 8 && dt < .5) { slow += (dt > .026 ? 1 : -1); slow = Math.max(0, slow); if (slow > 14 && quality > .45) { quality *= .72; slow = 0; } }
-  /* уход идёт по настоящему времени: нажатие срабатывает сразу и на медленном телефоне */
-  step(clamp(dt, 0, outAt < 0 ? .1 : 1));
+  if (seen > 4 && dt < 1) { slow = Math.max(0, slow + (dt > .026 ? Math.min(dt * 30, 5) : -1)); if (slow > 14) { slow = 0; if (puppet.slower() > 2 && quality > .6) quality *= .8; } }
+  /* телефон запнулся - продолжаем с того же места, а не перескакиваем */
+  step(dt > .3 ? .034 : dt);
 }
-addEventListener('resize', function () { measure(); buildCity(); was = null; });
+addEventListener('resize', function () { measure(); was = null; if (!jobs.length) { [0, 1, 2].forEach(buildCity); canvasOfNight(); while (gl && strip < STRIPS * 2) paintStrip(T); } });
 /* кадр по времени - чтобы разглядывать сцену: vampnIntroAt(5.2) */
-window.vampnIntroAt = function (t) { frozen = true; T = 0; outAt = titleAt = poemAt = -1; was = null; dust = []; up = 0; root.className = ''; while (T < t) step(.033); };
-measure(); globe = moon; setup(); buildCity();
-if (calm) { frozen = true; titleAt = 1; T = 6; root.classList.add('title-on'); step(.016); setTimeout(done, 2600); } else requestAnimationFrame(frame);
+window.vampnIntroAt = function (t) { boot(true); frozen = true; T = 0; outAt = titleAt = poemAt = -1; was = null; dust = []; up = 0; root.className = ''; while (T < t) step(.033); };
+measure(); globe = moon;
+if (calm) { boot(true); frozen = true; titleAt = 1; T = 6; root.classList.add('title-on'); step(.016); setTimeout(done, 2600); } else requestAnimationFrame(frame);
 try { window.ReactNativeWebView.postMessage('vampn:intro-ready'); } catch (e) { /* открыта не в приложении */ }
 })();

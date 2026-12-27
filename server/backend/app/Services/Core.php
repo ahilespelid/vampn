@@ -38,7 +38,7 @@ class Core
         foreach ($p->accounts as $a) {
             if ($a['name'] === $name) {
                 $state = Subs::accountState($a, $this->now());
-                if (! in_array($state, Subs::ALLOWED_STATES, true) && ! $p->isAdmin()) {
+                if (! in_array($state, Subs::WORKING_STATES, true) && ! $p->isAdmin()) {
                     throw ApiError::paymentRequired('нужна подписка', ['name' => $a['name'], 'state' => $state]);
                 }
                 return $a;
@@ -82,8 +82,12 @@ class Core
             'offers' => count(array_filter($incoming, fn ($sh) => $sh['status'] === 'offered')), 'lent' => $lent];
     }
 
+    /** Вход: кто ждал оплаты и ещё не платил, получает свой бесплатный ключ (Subscriptions::welcome). */
     public function loginView(string $email, string $token, CarbonImmutable $expires, array $accounts): array
     {
+        if ($this->subs->welcome(Security::normalizeEmail($email), $this->now())) {
+            $accounts = $this->store->loginAccountsByEmail(Security::normalizeEmail($email));
+        }
         return ['token' => $token, 'expires_at' => Time::iso($expires), 'user' => $this->userView($email, $accounts)];
     }
 

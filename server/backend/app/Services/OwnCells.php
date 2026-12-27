@@ -62,7 +62,13 @@ final class OwnCells
     /** Ячейки этого человека и его заявки с ходом разбора. */
     public function mine(string $email): array
     {
-        $cells = array_values(array_filter($this->all($email), fn ($c) => strcasecmp((string) ($c['owner'] ?? ''), $email) === 0));
+        try {
+            $all = $this->all($email);
+        } catch (ApiError $e) {   // программа vampn на хосте ещё без «Ячеек людей»: своих ячеек просто нет, а не «сервер не отвечает»
+            Log::warning('список ячеек людей не получен: '.$e->getMessage());
+            $all = [];
+        }
+        $cells = array_values(array_filter($all, fn ($c) => strcasecmp((string) ($c['owner'] ?? ''), $email) === 0));
         $ips = array_column($cells, 'ip');
         $req = [];
         foreach (DB::select('SELECT id, ip, ssh_port, ssh_login, terms_version, terms_accepted_at, created_at FROM own_cell_requests WHERE email = ? ORDER BY id DESC LIMIT 10', [$email]) as $r) {

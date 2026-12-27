@@ -84,7 +84,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
           <View>
             <Label>подписка</Label>
             <Row title={sub.title} note={sub.note} onPress={() => onOpen('subscription')} testID="open-subscription" />
-            {sub.pay ? (
+            {sub.pay && sub.state !== 'free' ? (
               <View style={{marginTop: 18}}>
                 <FangBtn loose side={!sub.due} title={sub.state === 'active' ? 'Продлить' : 'Оплатить'} note={`от ${rub(CHEAPEST)} в месяц`} onPress={() => auth.openPaywall(sub.pay)} testID={`pay-${sub.pay}`} />
               </View>

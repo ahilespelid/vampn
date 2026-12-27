@@ -82,7 +82,12 @@ export function updateLabel(s: UpdateState): string {
   }
 }
 
+/** Чем кончилась проверка: есть новая версия, стоит последняя, не получилось, обновлять нечем. */
+export type UpdateAnswer = 'offer' | 'latest' | 'fail' | 'off';
+
 type UpdateControl = UpdateState & {
+  /** Только посмотреть, есть ли новая версия: качать начнёт нажатие. */
+  look: () => Promise<UpdateAnswer>;
   check: () => void;
   installNow: () => void;
   setAuto: (on: boolean) => void;
@@ -111,7 +116,8 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
   /** Скачанное - этой версии. */
   const pathOf = useRef('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const busy = useRef(false);
+  /** Проверка, которая идёт сейчас: вторую рядом не начинаем. */
+  const going = useRef<Promise<UpdateAnswer> | null>(null);
 
   const patch = useCallback((p: Partial<UpdateState>) => setState(s => ({...s, ...p})), []);
 
@@ -131,18 +137,20 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
     }
   }, [native, patch]);
 
-  const run = useCallback(
-    async (manual: boolean) => {
-      if (!native || busy.current) {
-        return;
+  const go = useCallback(
+    async (manual: boolean, look: boolean): Promise<UpdateAnswer> => {
+      if (!native) {
+        return 'off';
       }
-      busy.current = true;
       const offered = !manual && stateRef.current.phase === 'available';
       if (timer.current) {
         clearTimeout(timer.current);
       }
       let next = CHECK_EVERY_MS;
       try {
+        if (look && stateRef.current.phase !== 'available') {
+          patch({phase: 'checking', error: ''});
+        }
         if (manual) {
           patch({phase: stateRef.current.release ? 'downloading' : 'checking', error: ''});
         }
@@ -151,7 +159,7 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         const release = await api.appLatest('android');
         if (!release.version || !release.url || !release.sha256 || !newerVersion(release.version, installed.version)) {
           patch({phase: 'latest', release: null});
-          return;
+          return 'latest';
         }
         patch({release});
         if (pathOf.current !== release.version) {
@@ -159,7 +167,7 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         }
         if (!stateRef.current.auto && !manual) {
           patch({phase: 'available', error: ''});
-          return;
+          return 'offer';
         }
         patch({phase: 'downloading', error: ''});
         path.current = await native.download(release.url, release.sha256, release.size ?? 0);
@@ -168,6 +176,7 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         if (manual && installed.canInstall) {
           await install();
         }
+        return 'offer';
       } catch (e) {
         const text = describeError(e);
         next = RETRY_MS;
@@ -177,13 +186,18 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
         }
         // новая версия уже найдена, не удалась только очередная проверка - продолжаем её предлагать
         patch(offered ? {phase: 'available'} : {phase: 'error', error: `Не удалось обновить: ${text.replace('PREPARING: ', '')}`, ...(manual ? {} : {release: null})});
+        return offered ? 'offer' : 'fail';
       } finally {
-        busy.current = false;
-        timer.current = setTimeout(() => run(false), next);
+        going.current = null;
+        timer.current = setTimeout(() => again.current(), next);
       }
     },
     [api, install, native, patch],
   );
+
+  const run = useCallback((manual: boolean, look = false) => (going.current ??= go(manual, look)), [go]);
+  const again = useRef<() => void>(() => undefined);
+  again.current = () => run(false);
 
   useEffect(() => {
     if (!native) {
@@ -245,6 +259,7 @@ export function UpdateProvider({api, children}: {api: ApiClient; children: React
   const control = useMemo<UpdateControl>(
     () => ({
       ...state,
+      look: () => run(false, true),
       check: () => run(true),
       installNow: () => (path.current ? install() : run(true)),
       setAuto: (on: boolean) => {

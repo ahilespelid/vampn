@@ -155,4 +155,12 @@ class OwnCellTest extends TestCase
         $this->as($this->ha)->postJson('/v1/admin/users', ['name' => 'boss-7', 'email' => 'boss@example.com', 'cell' => 7])->assertOk();
         $this->assertContains(['add', 'boss-7 boss@example.com 7'], $this->vampn->calls);
     }
+
+    public function test_no_owncell_command_on_host_means_no_cells_not_an_error(): void
+    {
+        $this->user('zoe', 'zoe@example.com', ['subscription_exempt' => 1]);
+        $this->vampn->fail = ['owncell-list'];
+        $r = $this->as($this->login('zoe@example.com'))->getJson('/v1/owncells')->assertOk()->json();
+        $this->assertSame([[], []], [$r['cells'], $r['requests']]);
+    }
 }

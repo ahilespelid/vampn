@@ -31,8 +31,7 @@ final class Tabs
             'Серверы' => [
                 [Pages\CellsPage::class, 'Наши серверы', []],
                 [Pages\OwnCellsPage::class, 'Серверы людей', []],
-                [Pages\EmergencyPage::class, 'Аварийный', []],
-                [Pages\HostingPage::class, 'Хостинг', []],
+                [Pages\HostingPage::class, 'Аренда и деньги', []],
             ],
             'Журнал' => [
                 [Resources\JobResource::class, 'Задания', []],

@@ -40,12 +40,12 @@ type SpotName = 'perchKey' | 'perchSound' | 'perch' | 'word';
 type Spot = {x: number; y: number; w: number; h: number};
 type Rest = {duo?: boolean; /** Крылан отправлен работать на серверы: на экране его нет. */ work?: boolean; bat?: BatKind; perchKey?: Spot | null; perchSound?: Spot | null; perch?: Spot | null; word?: Spot | null; dark?: boolean; paused?: boolean; rest?: boolean; quiet?: boolean; sound?: boolean};
 /** Место и полнота шара на экране. */
-export type Place = {y: number; h: number; goal?: number; live?: boolean; /** Где под заставкой спит крылан (VPN выключен); нет - он ждёт посреди шара. */ bed?: Point | null};
+export type Place = {y: number; h: number; goal?: number; live?: boolean; idle?: boolean; /** Где под заставкой спит крылан (VPN выключен); нет - он ждёт посреди шара. */ bed?: Point | null};
 /**
  * Разовое: полёт, вспышка, волна по точкам, поворот пальцем, касание; charge - заряд от кнопки в шар (1) или обратно (-1),
  * shield - от шара расходится защитный круг. to - заряд только по нити с этим tag, ping - по ней пробегает огонёк.
  */
-type Act = {to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; press?: [number, number]; pointer?: [number, number]; /** Сыграть звук приложения. */ sound?: Cue; /** Покрутить персонажа на экране выбора: кто, сдвиг пальца; третьим - с какой скоростью отпустили. */ twirl?: [BatKind, number] | [BatKind, number, number]};
+type Act = {/** Заставка уходит: шару под ней пора просыпаться. */ stir?: boolean; to?: string; ping?: string; charge?: 1 | -1; shield?: boolean; fly?: Flight; flash?: boolean; ripple?: number; drag?: number; drop?: boolean; press?: [number, number]; pointer?: [number, number]; /** Сыграть звук приложения. */ sound?: Cue; /** Покрутить персонажа на экране выбора: кто, сдвиг пальца; третьим - с какой скоростью отпустили. */ twirl?: [BatKind, number] | [BatKind, number, number]};
 
 type Sky = {
   pose: (next: Pose & {duo?: boolean}) => void;
@@ -127,9 +127,9 @@ export function SkyHost({children}: {children: ReactNode}) {
     (next: Pose & Rest) => {
       state.current = {...state.current, ...next};
       send(next);
-      const {y, h, goal, live} = state.current;
-      if (h && y !== undefined && ('h' in next || 'goal' in next || 'live' in next || next.rest)) {
-        onPlace.current?.({y, h, goal, live, bed: bed.current});
+      const {y, h, goal, live, idle} = state.current;
+      if (h && y !== undefined && ('h' in next || 'goal' in next || 'live' in next || 'idle' in next || next.rest)) {
+        onPlace.current?.({y, h, goal, live, idle, bed: bed.current});
       }
     },
     [send],
@@ -349,7 +349,7 @@ export function SkyHost({children}: {children: ReactNode}) {
                 bed.current = y === undefined ? null : {x, y};
                 const now = state.current;
                 if (now.h && now.y !== undefined) {
-                  onPlace.current?.({y: now.y, h: now.h, goal: now.goal, live: now.live, bed: bed.current});
+                  onPlace.current?.({y: now.y, h: now.h, goal: now.goal, live: now.live, idle: now.idle, bed: bed.current});
                 }
               } else if (e.nativeEvent.data.startsWith('bat:')) {
                 hearers.current.forEach(hear => hear(e.nativeEvent.data));
@@ -510,9 +510,10 @@ function BatHalf({kind, label}: {kind: BatKind; label: string}) {
         accessibilityRole="radio"
         accessibilityState={{checked: chosen}}
         accessibilityLabel={label}
+        hitSlop={12}
         onPress={() => choose.current()}
         style={[styles.name, {borderColor: chosen ? t.signal : t.goldLine, backgroundColor: chosen ? t.signal : t.bg}]}>
-        <Text style={{color: chosen ? '#fff' : t.text, fontFamily: t.font.sans, fontSize: 16, lineHeight: 22}}>{label}</Text>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{color: chosen ? '#fff' : t.text, fontFamily: t.font.sans, fontSize: 13, lineHeight: 18}}>{label}</Text>
       </Pressable>
     </View>
   );
@@ -560,4 +561,4 @@ export function ThreadEnd({children, style, tag, tone}: {children: ReactNode; st
   );
 }
 
-const styles = StyleSheet.create({fill: {flex: 1}, spot: {flexShrink: 1}, half: {flex: 1, alignItems: 'flex-start', justifyContent: 'flex-end', paddingHorizontal: 20, paddingBottom: 14}, name: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, borderWidth: 1}});
+const styles = StyleSheet.create({fill: {flex: 1}, spot: {flexShrink: 1}, half: {flex: 1, alignItems: 'flex-end', justifyContent: 'flex-start', paddingHorizontal: 16, paddingTop: 14}, name: {paddingVertical: 4, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1}});

@@ -7,7 +7,7 @@ import {AccessCodeField, heldCode, holdCode, isSharedKey} from '../accessCode';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
 import {Icon} from '../icons';
-import {DEFAULT_PLANS, formatCard, formatPhone, monthsLabel, rub} from '../purchase';
+import {DEFAULT_PLANS, formatCard, formatPhone, monthsLabel, rub, subscriptionInfo} from '../purchase';
 import {usePasteKey} from '../pasteKey';
 import {pickReceipt, type PickedReceipt} from '../receiptPicker';
 import {useSky} from '../sky/Sky';
@@ -72,7 +72,9 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
   const {api, user, applyUser, refreshUser} = auth;
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
   const [methods, setMethods] = useState<PayKind[]>([]);
-  const [step, setStep] = useState<Step>(heldCode() ? 'code' : mode === 'forced' ? 'pick' : 'plans');
+  /** Бесплатный ключ, срок не выбран: пришли ввести код доступа, а не платить. */
+  const [onlyCode] = useState(() => mode === 'renew' && !term && subscriptionInfo(user)?.state === 'free');
+  const [step, setStep] = useState<Step>(heldCode() || onlyCode ? 'code' : mode === 'forced' ? 'pick' : 'plans');
   const [months, setMonths] = useState<number | null>(term ?? null);
   const [way, setWay] = useState<Way>('sbp');
   const [transferWays, setTransferWays] = useState<Way[]>([]);
@@ -293,11 +295,11 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
 
   const backTo: Partial<Record<Step, Step>> = {
     ...(mode === 'forced' ? {plans: 'pick'} : {}),
-    code: codeFrom,
+    ...(onlyCode ? {} : {code: codeFrom}),
     pay: 'plans',
     shot: 'pay',
     friend: 'pick',
-    paste: offers.length ? 'friend' : mode === 'forced' ? 'pick' : 'plans',
+    paste: offers.length ? 'friend' : mode === 'forced' ? 'pick' : onlyCode ? 'code' : 'plans',
   };
   const previous = busy ? undefined : backTo[step];
   const left =
@@ -434,7 +436,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
 
       {step === 'done' ? (
         <>
-          <Ask title={mode === 'forced' ? 'Ключ готов' : paid?.free ? 'Доступ открыт, платить не нужно' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
+          <Ask title={mode === 'forced' ? 'Ключ готов' : paid?.free ? 'Доступ открыт, платить не нужно' : onlyCode ? 'Доступ открыт' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
           {node(
             <FangBtn
               testID="purchase-done"

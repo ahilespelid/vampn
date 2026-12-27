@@ -166,3 +166,23 @@ test('новая версия найдена, а следующая провер
   expect(control?.phase).toBe('available');
   await act(async () => r.unmount());
 });
+
+test('проверка из настроек только смотрит: ничего не качает, две сразу - одна', async () => {
+  const client = api('1.3.0');
+  const r = await mount(client);
+  (client.appLatest as jest.Mock).mockClear();
+  let answers: string[] = [];
+  await act(async () => {
+    answers = await Promise.all([control!.look(), control!.look()]);
+  });
+  expect(answers).toEqual(['offer', 'offer']);
+  expect(client.appLatest).toHaveBeenCalledTimes(1);
+  expect(mockNative.download).not.toHaveBeenCalled();
+  expect(control?.phase).toBe('available');
+  (client.appLatest as jest.Mock).mockResolvedValueOnce({platform: 'android', version: '1.1.0'});
+  await act(async () => {
+    answers = [await control!.look()];
+  });
+  expect(answers).toEqual(['latest']);
+  await act(async () => r.unmount());
+});

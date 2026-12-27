@@ -93,7 +93,7 @@ class ConnectPage extends Page
     {
         return Action::make('demo')->label('Показать по шагам')->color('gray')->modalHeading('Как человек подключается сам')
             ->modalSubmitAction(false)->modalCancelActionLabel('Понятно')
-            ->modalContent(fn () => view('filament.admin.steps', ['check' => Settings::get('receipt') === 'check', 'open' => Settings::get('self_signup') === '1']));
+            ->modalContent(fn () => view('filament.admin.steps', ['check' => Settings::get('receipt') === 'check', 'open' => Settings::get('self_signup') === '1', 'free' => Settings::get('free_key') === '1']));
     }
 
     public function save(string $name, string $value): void

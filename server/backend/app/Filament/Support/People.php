@@ -80,6 +80,7 @@ final class People
             'exempt' => ['Бесплатно', 'без срока', 'vp-muted'],
             'pending' => ['Ждёт оплаты', 'ключ включится после оплаты', 'vp-muted'],
             'active' => ['До '.self::date($paid), 'осталось '.self::days(self::daysLeft($u)), self::soon($u) ? 'vp-warn' : 'vp-muted'],
+            'free' => ['Бесплатно', 'один ключ, получен при регистрации', 'vp-muted'],
             'unpaid' => ['Без срока', $paid ? 'срок кончился '.self::date($paid) : 'ключ работает, срок не задан', 'vp-muted'],
             default => ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
         };
@@ -102,7 +103,7 @@ final class People
         if ($u && $state === 'active') {
             $lit = max(.08, min(1, self::daysLeft($u) / 30));
         }
-        $lit = in_array($state, ['active', 'admin', 'exempt', 'unpaid'], true) ? $lit : 0;
+        $lit = in_array($state, ['active', 'admin', 'exempt', 'free', 'unpaid'], true) ? $lit : 0;
         $color = in_array($state, ['admin', 'exempt'], true) ? 'var(--vp-gold)' : 'var(--vp-moon)';
         $ring = $state === 'pending' ? 'stroke="var(--vp-gold)" stroke-dasharray="3 3"' : 'stroke="var(--vp-edge)"';
         $rx = round(abs(1 - 2 * $lit) * 12, 2);

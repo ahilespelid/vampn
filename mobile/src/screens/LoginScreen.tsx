@@ -279,7 +279,7 @@ export function LoginScreen() {
         </Pressable>
       ) : step === 'who' ? (
         <View style={{paddingTop: 44, paddingHorizontal: 20}}>
-          <Ask title="Выберите своего персонажа" note="Покрутите пальцем и нажмите на того, кто нравится" />
+          <Ask title="Выберите Крылана" />
         </View>
       ) : step === 'invite' ? undefined : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
       right={
@@ -374,7 +374,7 @@ export function LoginScreen() {
         </>
       ) : (
         <>
-          <Hint text="Введите код из письма" />
+          <Hint text={busy && mode === 'fresh' && code.length === CODE_LENGTH ? 'Готовим ваш ключ' : 'Введите код из письма'} />
           <TextBtn title={email.trim()} icon="edit" onPress={back} disabled={busy} testID="login-back" />
           <CodeField value={code} onChange={typeCode} disabled={busy} />
           <StepError text={error} />

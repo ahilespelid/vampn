@@ -26,7 +26,7 @@ class HostingPage extends Page implements HasTable
     use InteractsWithTable;
 
     protected static ?string $slug = 'hosting';
-    protected static ?string $title = 'Кабинеты хостинга';
+    protected static ?string $title = 'Аренда и деньги';
     protected static ?string $navigationLabel = 'Хостинг';
     protected static string|\UnitEnum|null $navigationGroup = 'Сервер';
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingLibrary;
@@ -104,6 +104,16 @@ class HostingPage extends Page implements HasTable
             ]);
     }
 
+    /** Сколько живых серверов держит сторож сейчас; не ответил - пусто, число можно вписать и так. */
+    private static function poolCount(): ?int
+    {
+        try {
+            return Admin::ops()->pool(null, Admin::by())['count'];
+        } catch (ApiError) {
+            return null;
+        }
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -112,6 +122,13 @@ class HostingPage extends Page implements HasTable
                     $this->accounts(fresh: true);
                     $this->resetTable();
                 }),
+            Action::make('pool')->label('Сколько серверов держать')->icon(Heroicon::OutlinedServerStack)->color('gray')
+                ->modalHeading('Сколько рабочих серверов держать')->modalWidth('md')
+                ->modalDescription('Станет меньше - vampn сам арендует недостающие, это платно. Больше можно всегда: лишние серверы не удаляются и служат запасными.')
+                ->fillForm(fn () => ['count' => self::poolCount()])
+                ->schema([TextInput::make('count')->label('Серверов')->integer()->minValue(1)->maxValue(50)->required()])
+                ->modalSubmitActionLabel('Сохранить')
+                ->action(fn (array $data) => Admin::run('Сколько серверов держать', fn (AdminOps $ops, string $by) => $ops->pool((int) $data['count'], $by))),
             Action::make('add')->label('Добавить кабинет')->icon(Heroicon::OutlinedPlusCircle)->color('primary')
                 ->modalHeading('Добавить кабинет хостинга')
                 ->modalDescription('Timeweb или OneDash - vampn поймёт по ключу. Ключ уходит vampn напрямую (stdin), в базу и журнал не попадает.')

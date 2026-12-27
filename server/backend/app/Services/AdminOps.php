@@ -216,8 +216,15 @@ class AdminOps
         }
         $now = $this->core->now();
         $kept = false;
+        $free = null;
         foreach (KeyPool::pool($store->keysByEmail($email)) as $k) {
-            $kept = $kept || in_array(Subs::accountState($k, $now), Subs::ALLOWED_STATES, true);
+            $state = Subs::accountState($k, $now);
+            $kept = $kept || in_array($state, Subs::ALLOWED_STATES, true);
+            $free = $state === 'free' ? $k : $free;
+        }
+        if (! $kept && $free && trim((string) $name) === '' && ! $cell) {   // бесплатный ключ уже работает: второй не нужен, открываем доступ
+            $this->core->subs->open($email, $months, $now);
+            return ['id' => (int) $free['id'], 'name' => $free['name'], 'placed' => false, 'note' => 'ключ у человека уже есть, доступ открыт', 'kept' => false];
         }
         $name = trim((string) $name) ?: ($this->suggestName($email) ?? Subs::prettyName(fn ($n) => $store->nameTaken($n)));
         try {

@@ -11,7 +11,8 @@ export const TIMEOUT_MESSAGE = 'Сервер не отвечает';
 export type Role = 'admin' | 'user';
 /** Подписка ключа: admin и exempt не платят никогда, active - оплачено, unpaid - ключ работает, но не оплачен,
  * pending - почта подтверждена, ждём чек, suspended - ключ отключён (чек не подтвердился или срок прошёл). */
-export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'unpaid' | 'pending' | 'suspended' | 'paused';
+/** free - один бесплатный ключ, который человек получил при регистрации; ещё ключи - с подпиской. */
+export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'free' | 'unpaid' | 'pending' | 'suspended' | 'paused';
 export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean};
 /** profile - имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna), так же называется профиль в AmneziaVPN;
  * пока ячейка неизвестна (ключ только что выпущен) - нет, показывается name. */
@@ -537,6 +538,8 @@ let traceCounter = 0;
 const TRACE_MAX_RESPONSE = 4000;
 
 const DEFAULT_TIMEOUT_MS = 20000;
+/** Первый вход: сервер сразу заводит бесплатный ключ, обычно это секунд десять. */
+const FIRST_KEY_TIMEOUT_MS = 90000;
 const CONTROL_TIMEOUT_MS = 440000; // сервер ждёт команду до 420 с
 const CELL_TIMEOUT_MS = 330000; // действия над ячейками: сервер ждёт их до 300 с
 const CELL_DELETE_TIMEOUT_MS = 630000; // убрать ячейку: сервер ждёт до 600 с (люди переезжают, ключи уходят на почту)
@@ -621,10 +624,6 @@ export class ApiClient {
       clearTimeout(timer);
     }
 
-    // Шлюз (Caddy) отвечает 502–504, когда сам API не работает: для человека это «сервер не отвечает».
-    const gateway = response.status >= 502 && response.status <= 504;
-    this.onLink?.(gateway ? 'timeout' : 'ok');
-
     let text: string;
     try {
       text = await response.text();
@@ -638,6 +637,10 @@ export class ApiClient {
     } catch {
       data = null;
     }
+    // Шлюз (Caddy) отвечает 502–504, когда сам API не работает: для человека это «сервер не отвечает».
+    // Тот же код с нашей ошибкой внутри - API на связи, не вышла одна команда: плашку не показываем.
+    const gateway = response.status >= 502 && response.status <= 504 && typeof data?.error !== 'string';
+    this.onLink?.(gateway ? 'timeout' : 'ok');
     // В журнал идёт то, что вывела команда на сервере (поле text), а при ошибке тело ответа как есть.
     finish(response.ok, response.status, data && typeof data.text === 'string' ? data.text : text);
 
@@ -682,12 +685,12 @@ export class ApiClient {
 
   /** Вход по коду. password - новый пароль этой почты («Забыли пароль?»). */
   verify(email: string, code: string, device?: Device, password?: string) {
-    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device, password}});
+    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device, password}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   /** Вход по паролю; code - второй шаг суперадмина. */
   login(email: string, password: string, device?: Device, code?: string) {
-    return this.request<LoginResult | CodeRequired>('POST', '/v1/auth/login', {auth: false, body: {email, password, device, code}});
+    return this.request<LoginResult | CodeRequired>('POST', '/v1/auth/login', {auth: false, body: {email, password, device, code}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   // ---------- подписка ----------
@@ -702,7 +705,7 @@ export class ApiClient {
 
   /** Подтверждение почты при покупке: вход, а для новой почты - учётка с красивым именем, ждущая оплаты. */
   buyVerify(email: string, code: string, device?: Device, password?: string) {
-    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password}});
+    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   createOrder(months: number, account?: string, kind: PayKind = 'transfer') {
