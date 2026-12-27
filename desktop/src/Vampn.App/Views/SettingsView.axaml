@@ -12,8 +12,6 @@
         <StackPanel Spacing="14">
           <TextBlock Classes="label" Text="ЗАПУСК" />
           <CheckBox IsChecked="{Binding RunAtLogin}" Content="Запускать vampn при входе в систему (в трее)" />
-          <CheckBox IsChecked="{Binding ConnectOnStart}" Content="Включать VPN при запуске vampn" />
-          <CheckBox IsChecked="{Binding ConnectAtBoot}" Content="Включать VPN при включении компьютера (ещё до входа)" />
         </StackPanel>
       </Border>
 

@@ -47,9 +47,6 @@ public sealed class AppState
 
     /// <summary>Поколение файла настроек: по нему при загрузке видно, какие прежние значения по умолчанию надо заменить.</summary>
     public int StateRev { get; set; }
-    public bool ConnectOnStart { get; set; }
-    public bool ConnectAtBoot { get; set; }
-    public bool WasConnected { get; set; }
 
     /// <summary>Заставка при запуске (крылан, стих, надпись vampn), как на сайте.</summary>
     public bool Intro { get; set; } = true;

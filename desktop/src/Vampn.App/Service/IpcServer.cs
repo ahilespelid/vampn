@@ -19,7 +19,7 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await runner.StartFromBootAsync(stoppingToken);
+        await runner.StartFromUpdateAsync(stoppingToken);
         if (OperatingSystem.IsWindows())
         {
             await PipeLoopAsync(stoppingToken);
@@ -33,7 +33,7 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
-        await runner.StopAsync(forgetBoot: false);
+        await runner.StopAsync(forgetResume: false);
     }
 
     private async Task PipeLoopAsync(CancellationToken ct)
@@ -105,11 +105,18 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
         await using (stream)
         {
             JsonObject response;
+            JsonObject? request = null;
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromMinutes(2));
-                var request = await IpcJson.ReadAsync(stream, cts.Token);
+                request = await IpcJson.ReadAsync(stream, cts.Token);
+                if (request?["op"]?.ToString() == IpcOps.Attend)
+                {
+                    cts.CancelAfter(Timeout.Infinite);
+                    await AttendAsync(stream, request["fresh"]?.GetValue<bool>() ?? false, ct);
+                    return;
+                }
                 response = request is null ? Error("пустой запрос") : await DispatchAsync(request, cts.Token);
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -126,6 +133,33 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
         }
     }
 
+    /// <summary>Программа запущена, пока открыто это соединение. Закрылось последнее - через пару секунд VPN выключается.</summary>
+    private async Task AttendAsync(Stream stream, bool fresh, CancellationToken ct)
+    {
+        var stale = runner.Windows.Enter(fresh);
+        try
+        {
+            if (stale)
+            {
+                await runner.StopAbandonedAsync("программа только запущена: VPN выключен");
+            }
+            await IpcJson.WriteAsync(stream, Ok(), ct);
+            await stream.ReadAsync(new byte[1], ct);
+        }
+        catch (IOException)
+        {
+        }
+        finally
+        {
+            runner.Windows.Leave();
+        }
+        await Task.Delay(2000, ct); // связь могла оборваться на миг
+        if (runner.Windows.Abandoned)
+        {
+            await runner.StopAbandonedAsync("программа закрыта: выключаю VPN");
+        }
+    }
+
     private async Task<JsonObject> DispatchAsync(JsonObject request, CancellationToken ct)
     {
         var op = request["op"]?.ToString();
@@ -138,11 +172,10 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
             case IpcOps.Start:
                 var config = request["config"] as JsonObject ?? throw new InvalidDataException("нет config");
                 var groups = request["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
-                var boot = request["boot"]?.GetValue<bool>() ?? false;
-                await runner.StartAsync((JsonObject)config.DeepClone(), groups, boot, ct, request["rev"]?.GetValue<int>() ?? 0);
+                await runner.StartAsync((JsonObject)config.DeepClone(), groups, ct, request["rev"]?.GetValue<int>() ?? 0);
                 return Ok();
             case IpcOps.Stop:
-                await runner.StopAsync(forgetBoot: request["forget_boot"]?.GetValue<bool>() ?? true);
+                await runner.StopAsync(forgetResume: true);
                 return Ok();
             case IpcOps.Logs:
                 var after = request["after"]?.GetValue<long>() ?? 0;

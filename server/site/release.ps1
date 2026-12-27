@@ -1,11 +1,14 @@
-﻿param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][string]$Notes, [switch]$ToEveryone)
+﻿param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][string]$Notes, [switch]$ToEveryone, [string]$OnlyFor)
 # Обновление у ВСЕХ, у кого стоит vampn. Только с прямого «да» владельца.
 #   server\site\release.ps1 desktop\out\vampn-setup-0.2.3.exe 'Что нового'                посмотреть, ничего не меняет
 #   server\site\release.ps1 desktop\out\vampn-setup-0.2.3.exe 'Что нового' -ToEveryone    выпустить
+#   ... 'Что нового' -OnlyFor 192.168.31.1    пробный выпуск на сутки: увидит только этот адрес (каким его видит сервер vampn)
 # Сначала файл выкладывает publish.ps1. Здесь он только отмечается выпущенным в download/release.json: сервер vampn
 # перечитывает его раз в 10 минут, приложения спрашивают сервер раз в 6 часов и ставят новую версию сами.
 # Номер выпуска - ровно три числа (0.2.3): по трём числам программа на компьютере понимает, что версия новее.
 $ErrorActionPreference = 'Stop'
+if ($ToEveryone -and $OnlyFor) { throw 'или -ToEveryone, или -OnlyFor' }
+$list = if ($OnlyFor) { 'release-test.json' } else { 'release.json' }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $name = [IO.Path]::GetFileName($File)
 switch -Regex ($name) {
@@ -26,14 +29,15 @@ $sum = (Get-FileHash $File).Hash.ToLower()
 if ((Invoke-Site "test ! -f $dir/$name || sha256sum $dir/$name | cut -c1-64") -ne $sum) { throw "на сайте нет этого файла или он другой: сначала server\site\publish.ps1 $File" }
 
 $all = [ordered]@{}
-$now = (Invoke-Site "test ! -f $dir/release.json || cat $dir/release.json") -join "`n"
+$now = (Invoke-Site "test ! -f $dir/$list || cat $dir/$list") -join "`n"
 if ($now) { foreach ($p in ($now | ConvertFrom-Json).PSObject.Properties) { $all[$p.Name] = $p.Value } }
 $was = if ($all.Contains($os)) { $all[$os].version }
-if ($was -and [version]$version -le [version]$was) { throw "для $os уже выпущена $was, а $version не новее" }
+if (-not $OnlyFor -and $was -and [version]$version -le [version]$was) { throw "для $os уже выпущена $was, а $version не новее" }
 $all[$os] = [ordered]@{ version = $version; size = (Get-Item $File).Length; sha256 = $sum; notes = $Notes; published_at = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') }
+if ($OnlyFor) { $all[$os].ips = @($OnlyFor); $all[$os].until = [DateTimeOffset]::UtcNow.AddDays(1).ToUnixTimeSeconds() }
 $json = $all | ConvertTo-Json -Depth 4
 "$os`: сейчас выпущена $(if ($was) { $was } else { 'ни одна' }), станет $version"
-if (-not $ToEveryone) { $json; 'ничего не изменено. Выпустить всем: та же команда с -ToEveryone'; return }
+if (-not $ToEveryone -and -not $OnlyFor) { $json; 'ничего не изменено. Выпустить всем: та же команда с -ToEveryone'; return }
 
 $tmp = [IO.Path]::GetTempFileName()
 try {
@@ -41,6 +45,6 @@ try {
   scp -q @o -P 777 $tmp "${to}:$dir/.release.json.part"
   if ($LASTEXITCODE -ne 0) { throw "release.json не долетел до сайта ($LASTEXITCODE)" }
   if ((Invoke-Site "sha256sum $dir/.release.json.part | cut -c1-64") -ne (Get-FileHash $tmp).Hash.ToLower()) { throw 'release.json на сайте не сошёлся' }
-  Invoke-Site "cd $dir && chmod 644 .release.json.part && mv .release.json.part release.json"
+  Invoke-Site "cd $dir && chmod 644 .release.json.part && mv .release.json.part $list"
 } finally { Remove-Item $tmp }
-"выпущено всем: $os $version"
+if ($OnlyFor) { "пробный выпуск на сутки только для ${OnlyFor}: $os $version" } else { "выпущено всем: $os $version" }

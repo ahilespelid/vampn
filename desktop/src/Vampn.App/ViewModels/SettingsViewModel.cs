@@ -22,9 +22,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _loading = true;
         ApiUrl = c.State.ApiUrl;
         DirectDns = c.State.DirectDns;
-        ConnectOnStart = c.State.ConnectOnStart;
         Intro = c.State.Intro;
-        ConnectAtBoot = c.State.ConnectAtBoot;
         RunAtLogin = Autostart.IsEnabled();
         // ночь (как сайт) или светлая; прежнее «как в системе» - тоже ночь
         ThemeIndex = c.State.Theme == "light" ? 1 : 0;
@@ -43,12 +41,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private string _directDns = "";
-
-    [ObservableProperty]
-    private bool _connectOnStart;
-
-    [ObservableProperty]
-    private bool _connectAtBoot;
 
     [ObservableProperty]
     private bool _runAtLogin;
@@ -160,25 +152,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [RelayCommand]
     private void ReplayIntro() => App.ReplayIntro();
-
-    partial void OnConnectOnStartChanged(bool value)
-    {
-        if (!_loading)
-        {
-            _c.State.ConnectOnStart = value;
-            _c.Save();
-        }
-    }
-
-    partial void OnConnectAtBootChanged(bool value)
-    {
-        if (!_loading)
-        {
-            _c.State.ConnectAtBoot = value;
-            _c.Save();
-            _c.ScheduleApply();
-        }
-    }
 
     partial void OnRunAtLoginChanged(bool value)
     {

@@ -51,9 +51,12 @@ internal sealed class CoreRunner : IAsyncDisposable
     private Task? _loop;
     private List<CoreGroup> _groups = new();
     private CoreStatus _status = new();
-    private bool _desired;
+    private volatile bool _desired;
+
+    /// <summary>Запущенные программы vampn: без них VPN не работает.</summary>
+    public WindowGuard Windows { get; } = new();
+
     private JsonObject? _lastStart;
-    private bool _lastBoot;
 
     /// <summary>Конфиг до подгонки под сеть (см. ConfigBuilder.ForNetwork) и был ли в сети IPv6, когда его подогнали.</summary>
     private JsonObject? _baseConfig;
@@ -70,7 +73,6 @@ internal sealed class CoreRunner : IAsyncDisposable
         _log = log;
         _macDns = OperatingSystem.IsMacOS() ? new MacDns(ServicePaths.MacDnsFile, RunSystemAsync, Line) : null;
         _status.ServiceVersion = typeof(CoreRunner).Assembly.GetName().Version?.ToString(3);
-        _status.Autostart = File.Exists(ServicePaths.BootFile);
         try
         {
             // Компьютер перешёл в другую сеть (другой Wi-Fi, другая страна): серверы ключей проверяются сразу, а не по расписанию.
@@ -95,16 +97,16 @@ internal sealed class CoreRunner : IAsyncDisposable
 
     public IReadOnlyList<LogLine> LogsAfter(long seq) => _lines.After(seq);
 
-    /// <summary>Запустить ядро с конфигом от окна (прежнее ядро останавливается). boot - помнить и запускать при включении компьютера.</summary>
+    /// <summary>Запустить ядро с конфигом от окна (прежнее ядро останавливается).</summary>
     /// <remarks>rev - поколение конфига (ConfigBuilder.Revision у окна, которое его собрало); 0 - собран до того, как поколения появились.</remarks>
-    public async Task StartAsync(JsonObject config, List<CoreGroup> groups, bool boot, CancellationToken ct, int rev = 0)
+    public async Task StartAsync(JsonObject config, List<CoreGroup> groups, CancellationToken ct, int rev = 0)
     {
         await _op.WaitAsync(ct);
         try
         {
             await StopCoreAsync();
             EnsureDataDir();
-            var bootDoc = new JsonObject
+            var last = new JsonObject
             {
                 ["config"] = config.DeepClone(),
                 ["groups"] = JsonSerializer.SerializeToNode(groups, IpcJson.Options),
@@ -112,18 +114,9 @@ internal sealed class CoreRunner : IAsyncDisposable
             };
             lock (_gate)
             {
-                _lastStart = (JsonObject)bootDoc.DeepClone();
-                _lastBoot = boot;
+                _lastStart = last;
             }
             File.Delete(ServicePaths.ResumeFile);
-            if (boot)
-            {
-                WriteSecret(ServicePaths.BootFile, bootDoc.ToJsonString());
-            }
-            else
-            {
-                File.Delete(ServicePaths.BootFile);
-            }
             var port = FreePort();
             var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             config["experimental"] = new JsonObject
@@ -151,7 +144,6 @@ internal sealed class CoreRunner : IAsyncDisposable
                 _primaryChecked.Clear();
                 _probed.Clear();
                 _blocked.Clear();
-                _status.Autostart = boot;
                 _status.ConfigRev = rev;
                 _status.Groups = groups.Select(g => new GroupStatus
                 {
@@ -180,21 +172,16 @@ internal sealed class CoreRunner : IAsyncDisposable
         }
     }
 
-    /// <summary>Остановить ядро. forgetBoot - больше не подключаться при включении компьютера.</summary>
-    public async Task StopAsync(bool forgetBoot)
+    /// <summary>Остановить ядро. forgetResume - и не подключаться снова после обновления.</summary>
+    public async Task StopAsync(bool forgetResume)
     {
         await _op.WaitAsync();
         try
         {
             await StopCoreAsync();
-            if (forgetBoot)
+            if (forgetResume)
             {
                 File.Delete(ServicePaths.ResumeFile);
-                File.Delete(ServicePaths.BootFile);
-                lock (_gate)
-                {
-                    _status.Autostart = false;
-                }
             }
         }
         finally
@@ -206,6 +193,8 @@ internal sealed class CoreRunner : IAsyncDisposable
     /// <summary>Перед установкой обновления: запомнить включённое подключение, чтобы новая служба сразу подключилась так же.</summary>
     public void SaveResume()
     {
+        Windows.UpdateStarted();
+        WaitForWindow(TimeSpan.FromMinutes(20));
         JsonObject doc;
         lock (_gate)
         {
@@ -214,7 +203,6 @@ internal sealed class CoreRunner : IAsyncDisposable
                 return;
             }
             doc = (JsonObject)_lastStart.DeepClone();
-            doc["boot"] = _lastBoot;
         }
         doc["at"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         EnsureDataDir();
@@ -225,32 +213,39 @@ internal sealed class CoreRunner : IAsyncDisposable
     public static void DropResume() => File.Delete(ServicePaths.ResumeFile);
 
     /// <summary>
-    /// Запуск службы: подключение, которое было включено перед обновлением (не старше 30 минут), иначе - запомненное для включения
-    /// компьютера (если человек это разрешил).
+    /// Запуск службы: включается только подключение, которое работало перед обновлением (не старше 30 минут). Сама по себе служба
+    /// VPN не включает: это делает человек в программе. Программа после обновления не открылась за 5 минут - VPN выключается.
     /// </summary>
-    public async Task StartFromBootAsync(CancellationToken ct)
+    public async Task StartFromUpdateAsync(CancellationToken ct)
     {
         await RestoreMacDnsAsync(); // прошлую службу прервали, не дав вернуть настройки
-        if (await StartFromResumeAsync(ct))
+        File.Delete(ServicePaths.OldBootFile); // прежние версии включали VPN вместе с компьютером
+        Windows.UpdateStarted();
+        if (!await StartFromResumeAsync(ct))
         {
+            Windows.UpdateWaitOver();
             return;
         }
-        if (!File.Exists(ServicePaths.BootFile))
+        WaitForWindow(TimeSpan.FromMinutes(5));
+    }
+
+    private void WaitForWindow(TimeSpan limit) => _ = Task.Run(async () =>
+    {
+        await Task.Delay(limit);
+        Windows.UpdateWaitOver();
+        if (Windows.Abandoned)
         {
-            return;
+            await StopAbandonedAsync("программа не открылась после обновления: выключаю VPN");
         }
-        try
+    });
+
+    /// <summary>VPN остался без программы: выключить (если он включён).</summary>
+    public async Task StopAbandonedAsync(string why)
+    {
+        if (_desired)
         {
-            var doc = JsonNode.Parse(await File.ReadAllTextAsync(ServicePaths.BootFile, ct))!.AsObject();
-            var config = doc["config"]!.AsObject();
-            var groups = doc["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
-            Line("подключение при включении компьютера");
-            await StartAsync((JsonObject)config.DeepClone(), groups, boot: true, ct, doc["rev"]?.GetValue<int>() ?? 0);
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            _log.LogError(e, "boot start failed");
-            Line("не удалось подключиться при включении: " + e.Message);
+            Line(why);
+            await StopAsync(forgetResume: true);
         }
     }
 
@@ -272,7 +267,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             var config = doc["config"]!.AsObject();
             var groups = doc["groups"].Deserialize<List<CoreGroup>>(IpcJson.Options) ?? new List<CoreGroup>();
             Line("подключение после обновления vampn");
-            await StartAsync((JsonObject)config.DeepClone(), groups, boot: doc["boot"]?.GetValue<bool>() ?? false, ct, doc["rev"]?.GetValue<int>() ?? 0);
+            await StartAsync((JsonObject)config.DeepClone(), groups, ct, doc["rev"]?.GetValue<int>() ?? 0);
             return true;
         }
         catch (Exception e) when (e is not OperationCanceledException)

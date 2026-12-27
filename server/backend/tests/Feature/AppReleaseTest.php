@@ -42,7 +42,7 @@ class AppReleaseTest extends TestCase
     private function release(array $entries): void
     {
         $this->site['release.json'] = json_encode($entries);
-        cache()->forget('vampn.releases.site');
+        cache()->forget('vampn.releases.site.release.json');
     }
 
     private function entry(string $version, string $body, array $over = []): array
@@ -96,6 +96,37 @@ class AppReleaseTest extends TestCase
         }
     }
 
+    private function ask(string $ip): ?string
+    {
+        return $this->getJson('/v1/app/latest?platform=windows', ['X-Forwarded-For' => $ip])->assertOk()->json('version');
+    }
+
+    /** Пробный выпуск видит только указанный адрес (сервер стоит за Caddy, адрес домашней сети - тоже частный) и только до срока. */
+    public function test_trial_release_only_for_given_address(): void
+    {
+        $this->site += ['vampn-setup-0.2.3.exe' => 'новый', 'vampn-setup-0.2.2.exe' => 'прежний'];
+        $this->release(['windows' => $this->entry('0.2.2', 'прежний')]);
+        $trial = $this->entry('0.2.3', 'новый', ['ips' => ['192.168.31.1'], 'until' => time() + 3600]);
+        $this->site['release-test.json'] = json_encode(['windows' => $trial]);
+        $this->assertSame('0.2.3', $this->ask('192.168.31.1'));
+        $this->assertSame('0.2.2', $this->ask('203.0.113.7'));
+        $this->assertSame('0.2.2', $this->ask('192.168.31.10'));
+        $this->getJson('/v1/app/latest?platform=windows', ['X-Forwarded-For' => '192.168.31.1'])->assertJsonMissing(['ips' => ['192.168.31.1']]);
+        $r = $this->get('/v1/app/download/desktop-v0.2.3/vampn-setup-0.2.3.exe')->assertOk();
+        $this->assertSame('новый', file_get_contents($r->baseResponse->getFile()->getPathname()));
+
+        // всем вышла версия новее пробной
+        $this->release(['windows' => $this->entry('0.2.4', 'x')]);
+        $this->assertSame('0.2.4', $this->ask('192.168.31.1'));
+
+        $this->release([]);
+        $this->travel(2)->hours();
+        $this->site['release-test.json'] = json_encode(['windows' => ['until' => time() - 1] + $trial]);
+        cache()->flush();
+        $this->assertNull($this->ask('192.168.31.1'));
+        $this->get('/v1/app/download/desktop-v0.2.3/vampn-setup-0.2.3.exe')->assertNotFound();
+    }
+
     public function test_tampered_file_is_not_served(): void
     {
         $this->site['vampn-1.2.0.apk'] = 'подменённый файл';
@@ -120,7 +151,7 @@ class AppReleaseTest extends TestCase
     {
         $this->release(['android' => $this->entry('1.2.0', 'x')]);
         $this->getJson('/v1/app/latest?platform=android')->assertOk()->assertJson(['version' => '1.2.0']);
-        cache()->forget('vampn.releases.site');
+        cache()->forget('vampn.releases.site.release.json');
         $this->down = true;
         $this->getJson('/v1/app/latest?platform=android')->assertOk()->assertJson(['version' => '1.2.0']);
         cache()->flush();

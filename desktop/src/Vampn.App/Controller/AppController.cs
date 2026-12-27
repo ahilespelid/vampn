@@ -89,36 +89,50 @@ public sealed partial class AppController : ObservableObject
 
     partial void OnUserChanged(SessionUser? value) => OnPropertyChanged(nameof(IsAdmin));
 
-    public void Start()
+    /// <summary>
+    /// VPN после запуска выключен, пока человек не включит его сам: сначала служба узнаёт о запуске и выключает то, что осталось
+    /// от прошлого раза, и только потом читаются состояние и ключи. Включённым VPN встречает лишь после обновления.
+    /// </summary>
+    public async void Start()
     {
+        var ready = new TaskCompletionSource();
+        _ = Task.Run(() => AttendAsync(ready));
+        await Task.WhenAny(ready.Task, Task.Delay(TimeSpan.FromSeconds(15)));
         _poll.Start();
-        _ = PollAsync();
+        await PollAsync();
         if (LoggedIn)
         {
             _ = RefreshAccountAsync(quiet: true);
         }
-        _ = Task.Run(async () =>
+        if (Status.Running && Status.ConfigRev != ConfigBuilder.Revision
+            && Status.ServiceVersion == typeof(AppController).Assembly.GetName().Version?.ToString(3))
         {
-            await Task.Delay(1500);
-            await Dispatcher.UIThread.InvokeAsync(async () =>
+            // служба подняла VPN после обновления на конфиге прежней сборки: собираем заново, чтобы исправления в правилах дошли
+            // без «выключить и включить». Служба другой версии поколений может не знать - её не трогаем.
+            await ConnectAsync();
+        }
+    }
+
+    /// <summary>Пока программа запущена, у службы открыто её соединение (см. WindowGuard). Служба перезапустилась - подключаемся снова.</summary>
+    private async Task AttendAsync(TaskCompletionSource ready)
+    {
+        var fresh = true;
+        while (true)
+        {
+            try
             {
-                if (!Status.Running)
+                await _ipc.AttendAsync(fresh, () =>
                 {
-                    if (State.ConnectOnStart || State.WasConnected)
-                    {
-                        await ConnectAsync();
-                    }
-                }
-                else if (Status.ConfigRev != ConfigBuilder.Revision
-                    && Status.ServiceVersion == typeof(AppController).Assembly.GetName().Version?.ToString(3))
-                {
-                    // VPN включён на конфиге прежней сборки (служба подняла его после обновления или при включении компьютера):
-                    // собираем заново, чтобы исправления в правилах дошли без «выключить и включить». Служба другой версии
-                    // поколений может не знать - её не трогаем.
-                    await ConnectAsync();
-                }
-            });
-        });
+                    fresh = false;
+                    ready.TrySetResult();
+                });
+            }
+            catch (Exception e) when (e is IpcException or IOException or JsonException or OperationCanceledException)
+            {
+                ready.TrySetResult(); // службы пока нет: окно об этом скажет
+            }
+            await Task.Delay(1000);
+        }
     }
 
     public void Save() => StateStore.Save(State);
@@ -449,7 +463,7 @@ public sealed partial class AppController : ObservableObject
         Windows = OperatingSystem.IsWindows(),
     });
 
-    private string Applied(BuildResult build) => (State.ConnectAtBoot ? "1" : "0") + build.Config.ToJsonString();
+    private static string Applied(BuildResult build) => build.Config.ToJsonString();
 
     /// <summary>Включить VPN этим ключом: он становится основным. Уже включён им же и ничего не изменилось - не переподключаем.</summary>
     public async Task<bool> ConnectWithAsync(string id)
@@ -487,13 +501,10 @@ public sealed partial class AppController : ObservableObject
                 ["op"] = IpcOps.Start,
                 ["config"] = build.Config,
                 ["groups"] = JsonSerializer.SerializeToNode(build.Groups, IpcJson.Options),
-                ["boot"] = State.ConnectAtBoot,
                 ["rev"] = ConfigBuilder.Revision,
             };
             await _ipc.SendAsync(request, TimeSpan.FromSeconds(60));
             _applied = Applied(build);
-            State.WasConnected = true;
-            Save();
             LastError = null;
             ServiceError = null;
             await PollAsync();
@@ -533,10 +544,8 @@ public sealed partial class AppController : ObservableObject
         Busy = true;
         try
         {
-            await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Stop, ["forget_boot"] = true });
+            await _ipc.SendAsync(new JsonObject { ["op"] = IpcOps.Stop });
             _applied = null;
-            State.WasConnected = false;
-            Save();
             LastError = null;
         }
         catch (Exception e) when (e is IpcException or OperationCanceledException or IOException)

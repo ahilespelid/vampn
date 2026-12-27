@@ -12,6 +12,7 @@ use Throwable;
  * Выпуски приложений vampn для автообновления: сервер берёт их с сайта vampn.ru.
  * Что выпущено всем, написано в download/release.json (его меняет только server/site/release.ps1). Просто файл на сайте
  * никого не обновляет. Сервер отдаёт установщик, только если его размер и SHA-256 совпали с release.json.
+ * Пробный выпуск - release-test.json: его видят только адреса из поля ips и только до срока until, остальным он не предлагается.
  */
 class Releases
 {
@@ -25,6 +26,8 @@ class Releases
         'macos-arm64' => ['desktop-v', 'vampn-%s-osx-arm64.pkg', 'vampn-%s.pkg', 'macos', 'application/octet-stream'],
         'macos-x64' => ['desktop-v', 'vampn-%s-osx-x64.pkg', 'vampn-%s.pkg', 'macos', 'application/octet-stream'],
     ];
+
+    private const TEST = 'release-test.json';
 
     private const VERSION_RE = '/^\d{1,6}\.\d{1,6}\.\d{1,6}$/D';
 
@@ -45,51 +48,79 @@ class Releases
         return Http::withHeaders(['User-Agent' => 'vampn-server'])->connectTimeout(10);
     }
 
-    /** release.json сайта: ключ => {version, size, sha256, notes, published_at}. Файла нет - ничего не выпущено; сайт не ответил - последний удачный. */
-    private function all(): array
+    /** Файл выпусков с сайта: ключ => {version, size, sha256, notes, published_at}. Файла нет - ничего не выпущено; сайт не ответил - последний удачный. */
+    private function all(string $name = 'release.json'): array
     {
-        $list = Cache::get('vampn.releases.site');
+        $cache = "vampn.releases.site.{$name}";
+        $list = Cache::get($cache);
         if (is_array($list)) {
             return $list;
         }
         try {
-            $res = $this->http()->timeout(20)->get("{$this->site()}/release.json");
+            $res = $this->http()->timeout(20)->get("{$this->site()}/{$name}");
             $raw = $res->status() === 404 ? [] : $res->throw()->json();
             if (! is_array($raw)) {
-                throw new \UnexpectedValueException('release.json не разобрался');
+                throw new \UnexpectedValueException($name.' не разобрался');
             }
             $list = [];
             foreach ($raw as $key => $r) {
                 if (! is_array($r) || ! preg_match(self::VERSION_RE, (string) ($r['version'] ?? ''))
                     || ! preg_match('/^[0-9a-f]{64}$/D', (string) ($r['sha256'] ?? '')) || (int) ($r['size'] ?? 0) <= 0) {
-                    Log::warning("release.json: запись {$key} пропущена, в ней ошибка");
+                    Log::warning("{$name}: запись {$key} пропущена, в ней ошибка");
                     continue;
                 }
                 $list[$key] = ['version' => $r['version'], 'size' => (int) $r['size'], 'sha256' => $r['sha256'],
-                    'notes' => (string) ($r['notes'] ?? ''), 'published_at' => $r['published_at'] ?? null];
+                    'notes' => (string) ($r['notes'] ?? ''), 'published_at' => $r['published_at'] ?? null]
+                    + ($name === self::TEST ? ['ips' => array_values(array_filter((array) ($r['ips'] ?? []), 'is_string')), 'until' => (int) ($r['until'] ?? 0)] : []);
             }
-            Cache::put('vampn.releases.site', $list, (int) config('vampn.releases.cache_seconds'));
-            Cache::forever('vampn.releases.site.last', $list);
+            Cache::put($cache, $list, (int) config('vampn.releases.cache_seconds'));
+            Cache::forever("{$cache}.last", $list);
             return $list;
         } catch (Throwable $e) {
             Log::warning('выпуски на сайте: '.$e->getMessage());
-            $last = Cache::get('vampn.releases.site.last');
+            $last = Cache::get("{$cache}.last");
             if (is_array($last)) {
-                Cache::put('vampn.releases.site', $last, 60);
+                Cache::put($cache, $last, 60);
                 return $last;
             }
             throw ApiError::commandFailed('сервер не достучался до сайта с выпусками, повторите позже');
         }
     }
 
-    /** Что выпущено для платформы: {version, tag, file, size, sha256, notes, published_at} или null. */
-    public function latest(string $platform): ?array
+    /** Пробный выпуск, если его срок не вышел. Сайт не ответил - пробного нет: обычные обновления из-за него не страдают. */
+    private function trial(string $key): ?array
     {
-        [$prefix, $file, , $key] = self::PLATFORMS[$platform] ?? throw ApiError::badRequest('нет такой платформы');
-        $r = $this->all()[$key] ?? null;
+        try {
+            $r = $this->all(self::TEST)[$key] ?? null;
+        } catch (ApiError) {
+            return null;
+        }
+        return $r && $r['until'] > time() ? $r : null;
+    }
+
+    /** Что выпущено для платформы (для адреса $ip - и пробное, если оно новее): {version, tag, file, size, sha256, notes, published_at} или null. */
+    public function latest(string $platform, ?string $ip = null): ?array
+    {
+        $key = (self::PLATFORMS[$platform] ?? throw ApiError::badRequest('нет такой платформы'))[3];
+        $trial = $ip === null ? null : $this->trial($key);
+        if ($trial && in_array($ip, $trial['ips'], true)) {
+            try {
+                $r = $this->all()[$key] ?? null;
+            } catch (ApiError) {
+                $r = null;
+            }
+            return $this->describe($platform, $r && version_compare($r['version'], $trial['version'], '>=') ? $r : $trial);
+        }
+        return $this->describe($platform, $this->all()[$key] ?? null);
+    }
+
+    private function describe(string $platform, ?array $r): ?array
+    {
         if (! $r) {
             return null;
         }
+        [$prefix, $file] = self::PLATFORMS[$platform];
+        unset($r['ips'], $r['until']);
         return ['version' => $r['version'], 'tag' => $prefix.$r['version'], 'file' => sprintf($file, $r['version'])] + $r;
     }
 
@@ -100,12 +131,14 @@ class Releases
     public function file(string $tag, string $file): string
     {
         $r = null;
-        foreach (preg_match(self::TAG_RE, $tag) ? self::PLATFORMS : [] as $platform => [, , $source]) {
-            $l = $this->latest($platform);
-            if ($l && $l['tag'] === $tag && $l['file'] === $file) {
-                $r = $l;
-                $url = $this->site().'/'.sprintf($source, $l['version']);
-                break;
+        foreach (preg_match(self::TAG_RE, $tag) ? self::PLATFORMS : [] as $platform => [, , $source, $key]) {
+            foreach ([$this->all()[$key] ?? null, $this->trial($key)] as $entry) {
+                $l = $this->describe($platform, $entry);
+                if ($l && $l['tag'] === $tag && $l['file'] === $file) {
+                    $r = $l;
+                    $url = $this->site().'/'.sprintf($source, $l['version']);
+                    break 2;
+                }
             }
         }
         if (! $r) {

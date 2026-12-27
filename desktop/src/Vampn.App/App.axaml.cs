@@ -189,17 +189,11 @@ public partial class App : Application
         };
         var open = new NativeMenuItem("Открыть vampn");
         open.Click += (_, _) => ShowMain();
-        var quit = new NativeMenuItem("Выход (VPN остаётся включённым)");
-        quit.Click += (_, _) => Quit();
-        var quitOff = new NativeMenuItem("Выключить VPN и выйти");
-        quitOff.Click += async (_, _) =>
-        {
-            await controller.DisconnectAsync();
-            Quit();
-        };
+        var quit = new NativeMenuItem("Выключить VPN и выйти");
+        quit.Click += (_, _) => Quit(); // без программы служба VPN не держит, см. WindowGuard
         var other = new NativeMenuItem("Ключи других VPN");
         other.Click += (_, _) => OpenPage("keys");
-        var menu = new NativeMenu { _toggle, open, other, new NativeMenuItemSeparator(), quit, quitOff };
+        var menu = new NativeMenu { _toggle, open, other, new NativeMenuItemSeparator(), quit };
         _tray = new TrayIcon
         {
             Icon = LoadIcon(false),

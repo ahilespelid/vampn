@@ -16,8 +16,8 @@ internal static class ServicePaths
 
     public static string ConfigFile => Path.Combine(DataDir, "config.json");
 
-    /// <summary>Последнее подключение, если человек включил «подключаться при включении компьютера».</summary>
-    public static string BootFile => Path.Combine(DataDir, "boot.json");
+    /// <summary>Подключение, которое прежние версии включали вместе с компьютером: теперь только удаляется.</summary>
+    public static string OldBootFile => Path.Combine(DataDir, "boot.json");
 
     public static string LogFile => Path.Combine(DataDir, "core.log");
 

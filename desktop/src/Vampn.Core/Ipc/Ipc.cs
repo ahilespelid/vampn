@@ -29,6 +29,9 @@ public static class IpcOps
     public const string Logs = "logs";
     public const string Check = "check";
     public const string Version = "version";
+
+    /// <summary>Программа запущена: соединение остаётся открытым, пока она работает (см. WindowGuard).</summary>
+    public const string Attend = "attend";
     public const string Select = "select";
     public const string UpdateCheck = "update_check";
     public const string UpdateInstall = "update_install";
@@ -84,7 +87,6 @@ public sealed class CoreStatus
     [JsonPropertyName("groups")] public List<GroupStatus> Groups { get; set; } = new();
     [JsonPropertyName("core_version")] public string? CoreVersion { get; set; }
     [JsonPropertyName("service_version")] public string? ServiceVersion { get; set; }
-    [JsonPropertyName("autostart")] public bool Autostart { get; set; }
 
     /// <summary>Поколение конфига, на котором работает ядро (ConfigBuilder.Revision окна, которое его собрало); 0 - собран до появления поколений.</summary>
     [JsonPropertyName("config_rev")] public int ConfigRev { get; set; }
@@ -164,6 +166,23 @@ public sealed class IpcClient
     {
         var r = await SendAsync(new JsonObject { ["op"] = IpcOps.Status }, TimeSpan.FromSeconds(5), ct);
         return r["status"].Deserialize<CoreStatus>(IpcJson.Options) ?? new CoreStatus();
+    }
+
+    /// <summary>
+    /// Держать связь со службой, пока программа запущена (см. WindowGuard). ready - служба ответила: если VPN остался от прошлого
+    /// запуска, она его уже выключила. Возвращается, когда служба закрыла соединение; служба прежней версии такого не знает - IpcException.
+    /// </summary>
+    public async Task AttendAsync(bool fresh, Action ready, CancellationToken ct = default)
+    {
+        await using var stream = await ConnectAsync(ct);
+        await IpcJson.WriteAsync(stream, new JsonObject { ["op"] = IpcOps.Attend, ["fresh"] = fresh }, ct);
+        var response = await IpcJson.ReadAsync(stream, ct) ?? throw new IOException("служба закрыла соединение без ответа");
+        if (response["ok"]?.GetValue<bool>() != true)
+        {
+            throw new IpcException(response["error"]?.ToString() ?? "служба вернула ошибку");
+        }
+        ready();
+        await stream.ReadAsync(new byte[1], ct);
     }
 
     private static async Task<Stream> ConnectAsync(CancellationToken ct)

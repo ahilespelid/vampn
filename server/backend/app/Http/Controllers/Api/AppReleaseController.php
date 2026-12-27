@@ -18,7 +18,7 @@ class AppReleaseController extends Base
         if (! isset(Releases::PLATFORMS[$platform])) {
             throw ApiError::badRequest('platform: '.implode(', ', array_keys(Releases::PLATFORMS)));
         }
-        $l = $rel->latest($platform);
+        $l = $rel->latest($platform, (string) $r->ip());
         if (! $l) {
             return ['platform' => $platform, 'version' => null];
         }
