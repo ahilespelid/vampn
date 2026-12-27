@@ -21,8 +21,7 @@ class EpigraphTest extends TestCase
         $this->assertStringContainsString('id="vp-intro"', $html);
         $this->assertStringContainsString('data-epi="4"', $html);
         $this->assertStringContainsString('vp-epi-last', $html);
-        $this->assertStringContainsString('#vp-intro .vp-epi', $html);   // стили заставки - те же, что у админки
-        $this->assertStringContainsString('#vp-intro .vp-epi', $this->get('/admin/login')->getContent());
+        $this->assertStringContainsString('#vp-intro .vp-epi', $html);
     }
 
     public function test_share_link_opens_cabinet_and_app_links_file(): void
@@ -57,7 +56,7 @@ class EpigraphTest extends TestCase
         $this->as($ivan)->getJson('/v1/epigraph')->assertOk()->assertExactJson(['epigraph' => null]);
     }
 
-    public function test_admin_page_saves_and_intro_shows_lines(): void
+    public function test_admin_page_saves_and_cabinet_intro_shows_lines(): void
     {
         $boss = $this->user('boss', 'boss@example.com', ['role' => 'admin']);
         $this->actingAs(User::find($boss));
@@ -71,19 +70,15 @@ class EpigraphTest extends TestCase
             ->assertHasNoErrors();
         $this->assertDatabaseHas('epigraph', ['id' => 1, 'title' => 'Название', 'author' => 'Рама IIII', 'updated_by' => 'boss@example.com']);
 
-        // вход в админку: эпиграф во вступлении, последняя строка помечена, строфы разделены
-        auth()->logout();
-        $page = $this->get('/admin/login')->assertOk()->getContent();
+        // кабинет: эпиграф во вступлении, последняя строка помечена, строфы разделены
+        $page = $this->get('/')->assertOk()->getContent();
         $this->assertStringContainsString('data-epi="4"', $page);
         $this->assertStringContainsString('vp-epi-last" style="--i: 3">последняя', $page);
         $this->assertSame(1, substr_count($page, 'class="vp-epi-gap"'));
         $this->assertStringContainsString('Рама IIII', $page);
-        $this->assertStringContainsString('data-vp-replay', $page);   // кнопка «ещё раз» на карточке входа
-        // на внутренних страницах эпиграф не рисуется
-        $this->actingAs(User::find($boss));
+        // в админке заставки нет
         $inner = $this->get('/admin/epigraph')->getContent();
         $this->assertStringNotContainsString('class="vp-epi-line', $inner);
-        $this->assertStringNotContainsString('data-vp-replay', $inner);
     }
 
     public function test_ordinary_user_cannot_open_admin_page(): void

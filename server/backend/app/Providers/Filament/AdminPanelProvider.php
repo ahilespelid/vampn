@@ -29,7 +29,7 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /**
  * Веб-админка vampn: vamp.new.litewms.ru/admin. Вход по коду на почту, только суперадмин.
- * Меню и вкладки - App\Filament\Support\Tabs, оформление - vampn-theme.blade.php; ночной город и заставка только на входе.
+ * Меню и вкладки - App\Filament\Support\Tabs, оформление - vampn-theme.blade.php; ночной город только на входе, значка приложения здесь нет.
  */
 class AdminPanelProvider extends PanelProvider
 {
@@ -43,9 +43,9 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login(CodeLogin::class)
             ->brandName('vampn')
-            ->brandLogo(fn () => new HtmlString('<span style="display:flex;align-items:center;gap:.7rem;height:100%"><img src="'.e(asset('vampn/icon.png')).'" alt="" style="height:100%"><b style="font-size:1.5rem;letter-spacing:.04em">vampn</b></span>'))
-            ->brandLogoHeight('2.6rem')
-            ->favicon(fn () => asset('vampn/favicon.png'))
+            ->brandLogo(fn () => new HtmlString('<span class="vp-brand"><b>vampn</b><span>Панель управления</span></span>'))
+            ->brandLogoHeight('auto')
+            ->favicon(fn () => asset('vampn/admin.svg'))
             ->defaultThemeMode(ThemeMode::Dark)
             ->darkMode(true, true)
             ->font('IBM Plex Sans', url: fn () => asset('vampn/fonts/fonts.css'), provider: LocalFontProvider::class)
@@ -55,8 +55,8 @@ class AdminPanelProvider extends PanelProvider
                 'warning' => Color::hex('#d4a017'),
                 'success' => Color::hex('#3fae7a'),
                 'info' => Color::hex('#8b6cc4'),
-                'gray' => [50 => '#fdf8f0', 100 => '#f8ead2', 200 => '#eadbc8', 300 => '#d6c4b8', 400 => '#bda9a0', 500 => '#9a8480',
-                    600 => '#7d4455', 700 => '#54293a', 800 => '#3a1a26', 900 => '#1b0710', 950 => '#0d0409'],
+                'gray' => [50 => '#faf8f4', 100 => '#f3eee4', 200 => '#dedbd6', 300 => '#c4c2c6', 400 => '#a5a3ab', 500 => '#85838d',
+                    600 => '#5c5b66', 700 => '#3f3f4a', 800 => '#2a2a32', 900 => '#16161b', 950 => '#0b0b0e'],
             ])
             ->topbar(false)
             ->breadcrumbs(false)
@@ -68,8 +68,7 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.vampn-theme'))
             ->renderHook(PanelsRenderHook::PAGE_START, fn (array $scopes) => Tabs::back($scopes))
             ->renderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (array $scopes) => Tabs::render($scopes))
-            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.vampn-night'), scopes: \App\Filament\Auth\CodeLogin::class)
-            ->renderHook(PanelsRenderHook::SIMPLE_PAGE_START, fn () => view('filament.vampn-replay'), scopes: \App\Filament\Auth\CodeLogin::class)
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.vampn-city'), scopes: \App\Filament\Auth\CodeLogin::class)
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([Dashboard::class])

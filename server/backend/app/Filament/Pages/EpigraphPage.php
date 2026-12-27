@@ -16,7 +16,7 @@ use Filament\Schemas\Components\Form;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 
-/** Эпиграф: стихи для входа в веб-админку (после пролёта крылана, до надписи vampn) и для карточки в приложении. */
+/** Эпиграф: стихи для заставки кабинета на сайте (после пролёта крылана, до надписи vampn) и для карточки в приложении. */
 class EpigraphPage extends Page
 {
     protected static ?string $slug = 'epigraph';
@@ -36,7 +36,7 @@ class EpigraphPage extends Page
 
     public function getSubheading(): ?string
     {
-        return 'Проступает на входе в админку после пролёта крылана и открывается в приложении на экране «Сервис».';
+        return 'Проступает в заставке кабинета на сайте и открывается в приложении на экране «Сервис».';
     }
 
     public function mount(): void
@@ -54,7 +54,7 @@ class EpigraphPage extends Page
                 Textarea::make('body')->label('Текст')->rows(22)->maxLength(20000)
                     ->helperText('Каждая строка - строка стиха; пустая строка - между строфами. Последняя строка вспыхивает алым.'),
                 TextInput::make('author')->label('Подпись')->maxLength(100)->placeholder(Epigraph::DEFAULT_AUTHOR),
-                Toggle::make('shown')->label('Показывать на входе в админку и в приложении'),
+                Toggle::make('shown')->label('Показывать в кабинете и в приложении'),
             ]);
     }
 

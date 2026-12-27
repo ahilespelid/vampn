@@ -81,10 +81,18 @@ class AdminPanelTest extends TestCase
         $this->assertEqualsCanonicalizing(['id', 'cell', 'action', 'title', 'status', 'presses', 'voters', 'active', 'percent', 'last_press_at'], array_keys($r['votes'][0]));
         $this->assertSame(['telegram', 'failed'], [$r['jobs'][0]['sub'], $r['jobs'][0]['status']]);
         $this->assertSame('Telegram', $r['tests'][0]['target']);
-        // город и заставка - только на входе
-        $this->get('/admin')->assertDontSee('vampn/night.js', false);
+        // город - только на входе; значка приложения в админке нет нигде
+        $this->get('/admin')->assertDontSee('vampn/city.js', false)->assertDontSee('vampn/icon.png', false)->assertDontSee('vampn/favicon.png', false);
         auth()->logout();
-        $this->get('/admin/login')->assertOk()->assertSee('vampn/night.js', false);
+        $this->get('/admin/login')->assertOk()->assertSee('vampn/city.js', false)->assertDontSee('vampn/night.js', false)
+            ->assertDontSee('vampn/icon.png', false)->assertDontSee('vampn/favicon.png', false);
+    }
+
+    public function test_login_can_return_from_code_to_email(): void
+    {
+        \Livewire\Livewire::test(\App\Filament\Auth\CodeLogin::class)
+            ->set('data.email', 'mistake@example.com')->call('authenticate')->assertSet('codeSent', true)->assertSee('Другая почта или новый код')
+            ->call('startOver')->assertSet('codeSent', false)->assertSet('data.email', 'mistake@example.com')->assertDontSee('Другая почта или новый код');
     }
 
     public function test_menu_has_six_sections_and_tabs(): void
