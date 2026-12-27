@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Animated, AppState, Easing, Pressable, StyleSheet, Text, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Circle, Path} from 'react-native-svg';
 
 import {getNativeVampnDesktop} from '../specs/NativeVampnDesktop';
@@ -22,6 +23,12 @@ const AROUND = 2 * Math.PI * RING;
 const LOOK_EVERY_MS = 2000;
 /** Сколько видна галочка «Обновлено», прежде чем исчезнуть. */
 export const DONE_MS = 3000;
+/** Чёлка «Вышла версия»: сколько ждёт после заставки и сколько видна, прежде чем уйти. */
+export const NOTCH_WAIT_MS = 700;
+export const NOTCH_MS = 3500;
+const NOTCH_HEIGHT = 28;
+/** О какой версии чёлка уже сказала: за один запуск программы - один раз. */
+let told = '';
 
 /** Обновление программы на компьютере: качает и ставит служба, экран спрашивает, что с ним. */
 function useDesktopUpdate(): Update {
@@ -108,10 +115,17 @@ function useLoop(ms: number, on: boolean): Animated.Value {
     if (!on) {
       return undefined;
     }
-    value.setValue(0);
-    const loop = Animated.loop(Animated.timing(value, {toValue: 1, duration: ms, easing: Easing.linear, useNativeDriver: true}));
-    loop.start();
-    return () => loop.stop();
+    // круг за кругом сами: Animated.loop в окне на компьютере замирает после первого круга
+    let alive = true;
+    const round = () => {
+      value.setValue(0);
+      Animated.timing(value, {toValue: 1, duration: ms, easing: Easing.linear, useNativeDriver: true}).start(({finished}) => finished && alive && round());
+    };
+    round();
+    return () => {
+      alive = false;
+      value.stopAnimation();
+    };
   }, [value, ms, on]);
   return value;
 }
@@ -131,7 +145,57 @@ export function UpdateSquare() {
   if (!now.look || (now.look.step === 'done' && (showing || !awake))) {
     return null;
   }
-  return <Square look={now.look} press={now.press} seen={now.seen} />;
+  const {step, version} = now.look;
+  return (
+    <>
+      {(step === 'offer' || step === 'page') && !showing && awake ? <Notch key={version} version={version} /> : null}
+      <Square look={now.look} press={now.press} seen={now.seen} />
+    </>
+  );
+}
+
+/** Тонкая чёлка сверху: вышла, сказала о новой версии и ушла. Нажимать в ней нечего, для этого есть квадратик. */
+function Notch({version}: {version: string}) {
+  const t = useTheme();
+  const inset = useSafeAreaInsets().top;
+  // у окна на компьютере строки состояния нет: чёлка прямо от верхнего края
+  const top = getNativeVampnDesktop() ? 0 : inset;
+  const [on, setOn] = useState(told !== version);
+  const out = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!on) {
+      return undefined;
+    }
+    const show = Animated.sequence([
+      Animated.delay(NOTCH_WAIT_MS),
+      Animated.timing(out, {toValue: 1, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: true}),
+      Animated.delay(NOTCH_MS),
+      Animated.timing(out, {toValue: 0, duration: 320, easing: Easing.in(Easing.cubic), useNativeDriver: true}),
+    ]);
+    const timer = setTimeout(() => (told = version), NOTCH_WAIT_MS);
+    show.start(({finished}) => finished && setOn(false));
+    return () => {
+      clearTimeout(timer);
+      show.stop();
+    };
+  }, [on, out, version]);
+  if (!on) {
+    return null;
+  }
+  const height = top + NOTCH_HEIGHT;
+  return (
+    <Animated.View
+      testID="update-notch"
+      pointerEvents="none"
+      accessibilityLiveRegion="polite"
+      style={[styles.notch, {transform: [{translateY: out.interpolate({inputRange: [0, 1], outputRange: [-height - 2, 0]})}]}]}>
+      <View style={[styles.lip, {height, paddingTop: top, backgroundColor: t.signal}]}>
+        <Text numberOfLines={1} style={{color: t.signalText, ...fontStyle(t, 'sans', '600'), fontSize: 12.5, lineHeight: 17}}>
+          {`Вышла версия ${version}. Скачайте ниже`}
+        </Text>
+      </View>
+    </Animated.View>
+  );
 }
 
 function Square({look, press, seen}: {look: UpdateLook; press: () => void; seen: () => void}) {
@@ -146,7 +210,7 @@ function Square({look, press, seen}: {look: UpdateLook; press: () => void; seen:
   const known = step === 'load' && look.progress !== null;
   const breath = useLoop(2200, offer);
   const spin = useLoop(step === 'install' ? 750 : 1300, work);
-  const fall = useLoop(950, work && !known);
+  const fall = useLoop(offer ? 1250 : 950, offer || (work && !known));
   const pop = useRef(new Animated.Value(0)).current;
   const burst = useRef(new Animated.Value(0)).current;
   const finish = useRef(seen);
@@ -230,6 +294,13 @@ function Square({look, press, seen}: {look: UpdateLook; press: () => void; seen:
             transform: [{scale: pressed ? 0.88 : 1}],
           },
         ]}>
+        {offer ? (
+          // квадратик моргает красным, пока его не нажмут
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.glow, {backgroundColor: t.signal, opacity: breath.interpolate({inputRange: [0, 0.35, 1], outputRange: [0.75, 0.75, 0.1]})}]}
+          />
+        ) : null}
         {work ? (
           <>
             <Svg width={SIZE} height={SIZE} style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -254,7 +325,8 @@ function Square({look, press, seen}: {look: UpdateLook; press: () => void; seen:
         ) : null}
         {done ? <Tick color={t.signalText} /> : null}
         {known ? <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 13, lineHeight: 17}}>{Math.round(part * 100)}</Text> : null}
-        {offer ? <Icon name={step === 'fail' ? 'refresh' : 'download'} size={22} color={t.dark ? t.signalSoft : t.signal} /> : null}
+        {step === 'fail' ? <Icon name="refresh" size={28} color={t.text} /> : null}
+        {offer && step !== 'fail' ? <Download fall={fall} color={t.text} /> : null}
         {work && !known ? (
           <View pointerEvents="none" style={styles.well}>
             <Animated.View style={{opacity: fall.interpolate({inputRange: [0, 0.3, 0.7, 1], outputRange: [0, 1, 1, 0]}), transform: [{translateY: fall.interpolate({inputRange: [0, 1], outputRange: [-14, 14]})}]}}>
@@ -274,6 +346,26 @@ function Square({look, press, seen}: {look: UpdateLook; press: () => void; seen:
   );
 }
 
+/** Стрелка, которая всё время падает в лоток, будто уже скачивает. */
+function Download({fall, color}: {fall: Animated.Value; color: string}) {
+  return (
+    <View pointerEvents="none" style={styles.load}>
+      <View style={styles.shaft}>
+        <Animated.View
+          style={{
+            opacity: fall.interpolate({inputRange: [0, 0.25, 0.7, 1], outputRange: [0, 1, 1, 0]}),
+            transform: [{translateY: fall.interpolate({inputRange: [0, 0.35, 0.65, 1], outputRange: [-20, 0, 1.5, 20]})}],
+          }}>
+          <Svg width={24} height={24} viewBox="0 0 24 24">
+            <Path d="M12 2.500v18m-7-7 7 7 7-7" stroke={color} strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          </Svg>
+        </Animated.View>
+      </View>
+      <View style={[styles.tray, {backgroundColor: color}]} />
+    </View>
+  );
+}
+
 /** Галочка, которая рисуется на глазах. */
 function Tick({color}: {color: string}) {
   const [go, setGo] = useState(0);
@@ -290,6 +382,12 @@ const styles = StyleSheet.create({
   place: {position: 'absolute', left: 36, bottom: 30, width: SIZE, height: SIZE, alignItems: 'center', justifyContent: 'center'},
   fill: {position: 'absolute', left: 0, top: 0, width: SIZE, height: SIZE},
   box: {alignItems: 'center', justifyContent: 'center'},
+  glow: {position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: 11},
+  load: {alignItems: 'center'},
+  shaft: {width: 26, height: 25, overflow: 'hidden', alignItems: 'center', justifyContent: 'center'},
+  tray: {width: 20, height: 2.8, borderRadius: 2, marginTop: 2},
+  notch: {position: 'absolute', left: 0, right: 0, top: 0, alignItems: 'center'},
+  lip: {paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', borderBottomLeftRadius: 14, borderBottomRightRadius: 14},
   well: {width: 24, height: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center'},
   comet: {position: 'absolute', left: SIZE / 2 - 3.5, top: -1, width: 7, height: 7, borderRadius: 4, backgroundColor: '#ffe3b0', shadowOpacity: 1, shadowRadius: 6, shadowOffset: {width: 0, height: 0}},
   spark: {position: 'absolute', left: SIZE / 2 - 2.5, top: SIZE / 2 - 2.5, width: 5, height: 5, borderRadius: 3},

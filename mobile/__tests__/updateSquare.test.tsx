@@ -3,8 +3,9 @@ import {act, create, type ReactTestRenderer} from 'react-test-renderer';
 import {getNativeVampnDesktop} from '../specs/NativeVampnDesktop';
 import {useAppUpdate} from '../src/appUpdate';
 import {useIntroControl} from '../src/intro/useIntro';
-import {DONE_MS, UpdateSquare} from '../src/UpdateSquare';
+import {DONE_MS, NOTCH_MS, UpdateSquare} from '../src/UpdateSquare';
 
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 const mockAct = jest.fn();
 jest.mock('../specs/NativeVampnDesktop', () => ({getNativeVampnDesktop: jest.fn()}));
 jest.mock('../src/appUpdate', () => ({useAppUpdate: jest.fn()}));
@@ -21,6 +22,7 @@ let tree: ReactTestRenderer;
 
 const look = (step: string, progress: number | null = null) => JSON.stringify({step, version: '0.2.6', progress});
 const button = () => tree.root.findAll(n => n.props.testID === 'update-square' && !!n.props.onPress)[0];
+const notch = () => tree.root.findAll(n => n.props.testID === 'update-notch')[0];
 const label = () => button()?.props.accessibilityLabel;
 const draw = async (offer: string | null) => {
   updateOffer.mockResolvedValue(offer);
@@ -54,6 +56,23 @@ test('вышла новая версия: нажатие начинает заг
   expect(updateNow).toHaveBeenCalledTimes(1);
   expect(label()).toBe('Обновляется до версии 0.2.6, 0%');
   expect(button().props.disabled).toBe(true);
+});
+
+test('чёлка говорит о новой версии один раз и уходит сама, квадратик остаётся', async () => {
+  const offer = JSON.stringify({step: 'offer', version: '0.3.1', progress: null});
+  (useIntroControl as jest.Mock).mockReturnValue({showing: true});
+  await draw(offer);
+  expect(notch()).toBeUndefined();
+  (useIntroControl as jest.Mock).mockReturnValue({showing: false});
+  await act(async () => tree.update(<UpdateSquare />));
+  expect(JSON.stringify(tree.toJSON())).toContain('Вышла версия 0.3.1. Скачайте ниже');
+  await wait(NOTCH_MS + 3000);
+  expect(notch()).toBeUndefined();
+  expect(label()).toBe('Обновить до версии 0.3.1');
+  expect(mockAct).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+  await draw(offer);
+  expect(notch()).toBeUndefined();
 });
 
 test('не получилось - можно нажать ещё раз', async () => {
