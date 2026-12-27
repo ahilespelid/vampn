@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import zipfile
+from xml.parsers.expat import ExpatError
 
 from storage import authenticated, deliver
 
@@ -24,12 +25,23 @@ def validate_ipa(data, version):
         for path, suffix in [(app, ''), (ext, '.network-extension')]:
             if archive.getinfo(path + 'Info.plist').file_size > 1024**2:
                 raise ValueError('oversize Info.plist')
-            info = plistlib.loads(archive.read(path + 'Info.plist'))
+            try:
+                info = plistlib.loads(archive.read(path + 'Info.plist'))
+            except (ExpatError, plistlib.InvalidFileException, OverflowError, IndexError) as error:
+                raise ValueError('malformed Info.plist') from error
             if (not isinstance(info, dict) or info.get('CFBundleIdentifier') != 'com.vampn' + suffix
                     or info.get('CFBundleShortVersionString') != version):
                 raise ValueError('IPA identity mismatch')
+        for name in (app + 'vampn', ext + 'VampnTunnel'):
+            with archive.open(name) as stream:
+                header = stream.read(16)
+            if header[:8] != bytes.fromhex('cffaedfe0c000001') or header[12:] != b'\x02\0\0\0':
+                raise ValueError('expected arm64 Mach-O executable')
+        with archive.open(app + 'main.jsbundle') as stream:
+            if stream.read(8) != bytes.fromhex('c61fbc03c103191f'):
+                raise ValueError('missing Hermes bytecode')
         binary = archive.read(ext + 'VampnTunnel')
-        if (not archive.getinfo(app + 'vampn').file_size or b'PacketTunnelProvider' not in binary
+        if (b'PacketTunnelProvider' not in binary
                 or b'amneziawg' not in binary or archive.testzip() is not None):
             raise ValueError('invalid app or VPN extension')
 

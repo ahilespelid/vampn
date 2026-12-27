@@ -25,8 +25,19 @@ class SharedIos(unittest.TestCase):
                 for path, suffix in [(app, ''), (ext, '.network-extension')]:
                     archive.writestr(path + 'Info.plist', plistlib.dumps({
                         'CFBundleIdentifier': 'com.vampn' + suffix, 'CFBundleShortVersionString': '2.0.0'}))
-                archive.writestr(app + 'vampn', b'executable')
-                archive.writestr(ext + 'VampnTunnel', b'PacketTunnelProvider amneziawg')
+                header = bytes.fromhex('cffaedfe0c0000010000000002000000')
+                archive.writestr(app + 'vampn', header + b'executable')
+                archive.writestr(ext + 'VampnTunnel', header + b'PacketTunnelProvider amneziawg')
+                archive.writestr(app + 'main.jsbundle', bytes.fromhex('c61fbc03c103191f') + b'bundle')
+            for name in (app + 'vampn', ext + 'VampnTunnel', app + 'main.jsbundle', app + 'Info.plist'):
+                bad = io.BytesIO()
+                with zipfile.ZipFile(data) as source, zipfile.ZipFile(bad, 'w') as target:
+                    for entry in source.namelist():
+                        content = source.read(entry)
+                        broken = b'<?xml version="1.0"?><plist><dict>' if name.endswith('.plist') else b'bad' + content
+                        target.writestr(entry, broken if entry == name else content)
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    validate_ipa(bad.getvalue(), '2.0.0')
             shared = root / '2.0.0'
             shared.mkdir()
             dest = root / 'ios'

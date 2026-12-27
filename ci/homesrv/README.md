@@ -116,7 +116,7 @@ setfacl -m u:v_easy_lo:rwx /srv/share/v_easy_lo/releases/vampn/master
 
 ```sh
 sudo install -d -m 755 /opt/vampn-build
-sudo install -m 644 controller.py transfer.py storage.py /opt/vampn-build/
+sudo install -m 644 controller.py transfer.py storage.py circle.py ios_share.py guard.py /opt/vampn-build/
 sudo install -m 644 vampn-build.service vampn-build.timer /etc/systemd/system/
 sudo systemd-analyze verify /etc/systemd/system/vampn-build.{service,timer}
 sudo -u vampn-build -H python3 -B /opt/vampn-build/controller.py --state /var/lib/vampn-build/state --preview
@@ -125,6 +125,16 @@ sudo systemctl enable --now vampn-build.timer
 sudo journalctl -u vampn-build.service
 ```
 
-Файлы и `SHA256SUMS` появляются в `/var/lib/vampn-build/state/releases/ВЕРСИЯ/ПЛАТФОРМА/` после успешной сборки. Файлы настроек из раздела выше разместите в `/var/lib/vampn-build/keys/`. Параллельные запуски исключены блокировкой. Ошибка исполнителя записывается рядом в `ПЛАТФОРМА.failed`. Для повторной попытки после устранения причины переместите только этот файл за пределы каталога версии. Успешные результаты сохраняются. Остановка проверки: `sudo systemctl disable --now vampn-build.timer`.
+Файлы и `SHA256SUMS` появляются в `state/releases/ВЕРСИЯ/ПЛАТФОРМА/` после успешной сборки. Параллельные запуски исключены блокировкой. Остановка проверки при установке через systemd: `sudo systemctl disable --now vampn-build.timer`.
+
+### Проверки и восстановление на homeserv
+
+На homeserv контроллер запускается из cron. При отдельной установке системной службы с `ProtectSystem=strict` для локальной доставки нужен параметр `ReadWritePaths=/srv/share/v_easy_lo/releases/vampn/master` в секции `[Service]` и права записи на этот каталог. Для нативного исполнителя iOS установите Go 1.26 напрямую: при автоматическом выборе инструментария из `go/pkg/mod` каталог `src/runtime` копируется без права записи и сборка VampnTunnel прерывается.
+
+Контроллер проверяет структуру файлов после сборки и перед отправкой. Для APK проверяются CRC и библиотеки туннеля, для Windows заголовки PE и содержимое ZIP, для PKG таблица XAR, для IPA версия, два исполняемых файла ARM64, Hermes и VPN. Это не проверка установки или доверия к издателю. Перед отправкой контроллер также сверяет SHA-256 с исходной описью.
+
+`state/alerts` содержит текущие предупреждения после обычного прохода. При изменении списка контроллер пишет в локальный журнал `journalctl -t vampn-build`, при восстановлении пишет `recovered`. Внешней рассылки нет. Диагностика последней ошибки хранится в `last-error.log`. Пока каталог недоступен для записи, готовые файлы ждут локально. После ошибки передачи интервалы повторов составляют 5 минут, 15 минут, час и далее 6 часов. Срок и номер попытки сохраняются в `ПЛАТФОРМА.delay`. Исполнитель повторно не запускается.
+
+После сбоя сборки проверьте `ПЛАТФОРМА.failed`, устраните причину и сверьте `commit` с тегом. Для одной попытки из каталога конкретной версии выполните `printf '%s' "$(cat commit)" > ios.retry`, заменив `ios` нужной платформой. Контроллер принимает полный SHA без перевода строки и расходует разрешение перед запуском. Для CircleCI предварительно проверьте статус существующего pipeline.
 
 Проверки без подключения к рабочему серверу: `python3 -B -m unittest -v` из `ci/homesrv`.

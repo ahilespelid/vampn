@@ -10,9 +10,12 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
+import syslog
 import zipfile
 import circle
 from ios_share import receive_ios
+from guard import validate_outputs
 
 from transfer import unpack
 from storage import deliver, webdav, local_share, SHARE
@@ -73,7 +76,28 @@ def dispatch(repo, sha, version, platform, output, command=worker_command):
         unpack(result, output, platform)
 
 
-def scan(remote, state, build, preview=False, workers=None, request=None, approve=None, cloud=None):
+def report(state, ok, notify):
+    status = state / 'alerts'
+    issues = [] if ok else ['check failed']
+    for folder in sorted((state / 'releases').glob('*')):
+        if not re.fullmatch(r'[1-9][0-9]{0,3}\.0\.0', folder.name):
+            continue
+        for platform in SOURCES:
+            for suffix in ('.pending', '.failed', '.delay'):
+                if (folder / (platform + suffix)).exists():
+                    issues.append(folder.name + '/' + platform + suffix)
+            if (folder / platform).is_dir() and not (folder / (platform + '.delivered')).exists():
+                issues.append(folder.name + '/' + platform + ' awaiting delivery')
+    text = '\n'.join(issues)
+    if text != (status.read_text() if status.exists() else ''):
+        notify(text.replace('\n', '; ') or 'recovered')
+        tmp = state / 'alerts.tmp'
+        tmp.write_text(text)
+        tmp.replace(status)
+
+
+def scan(remote, state, build, preview=False, workers=None, request=None, approve=None, cloud=None,
+         backoff=False, validate=None):
     state.mkdir(parents=True, exist_ok=True)
     with (state / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -130,10 +154,26 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     if request is None:
                         print('waiting for storage:', output)
                         continue
+                    delay = folder / (platform + '.delay')
+                    count = 0
                     try:
+                        if backoff and delay.exists():
+                            count, due = map(int, delay.read_text().split())
+                            if time.time() < due:
+                                print('delivery deferred until', due, platform)
+                                ok = False
+                                continue
+                        if validate:
+                            validate(output, platform, version)
                         deliver(request, version, sha, output)
                         sent.write_text(sha + '\n')
+                        delay.unlink(missing_ok=True)
                     except (OSError, ValueError, http.client.HTTPException) as error:
+                        if backoff:
+                            wait = (300, 900, 3600, 21600)[min(count, 3)]
+                            tmp = delay.with_suffix('.delay.tmp')
+                            tmp.write_text(f'{count + 1} {int(time.time()) + wait}\n')
+                            tmp.replace(delay)
                         print('delivery:', platform, error, file=sys.stderr)
                         ok = False
                     continue
@@ -143,7 +183,9 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     ok = False
                     continue
                 failed = folder / (platform + '.failed')
-                if failed.exists():
+                retry = folder / (platform + '.retry')
+                if failed.exists() and (preview or not retry.is_file() or retry.is_symlink()
+                                        or retry.read_bytes() != sha.encode()):
                     print('manual retry required:', failed, file=sys.stderr)
                     ok = False
                     continue
@@ -157,6 +199,7 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     print('waiting for worker:', platform)
                     continue
                 pending.unlink(missing_ok=True)
+                retry.unlink(missing_ok=True)
                 try:
                     with tempfile.TemporaryDirectory(dir=folder) as tmp:
                         stage = Path(tmp) / 'files'
@@ -165,6 +208,7 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                         if shared_ios:
                             if not receive_ios(local_share(SHARE), version, sha, stage):
                                 pending.write_text(sha + '\n')
+                                failed.unlink(missing_ok=True)
                                 print('waiting for verified IPA on share:', version)
                                 continue
                         elif cloud and platform in ('ios', 'macos') and not local_mac:
@@ -172,7 +216,10 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                                 raise ValueError('missing CircleCI config in tagged master')
                             cloud.build(folder, selected[platform], sha, version, platform, stage)
                         else:
+                            failed.write_text('Worker interrupted or still running: ' + sha + '\n')
                             build(repo, sha, version, platform, stage)
+                        if validate:
+                            validate(stage, platform, version)
                         files = sorted(stage.iterdir())
                         if not files or any(not f.is_file() or not f.stat().st_size for f in files):
                             raise ValueError('missing build output')
@@ -184,12 +231,14 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                                         digest.update(chunk)
                                 print(digest.hexdigest(), file.name, sep='  ', file=sums)
                         stage.rename(output)
+                        failed.unlink(missing_ok=True)
                         if shared_ios:
                             (folder / 'ios.delivered').write_text(sha + '\n')
                             print('verified shared IPA:', output)
                             continue
                         print('saved locally; delivery on next check:', output)
                 except circle.Pending:
+                    failed.unlink(missing_ok=True)
                     pending.write_text(sha + '\n')
                     print('waiting for CircleCI:', platform)
                 except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException,
@@ -238,4 +287,15 @@ if __name__ == '__main__':
                 request = local_share()
         elif credentials.exists():
             request = webdav(credentials)
-    sys.exit(0 if scan(REMOTE, args.state.resolve(), dispatch, args.preview, workers, request, cloud=cloud) else 1)
+    def verify(folder, platform, version):
+        validate_outputs(folder, platform, version, local_mac=(keys / 'macos.local').is_file())
+
+    ok = False
+    try:
+        ok = scan(REMOTE, args.state.resolve(), dispatch, args.preview, workers, request,
+                  cloud=cloud, backoff=True, validate=verify)
+    finally:
+        if not args.preview and args.state.is_dir():
+            syslog.openlog('vampn-build')
+            report(args.state, ok, lambda text: syslog.syslog(syslog.LOG_WARNING, text))
+    sys.exit(0 if ok else 1)
