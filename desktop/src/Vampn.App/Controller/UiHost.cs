@@ -148,6 +148,8 @@ public sealed class UiHost
             case "update.seen":
                 _c.UpdateSeen();
                 return null;
+            case "update.check":
+                return await _c.CheckUpdateAsync();
             case "update.now":
                 await _c.UpdateNowAsync();
                 return null;

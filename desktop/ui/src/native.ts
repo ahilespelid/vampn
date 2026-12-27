@@ -27,6 +27,7 @@ export const nativeModules = {
       const offer = await call('update.offer');
       return offer && JSON.stringify(offer);
     },
+    updateCheck: () => call('update.check'),
     updateNow: () => call('update.now'),
     updateSeen: () => call('update.seen'),
     routes: async (what, json) => JSON.stringify((await call('routes.' + what, JSON.parse(json))) ?? null),

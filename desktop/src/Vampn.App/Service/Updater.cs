@@ -80,7 +80,8 @@ internal sealed class Updater : BackgroundService
         lock (_gate)
         {
             var now = Now();
-            if (!Busy && now - _lastManualCheck >= CheckGapSec)
+            // прошлая проверка не удалась - пробуем сразу
+            if (!Busy && (now - _lastManualCheck >= CheckGapSec || _status.State == "error"))
             {
                 _lastManualCheck = now;
                 Wake();

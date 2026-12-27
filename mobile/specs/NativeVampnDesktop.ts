@@ -10,6 +10,8 @@ export interface Spec extends TurboModule {
   readonly version: () => Promise<string>;
   /** Что с обновлением программы: JSON UpdateLook (src/UpdateSquare.tsx). Показывать нечего - null. */
   readonly updateOffer: () => Promise<string | null>;
+  /** Проверить обновление сейчас: UpdateAnswer (src/appUpdate.tsx). */
+  readonly updateCheck: () => Promise<string>;
   /** Поставить новую версию: программа закроется, обновится и откроется сама. */
   readonly updateNow: () => Promise<void>;
   /** «Обновлено» показали, больше не показывать. */

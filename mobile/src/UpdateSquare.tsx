@@ -4,7 +4,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Circle, Path} from 'react-native-svg';
 
 import {getNativeVampnDesktop} from '../specs/NativeVampnDesktop';
-import {useAppUpdate} from './appUpdate';
+import {useAppUpdate, type UpdateAnswer} from './appUpdate';
 import {Icon} from './icons';
 import {useIntroControl} from './intro/useIntro';
 import {useSkyHands} from './sky/Sky';
@@ -15,7 +15,7 @@ import {fontStyle, useTheme} from './theme';
  * null - неизвестно), install - ставится, done - уже стоит новая, fail - не получилось, нажатие пробует ещё раз.
  */
 export type UpdateLook = {step: 'offer' | 'page' | 'load' | 'install' | 'done' | 'fail'; version: string; progress: number | null};
-type Update = {look: UpdateLook | null; press: () => void; seen: () => void};
+type Update = {look: UpdateLook | null; press: () => void; seen: () => void; check: () => Promise<UpdateAnswer>};
 
 const SIZE = 44;
 const RING = 19.5;
@@ -60,7 +60,16 @@ function useDesktopUpdate(): Update {
     setLook(null);
     getNativeVampnDesktop()?.updateSeen().catch(() => undefined);
   }, []);
-  return {look, press, seen};
+  const check = useCallback(async () => {
+    const desktop = getNativeVampnDesktop();
+    const answer = ((await desktop?.updateCheck().catch(() => 'fail')) ?? 'off') as UpdateAnswer;
+    const raw = answer === 'offer' ? await desktop?.updateOffer().catch(() => null) : null;
+    if (raw) {
+      setLook(JSON.parse(raw) as UpdateLook);
+    }
+    return answer;
+  }, []);
+  return {look, press, seen, check};
 }
 
 /** Обновление приложения на Android (appUpdate.tsx). */
@@ -80,7 +89,15 @@ function usePhoneUpdate(): Update {
     look,
     press: () => (update?.phase === 'permission' ? update.allowInstalls() : update?.installNow()),
     seen: () => update?.seen(),
+    check: async () => update?.look() ?? 'off',
   };
+}
+
+/** Обновление там, где открыт vampn: программа на компьютере или приложение на телефоне. */
+export function useUpdate(): Update {
+  const desktop = useDesktopUpdate();
+  const phone = usePhoneUpdate();
+  return getNativeVampnDesktop() ? desktop : phone;
 }
 
 /** Число, которое плавно догоняет цель. */
@@ -109,7 +126,7 @@ function useGlide(to: number, ms: number): number {
 }
 
 /** Бесконечное движение от 0 до 1. */
-function useLoop(ms: number, on: boolean): Animated.Value {
+export function useLoop(ms: number, on: boolean): Animated.Value {
   const value = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!on) {
@@ -132,15 +149,13 @@ function useLoop(ms: number, on: boolean): Animated.Value {
 
 /** Квадратик слева внизу главного экрана: стрелка - кольцо загрузки - галочка, и исчезает. */
 export function UpdateSquare() {
-  const desktop = useDesktopUpdate();
-  const phone = usePhoneUpdate();
+  const now = useUpdate();
   const {showing} = useIntroControl();
   const [awake, setAwake] = useState(AppState.currentState !== 'background');
   useEffect(() => {
     const sub = AppState.addEventListener('change', s => setAwake(s === 'active'));
     return () => sub.remove();
   }, []);
-  const now = desktop.look ? desktop : phone;
   // «Обновлено» ждёт, пока человек увидит экран: заставка кончилась и окно открыто
   if (!now.look || (now.look.step === 'done' && (showing || !awake))) {
     return null;

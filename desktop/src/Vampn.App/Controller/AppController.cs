@@ -9,6 +9,7 @@ using Vampn.Core.Ipc;
 using Vampn.Core.Keys;
 using Vampn.Core.Routing;
 using Vampn.Core.SingBox;
+using Vampn.Core.Ui;
 using Vampn.Core.Update;
 
 namespace Vampn.App.Controller;
@@ -537,6 +538,33 @@ public sealed partial class AppController : ObservableObject
             return Task.CompletedTask;
         }
         return UpdateCommandAsync(IpcOps.UpdateInstall);
+    }
+
+    /// <summary>«Проверить обновление» в настройках: спрашивает службу и ждёт её ответа (UiBridge.CheckAnswer).</summary>
+    public async Task<string> CheckUpdateAsync()
+    {
+        var asked = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await UpdateCommandAsync(IpcOps.UpdateCheck);
+        }
+        catch (Exception e) when (e is IpcException or OperationCanceledException or IOException)
+        {
+            return "fail";
+        }
+        var started = false;
+        while (clock.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            started |= Status.Update?.State == "checking";
+            if (UiBridge.CheckAnswer(Status.Update, asked, started, clock.Elapsed > TimeSpan.FromSeconds(2)) is { } answer)
+            {
+                return answer;
+            }
+            await Task.Delay(250);
+            await PollAsync();
+        }
+        return "fail";
     }
 
     public async Task DisconnectAsync()

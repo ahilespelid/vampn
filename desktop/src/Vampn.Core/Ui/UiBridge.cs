@@ -77,6 +77,21 @@ public static partial class UiBridge
             : null;
     }
 
+    /// <summary>
+    /// Ответ на «проверить обновление» в настройках (mobile/src/VersionLine.tsx): offer - есть новая версия, latest - стоит последняя,
+    /// fail - не получилось, off - обновлять нечем, null - служба ещё смотрит. asked - когда спросили (unix, секунды), started - видели,
+    /// что служба проверяет, waited - ждали достаточно: служба проверяла только что и второй раз не пошла.
+    /// </summary>
+    public static string? CheckAnswer(UpdateStatus? u, long asked, bool started, bool waited) => u?.State switch
+    {
+        "available" or "manual" or "downloading" or "ready" or "installing" => "offer",
+        "off" => "off",
+        "uptodate" when started || waited || u.CheckedAt >= asked => "latest",
+        "error" when started || waited => "fail",
+        null or "idle" when waited => "fail",
+        _ => null,
+    };
+
     /// <summary>Ключ программы по имени ключа на экране: свой - по имени, переданный мне - по номеру передачи.</summary>
     public static string? KeyId(string name, IEnumerable<string> known, IEnumerable<(int Id, string? Name)> incoming)
     {
