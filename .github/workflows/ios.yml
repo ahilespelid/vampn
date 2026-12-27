@@ -2,13 +2,78 @@ name: iOS
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'homesrv-v*.0.0-*ios*'
+      - 'homesrv-v*.0.0-all'
+
+permissions:
+  contents: read
 
 concurrency:
   group: ios-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  gate:
+    if: github.repository == 'ahilespelid/vampn' && github.event_name == 'push' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
+          git rev-list --first-parent refs/remotes/origin/master | grep -Fx "$GITHUB_SHA" >/dev/null
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re, subprocess
+          def parse(tag):
+              m = re.fullmatch(r'homesrv-v([1-9][0-9]{0,3}\.0\.0)-([a-z-]+)', tag)
+              if not m:
+                  return None
+              labels = m[2].split('-')
+              if labels == ['all']:
+                  return m[1], True
+              if len(set(labels)) != len(labels) or not set(labels) <= {'android','ios','macos','windows'}:
+                  return None
+              return m[1], 'ios' in labels
+          tag = os.environ['GITHUB_REF_NAME']
+          selected = parse(tag)
+          if not selected or not selected[1]:
+              raise SystemExit('invalid iOS tag')
+          version = selected[0]
+          newer = existing = False
+          history = set(subprocess.check_output(['git','rev-list','--first-parent','origin/master'],text=True).splitlines())
+          for other in subprocess.check_output(['git','tag','-l','homesrv-v*'],text=True).splitlines():
+              entry = parse(other)
+              if not entry or other == tag:
+                  continue
+              ref = subprocess.run(['git','rev-parse','--verify','--quiet','refs/tags/'+other+'^{commit}'],
+                                   text=True, capture_output=True)
+              if ref.returncode:
+                  continue
+              sha = ref.stdout.strip()
+              if sha not in history:
+                  continue
+              if entry[0] == version and (sha != os.environ['GITHUB_SHA'] or entry[1]):
+                  raise SystemExit('duplicate iOS tag or conflicting SHA')
+              existing |= entry[0] == version
+              newer |= int(entry[0].split('.')[0]) > int(version.split('.')[0])
+          if newer and not existing:
+              raise SystemExit('older major without matching tag')
+          print('version=' + version)
+          PY
+
   build:
+    needs: gate
+    if: always() && !cancelled() && (github.event_name == 'workflow_dispatch' || needs.gate.result == 'success')
     name: Build iOS app on macOS
     runs-on: macos-latest
     timeout-minutes: 60
@@ -18,6 +83,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -53,8 +120,15 @@ jobs:
         working-directory: mobile/ios
 
       - name: Build unsigned Release for iPhone
+        env:
+          TAG_VERSION: ${{ needs.gate.outputs.version }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          set --
+          if [[ -n "$TAG_VERSION" ]]; then
+            set -- "MARKETING_VERSION=$TAG_VERSION" "CURRENT_PROJECT_VERSION=${TAG_VERSION%%.*}"
+          fi
           echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
           mkdir -p ios/build
           xcodebuild \
@@ -71,6 +145,7 @@ jobs:
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER= \
             VALIDATE_PRODUCT=NO \
+            "$@" \
             build 2>&1 | tee ios/build/xcodebuild.log
 
       - name: Package IPA
@@ -103,7 +178,8 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: vampn-ipa
+          name: ${{ github.event_name == 'push' && format('vampn-ipa-{0}', github.ref_name) || 'vampn-ipa' }}
+          overwrite: true
           path: mobile/ios/vampn-release.ipa
           if-no-files-found: error
 
