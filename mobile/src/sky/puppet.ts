@@ -55,18 +55,26 @@ var FS = ['precision highp float; varying vec3 vN, vO, vS; varying vec2 vU; unif
 'float wrap = .40 + .78 * key * key; if (uKind > 3.5) wrap = .72 + .36 * abs(n.z); col *= wrap; col = col * (1. - f.a) + f.rgb * (.62 + .46 * key);',
 'float rim = edge * (uKind > 3.5 ? .1 : 1.) * (1. - f.a) * (1. - uFade * .4) * (.35 + .65 * uH + (uKind > 1.5 ? .3 : 0.)); col += mix(vec3(.52, .30, .98), vec3(.62, .70, .90), uGuy) * rim * (.45 + .55 * abs(n.x)); gl_FragColor = vec4(col, 1.); }'].join('\n');
 var prog;
-function build(v, f) { var p = gl.createProgram(); [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(function (q) { var s = gl.createShader(q[0]); gl.shaderSource(s, q[1]); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }); gl.linkProgram(p); return p; }
+function build(v, f) { var p = gl.createProgram(), all = []; [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(function (q) { var s = gl.createShader(q[0]); gl.shaderSource(s, q[1]); gl.compileShader(s); gl.attachShader(p, s); all.push(s); }); gl.linkProgram(p); return {p: p, s: all}; }
 
 /* ---- объёмы ---- */
-function ball(p, c, r) { var x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2], k = Math.hypot(x / r[0], y / r[1], z / r[2]), g = Math.hypot(x / r[0] / r[0], y / r[1] / r[1], z / r[2] / r[2]); return g < 1e-6 ? -r[0] : k * (k - 1) / g; }
-function melt(list, k) { return function (p) { var d = 1e3; list.forEach(function (q) { var e = ball(p, q[0], q[1]), h = Math.max(0, k - Math.abs(d - e)) / k; d = Math.min(d, e) - h * h * k * .25; }); return d; }; }
+/* расстояние до слитых вместе шаров; q - середина и радиусы, k - насколько мягко слиты. Считается тысячи раз при запуске, поэтому без лишних массивов */
+function melt(list, k) {
+  var B = list.map(function (q) { return [q[0][0], q[0][1], q[0][2], 1 / q[1][0], 1 / q[1][1], 1 / q[1][2], q[1][0]]; }), n = B.length;
+  return function (px, py, pz) {
+    var d = 1e3; for (var i = 0; i < n; i++) {
+      var b = B[i], x = (px - b[0]) * b[3], y = (py - b[1]) * b[4], z = (pz - b[2]) * b[5], l = Math.sqrt(x * x + y * y + z * z), u = x * b[3], v = y * b[4], w = z * b[5], g = Math.sqrt(u * u + v * v + w * w), e = g < 1e-6 ? -b[6] : l * (l - 1) / g, h = k - Math.abs(d - e);
+      if (e < d) d = e; if (h > 0) { h /= k; d -= h * h * k * .25; }
+    } return d;
+  };
+}
 var BODY_HE = [[[0, 8, 0], [24, 12.5, 14.5]], [[0, -4, 2], [20, 14, 15.5]], [[0, -14, 0], [12.5, 9.5, 10]], [[-6.4, -14.5, -6.5], [7.6, 7.8, 7.4]], [[6.4, -14.5, -6.5], [7.6, 7.8, 7.4]]], BODY_SHE = [[[0, 8, 0], [15, 12, 12.5]], [[0, -4, 1.5], [17.5, 14, 14.5]], [[0, -15, 0], [10.5, 9, 9.5]]];
 /* её платье: ровный колокольчик от ворота к подолу, без талии и выпуклостей - она ещё подросток */
 var DRESS = [[[0, -22, 0], [20.5, 44, 17.5]]];
 /* края шубки поверх тельца: воротник, пояс, подол - кольцами, и полоса спереди */
 var coatHe = null, coatShe = null;
 function trims(f, hem, neck) {
-  function at(a, y, far) { var x = Math.sin(a), z = Math.cos(a), r = 40; while (r > 2 && f([x * r, y, z * r]) > 0) r -= .2; return [x * (r + far), y, z * (r + far)]; }
+  function at(a, y, far) { var x = Math.sin(a), z = Math.cos(a), r = 40; while (r > 2 && f(x * r, y, z * r) > 0) r -= .2; return [x * (r + far), y, z * (r + far)]; }
   function loop(y, far) { var o = []; for (var i = -1; i <= 13; i++) o.push(at((i + .5) / 13 * TAU, y, far)); return o; }
   var front = []; for (var i = 0; i <= 5; i++) front.push(at(0, neck + (hem - neck) * i / 5, 1.6)); return {neck: loop(neck, 1.2), belt: loop(-6.5, 1.9), hem: loop(hem, 1.2), front: front};
 }
@@ -74,17 +82,19 @@ function trims(f, hem, neck) {
 function blob(f, n) {
   var P = [], N = [], U = [], I = [];
   for (var s = 0; s < 6; s++) { var at = P.length / 3; for (var j = 0; j <= n; j++) for (var i = 0; i <= n; i++) {
-    var a = Math.tan((i / n * 2 - 1) * .7854), b = Math.tan((j / n * 2 - 1) * .7854), d = [[a, b, 1], [-a, b, -1], [1, b, -a], [-1, b, a], [a, 1, -b], [a, -1, b]][s], l = Math.hypot(d[0], d[1], d[2]), r = 60, k, p, e = .05;
-    for (k = 0; k < 40; k++) { p = [d[0] / l * r, d[1] / l * r, d[2] / l * r]; var v = f(p); if (Math.abs(v) < .01) break; r -= v * .8; }
-    var g = [f([p[0] + e, p[1], p[2]]) - f([p[0] - e, p[1], p[2]]), f([p[0], p[1] + e, p[2]]) - f([p[0], p[1] - e, p[2]]), f([p[0], p[1], p[2] + e]) - f([p[0], p[1], p[2] - e])]; l = Math.hypot(g[0], g[1], g[2]) || 1;
-    P.push(p[0], p[1], p[2]); N.push(g[0] / l, g[1] / l, g[2] / l); U.push(i / n, j / n);
+    var a = Math.tan((i / n * 2 - 1) * .7854), b = Math.tan((j / n * 2 - 1) * .7854), x = s === 0 ? a : s === 1 ? -a : s === 2 ? 1 : s === 3 ? -1 : a, y = s < 4 ? b : s === 4 ? 1 : -1, z = s === 0 ? 1 : s === 1 ? -1 : s === 2 ? -a : s === 3 ? a : s === 4 ? -b : b, l = Math.sqrt(x * x + y * y + z * z), r = 60, k, e = .05, v, r0 = 0, v0 = 0, step;
+    x /= l; y /= l; z /= l;
+    /* первые шаги осторожные, дальше по секущей: сходится за 5-8 проб */
+    for (k = 0; k < 40; k++) { v = f(x * r, y * r, z * r); if (Math.abs(v) < .01) break; step = k > 2 && v !== v0 ? v * (r - r0) / (v - v0) : v * .8; if (!(Math.abs(step) < Math.abs(v) * 2.5)) step = v * .8; r0 = r; v0 = v; r -= step; }
+    x *= r; y *= r; z *= r; var gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e); l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
+    P.push(x, y, z); N.push(gx / l, gy / l, gz / l); U.push(i / n, j / n);
     if (i < n && j < n) { var q = at + j * (n + 1) + i; I.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1); }
   } }
   return pack(P, N, U, I);
 }
 function sheetOf(nu, nv, f) { var P = [], N = [], U = [], I = []; for (var j = 0; j <= nv; j++) for (var i = 0; i <= nu; i++) { var q = f(i / nu, j / nv); P.push(q[0], q[1], q[2]); N.push(q[3], q[4], q[5]); U.push(q[6], q[7]); if (i < nu && j < nv) { var a = j * (nu + 1) + i; I.push(a, a + 1, a + nu + 1, a + 1, a + nu + 2, a + nu + 1); } } return pack(P, N, U, I); }
 function pack(P, N, U, I) {
-  var V = new Float32Array(P.length / 3 * 8); for (var i = 0; i < P.length / 3; i++) V.set([P[i * 3], P[i * 3 + 1], P[i * 3 + 2], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], U[i * 2], U[i * 2 + 1]], i * 8);
+  var V = new Float32Array(P.length / 3 * 8); for (var i = 0, q = 0; i < P.length / 3; i++) { V[q++] = P[i * 3]; V[q++] = P[i * 3 + 1]; V[q++] = P[i * 3 + 2]; V[q++] = N[i * 3]; V[q++] = N[i * 3 + 1]; V[q++] = N[i * 3 + 2]; V[q++] = U[i * 2]; V[q++] = U[i * 2 + 1]; }
   var m = {v: gl.createBuffer(), i: gl.createBuffer(), n: I.length}; gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.bufferData(gl.ARRAY_BUFFER, V, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW); return m;
 }
 /* ухо: лист, свёрнутый желобком; side 1 - внутренность, -1 - спинка */
@@ -93,35 +103,58 @@ function earOf(m, side) {
   return sheetOf(14, 16, function (a, b) { var u = a * 2 - 1, v = Math.min(b, .99), p = at(u, v), x = at(u + .02, v), y = at(u, v + .004), A = [x[0] - p[0], x[1] - p[1], x[2] - p[2]], B = [y[0] - p[0], y[1] - p[1], y[2] - p[2]], n = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]], l = Math.hypot(n[0], n[1], n[2]) || 1, t = side > 0 ? .35 : 1.1; n = n.map(function (q) { return q / l * side; }); return [p[0] + n[0] * t, p[1] + n[1] * t, p[2] + n[2] * t, n[0], n[1], n[2], u, b]; });
 }
 var WU = 8, WV = 10, wingI = null, wingV = new Float32Array(3 * (WU + 1) * (WV + 1) * 8);
-function init() {
-  if (cv) return; cv = document.createElement('canvas'); cv.width = cv.height = 64;
-  try { gl = cv.getContext('webgl', {alpha: true, antialias: true, premultipliedAlpha: true}); } catch (e) { gl = null; }
-  if (!gl) { dead = true; return; }
-  cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); dead = true; }); cv.addEventListener('webglcontextrestored', function () { setup(); dead = false; });
-  try { setup(); } catch (e) { dead = true; if (window.console) console.error('puppet', e); }
-}
-function setup() {
-  prog = build(VS, FS); ['uM', 'uT', 'uA', 'uB', 'uC', 'uFlow', 'uR', 'uMode', 'uH', 'uFur', 'uG', 'uY', 'uV', 'uJaw', 'uShort', 'uNoise', 'uFace', 'uKind', 'uLit', 'uInk', 'uTip', 'uHot', 'uGuy', 'uCloth', 'uFade', 'uFrost', 'uCut'].forEach(function (n) { L[n] = gl.getUniformLocation(prog, n); }); ['aP', 'aN', 'aU'].forEach(function (n) { L[n] = gl.getAttribLocation(prog, n); });
+/* ---- подготовка ---- порциями: warm() за один зов делает одно небольшое дело, поэтому экран не замирает; warm(true) - всё сразу. Отвечает, готов ли крылан */
+var todo = null, parallel = null, KEEP = /^(box|drift|fir)/;
+/* части, которые нужны только одному из двоих, лепятся, когда он понадобился */
+var SHAPES = {
   /* голова: череп, щёки, мордочка, выпуклые глазницы, подбородок */
-  Object.keys(mesh).forEach(function (n) { if (/^(box|drift|fir)/.test(n)) mesh[n] = null; }); mesh.head = blob(melt([[[0, 0, 0], [24, 21, 20]], [[-14.5, -7.5, 6], [12.5, 10, 11]], [[14.5, -7.5, 6], [12.5, 10, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -13, 7], [10, 7, 9]]], 7), 22);
+  head: function () { return blob(melt([[[0, 0, 0], [24, 21, 20]], [[-14.5, -7.5, 6], [12.5, 10, 11]], [[14.5, -7.5, 6], [12.5, 10, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -13, 7], [10, 7, 9]]], 7), 22); },
   /* он: челюсть квадратная, грудь колесом, сзади - две половинки, есть что почесать */
-  coatHe = trims(melt(BODY_HE, 5), -20, 9); coatShe = trims(melt(DRESS, 12), -20, 8.5); mesh.dress = blob(melt(DRESS, 12), 20);
-  mesh.headHe = blob(melt([[[0, 0, 0], [24, 20.5, 20]], [[-16, -9, 5], [12.5, 10.5, 11]], [[16, -9, 5], [12.5, 10.5, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -14.5, 7], [14.5, 7.5, 9.5]]], 7), 22);
-  mesh.bodyHe = blob(melt(BODY_HE, 5), 20);
+  headHe: function () { return blob(melt([[[0, 0, 0], [24, 20.5, 20]], [[-16, -9, 5], [12.5, 10.5, 11]], [[16, -9, 5], [12.5, 10.5, 11]], [[-10.6, 4, 10], [10.5, 10.5, 10]], [[10.6, 4, 10], [10.5, 10.5, 10]], [[0, -4.5, 13], [12, 8.5, 9]], [[0, -14.5, 7], [14.5, 7.5, 9.5]]], 7), 22); },
+  bodyHe: function () { return blob(melt(BODY_HE, 5), 20); },
   /* тельце: пушистая груша, книзу сходит на нет */
-  mesh.body = blob(melt(BODY_SHE, 9), 18);
-  mesh.ball = blob(melt([[[0, 0, 0], [1, 1, 1]]], .01), 8);
-  mesh.nose = blob(melt([[[-2.3, -.2, 0], [2.7, 2.6, 2.2]], [[2.3, -.2, 0], [2.7, 2.6, 2.2]], [[0, .6, .2], [3.4, 2.5, 2.4]]], 1.6), 8);
-  mesh.ring = sheetOf(28, 10, function (a, b) { var A = a * TAU, B = b * TAU, r = 8.4 + Math.cos(B) * 2.1; return [Math.cos(A) * r, Math.sin(B) * 2, Math.sin(A) * r, Math.cos(A) * Math.cos(B), Math.sin(B), Math.sin(A) * Math.cos(B), a, b]; });
-  mesh.tube = sheetOf(14, 22, function (a, b) { return [Math.cos(a * TAU), Math.sin(a * TAU), b, 0, 0, 1, a, b]; });
-  [-1, 1].forEach(function (m) { mesh['earIn' + m] = earOf(m, 1); mesh['earOut' + m] = earOf(m, -1); });
+  body: function () { return blob(melt(BODY_SHE, 9), 18); },
+  dress: function () { return blob(melt(DRESS, 12), 20); },
+  ball: function () { return blob(melt([[[0, 0, 0], [1, 1, 1]]], .01), 8); },
+  nose: function () { return blob(melt([[[-2.3, -.2, 0], [2.7, 2.6, 2.2]], [[2.3, -.2, 0], [2.7, 2.6, 2.2]], [[0, .6, .2], [3.4, 2.5, 2.4]]], 1.6), 8); },
+  ring: function () { return sheetOf(28, 10, function (a, b) { var A = a * TAU, B = b * TAU, r = 8.4 + Math.cos(B) * 2.1; return [Math.cos(A) * r, Math.sin(B) * 2, Math.sin(A) * r, Math.cos(A) * Math.cos(B), Math.sin(B), Math.sin(A) * Math.cos(B), a, b]; }); },
+  tube: function () { return sheetOf(14, 22, function (a, b) { return [Math.cos(a * TAU), Math.sin(a * TAU), b, 0, 0, 1, a, b]; }); }
+};
+[-1, 1].forEach(function (m) { SHAPES['earIn' + m] = function () { return earOf(m, 1); }; SHAPES['earOut' + m] = function () { return earOf(m, -1); }; });
+function shape(name) { return mesh[name] || (mesh[name] = SHAPES[name]()); }
+function trim() { if (guy) coatHe = coatHe || trims(melt(BODY_HE, 5), -20, 9); else coatShe = coatShe || trims(melt(DRESS, 12), -20, 8.5); }
+function open() {
+  cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  try { gl = cv.getContext('webgl', {alpha: true, antialias: !level, /* на телефоне края сглаживает уменьшение картинки: это вдвое дешевле */ premultipliedAlpha: true}); } catch (e) { gl = null; }
+  if (!gl) { dead = true; todo = []; return; }
+  cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); dead = true; }); cv.addEventListener('webglcontextrestored', function () { dead = false; try { plan(); warm(true); } catch (e) { dead = true; } });
+  plan();
+}
+function plan() {
+  mesh = {}; faceKey = ''; parallel = gl.getExtension('KHR_parallel_shader_compile');
+  /* шейдер собирается в стороне, пока лепятся объёмы: спрашивать о нём раньше времени нельзя - всё встанет и будет ждать */
+  todo = [function () { prog = build(VS, FS); }, function () { shape('tube'); shape('ball'); }, function () { shape('nose'); shape('ring'); }, function () { shape('earIn-1'); shape('earIn1'); shape('earOut-1'); shape('earOut1'); }, function () { shape(guy ? 'headHe' : 'head'); }, function () { shape(guy ? 'bodyHe' : 'body'); }, function () { trim(); if (!guy) shape('dress'); }, stuff, link];
+}
+function warm(all) {
+  try { if (!cv) { open(); if (!all) return dead; }
+    while (todo.length) { if (todo.length === 1 && !all && parallel && !gl.getProgramParameter(prog.p, parallel.COMPLETION_STATUS_KHR)) return false; todo.shift()(); if (!all) return !todo.length; }
+  } catch (e) { dead = true; todo = []; if (window.console) console.error('puppet', e); }
+  return true;
+}
+function init() { if (!cv || todo.length) warm(true); }
+function link() {
+  prog.s.forEach(function (s) { if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s)); }); prog = prog.p;
+  ['uM', 'uT', 'uA', 'uB', 'uC', 'uFlow', 'uR', 'uMode', 'uH', 'uFur', 'uG', 'uY', 'uV', 'uJaw', 'uShort', 'uNoise', 'uFace', 'uKind', 'uLit', 'uInk', 'uTip', 'uHot', 'uGuy', 'uCloth', 'uFade', 'uFrost', 'uCut'].forEach(function (n) { L[n] = gl.getUniformLocation(prog, n); }); ['aP', 'aN', 'aU'].forEach(function (n) { L[n] = gl.getAttribLocation(prog, n); });
+}
+/* крылья, шерсть и лист для лица */
+function stuff() {
   var I = [], w = WU + 1; for (var p = 0; p < 3; p++) for (var j = 0; j < WV; j++) for (var i = 0; i < WU; i++) { var a = p * w * (WV + 1) + j * w + i; I.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
   wingI = {b: gl.createBuffer(), n: I.length}; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wingI.b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW); wingBuf = gl.createBuffer();
   /* шерсть: пятнышки, каждое - кончик волоска */
   var N = 128, px = new Uint8Array(N * N * 4), seed = 9; for (var k = 0; k < N * N; k++) { seed = seed * 16807 % 2147483647; px[k * 4] = px[k * 4 + 1] = px[k * 4 + 2] = seed % 256; px[k * 4 + 3] = 255; }
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   noiseTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  faceCv = document.createElement('canvas'); faceCv.width = faceCv.height = 512; fc = faceCv.getContext('2d'); faceTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, faceTex); [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(function (q) { gl.texParameteri(gl.TEXTURE_2D, q, gl.CLAMP_TO_EDGE); }); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  faceCv = document.createElement('canvas'); faceCv.width = faceCv.height = FACE; fc = faceCv.getContext('2d'); faceTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, faceTex); [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(function (q) { gl.texParameteri(gl.TEXTURE_2D, q, gl.CLAMP_TO_EDGE); }); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 }
 
 /* ---- лицо ---- единицы головы, y вниз, начало - середина головы */
@@ -187,8 +220,11 @@ function mouth(c, F, t) {
     c.beginPath(); c.moveTo(fx - m * fw, a); c.bezierCurveTo(fx - m * fw * .8, a + fl * .55, fx - m * fw * .1, a + fl * .96, fx + m * fw * .22, a + fl); c.bezierCurveTo(fx + m * fw * .55, a + fl * .96, fx + m * fw * .95, a + fl * .5, fx + m * fw, b); c.closePath(); c.fill(); c.stroke(); });
   if (F.tongue > .05) { var l = 6.5 * F.tongue; c.fillStyle = '#e4838d'; c.strokeStyle = '#8b3346'; c.lineWidth = .5; c.beginPath(); c.moveTo(-3.4, deep - 2.4); c.lineTo(-3.5, deep - 2 + l * .7); c.quadraticCurveTo(0, deep - 1 + l * 1.4, 3.5, deep - 2 + l * .7); c.lineTo(3.4, deep - 2.4); c.closePath(); c.fill(); c.stroke(); c.beginPath(); c.moveTo(0, deep - 2); c.lineTo(0, deep - 2 + l * .8); c.stroke(); }
 }
+/* перерисовывается, только когда выражение заметно изменилось: разглядеть сотую долю взгляда всё равно нельзя, а отдавать лист видеокарте дорого */
+var faceKey = '', FACE = 384;
 function face(F, t) {
-  var c = fc, k = 512 / 50; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 512, 512); c.setTransform(k, 0, 0, k, 256, 24 * k);
+  var key = (F.dizzy > .3 || F.wavy > .01 ? t : 0) + '', n; for (n in F) key += ',' + (typeof F[n] === 'number' ? Math.round(F[n] * 40) : F[n]); if (key === faceKey) return; faceKey = key;
+  var c = fc, k = FACE / 50; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, FACE, FACE); c.setTransform(k, 0, 0, k, FACE / 2, 24 * k);
   /* её румянец */
   if (!F.guy) [-1, 1].forEach(function (m) { var g = c.createRadialGradient(m * 16.5, 4.6, 0, m * 16.5, 4.6, 5.4); g.addColorStop(0, 'rgba(240,96,150,' + (.42 + F.happy * .25) + ')'); g.addColorStop(1, 'rgba(240,96,150,0)'); c.fillStyle = g; c.beginPath(); c.arc(m * 16.5, 4.6, 5.4, 0, TAU); c.fill(); });
   eye(c, -1, F.wink > 0 ? Object.assign({}, F, {shut: Math.max(F.shut, F.wink)}) : F, t); eye(c, 1, F, t); mouth(c, F, t);
@@ -297,8 +333,10 @@ function paint(m, kind, fur, n, ink, tip, lit, flow) {
   gl.uniform1f(L.uKind, kind); gl.uniform1f(L.uFur, fur); gl.uniform3fv(L.uInk, ink || INK); gl.uniform3fv(L.uTip, tip || TIPC); gl.uniform3fv(L.uHot, HOT); gl.uniform1f(L.uLit, lit || 0); gl.uniform3fv(L.uFlow, flow || [0, -.6, 0]);
   n = Math.round(n * shells / 12); for (var i = 0; i <= n; i++) { gl.uniform1f(L.uH, n ? i / n : 0); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0); }
 }
-function solid(name, M, T, jaw) { bind(mesh[name].v, mesh[name].i); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, M); gl.uniform3fv(L.uT, T); gl.uniform1f(L.uJaw, jaw || 0); return mesh[name]; }
-function tube(a, b, c, r0, r1, belly, len) { bind(mesh.tube.v, mesh.tube.i); gl.uniform1f(L.uMode, 1); gl.uniform3fv(L.uA, a); gl.uniform3fv(L.uB, b); gl.uniform3fv(L.uC, c); gl.uniform4f(L.uR, r0, r1, belly || 0, len || 20); return mesh.tube; }
+/* у замкнутых объёмов изнанку не рисуем: её не видно, а это четверть всей работы. Уши, крылья, трубки - листы, у них нужны обе стороны */
+var CLOSED = /^(head|body|ball|nose|dress)/;
+function solid(name, M, T, jaw) { if (CLOSED.test(name)) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE); if (!mesh[name]) { cur = null; shape(name); } bind(mesh[name].v, mesh[name].i); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, M); gl.uniform3fv(L.uT, T); gl.uniform1f(L.uJaw, jaw || 0); return mesh[name]; }
+function tube(a, b, c, r0, r1, belly, len) { gl.disable(gl.CULL_FACE); bind(mesh.tube.v, mesh.tube.i); gl.uniform1f(L.uMode, 1); gl.uniform3fv(L.uA, a); gl.uniform3fv(L.uB, b); gl.uniform3fv(L.uC, c); gl.uniform4f(L.uR, r0, r1, belly || 0, len || 20); return mesh.tube; }
 
 /* опушка: мягкий меховой жгут; pts - точки по кругу или вдоль края, r - толщина */
 var SNOW = [[.62, .575, .655], [.93, .905, .925]], RED = [[.15, .006, .018], [.52, .030, .062]], ICE = [[.05, .09, .26], [.27, .41, .76]], GOLD = [.86, .60, .24];
@@ -306,9 +344,9 @@ var SNOW = [[.62, .575, .655], [.93, .905, .925]], RED = [[.15, .006, .018], [.5
 function cloth(m, far, q, body) { gl.uniform1f(L.uCloth, body || .5); paint(m, 0, far, 1, q[0], q[1], 0, [0, 0, 0]); gl.uniform1f(L.uCloth, 0); }
 /* подарок: коробка в бархатной бумаге, крышка, лента и бант; k - половина ширины / 10, i - обёртка */
 var WRAPS = [RED, [[.012, .06, .045], [.05, .27, .17]], [[.13, .03, .20], [.40, .17, .55]]];
-function box10(p) { var x = Math.abs(p[0]) - 8.4, y = Math.abs(p[1]) - 7, z = Math.abs(p[2]) - 8.4; return Math.hypot(Math.max(x, 0), Math.max(y, 0), Math.max(z, 0)) + Math.min(Math.max(x, y, z), 0) - 1.6; }
+function box10(x, y, z) { x = Math.abs(x) - 8.4; y = Math.abs(y) - 7; z = Math.abs(z) - 8.4; return Math.hypot(Math.max(x, 0), Math.max(y, 0), Math.max(z, 0)) + Math.min(Math.max(x, y, z), 0) - 1.6; }
 function present(M, T, k, i) {
-  if (!mesh.box) mesh.box = blob(box10, 10); var D = size(M, k), at = function (x, y, z) { return go(D, [x, y, z], T); }, part = function (a, b, c, y) { return solid('box', mul(D, [a, 0, 0, 0, b, 0, 0, 0, c]), at(0, y, 0)); }, q = WRAPS[i % WRAPS.length];
+  if (!mesh.box) { cur = null; mesh.box = blob(box10, 10); } var D = size(M, k), at = function (x, y, z) { return go(D, [x, y, z], T); }, part = function (a, b, c, y) { return solid('box', mul(D, [a, 0, 0, 0, b, 0, 0, 0, c]), at(0, y, 0)); }, q = WRAPS[i % WRAPS.length];
   cloth(part(1, 1, 1, 0), .1, q); cloth(part(1.07, .24, 1.07, 7.4), .1, q); [[.17, 1.02, 1.03, 0], [1.03, 1.02, .17, 0], [.17, .27, 1.11, 7.4], [1.11, .27, .17, 7.4]].forEach(function (b) { paint(part(b[0], b[1], b[2], b[3]), 3, 0, 0, null, GOLD, .5); });
   [[1, 0], [-1, 0], [.35, .9], [-.35, -.9]].forEach(function (d) { var x = d[0] * 9, z = d[1] * 9; paint(tube(at(0, 9.6, 0), at(x * .5, 18, z * .5), at(x, 13.5, z), 1.3 * k, 1.9 * k, 0, 8), 3, 0, 0, null, GOLD, .5); paint(tube(at(x, 13.5, z), at(x * .8, 9.4, z * .8), at(0, 9.6, 0), 1.9 * k, 1.2 * k, 0, 8), 3, 0, 0, null, GOLD, .5); });
   paint(solid('ball', size(D, 2.3), at(0, 10.6, 0)), 3, 0, 0, null, GOLD, .7);
@@ -335,11 +373,17 @@ function still3d(px, view, y, paintAll) {
 
 /* o: t, alive (0 - замер в покое), pose; turn - поворот (0 анфас, 3.14 спина), pitch - наклон вперёд по полёту, climb; flap, phase - взмах; ear, earS, leg - отставание ушей, тельца и лапок; splay - лапки в стороны от удара;
    gx, gy, shut, happy, big, sad, dizzy, tongue - лицо; tilt - голова вбок; coat - новогодний наряд: он - Дед Мороз, она - Снегурочка; swing, lift - как качается шапка; gift 0..1 - подарок в лапах, wrap - какая обёртка */
+/* сила телефона: сторона картинки и слои шерсти. На Android начинаем со второй ступени, а не успевает - страница сама просит следующую (slower) */
+var LEVELS = [[1080, 14], [740, 9], [540, 8], [400, 6]], level = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent) ? 1 : 0, shot = 0;
+function slower() { if (level < LEVELS.length - 1) level++; return level; }
+/* ещё раз та же картинка: ничего заново не считается */
+function again(c) { if (shot && !dead) c.drawImage(cv, 0, 0, shot, shot, -VIEW, -VIEW, VIEW * 2, VIEW * 2); }
 function draw(c, o) {
   init(); var P = posture(o.pose || 'rest', o.t, o.alive);
   if (dead) { if (!still && window.BAT_ART) { still = new Image(); still.src = BAT_ART.still; } if (still && still.complete && still.naturalWidth) { c.save(); if (guy) c.filter = 'grayscale(1) brightness(.75)'; c.drawImage(still, -VIEW, -VIEW, VIEW * 2, VIEW * 2); c.restore(); } return; }
-  var tr = c.getTransform(), scale = Math.sqrt(Math.abs(tr.a * tr.d - tr.b * tr.c)), S0 = Math.max(48, Math.min(1080, Math.ceil(VIEW * 2 * scale * (scale > 2 ? 1.15 : 1.7)))); if (!(scale > .01)) return;
-  if (cv.width < S0) cv.width = cv.height = Math.min(1080, S0 + 60); shells = S0 > 520 ? 14 : S0 > 240 ? 10 : 6; var px = S0 / (VIEW * 2);
+  var tr = c.getTransform(), scale = Math.sqrt(Math.abs(tr.a * tr.d - tr.b * tr.c)), S0 = Math.max(48, Math.min(LEVELS[level][0], Math.ceil(VIEW * 2 * scale * (scale > 2 ? 1.15 : 1.7)))); if (!(scale > .01)) return;
+  /* один лист на всё время: менять его размер на лету - это заминка */
+  if (cv.width < S0) cv.width = cv.height = LEVELS[level][0]; shells = S0 > 520 ? LEVELS[level][1] : S0 > 240 ? Math.min(10, LEVELS[level][1]) : 6; var px = S0 / (VIEW * 2);
   face({gx: clamp(o.gx, -1, 1), gy: clamp(o.gy + P.gy, -1, 1), shut: clamp(Math.max(P.shut, o.shut), 0, 1), happy: Math.max(P.happy, o.happy || 0), big: o.big, sad: o.sad, dizzy: o.dizzy, tongue: o.tongue, open: clamp(P.open, 0, 1), smile: P.smile * (1 - o.sad * 1.5), wide: P.wide, round: clamp(P.round, 0, 1), brow: P.brow, tilt: P.tilt, cheer: clamp(P.cheer, 0, 1), sly: P.sly, wavy: clamp(P.wavy, 0, 1), wink: clamp(P.wink, 0, 1), guy: guy}, o.t);
   gl.viewport(0, cv.height - S0, S0, S0); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   begin(GS, OY, VIEW); gl.uniform1f(L.uGuy, guy ? 1 : 0); gl.uniform1i(L.uNoise, 0); gl.uniform1i(L.uFace, 1); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, noiseTex);
@@ -350,7 +394,7 @@ function draw(c, o) {
   if (!o.coat) paint(solid(guy ? 'bodyHe' : 'body', body, BC), 0, 3.2, 13, null, null, 1, down);
   else {
     /* шубка-безрукавка: только на тельце, крылья выходят из своей шерсти. Бархат, белая опушка по вороту и подолу; у него - складки, полоса спереди и пояс с пряжкой, у неё - гладкое платье */
-    var TR = guy ? coatHe : coatShe, put = function (q) { return go(body, q, BC); }, ty, bm = solid(guy ? 'bodyHe' : 'body', body, BC);
+    trim(); var TR = guy ? coatHe : coatShe, put = function (q) { return go(body, q, BC); }, ty, bm = solid(guy ? 'bodyHe' : 'body', body, BC);
     gl.uniform2f(L.uCut, 8.5, 99); paint(bm, 0, 3, 13, null, null, 0, down); gl.uniform2f(L.uCut, -99, -20); paint(bm, 0, 2.4, 13, null, null, 0, down);
     gl.uniform2f(L.uCut, -20.5, 9.5); cloth(guy ? bm : solid('dress', body, BC), guy ? 1.5 : .6, CO, 1); gl.uniform2f(L.uCut, -99, 99);
     fluff(TR.hem.map(put), 1.9, 1.3, 9); fluff(TR.neck.map(put), 2.3, 1.6, 9); if (guy) fluff(TR.front.map(put), 1.1, .9, 7);
@@ -393,16 +437,16 @@ function draw(c, o) {
     for (var p = 0; p < 3; p++) { var G = []; for (j = 0; j <= WV; j++) for (i = 0; i <= WU; i++) { var a = i / WU, b = j / WV, s = Math.sin(Math.PI * a), bb = b * (1 - .20 * s), A = finger(p, bb), Z = p < 2 ? finger(p + 1, bb) : inner(bb); G.push(at([0, 1, 2].map(function (q) { return mix(A[q], Z[q], a); }), s * b)); }
       for (j = 0; j <= WV; j++) for (i = 0; i <= WU; i++) { var g0 = G[j * (WU + 1) + i], x0 = G[j * (WU + 1) + Math.max(0, i - 1)], x1 = G[j * (WU + 1) + Math.min(WU, i + 1)], y0 = G[Math.max(0, j - 1) * (WU + 1) + i], y1 = G[Math.min(WV, j + 1) * (WU + 1) + i], ax = x1[0] - x0[0], ay = x1[1] - x0[1], az = x1[2] - x0[2], bx = y1[0] - y0[0], by = y1[1] - y0[1], bz = y1[2] - y0[2];
         wingV.set([g0[0], g0[1], g0[2], ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx + .0001, i / WU, j / WV], n); n += 8; } }
-    cur = null; gl.bindBuffer(gl.ARRAY_BUFFER, wingBuf); gl.bufferData(gl.ARRAY_BUFFER, wingV, gl.DYNAMIC_DRAW); bind(wingBuf, wingI.b); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3fv(L.uT, [0, 0, 0]); gl.uniform1f(L.uJaw, 0); paint(wingI, 4, 0, 0);
+    gl.disable(gl.CULL_FACE); cur = null; gl.bindBuffer(gl.ARRAY_BUFFER, wingBuf); gl.bufferData(gl.ARRAY_BUFFER, wingV, gl.DYNAMIC_DRAW); bind(wingBuf, wingI.b); gl.uniform1f(L.uMode, 0); gl.uniformMatrix3fv(L.uM, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3fv(L.uT, [0, 0, 0]); gl.uniform1f(L.uJaw, 0); paint(wingI, 4, 0, 0);
     /* рука крыла; у него - с бицепсом */
     paint(tube(at(SH), at([17.6, -2.6, -1]), at(WR), 3.8 * arm, 2.3 * (guy ? 1.25 : 1), guy ? 1.6 : 0, 45), 0, 1.2, 5, null, null, 0, down);
     TIP.forEach(function (q, k) { paint(tube(at(WR), at(CTL[k]), at(q), 1.8, .45, 0, 50), 0, .4, 2, null, BONE, 0, down); }); paint(tube(at(WR), at([32.6, 23.8, 0]), at([30.5, 27, 1]), 1.1, .3, 0, 6), 3, 0, 0, null, [.55, .50, .60], .3);
   });
   [L.aP, L.aN, L.aU].forEach(function (a) { gl.disableVertexAttribArray(a); });
-  c.imageSmoothingQuality = 'high'; c.drawImage(cv, 0, 0, S0, S0, -VIEW, -VIEW, VIEW * 2, VIEW * 2);
+  shot = S0; c.imageSmoothingQuality = level ? 'low' : 'high'; c.drawImage(cv, 0, 0, S0, S0, -VIEW, -VIEW, VIEW * 2, VIEW * 2);
 }
 /* who: 'he' или 'she'. У каждого своя память о позе: на экране выбора они рисуются оба, по очереди */
 function be(who) { if ((who === 'he') === guy) return; minds[guy] = {now: now, vel: vel, off: off, offV: offV, was: was, since: since, drag: drag, last: last}; var c = (guy = who === 'he') ? GRAPHITE : HERS; INK = c[0]; TIPC = c[1]; HOT = c[2]; BONE = c[3]; SKIN = c[4]; var m = minds[guy] || {now: null, vel: null, off: null, offV: null, was: null, since: 0, drag: [0, 0], last: -99}; now = m.now; vel = m.vel; off = m.off; offV = m.offV; was = m.was; since = m.since; drag = m.drag; last = m.last; }
-return {draw: draw, be: be, still3d: still3d, poses: {she: Object.keys(POSES), he: Object.keys(POSES).concat(Object.keys(HIS))}};
+return {draw: draw, again: again, warm: warm, slower: slower, be: be, still3d: still3d, poses: {she: Object.keys(POSES), he: Object.keys(POSES).concat(Object.keys(HIS))}};
 })();
 `;

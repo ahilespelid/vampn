@@ -14,6 +14,8 @@ const Web = WebView as unknown as ForwardRefExoticComponent<IOSWebViewProps & An
 
 export const INTRO_DONE = 'vampn:intro-done';
 const INTRO_READY = 'vampn:intro-ready';
+/** Заставка начала уходить: шар под ней до этого спал, чтобы телефон рисовал что-то одно. */
+const INTRO_LEAVE = 'vampn:intro-leave';
 /** Заставка не дошла до конца сама (страница зависла, нет WebGL) - приложение откроется через столько. */
 export const INTRO_MAX_MS = 45000;
 
@@ -34,7 +36,7 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
   const finished = useRef(false);
 
   const sky = useSky();
-  const {rest} = sky;
+  const {rest, act} = sky;
   const bat = sky.bat ?? 'he';
   const html = useMemo(() => introWithEpigraph(introWithBat(introHtml, bat), epigraph), [bat, epigraph]);
   const place = useRef<Place | null>(null);
@@ -75,6 +77,8 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
   const onMessage = (e: WebViewMessageEvent) => {
     if (e.nativeEvent.data === INTRO_READY) {
       tellPlace();
+    } else if (e.nativeEvent.data === INTRO_LEAVE) {
+      act({stir: true});
     } else if (e.nativeEvent.data === INTRO_DONE) {
       finish();
     }

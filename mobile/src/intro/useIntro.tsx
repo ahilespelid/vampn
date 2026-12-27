@@ -30,7 +30,7 @@ export function IntroHost({children}: {children: ReactNode}) {
   const [showing, setShowing] = useState(true);
   const [round, setRound] = useState(0);
   // кто на шаре, читается из памяти телефона: заставка ждёт, чтобы прилетел тот, кого выбрали
-  const {bat, working, setWorking} = useSky();
+  const {bat, working, setWorking, rest} = useSky();
 
   useEffect(() => {
     loadIntroPrefs().then(p => {
@@ -40,6 +40,10 @@ export function IntroHost({children}: {children: ReactNode}) {
       }
     });
   }, []);
+
+  // заставка вот-вот появится: шар под ней не начинает жить заранее, иначе телефон рисует сразу двоих
+  const waiting = showing && !(prefs && bat);
+  useEffect(() => (waiting ? rest(() => undefined) : undefined), [waiting, rest]);
 
   const setEnabled = useCallback(
     (on: boolean) => {
