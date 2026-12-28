@@ -2,6 +2,7 @@ import {Share} from 'react-native';
 
 import {getNativeVampnFiles} from '../specs/NativeVampnFiles';
 import type {VampnFile} from './api';
+import {qrPng} from './qrPng';
 
 /** Ссылка на ключ: с vampn на Android откроет приложение, без него - кабинет на сайте. */
 export function shareWebLink(file: Pick<VampnFile, 'server' | 'code'>): string {
@@ -26,6 +27,12 @@ export async function shareVampnFile(file: VampnFile, filename: string): Promise
   }
   await Share.share({message: shareMessage(file)});
   return true;
+}
+
+/** Картинка с QR-кодом: на телефоне - меню «Поделиться», на компьютере - сохранить файл. false - передумали. */
+export async function shareQrPicture(rows: boolean[][], title: string): Promise<boolean> {
+  const name = title.replace(/[\\/:*?"<>|\s]+/g, '-');
+  return (await getNativeVampnFiles()?.shareFile(`vampn-${name}.png`, qrPng(rows), 'image/png', 'QR-код ключа')) ?? false;
 }
 
 /** Выбрать файл .vampn: его текст или null (отменили, или нет нативного модуля). */

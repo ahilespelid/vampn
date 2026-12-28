@@ -66,7 +66,6 @@ static NSString *VampnSafeName(NSString *name)
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
-  (void)mime;
   (void)title;
   UIViewController *top = RCTPresentedViewController();
   if (top == nil) {
@@ -79,7 +78,10 @@ static NSString *VampnSafeName(NSString *name)
   [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
   NSURL *file = [dir URLByAppendingPathComponent:VampnSafeName(name)];
   NSError *error = nil;
-  if (![content writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:&error]) {
+  // картинка приходит в base64, остальное - текстом
+  NSData *data = [mime hasPrefix:@"image/"] ? [[NSData alloc] initWithBase64EncodedString:content options:0]
+                                           : [content dataUsingEncoding:NSUTF8StringEncoding];
+  if (data == nil || ![data writeToURL:file options:NSDataWritingAtomic error:&error]) {
     reject(@"FILES_ERROR", error.localizedDescription ?: @"файл не записался", error);
     return;
   }

@@ -3,6 +3,7 @@ package com.vampn.files
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.util.Base64
 import androidx.core.content.FileProvider
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Promise
@@ -40,7 +41,8 @@ class NativeVampnFilesModule(private val reactContext: ReactApplicationContext) 
       val dir = File(reactContext.cacheDir, "share").apply { mkdirs() }
       dir.listFiles()?.forEach { it.delete() }   // прежние файлы ключей не копятся
       val file = File(dir, safeName(name))
-      file.writeText(content, Charsets.UTF_8)
+      // картинка приходит в base64, остальное - текстом
+      file.writeBytes(if (mime.startsWith("image/")) Base64.decode(content, Base64.DEFAULT) else content.toByteArray(Charsets.UTF_8))
       val uri = FileProvider.getUriForFile(reactContext, "${reactContext.packageName}.files", file)
       val send =
           Intent(Intent.ACTION_SEND).apply {

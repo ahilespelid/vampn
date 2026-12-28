@@ -120,7 +120,11 @@ public static class Dialogs
     }
 
     /// <summary>Сохранить текстовый файл (ключ .vampn, .conf) там, где скажет человек; true - сохранён.</summary>
-    public static async Task<bool> SaveTextFileAsync(string title, string suggestedName, string extension, string content)
+    public static Task<bool> SaveTextFileAsync(string title, string suggestedName, string extension, string content) =>
+        SaveFileAsync(title, suggestedName, extension, new System.Text.UTF8Encoding(false).GetBytes(content));
+
+    /// <summary>Сохранить файл (картинку с QR-кодом) там, где скажет человек; true - сохранён.</summary>
+    public static async Task<bool> SaveFileAsync(string title, string suggestedName, string extension, byte[] content)
     {
         var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
         if (top is null)
@@ -140,8 +144,7 @@ public static class Dialogs
         }
         await using var stream = await file.OpenWriteAsync();
         stream.SetLength(0);
-        await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
-        await writer.WriteAsync(content);
+        await stream.WriteAsync(content);
         return true;
     }
 

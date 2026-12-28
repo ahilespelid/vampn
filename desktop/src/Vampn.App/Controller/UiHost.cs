@@ -136,7 +136,10 @@ public sealed class UiHost
                 return Relauncher.OpenLink(Text("url"));
             case "file.save":
                 var name = Path.GetFileName(Text("name"));
-                return await Dialogs.SaveTextFileAsync("Сохранить ключ", name, Path.GetExtension(name).TrimStart('.'), Text("content"));
+                // картинка приходит в base64, остальное - текстом
+                return Text("mime").StartsWith("image/", StringComparison.Ordinal)
+                    ? await Dialogs.SaveFileAsync(Text("title"), name, Path.GetExtension(name).TrimStart('.'), Convert.FromBase64String(Text("content")))
+                    : await Dialogs.SaveTextFileAsync("Сохранить ключ", name, Path.GetExtension(name).TrimStart('.'), Text("content"));
             case "file.pick":
                 return await PickAsync() is { } file ? new FileInfo(file).Length > MaxFile ? throw new InvalidDataException("Это не файл ключа") : await File.ReadAllTextAsync(file) : null;
             case "qr.pick":

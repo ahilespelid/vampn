@@ -5,7 +5,7 @@ import {BAT} from './night';
 import {useTheme} from './theme';
 
 /** guard - щит с кольцом затмения, как на значке приложения; home - крылан на экране; away - он работает на серверах. */
-export type ToyName = 'trash' | 'copy' | 'edit' | 'guard' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe';
+export type ToyName = 'trash' | 'copy' | 'edit' | 'guard' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe' | 'qr' | 'mail' | 'done';
 
 const EVEN = {fillRule: 'evenodd' as const, clipRule: 'evenodd' as const};
 const ROUND = {strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none'};
@@ -104,6 +104,24 @@ export function ToyIcon({name, size = 26, dull = false}: {name: ToyName; size?: 
           <Rect x={5} y={14} width={28} height={30} rx={6} fill={body} />
         </>
       ) : null}
+
+      {name === 'qr' ? (
+        <>
+          {[[5, 5], [27, 5], [5, 27]].map(([x, y]) => (
+            <Path key={`${x}-${y}`} d={`M${x + 3.5} ${y}h9a3.500 3.500 0 0 1 3.500 3.500v9a3.500 3.500 0 0 1-3.500 3.500h-9a3.500 3.500 0 0 1-3.500-3.500v-9A3.500 3.500 0 0 1 ${x + 3.5} ${y}zM${x + 5} ${y + 5}v6h6v-6z`} {...EVEN} fill={body} />
+          ))}
+          <Path d="M27 27h7v7h-7zM36 36h7v7h-7zM37 27h6v6h-6zM27 37h6v6h-6z" fill={hot} />
+        </>
+      ) : null}
+
+      {name === 'mail' ? (
+        <>
+          <Path d="M4 17.500 21.400 28a5 5 0 0 0 5.200 0L44 17.500V35a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" fill={body} />
+          <Path d="M9 8h30a5 5 0 0 1 5 5v.5L24.800 25a1.600 1.600 0 0 1-1.600 0L4 13.500V13a5 5 0 0 1 5-5z" fill={hot} />
+        </>
+      ) : null}
+
+      {name === 'done' ? <Path d="m9 25.500 10 10L39.500 14" stroke={body} strokeWidth={6} {...ROUND} /> : null}
 
       {name === 'trash' ? (
         <>

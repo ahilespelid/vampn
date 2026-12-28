@@ -2243,7 +2243,7 @@ test('ключ без подписки: ответ 402 открывает окн
     'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: unpaid}},
     'GET /v1/me': {body: unpaid},
     'POST /v1/keys/new': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
-    'POST /v1/keys/griga/reissue': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
+    'POST /v1/keys/griga/share': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
   });
   const renderer = await mount();
   await signIn(renderer);
@@ -2256,10 +2256,7 @@ test('ключ без подписки: ответ 402 открывает окн
     byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
   });
   await flush();
-  await press(renderer, 'more-griga');
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.[buttons.length - 1]?.onPress?.());
-  await press(renderer, 'replace-griga');                                  // «Заменить новым» -> сервер ответил 402
-  alert.mockRestore();
+  await press(renderer, 'share-griga');                                    // «Скопировать» -> сервер ответил 402
   await flush();
   expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
   expect(hasTestId(renderer, 'plan-12')).toBe(true);
@@ -2458,8 +2455,7 @@ test('ключи: даты над списком, новый ключ, при т
   await flush();
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === '{}')).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('Ключ готов');
-  // третий ключ, затем «заменить ключ»: выбор, какой отозвать
+  // третий ключ: мест больше нет
   keys = [myKey('third'), ...keys];
   await act(async () => {
     byTestId(renderer, 'tab-service', 'onPress').props.onPress();
@@ -2472,20 +2468,6 @@ test('ключи: даты над списком, новый ключ, при т
   expect(shown).toContain('3 из 3');
   expect(hasTestId(renderer, 'key-new')).toBe(false); // свободных мест нет
   expect(hasTestId(renderer, 'key-full')).toBe(true); // и сказано, что делать
-  await press(renderer, 'mykey-griga');
-  await press(renderer, 'more-griga');
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await act(async () => {
-    byTestId(renderer, 'replace-griga', 'onPress').props.onPress();
-  });
-  await act(async () => {
-    pressAlert(alert, 'Заменить');
-  });
-  await flush();
-  await flush();
-  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/new' && c.body === JSON.stringify({replace: 'griga'}))).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('Ключ заменён');
-  alert.mockRestore();
   await act(async () => renderer.unmount());
 });
 
@@ -2511,20 +2493,36 @@ test('поделиться ключом: скопировать, по почте
     byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
   });
   await flush();
-  await press(renderer, 'more-griga');
+  // лишнего в окошке нет: только передать и удалить
+  for (const id of ['more-griga', 'pin-griga', 'replace-griga', 'revoke-griga']) {
+    expect(hasTestId(renderer, id)).toBe(false);
+  }
   await act(async () => {
     byTestId(renderer, 'share-griga', 'onPress').props.onPress();
   });
   await flush();
-  // одно нажатие «Скопировать ключ» - и ключ уже в буфере
+  // одно нажатие «Скопировать» - и ключ уже в буфере, без окна
   const {setString} = jest.requireMock('@react-native-clipboard/clipboard');
   expect(textOf(renderer.toJSON())).not.toMatch(/Amnezia/i);
   expect(log.some(c => c.path === '/v1/keys/griga/share' && c.body === JSON.stringify({file: true}))).toBe(true);
   expect(setString).toHaveBeenCalledWith('vampn://share/AbC_def-1234567890xyz');
+  expect(textOf(renderer.toJSON())).toContain('Готово');
   expect(hasTestId(renderer, 'key-qr')).toBe(false);
-  await press(renderer, 'share-copy');
+  // QR-код: сам код, рядом ключ с копированием
+  await press(renderer, 'qr-griga');
   await flush();
-  expect(log.filter(c => c.path === '/v1/keys/griga/share')).toHaveLength(1); // второй раз - тот же ключ
+  expect(hasTestId(renderer, 'key-qr')).toBe(true);
+  const asked = log.filter(c => c.path === '/v1/keys/griga/share').length;
+  setString.mockClear();
+  await press(renderer, 'share-copy');
+  expect(setString).toHaveBeenCalledWith('vampn://share/AbC_def-1234567890xyz');
+  expect(textOf(renderer.toJSON())).not.toMatch(/Вставьте до|ещё раз/);
+  // в почту и обратно: тот же QR-код, нового ключа не просим
+  await press(renderer, 'share-way');
+  expect(hasTestId(renderer, 'key-qr')).toBe(false);
+  await press(renderer, 'sheet-back');
+  expect(hasTestId(renderer, 'key-qr')).toBe(true);
+  expect(log.filter(c => c.path === '/v1/keys/griga/share')).toHaveLength(asked);
   await press(renderer, 'share-way');
   await act(async () => {
     byTestId(renderer, 'share-email', 'onChangeText').props.onChangeText('friend@example.com');
@@ -2545,8 +2543,8 @@ test('поделиться ключом: скопировать, по почте
   });
   await flush();
   expect(textOf(renderer.toJSON())).toMatch(/Передан[\s\S]*friend@example\.com/);
+  expect(hasTestId(renderer, 'qr-griga')).toBe(false);
   expect(textOf(renderer.toJSON())).not.toMatch(/друг[ауе]?[^и]/i); // никаких друзей на экране
-  expect(hasTestId(renderer, 'more-griga')).toBe(false);                     // пока ключ у друга, делать с ним нечего
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   expect(byTestId(renderer, 'recall-griga', 'onPress').props.action).toBe('Забрать');
   await act(async () => {
@@ -2562,18 +2560,14 @@ test('поделиться ключом: скопировать, по почте
   await act(async () => renderer.unmount());
 });
 
-test('ключи: отозвать свой ключ и вернуть его; отданный другу - отозвать у друга или удалить', async () => {
+test('ключи: включить отключённый ключ; отданный другу - отозвать у друга или удалить', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   // pinned приходит только от нового сервера: по нему приложение и включает ключи v2
-  let second: Record<string, unknown> = myKey('griga2', {pinned: false});
+  let second: Record<string, unknown> = myKey('griga2', {pinned: false, active: false, state: 'paused', revoked_reason: 'revoked_by_owner', revoked_at: new Date().toISOString()});
   const lent = myKey('griga3', {pinned: false, share: {id: 7, status: 'accepted', via: 'qr', to_email: 'friend@example.com', created_at: null, accepted_at: '2026-12-20T10:00:00Z', expires_at: null}});
   const me = {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user'}]};
   const log = mockServer('user', {
     'GET /v1/keys/mine': () => ({body: mineOf([myKey('griga', {pinned: false}), second, lent])}),
-    'POST /v1/keys/griga2/revoke': () => {
-      second = myKey('griga2', {pinned: false, active: false, state: 'paused', revoked_reason: 'revoked_by_owner', revoked_at: new Date().toISOString()});
-      return {body: {ok: true, name: 'griga2', user: me}};
-    },
     'POST /v1/keys/griga2/restore': () => {
       second = myKey('griga2', {pinned: false});
       return {body: {ok: true, name: 'griga2', note: 'ключ придёт на почту', user: me}};
@@ -2586,23 +2580,13 @@ test('ключи: отозвать свой ключ и вернуть его; �
     byTestId(renderer, 'tab-keys', 'onPress').props.onPress();
   });
   await flush();
-  // отданный другу ключ: только забрать и удалить; свой работающий - отключить
+  // отданный другу ключ: только забрать и удалить; отключённый раньше - включить
   await press(renderer, 'mykey-griga3');
   expect(hasTestId(renderer, 'delete-griga3')).toBe(true);
-  expect(hasTestId(renderer, 'revoke-griga3')).toBe(false);
   expect(hasTestId(renderer, 'recall-griga3')).toBe(true);
   await press(renderer, 'mykey-griga2');
-  await press(renderer, 'more-griga2');
-  await act(async () => {
-    byTestId(renderer, 'revoke-griga2', 'onPress').props.onPress();
-  });
-  await act(async () => {
-    pressAlert(alert, 'Отключить');
-  });
-  await flush();
-  expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga2/revoke')).toBe(true);
   expect(textOf(renderer.toJSON())).toContain('Отключён');
-  expect(hasTestId(renderer, 'more-griga2')).toBe(false);   // не работает - лишних действий нет
+  expect(hasTestId(renderer, 'qr-griga2')).toBe(false);   // не работает - передавать нечего
   await act(async () => {
     byTestId(renderer, 'restore-griga2', 'onPress').props.onPress();
   });
@@ -2853,13 +2837,11 @@ test('ключи: новый ключ сразу с именем и видом �
   await press(renderer, 'tab-keys');
   await flush();
   let tree = textOf(renderer.toJSON());
-  for (const text of ['Мой телефон', 'На связи', 'Samsung SM-S911B', '7 ноября', 'Скопировать']) {
+  for (const text of ['Мой телефон', 'На связи', 'QR-код', 'Скопировать', 'Почта']) {
     expect(tree).toContain(text);
   }
   expect(hasTestId(renderer, 'delete-griga')).toBe(true); // урна сразу в окошке
-  expect(tree).not.toContain('2,00 ГБ'); // лишнее - под тремя точками
-  await press(renderer, 'more-griga');
-  expect(textOf(renderer.toJSON())).toContain('2,00 ГБ');
+  expect(tree).not.toMatch(/2,00 ГБ|Samsung|7 ноября|Создан/); // сведения не нужны: ключ создают, передают, удаляют
   await press(renderer, 'key-new');
   await act(async () => byTestId(renderer, 'label-text', 'onChangeText').props.onChangeText('Мама'));
   await press(renderer, 'kind-tablet');
@@ -2868,7 +2850,7 @@ test('ключи: новый ключ сразу с именем и видом �
   await flush();
   expect(JSON.parse(log.find(c => c.path === '/v1/keys/prefs')?.body ?? '{}')).toEqual({name: 'griga2', label: 'Мама', kind: 'tablet'});
   tree = textOf(renderer.toJSON());
-  expect(tree).toContain('Ключ «Мама» готов');
+  expect(tree).not.toContain('готов');
   expect(hasTestId(renderer, 'panel-griga2')).toBe(true); // новый ключ сразу выбран
   await act(async () => renderer.unmount());
 });
@@ -2953,16 +2935,11 @@ test('ключи v2: закрепить, подписать, удалить св
   expect(tree).toContain('vampn1-griga');
 
   await press(renderer, 'mykey-griga');
-  await press(renderer, 'more-griga');
-  await act(async () => byTestId(renderer, 'pin-griga', 'onPress').props.onPress());
-  await flush();
-  expect(JSON.parse(log.find(c => c.path === '/v1/keys/prefs')?.body ?? '{}')).toEqual({name: 'griga', pinned: true});
-
   await act(async () => byTestId(renderer, 'label-griga', 'onPress').props.onPress());
   await act(async () => byTestId(renderer, 'label-text', 'onChangeText').props.onChangeText('Телефон мамы'));
   await act(async () => byTestId(renderer, 'label-save', 'onPress').props.onPress());
   await flush();
-  expect(JSON.parse(log.filter(c => c.path === '/v1/keys/prefs')[1]?.body ?? '{}')).toEqual({name: 'griga', label: 'Телефон мамы', kind: 'phone'});
+  expect(JSON.parse(log.filter(c => c.path === '/v1/keys/prefs')[0]?.body ?? '{}')).toEqual({name: 'griga', label: 'Телефон мамы', kind: 'phone'});
 
   await act(async () => byTestId(renderer, 'delete-griga', 'onPress').props.onPress());
   await flush();

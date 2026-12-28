@@ -1,51 +1,102 @@
 import Clipboard from '@react-native-clipboard/clipboard';
-import {useEffect, useRef, useState} from 'react';
-import {View} from 'react-native';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {ActivityIndicator, Platform, Pressable, Text, View} from 'react-native';
 
 import type {VampnFile} from './api';
 import {useAuth} from './auth';
 import {FangBtn} from './FangBtn';
-import {describeError, pasteUntil, validEmail} from './format';
-import {Body, Field, Notice, Sheet, TextBtn} from './ui';
+import {canPickFiles, shareQrPicture, shareWebLink} from './files';
+import {describeError, validEmail} from './format';
+import {tryQrMatrix} from './qr';
+import {QrCode} from './QrCode';
+import {useTheme} from './theme';
+import {ToyIcon} from './ToyIcon';
+import {Field, Notice, Sheet, TextBtn} from './ui';
+
+const PHONE = Platform.OS === 'ios' || Platform.OS === 'android';
 
 /**
- * Окно открывается кнопкой «Скопировать ключ» и сразу копирует: дальше его отправляют как угодно, получатель вставит в своём vampn. Ключ одноразовый, живёт 7 дней.
- * Второй путь - по почте, если получатель уже есть в приложении.
- * Ключ уходит целиком: пока он передан, сам владелец его не включает.
+ * Передать ключ: QR-код, сам ключ с копированием, картинка с QR-кодом; второй путь - по почте.
+ * Ключ одноразовый: кто первым откроет его в vampn, у того он и работает. Не взяли за 7 дней - остаётся у владельца.
+ * В QR-коде ссылка: её читает любая камера, на Android она сразу открывает vampn.
  */
-export function ShareKeySheet({
-  name,
-  title,
-  visible,
-  onClose,
-  onChanged,
-}: {
+export function ShareKeySheet({name, title, start, onClose, onChanged}: {
   name: string;
   /** Как ключ называется в приложении (vampn1-anna); по умолчанию - имя. */
   title?: string;
-  visible: boolean;
+  /** С чего открыть; null - окно закрыто. */
+  start: 'qr' | 'mail' | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const t = useTheme();
   const {api} = useAuth();
-  const [byMail, setByMail] = useState(false);
+  const [way, setWay] = useState(start);
   const [made, setMade] = useState<VampnFile | null>(null);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{kind: 'error' | 'info'; text: string} | null>(null);
+  const [copied, setCopied] = useState(false);
+  /** Ключ ушёл: больше делать нечего. */
+  const [done, setDone] = useState('');
+  const [error, setError] = useState('');
+  /** Номер открытия: ответ для уже закрытого окна не показываем. */
+  const turn = useRef(0);
 
   useEffect(() => {
-    if (!visible) {
-      setMade(null);
-      setMessage(null);
-      setEmail('');
-      setByMail(false);
+    turn.current += 1;
+    setWay(start);
+    setMade(null);
+    setEmail('');
+    setBusy(false);
+    setCopied(false);
+    setDone('');
+    setError('');
+  }, [start, name]);
+
+  const run = useCallback(async (job: (alive: () => boolean) => Promise<void>) => {
+    const mine = turn.current;
+    const alive = () => mine === turn.current;
+    setBusy(true);
+    setError('');
+    try {
+      await job(alive);
+    } catch (e) {
+      if (alive()) {
+        setError(describeError(e));
+      }
+    } finally {
+      if (alive()) {
+        setBusy(false);
+      }
     }
-  }, [visible]);
+  }, []);
 
-  // ключ отдан, но ещё не принят: ждём, пока его вставят
+  const make = useCallback(
+    () =>
+      run(async alive => {
+        const file = (await api.shareKey(name, {file: true})).file;
+        if (!file) {
+          throw new Error('Сервер пока не умеет передавать ключ так. Передайте по почте.');
+        }
+        if (alive()) {
+          setMade(file);
+        }
+        onChanged();
+      }),
+    [api, name, onChanged, run],
+  );
+
   useEffect(() => {
-    if (!visible || !made) {
+    if (start && way === 'qr' && !made && !done) {
+      make();
+    }
+    // только при открытии и возврате из почты: после ошибки человек повторяет сам
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start, name, way]);
+
+  // ключ отдан, но ещё не принят: ждём, пока его откроют
+  useEffect(() => {
+    if (!start || !made) {
       return undefined;
     }
     const poll = setInterval(() => {
@@ -55,100 +106,81 @@ export function ShareKeySheet({
           const share = out.keys.find(k => k.name === name)?.share;
           if (share?.status === 'accepted') {
             setMade(null);
-            setMessage({kind: 'info', text: `Ключ передан: ${share.to_email ?? ''}`});
+            setDone(`Ключ передан: ${share.to_email ?? ''}`);
             onChanged();
           }
         })
         .catch(() => undefined);
     }, 4000);
     return () => clearInterval(poll);
-  }, [api, made, name, onChanged, visible]);
+  }, [api, made, name, onChanged, start]);
 
-  const run = async (job: () => Promise<void>) => {
-    setBusy(true);
-    setMessage(null);
-    try {
-      await job();
-    } catch (e) {
-      setMessage({kind: 'error', text: describeError(e)});
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copy = () =>
-    run(async () => {
-      let key = made;
-      if (!key) {
-        key = (await api.shareKey(name, {file: true})).file ?? null;
-        if (!key) {
-          throw new Error('Сервер пока не умеет передавать ключ так. Передайте по почте.');
-        }
-        setMade(key);
-        onChanged();
-      }
-      Clipboard.setString(key.code);
-      setMessage({kind: 'info', text: 'Скопировано. На другом устройстве откройте в vampn «Ключи» и нажмите «Вставить ключ».'});
-    });
-
-  const copyNow = useRef(copy);
-  copyNow.current = copy;
   useEffect(() => {
-    if (visible) {
-      copyNow.current();
+    if (!copied) {
+      return undefined;
     }
-  }, [visible]);
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const rows = useMemo(() => (made ? tryQrMatrix(shareWebLink(made)) : null), [made]);
 
   const sendEmail = () => {
     if (!validEmail(email)) {
-      setMessage({kind: 'error', text: 'Введите почту целиком, например name@example.com'});
+      setError('Введите почту целиком, например name@example.com');
       return;
     }
-    run(async () => {
+    run(async alive => {
       await api.shareKey(name, {email: email.trim()});
-      setMade(null);
-      setMessage({kind: 'info', text: 'Письмо отправлено. Осталось принять ключ в vampn.'});
+      if (alive()) {
+        setMade(null);
+        setDone('Письмо отправлено');
+      }
       onChanged();
     });
   };
 
+  const go = (to: 'qr' | 'mail') => {
+    setError('');
+    setWay(to);
+  };
+  const back = way !== 'mail' || done ? undefined : start === 'mail' ? onClose : () => go('qr');
+
   return (
-    <Sheet visible={visible} onClose={onClose} title={`Ключ «${title || name}»`}>
-      <Body muted>Когда ключ вставят, здесь он перестанет работать. Забрать его можно в любой момент.</Body>
-      {byMail ? (
+    <Sheet visible={!!start} onClose={onClose} onBack={back} title={way === 'mail' ? 'Передать по почте' : title || name}>
+      {done ? (
+        <Notice kind="info" text={done} />
+      ) : way === 'mail' ? (
         <View style={{gap: 12}}>
-          <Field
-            testID="share-email"
-            label="Почта, с которой входят в vampn"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            returnKeyType="send"
-            onSubmitEditing={sendEmail}
-          />
-          <FangBtn loose title="Передать ключ" onPress={sendEmail} busy={busy} disabled={busy} testID="share-email-send" />
+          <Field testID="share-email" label="Почта, с которой входят в vampn" value={email} onChangeText={setEmail} keyboardType="email-address" returnKeyType="send" onSubmitEditing={sendEmail} />
+          <FangBtn loose title="Передать" onPress={sendEmail} busy={busy} disabled={busy} testID="share-email-send" />
         </View>
+      ) : made ? (
+        <>
+          {rows ? <QrCode rows={rows} size={230} /> : null}
+          <Pressable
+            testID="share-copy"
+            accessibilityRole="button"
+            accessibilityLabel={copied ? 'Скопировано' : 'Скопировать ключ'}
+            onPress={() => {
+              Clipboard.setString(made.code);
+              setCopied(true);
+            }}
+            style={({pressed}) => ({minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: t.surfaceAlt, opacity: pressed ? 0.7 : 1})}>
+            <Text testID="share-key-text" numberOfLines={1} style={{flex: 1, color: t.text, fontFamily: t.font.mono, fontSize: 14, lineHeight: 20}}>{made.code}</Text>
+            <ToyIcon name={copied ? 'done' : 'copy'} size={22} />
+          </Pressable>
+          {rows && canPickFiles() ? <FangBtn loose title={PHONE ? 'Отправить QR-код' : 'Скачать QR-код'} onPress={() => run(async () => {
+            await shareQrPicture(rows, title || name);
+          })} busy={busy} disabled={busy} testID="share-qr-file" /> : null}
+        </>
+      ) : busy ? (
+        <View style={{height: 230, justifyContent: 'center'}}><ActivityIndicator color={t.text} /></View>
       ) : (
-        <View style={{gap: 12}}>
-          {made ? (
-            <>
-              <Body mono selectable testID="share-key-text">{made.code}</Body>
-              {made.expires_at ? <Body muted>{pasteUntil(made.expires_at)}</Body> : null}
-            </>
-          ) : null}
-          <FangBtn loose title={made ? 'Скопировать ещё раз' : 'Скопировать ключ'} onPress={copy} busy={busy} disabled={busy} testID="share-copy" />
-        </View>
+        <FangBtn loose title="Повторить" onPress={make} testID="share-retry" />
       )}
-      {message ? <Notice kind={message.kind} text={message.text} /> : null}
-      <TextBtn
-        title={byMail ? 'Скопировать ключ' : 'Передать по почте'}
-        disabled={busy}
-        onPress={() => {
-          setByMail(v => !v);
-          setMessage(null);
-        }}
-        testID="share-way"
-      />
+      {error ? <Notice kind="error" text={error} /> : null}
+      {way === 'qr' && !done ? <TextBtn title="Передать по почте" disabled={busy} onPress={() => go('mail')} testID="share-way" /> : null}
     </Sheet>
   );
 }

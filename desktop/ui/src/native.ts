@@ -15,7 +15,7 @@ export const nativeModules = {
     trackSnapshot: async () => JSON.stringify({supported: false, on: false, flows: []}),
   },
   NativeVampnFiles: {
-    shareFile: (name, content) => call('file.save', {name, content}),
+    shareFile: (name, content, mime, title) => call('file.save', {name, content, mime, title}),
     pickFile: () => call('file.pick'),
     readUri: async () => '',
     takeIncoming: async () => null,

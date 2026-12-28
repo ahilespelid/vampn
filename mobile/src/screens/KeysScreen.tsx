@@ -1,3 +1,4 @@
+import Clipboard from '@react-native-clipboard/clipboard';
 import {useCallback, useEffect, useState, type ReactNode} from 'react';
 import {Alert, Animated, RefreshControl, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -10,7 +11,7 @@ import {DeviceList, type Place, TRUNK} from '../keys/DeviceList';
 import {DeviceTile} from '../keys/DeviceTile';
 import {Frame} from '../keys/Frame';
 import {KeyHistory} from '../keys/KeyHistory';
-import {ForeignKeyPanel, MyKeyPanel} from '../keys/KeyPanel';
+import {ForeignKeyPanel, MyKeyPanel, type ShareWay} from '../keys/KeyPanel';
 import {deviceState, foreignState, inPlaces, kindOf} from '../keys/model';
 import {NameSheet, type Naming} from '../keys/NameSheet';
 import {keyTitle, legacyMine, pinnedFirst, powerKeys} from '../keysModel';
@@ -51,7 +52,9 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState<Message>(null);
-  const [sharing, setSharing] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<{name: string; way: 'qr' | 'mail'} | null>(null);
+  /** Ключ, который только что скопировали: на кнопке галочка. */
+  const [copied, setCopied] = useState('');
   /** Добавить готовый ключ: его скопировали и вставляют сюда. */
   const [adding, setAdding] = useState(false);
   const [naming, setNaming] = useState<Naming | null>(null);
@@ -108,6 +111,14 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   }, [loadCells]);
 
   useReconnect(load);
+
+  useEffect(() => {
+    if (!copied) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setCopied(''), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   // шар едет вместе с прокруткой; ушли с экрана - стоит на месте
   useEffect(() => {
@@ -178,7 +189,9 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         }
         await changed();
         setPicked(out.name);
-        setMessage({kind: 'info', text: named ? (label ? `Ключ «${label}» готов` : 'Ключ готов') : 'Ключ готов, но имя не сохранилось'});
+        if (!named) {
+          setMessage({kind: 'error', text: 'Имя не сохранилось'});
+        }
         light(out.name, 0.8);
       } finally {
         setMaking(null);
@@ -211,16 +224,23 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       {text: yes, style: 'destructive', onPress: go},
     ]);
 
-  const reissue = (key: MyKey) =>
-    ask('Заменить ключ новым?', `«${keyTitle(key)}» перестанет работать. Новый ключ нужно будет установить на устройство заново.`, 'Заменить', () =>
-      run(`replace-${key.name}`, async () => {
-        const out = await api.newKey(key.name);
-        applyUser(out.user);
-        await changed();
-        light(key.name);
-        setMessage({kind: 'info', text: 'Ключ заменён. Установите новый на устройство.'});
-      }),
-    );
+  /** Скопировать - сразу, без окна; QR-код и почта открывают окно. */
+  const share = (key: MyKey, way: ShareWay) => {
+    if (way !== 'copy') {
+      setMessage(null);
+      setSharing({name: key.name, way});
+      return;
+    }
+    run(`copy-${key.name}`, async () => {
+      const {file} = await api.shareKey(key.name, {file: true});
+      if (!file) {
+        throw new Error('Сервер пока не умеет передавать ключ так. Передайте по почте.');
+      }
+      Clipboard.setString(file.code);
+      setCopied(key.name);
+      await changed();
+    });
+  };
 
   const recall = (key: MyKey) => {
     const go = () =>
@@ -236,15 +256,6 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     ask('Забрать ключ?', `«${keyTitle(key)}» вернётся к вам и перестанет работать на почте ${key.share?.to_email ?? 'получателя'}.`, 'Забрать', go);
   };
 
-  const revoke = (key: MyKey) =>
-    ask('Отключить ключ?', `«${keyTitle(key)}» перестанет работать. Включить его снова можно в любой момент.`, 'Отключить', () =>
-      run(`revoke-${key.name}`, async () => {
-        const out = await api.revokeKey(key.name);
-        applyUser(out.user);
-        await changed();
-      }),
-    );
-
   const restore = (key: MyKey) =>
     run(`restore-${key.name}`, async () => {
       const out = await api.restoreKey(key.name);
@@ -253,14 +264,6 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       light(key.name);
       setMessage({kind: 'info', text: 'Ключ снова работает'});
     });
-
-  const pin = (key: {name: string | null; pinned?: boolean}) =>
-    key.name
-      ? run(`pin-${key.name}`, async () => {
-          await api.keyPrefs(key.name as string, {pinned: !key.pinned});
-          await changed();
-        })
-      : undefined;
 
   const remove = (key: MyKey) =>
     ask(
@@ -313,8 +316,8 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     return <KeyHistory notes={notes} keys={mine?.keys ?? []} onBack={() => setHistory(false)} />;
   }
 
-  const working = making !== null || busy.startsWith('restore-') || busy.startsWith('replace-');
-  const wait = (name: string | null) => busy === `replace-${name}` || busy === `restore-${name}`;
+  const working = making !== null || busy.startsWith('restore-');
+  const wait = (name: string | null) => busy === `restore-${name}`;
   const mineAt: Place[] = pool.map(k => {
     const state = deviceState(k, stats[k.name]);
     return {id: k.name, kind: kindOf(k), look: wait(k.name) ? 'busy' : state.look, title: keyTitle(k), text: state.text, onPress: () => pick(k.name), onName: v2 ? () => rename(k) : undefined, testID: `mykey-${k.name}`};
@@ -342,19 +345,14 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       key={own.name}
       bare={asList}
       item={own}
-      stats={stats[own.name]}
-      here={own.name === hereName}
       busy={busy}
-      several={ids.length > 1}
+      copied={copied === own.name}
       notice={notice}
       onName={v2 ? rename : undefined}
-      onShare={legacy || free ? undefined : k => setSharing(k.name)}
+      onShare={legacy || free ? undefined : share}
       onRecall={recall}
       onPay={k => openPaywall(k.name)}
-      onReissue={reissue}
-      onPin={v2 ? pin : undefined}
       onDelete={v2 ? remove : undefined}
-      onRevoke={v2 ? revoke : undefined}
       onRestore={v2 ? restore : undefined}
     />
   ) : other ? (
@@ -362,12 +360,9 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       key={other.id}
       bare={asList}
       item={other}
-      stats={other.name ? stats[other.name] : undefined}
-      here={!!other.name && other.name === hereName}
       busy={busy}
       notice={notice}
       onName={other.pinned !== undefined && other.name ? rename : undefined}
-      onPin={other.pinned !== undefined ? pin : undefined}
       onReturn={giveBack}
     />
   ) : null;
@@ -428,7 +423,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         {asList ? null : panel}
 
         <View style={{marginTop: 24}}>
-          {full ? <Row title="Новый ключ" value={pool.length > (mine?.count ?? 0) ? 'Все заняты' : `${mine?.count} из ${limit}`} onPress={() => free ? Alert.alert('У вас один бесплатный ключ', 'Ещё ключи появятся вместе с подпиской.') : Alert.alert('Все ключи заняты', 'Удалите ненужный ключ или замените его новым.')} testID="key-full" /> : null}
+          {full ? <Row title="Новый ключ" value={pool.length > (mine?.count ?? 0) ? 'Все заняты' : `${mine?.count} из ${limit}`} onPress={() => free ? Alert.alert('У вас один бесплатный ключ', 'Ещё ключи появятся вместе с подпиской.') : Alert.alert('Все ключи заняты', 'Удалите ненужный ключ, и место освободится.')} testID="key-full" /> : null}
           {legacy ? null : <Row title="Вставить ключ" onPress={() => setAdding(true)} disabled={!!busy} testID="key-scan" />}
           <Row title="История" onPress={() => setHistory(true)} testID="key-history" />
         </View>
@@ -437,9 +432,9 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       <NameSheet value={naming} onChange={setNaming} onClose={() => setNaming(null)} onSave={saveName} busy={!!busy} targets={targets} />
 
       <ShareKeySheet
-        name={sharing ?? ''}
-        title={keyTitle(pool.find(k => k.name === sharing) ?? {name: sharing})}
-        visible={!!sharing}
+        name={sharing?.name ?? ''}
+        title={keyTitle(pool.find(k => k.name === sharing?.name))}
+        start={sharing?.way ?? null}
         onClose={() => setSharing(null)}
         onChanged={changed}
       />

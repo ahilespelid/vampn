@@ -5,7 +5,7 @@ import {TurboModuleRegistry, type TurboModule} from 'react-native';
  * с которыми открыли приложение. Android и iOS.
  */
 export interface Spec extends TurboModule {
-  /** Системное меню «Поделиться» с файлом name (текст content, тип mime). false - некому показать меню. */
+  /** Системное меню «Поделиться» с файлом name (текст content, тип mime; для image/* content - base64). false - некому показать меню. */
   readonly shareFile: (name: string, content: string, mime: string, title: string) => Promise<boolean>;
   /** Системный выбор файла: текст файла (до 64 КБ) или null, если выбор отменили. */
   readonly pickFile: () => Promise<string | null>;
