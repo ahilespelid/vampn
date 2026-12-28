@@ -2,6 +2,11 @@ name: iOS
 
 on:
   workflow_dispatch:
+    inputs:
+      test_delivery:
+        description: Verify transfer from master without publishing
+        type: boolean
+        default: false
   push:
     tags:
       - 'homesrv-v*.0.0-*ios*'
@@ -210,3 +215,46 @@ jobs:
             mobile/ios/build/xcodebuild.log
             mobile/ios/build/go-bridge.log
           if-no-files-found: ignore
+
+  deliver:
+    needs: [gate, build]
+    if: >-
+      always() && !cancelled() && github.repository == 'ahilespelid/vampn' &&
+      needs.build.result == 'success' &&
+      (needs.gate.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.test_delivery))
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: ${{ github.event_name == 'push' && format('vampn-ipa-{0}', github.ref_name) || 'vampn-ipa' }}
+      - name: Send verified IPA to homeserv
+        env:
+          DROP: ${{ secrets.VAMPN_IOS_DROP }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          jq -er .key <<<"$DROP" > "$dir/key"
+          jq -er .known <<<"$DROP" > "$dir/known"
+          target=$(jq -er .target <<<"$DROP")
+          unset DROP
+          digest=$(sha256sum vampn-release.ipa | cut -d' ' -f1)
+          for delay in 0 30 90 180 300; do
+            sleep "$delay"
+            token=$(curl -fsS --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=vampn-$digest" | jq -er .value)
+            echo "::add-mask::$token"
+            if { printf '%s\n' "$token"; cat vampn-release.ipa; } |
+              timeout 160 ssh -F /dev/null -T -p 777 -i "$dir/key" -o BatchMode=yes \
+              -o ConnectTimeout=15 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$dir/known" "$target" upload-ipa; then
+              exit 0
+            fi
+          done
+          exit 1
