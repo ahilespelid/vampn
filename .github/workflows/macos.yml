@@ -6,6 +6,20 @@ name: macOS
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Версия X.Y.Z (необязательно)
+        type: string
+        required: false
+      candidate_sha256:
+        description: SHA-256 универсального пакета из каталога проверки на vampn.ru
+        type: string
+        required: false
+      candidate_arm_os:
+        description: Версия macOS для установки проверяемого пакета на Apple Silicon
+        type: choice
+        options: [macos-latest, macos-15]
+        default: macos-latest
   workflow_call:
     inputs:
       version:
@@ -14,7 +28,7 @@ on:
         default: ''
 
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.ref }}-${{ inputs.candidate_sha256 && inputs.candidate_arm_os || 'build' }}
   cancel-in-progress: true
 
 env:
@@ -25,9 +39,43 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
 
 jobs:
+  verify-candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate_sha256 != ''
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ${{ inputs.candidate_arm_os || 'macos-latest' }}
+            scenario: clean
+          - runner: macos-15-intel
+            scenario: clean
+          - runner: ${{ inputs.candidate_arm_os || 'macos-latest' }}
+            scenario: recover-0.2.11
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the customer package on a fresh Mac
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.candidate_sha256 }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
+          pkg="$RUNNER_TEMP/vampn-$VERSION.pkg"
+          curl --fail --show-error --silent --retry 2 -o "$pkg" "https://vampn.ru/download/candidates/$SHA/vampn-$VERSION.pkg"
+          printf '%s  %s\n' "$SHA" "$pkg" | shasum -a 256 -c -
+          bash desktop/tests/macos/install-package.sh "$pkg" "$VERSION" "$SCENARIO"
+
   build:
+    if: inputs.candidate_sha256 == ''
     name: Build pkg (${{ matrix.rid }})
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -35,9 +83,11 @@ jobs:
         include:
           - rid: osx-arm64
             goarch: arm64
+            runner: macos-latest
             tests: true
           - rid: osx-x64
             goarch: amd64
+            runner: macos-15-intel
             tests: false
     steps:
       - name: Checkout
@@ -61,6 +111,9 @@ jobs:
         # числа, поэтому такая сборка не «обновляется» назад до выпуска, на котором основана, а следующий выпуск ставится на неё сам.
         run: |
           v="$RELEASE_VERSION"
+          if [[ -n "$v" && ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Требуется версия X.Y.Z"; exit 1
+          fi
           if [ -z "$v" ]; then
             last=$(git ls-remote --tags --refs origin 'desktop-v*' | sed 's#.*refs/tags/desktop-v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 || true)
             v="${last:-0.1.0}.${{ github.run_number }}"
@@ -83,11 +136,25 @@ jobs:
         if: matrix.tests
         run: VAMPN_SINGBOX="$GITHUB_WORKSPACE/desktop/out/core/amnezia-box" dotnet test desktop/tests/Vampn.Core.Tests -c Release
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build screens
+        run: |
+          (cd mobile && npm ci --ignore-scripts --no-audit --no-fund)
+          (cd desktop/ui && npm ci --no-audit --no-fund && npm run build)
+          test -s desktop/src/Vampn.App/Ui/index.html
+
       - name: Publish app
         run: dotnet publish desktop/src/Vampn.App -c Release -r ${{ matrix.rid }} --self-contained true -p:Version="$VAMPN_VERSION" -o desktop/out/publish
 
       - name: Package (.app + .pkg)
         run: bash desktop/installer/macos/build-pkg.sh ${{ matrix.rid }} "$VAMPN_VERSION" desktop/out/publish desktop/out/core/amnezia-box
+
+      - name: Verify clean install and reinstall
+        run: bash desktop/tests/macos/install-package.sh "desktop/out/vampn-$VAMPN_VERSION-${{ matrix.rid }}.pkg" "$VAMPN_VERSION"
 
       - name: Upload
         uses: actions/upload-artifact@v4

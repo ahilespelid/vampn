@@ -1,11 +1,37 @@
 #!/bin/bash
-# После установки: права на файл демона и запуск демона vampn.
+set -euo pipefail
+
 PLIST=/Library/LaunchDaemons/com.vampn.service.plist
+JOB=system/com.vampn.service
+APP=/Applications/vampn.app
+
 chown root:wheel "$PLIST"
 chmod 644 "$PLIST"
-xattr -dr com.apple.quarantine /Applications/vampn.app 2>/dev/null || true
-launchctl bootout system/com.vampn.service 2>/dev/null || true
+xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+
+# CoreStatus.service_version содержит три компонента, включая у пробных сборок с четвёртым номером.
+expected_version=$(plutil -extract CFBundleShortVersionString raw -o - "$APP/Contents/Info.plist" | cut -d. -f1-3)
+if launchctl print "$JOB" >/dev/null 2>&1; then
+    launchctl bootout "$JOB"
+fi
+launchctl enable "$JOB"
 launchctl bootstrap system "$PLIST"
-launchctl enable system/com.vampn.service
-launchctl kickstart -k system/com.vampn.service
-exit 0
+
+# RunAtLoad запускает службу. Ждём тот же ответ на status, который нужен окну при подключении.
+service_ready() {
+    local reply version
+    reply=$(printf '%s\n' '{"op":"status"}' | nc -w 2 -U /var/run/vampn.sock 2>/dev/null) || return 1
+    [[ $(plutil -extract ok raw -expect bool -o - - <<<"$reply" 2>/dev/null) == true ]] || return 1
+    version=$(plutil -extract status.service_version raw -expect string -o - - <<<"$reply" 2>/dev/null) || return 1
+    [[ "$version" == "$expected_version" ]]
+}
+
+for attempt in {1..30}; do
+    if service_ready; then
+        exit 0
+    fi
+    sleep 1
+done
+
+echo "Служба vampn $expected_version не ответила после установки. Журнал: /Library/Logs/vampn-service.log" >&2
+exit 1
