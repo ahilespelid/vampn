@@ -9,7 +9,7 @@
   --ear: #ff7f9c;       /* уши крылана: ошибки */
   --eye: #ffcb3d;       /* глаза крылана: одно главное действие на экране */
   --mist: #b9cbe6;
-  --edge: clamp(20px, 3.4vw, 56px);
+  --edge: max(clamp(20px, 3.4vw, 56px), env(safe-area-inset-left), env(safe-area-inset-right));
   --out: cubic-bezier(.2, .8, .2, 1);
 }
 * { box-sizing: border-box; }
@@ -43,7 +43,7 @@ body:not([data-view="home"]) .word { z-index: 4; left: var(--edge); top: 22px; w
 body:not([data-view="home"]) .enter { display: none; }
 
 /* ---------- экраны ---------- */
-main { position: relative; z-index: 3; height: 100%; }
+main { position: relative; z-index: 3; height: 100%; height: 100svh; }
 [data-screen] { position: absolute; inset: 0; transition: opacity .45s; }
 [data-screen][inert] { opacity: 0; visibility: hidden; transition: opacity .25s, visibility 0s .25s; }
 
@@ -148,7 +148,9 @@ dialog::backdrop { background: rgba(11, 20, 50, .5); }
 dialog p { margin-top: 10px; color: #45536e; }
 dialog input[type="text"], dialog input[type="email"] { background: #fff; border-color: #7f95ba; }
 dialog .btn { margin-top: 20px; }
-dialog .row { display: flex; flex-wrap: wrap; align-items: end; gap: 0 20px; }
+dialog .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 22px; }
+dialog .row .btn { margin-top: 0; }
+dialog .row .plain, .who .plain { min-height: 44px; }
 dialog .secret { padding: 12px 14px; border-radius: 12px; background: #e4effb; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
 dialog .oops { color: #b3153f; }
 #toast { position: fixed; z-index: 9; left: 50%; bottom: 26px; max-width: calc(100vw - 32px); padding: 13px 20px; border-radius: 15px; background: var(--ink); color: var(--foam); transform: translate(-50%, 90px); opacity: 0; transition: transform .35s var(--out), opacity .25s; pointer-events: none; }
@@ -174,23 +176,26 @@ dialog .oops { color: #b3153f; }
   .say p { margin-top: 10px; font-size: 16px; line-height: 1.42; }
   .deck { gap: 16px; }
   .take { width: 100%; }
-  .dock { display: grid; grid-template-columns: 1fr 1fr; }
+  .dock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dock a { padding: 9px 14px; min-height: 56px; }
   .dock .mine { grid-column: 1 / -1; }
   .dock:not(:has(.mine)) { grid-template-columns: 1fr; }
   .price { margin-top: 8px; font-size: 14px; }
   footer { margin-top: 12px; padding-top: 9px; gap: 2px 14px; font-size: 12px; }
   footer nav { margin-left: 0; gap: 14px; width: 100%; }
-  footer nav a { padding: 4px 0; }
-  .login { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(90px, 1fr) auto; padding-bottom: 16px; }
+  footer nav a { padding: 7px 0; }
+  .login { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(90px, 1fr) auto; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .login .perch { width: min(26vh, 60vw); height: min(26vh, 60vw); margin-top: 40px; }
+  .login { overflow-y: auto; }
   .gate { padding: 24px 22px 20px; }
   .gate h2, .room h2, dialog h2 { font-size: 26px; }
-  .cabinet { grid-template-rows: 12vh minmax(0, 1fr); padding: 64px 12px 12px; }
-  .who { top: 16px; right: 16px; gap: 12px; font-size: 14px; max-width: calc(100vw - 140px); }
+  .cabinet { grid-template-rows: 12vh minmax(0, 1fr); padding: 64px 12px max(12px, env(safe-area-inset-bottom)); }
+  .who { top: 9px; right: 16px; gap: 12px; font-size: 14px; max-width: calc(100vw - 140px); }
   /* на телефоне раздел один, второй - по вкладке: страница не растёт вниз */
   .room { --tall: none; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; }
   .panel { flex: 0 1 auto; min-height: 0; padding: 22px 18px; border-radius: 24px; }
+  /* кнопка оплаты всегда на виду, тарифы прокручиваются под ней */
+  .panel .btn[data-do="pay"]:not(:disabled) { position: sticky; bottom: -10px; z-index: 1; box-shadow: 0 0 0 12px #f5faff; }
   .room[data-tab="sub"] .p-keys, .room[data-tab="keys"] .p-sub { display: none; }
 }
 .tabs { display: none; }
@@ -206,17 +211,56 @@ dialog .oops { color: #b3153f; }
   .cabinet { grid-template-columns: minmax(0, 1fr); padding-top: 68px; }
   .cabinet { grid-template-rows: 0 minmax(0, 1fr); }
   .room { --tall: calc(100svh - 106px); }
-  .cabinet .perch { visibility: hidden; }
+  .cabinet .perch, [data-view="cabinet"] #actor { visibility: hidden; }
+}
+/* невысокий телефон: надпись уходит в строку с кнопкой, портал с крыланом занимает её место */
+@media (max-width: 760px) and (max-height: 760px) {
+  .word { left: var(--edge); top: 18px; width: 136px; transform: none; }
+  .home .perch { margin-bottom: 14px; }
+  .cabinet { grid-template-rows: 9vh minmax(0, 1fr); }
+  .room h2 { font-size: 23px; }
+  .plans { margin-top: 14px; gap: 6px; }
+  .plans label { min-height: 54px; padding: 6px 14px; }
+  .panel { padding-top: 18px; }
 }
 @media (max-width: 760px) and (max-height: 640px) {
   .home .perch { width: 24vh; height: 24vh; margin-bottom: 6px; }
-  .word { width: 60vw; top: 62px; }
   .price { display: none; }
+  .login { grid-template-rows: minmax(76px, 1fr) auto; padding-bottom: 10px; }
+  .login .perch { width: 104px; height: 104px; margin-top: 0; }
+  .gate { padding: 16px 18px 12px; }
+  .gate > p { margin-top: 6px; font-size: 15px; }
+  .gate form { margin-top: 8px; }
+  label.field { margin-top: 10px; }
+  .gate .btn { margin-top: 16px; min-height: 50px; }
+  .gate .more { margin-top: 8px; }
 }
-/* лёжа на телефоне и при сильном увеличении всё не уместить: тут экрану можно прокручиваться */
-@media (max-height: 430px) {
+@media (max-width: 359px) {
+  .dock .mine .fits { display: none; }
+  .dock a { padding: 9px 8px; column-gap: 8px; }
+}
+/* телефон лёжа: крылан справа от текста, при нехватке места экран прокручивается */
+@media (max-height: 430px) and (min-width: 500px) {
   [data-screen] { overflow-y: auto; }
-  .home { grid-template-rows: 90px auto auto; }
+  .word { left: var(--edge); top: 16px; width: 118px; transform: none; }
+  .home { grid-template-rows: minmax(66px, 1fr) auto auto; }
+  .home .perch { position: absolute; right: calc(var(--edge) + 128px); top: 14px; width: 168px; height: 168px; margin: 0; }
+  .say { max-width: calc(100% - 330px); }
+  .say h1 { font-size: 32px; }
+  .say p { font-size: 15px; }
+  .deck { gap: 14px; }
+  .dock { display: flex; }
+  .dock .fits { display: none !important; }
+  .price { margin-top: 6px; }
+  footer { margin-top: 10px; padding-top: 6px; }
+  footer nav { width: auto; margin-left: auto; }
+  .login { grid-template-columns: 1fr 1.4fr; grid-template-rows: auto; align-items: safe center; padding-top: 16px; padding-bottom: 16px; }
+  .login .perch { position: sticky; top: 70px; align-self: start; width: 200px; height: 200px; margin-top: 54px; }
+  .gate { padding: 22px 24px 18px; }
+  .gate form { margin-top: 8px; }
+  .cabinet { grid-template-rows: 0 minmax(0, 1fr); padding: 58px var(--edge) 12px; gap: 0; }
+  .cabinet .perch, [data-view="cabinet"] #actor { visibility: hidden; }
+  .panel .btn[data-do="pay"]:not(:disabled) { position: relative; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important; }
