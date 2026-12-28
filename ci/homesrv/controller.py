@@ -15,6 +15,7 @@ import syslog
 import zipfile
 import circle
 import github_ios
+import ios_drop
 from ios_share import receive_ios
 from guard import validate_outputs
 
@@ -156,7 +157,7 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                 if platform not in selected:
                     continue
                 if (platform == 'ios' and version in duplicate_ios
-                        and (state.parent / 'keys/ios.actions').is_file()):
+                        and any((state.parent / 'keys' / k).is_file() for k in ('ios.actions', 'ios.drop'))):
                     print('ambiguous iOS tags:', version, file=sys.stderr)
                     ok = False
                     continue
@@ -207,7 +208,8 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                     continue
                 shared_ios = platform == 'ios' and (state.parent / 'keys/ios.share').is_file()
                 actions_ios = platform == 'ios' and (state.parent / 'keys/ios.actions').is_file()
-                if ((workers is not None and platform not in workers and not shared_ios and not actions_ios)
+                drop_ios = platform == 'ios' and (state.parent / 'keys/ios.drop').is_file()
+                if ((workers is not None and platform not in workers and not shared_ios and not actions_ios and not drop_ios)
                         or (approve is not None and not approve(version, sha, platform))):
                     if not pending.exists():
                         pending.write_text(sha + '\n')
@@ -220,9 +222,15 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                         stage = Path(tmp) / 'files'
                         stage.mkdir()
                         local_mac = platform == 'macos' and (state.parent / 'keys/macos.local').is_file()
-                        if actions_ios and shared_ios:
+                        if sum((actions_ios, shared_ios, drop_ios)) > 1:
                             raise ValueError('choose only one iOS importer')
-                        if actions_ios:
+                        if drop_ios:
+                            if not ios_drop.receive(state.parent, selected[platform], sha, version, stage):
+                                pending.write_text(sha + '\n')
+                                failed.unlink(missing_ok=True)
+                                print('waiting for SSH iOS:', version)
+                                continue
+                        elif actions_ios:
                             try:
                                 received = github_ios.receive(state.parent / 'keys', selected[platform],
                                                               sha, version, stage)
