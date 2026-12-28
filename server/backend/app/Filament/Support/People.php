@@ -73,6 +73,23 @@ final class People
         return $q->whereExists(fn ($e) => $e->from('users as c')->whereColumn('c.email', 'users.email')->where('c.cell', $cell)->where('c.active', 1));
     }
 
+    /** По последнему подключению, как его показывает seenAt(): key_stats и ответы самих серверов. Кто не подключался ни разу - дольше всех. */
+    public static function bySeen(Builder $q, bool $onlineFirst = true): Builder
+    {
+        $live = [];
+        foreach (Seen::all() as $name => $at) {
+            $live[] = ['n' => (string) $name, 't' => $at];
+        }
+        $servers = DB::query()->fromRaw("JSON_TABLE(CAST(? AS JSON), '$[*]' COLUMNS (n VARCHAR(190) PATH '$.n', t DATETIME PATH '$.t')) as j", [json_encode($live)])->select('j.n', 'j.t');
+        $seen = DB::table('users as k')->whereRaw(self::alive('k'))->whereNotNull('k.email')
+            ->leftJoin('key_stats as s', 's.key_name', '=', 'k.name')
+            ->leftJoinSub($servers, 'live', fn ($j) => $j->whereRaw('live.n COLLATE utf8mb4_bin = k.name COLLATE utf8mb4_bin'))
+            ->groupBy('k.email')
+            ->selectRaw("k.email, MAX(GREATEST(COALESCE(CAST(s.last_seen_at AS DATETIME), CAST('1970-01-02' AS DATETIME)), COALESCE(live.t, CAST('1970-01-02' AS DATETIME)))) as at");
+        $to = $onlineFirst ? 'desc' : 'asc';
+        return $q->leftJoinSub($seen, 'seen', 'seen.email', '=', 'users.email')->orderBy('seen.at', $to)->orderBy('users.id', 'desc');
+    }
+
     /** Поиск по почте, имени любого ключа человека, его названию и модели устройства. */
     public static function search(Builder $q, string $text): Builder
     {

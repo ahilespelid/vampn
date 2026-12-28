@@ -61,6 +61,19 @@ class AdminPeoplePageTest extends TestCase
         $this->assertSame(['11 минут назад', 0], [People::seen(People::seenAt(People::find('ivan@example.com')))[0], People::online()]);
     }
 
+    public function test_online_people_first_and_order_turns_over(): void
+    {
+        $ago = fn (int $min) => Time::now()->subMinutes($min);
+        DB::table('key_stats')->insert([['key_name' => 'gleb', 'last_seen_at' => Time::db($ago(1))], ['key_name' => 'mama', 'last_seen_at' => Time::db($ago(6000))], ['key_name' => 'ivan', 'last_seen_at' => Time::db($ago(9000))]]);
+        // второй ключ Ивана в сети по словам сервера, хотя в key_stats его нет
+        $this->vampn->outputs['list'] = sprintf("%-20s 2       10.77.0.9       ivan@example.com               %s\n", 'laptop', $ago(0)->setTimezone('Europe/Moscow')->format('Y-m-d H:i:s'));
+        $order = ['ivan@example.com', 'gleb@example.com', 'mama@example.com'];
+        $lw = Livewire::test(PeoplePage::class)->assertSee('сначала кто в сети')->assertSeeInOrder([...$order, 'anna@example.com']);
+        $lw->call('turnSort')->assertSee('сначала кто давно не был')->assertSeeInOrder(['anna@example.com', ...array_reverse($order)]);
+        $lw->set('state', 'free')->assertSee('mama@example.com')->assertDontSee('ivan@example.com')
+            ->set('state', 'all')->searchTable('example.com')->call('turnSort')->assertSeeInOrder($order);
+    }
+
     public function test_search_finds_person_by_any_key(): void
     {
         Livewire::test(PeoplePage::class)->assertSee('mama@example.com')

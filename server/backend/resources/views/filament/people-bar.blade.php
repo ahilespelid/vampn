@@ -1,11 +1,11 @@
-{{-- «Люди»: заголовок, поиск, отбор и кнопки одной строкой --}}
+{{-- «Люди»: поиск, отбор и кнопки одной строкой --}}
 @php
     use App\Filament\Support\People;
     $counts = $this->counts();
     $picked = $this->state !== 'all' || $this->server !== '' || trim((string) $this->tableSearch) !== '';
 @endphp
 <header class="vp-bar">
-    <h1>Люди</h1>
+    <h1 class="vp-unseen">Люди</h1>
     <input type="search" class="vp-find" wire:model.live.debounce.300ms="tableSearch" wire:keydown.enter="openFound" placeholder="Почта, ключ или устройство"
         aria-label="Найти человека или ключ" autocomplete="off" spellcheck="false" x-init="matchMedia('(pointer: fine)').matches && $el.focus()">
     <select wire:model.live="state" aria-label="Подписка">

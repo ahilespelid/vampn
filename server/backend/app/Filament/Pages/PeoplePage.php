@@ -39,6 +39,10 @@ class PeoplePage extends Page implements HasTable
     #[Url]
     public string $server = '';
 
+    /** seen - кто в сети, тот сверху; seen-asc - сверху те, кто дольше всех не заходил */
+    #[Url]
+    public string $sort = 'seen';
+
     #[Url(as: 'q')]
     public $tableSearch = '';
 
@@ -47,6 +51,12 @@ class PeoplePage extends Page implements HasTable
         if (in_array($name, ['state', 'server'], true)) {
             $this->resetPage();
         }
+    }
+
+    public function turnSort(): void
+    {
+        $this->sort = $this->sort === 'seen' ? 'seen-asc' : 'seen';
+        $this->resetPage();
     }
 
     public function clear(): void
@@ -75,7 +85,7 @@ class PeoplePage extends Page implements HasTable
     {
         return $table
             ->query(fn () => $this->people())
-            ->defaultSort('users.id', 'desc')
+            ->defaultSort(fn (Builder $query) => People::bySeen($query, $this->sort !== 'seen-asc'))
             ->searchUsing(fn ($query, string $search) => People::search($query, $search))
             ->paginated([25, 50, 100])
             ->columns([View::make('filament.person-row')])
