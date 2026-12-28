@@ -179,7 +179,6 @@ dialog .oops { color: #b3153f; }
   .dock { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dock a { padding: 9px 14px; min-height: 56px; }
   .dock .mine { grid-column: 1 / -1; }
-  .dock:not(:has(.mine)) { grid-template-columns: 1fr; }
   .price { margin-top: 8px; font-size: 14px; }
   footer { margin-top: 12px; padding-top: 9px; gap: 2px 14px; font-size: 12px; }
   footer nav { margin-left: 0; gap: 14px; width: 100%; }
@@ -213,6 +212,12 @@ dialog .oops { color: #b3153f; }
   .room { --tall: calc(100svh - 106px); }
   .cabinet .perch, [data-view="cabinet"] #actor { visibility: hidden; }
 }
+@media (max-width: 760px) and (min-height: 431px) {
+  /* айфон: своей версии нет, все три равны и стоят в ряд */
+  .dock:not(:has(.mine)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dock:not(:has(.mine)) a { grid-template-columns: 1fr; justify-items: center; padding: 10px 2px; text-align: center; }
+  .dock:not(:has(.mine)) svg { grid-row: auto; margin-bottom: 4px; }
+}
 /* невысокий телефон: надпись уходит в строку с кнопкой, портал с крыланом занимает её место */
 @media (max-width: 760px) and (max-height: 760px) {
   .word { left: var(--edge); top: 18px; width: 136px; transform: none; }
@@ -238,6 +243,7 @@ dialog .oops { color: #b3153f; }
 @media (max-width: 359px) {
   .dock .mine .fits { display: none; }
   .dock a { padding: 9px 8px; column-gap: 8px; }
+  .dock:not(:has(.mine)) small { font-size: 12px; }
 }
 /* телефон лёжа: крылан справа от текста, при нехватке места экран прокручивается */
 @media (max-height: 430px) and (min-width: 500px) {
