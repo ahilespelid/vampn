@@ -40,3 +40,5 @@ sudo -n touch "$data/boot.json" "$data/keep-on-update"
 install_and_check
 sudo -n test ! -e "$data/boot.json"
 sudo -n test -f "$data/keep-on-update"
+
+bash "$(dirname "$0")/vpn-needs-window.sh"

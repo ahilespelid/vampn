@@ -108,7 +108,7 @@ final class People
         $color = in_array($state, ['admin', 'exempt'], true) ? 'var(--vp-gold)' : 'var(--vp-moon)';
         $ring = $state === 'pending' ? 'stroke="var(--vp-gold)" stroke-dasharray="3 3"' : 'stroke="var(--vp-edge)"';
         $rx = round(abs(1 - 2 * $lit) * 12, 2);
-        return new HtmlString("<svg width=\"{$size}\" height=\"{$size}\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><circle cx=\"14\" cy=\"14\" r=\"12\" fill=\"#22101a\" {$ring} stroke-width=\"1.5\"/>"
+        return new HtmlString("<svg width=\"{$size}\" height=\"{$size}\" viewBox=\"0 0 28 28\" aria-hidden=\"true\"><circle cx=\"14\" cy=\"14\" r=\"12\" fill=\"#24242c\" {$ring} stroke-width=\"1.5\"/>"
             .($lit > 0 ? "<path fill=\"{$color}\" d=\"M14 2A12 12 0 0 0 14 26A{$rx} 12 0 0 ".($lit > .5 ? 0 : 1).' 14 2Z"/>' : '').'</svg>');
     }
 

@@ -30,14 +30,14 @@ class CodeLogin extends \Filament\Auth\Pages\Login
             TextInput::make('email')->label('Почта')->email()->required()->autocomplete('email')->autofocus()
                 ->disabled(fn () => $this->codeSent)->dehydrated(),
             // не numeric(): он делает из кода число, и код с нулём впереди («0496») терял ноль и не подходил
-            TextInput::make('code')->label('Код из письма')->inputMode('numeric')->regex('/^\d{4}$/')->length(4)->autocomplete('one-time-code')
+            TextInput::make('code')->label('Код из письма')->inputMode('numeric')->regex('/^\d{4}$/')->length(4)->autocomplete('one-time-code')->extraInputAttributes(['x-init' => '$nextTick(() => $el.focus())'])
                 ->visible(fn () => $this->codeSent)->required(fn () => $this->codeSent),
         ]);
     }
 
     public function getHeading(): string|Htmlable|null
     {
-        return $this->codeSent ? 'Код отправлен на почту' : 'Вход в vampn';
+        return $this->codeSent ? 'Введите код из письма' : 'Вход';
     }
 
     public function getTitle(): string|Htmlable
@@ -47,12 +47,29 @@ class CodeLogin extends \Filament\Auth\Pages\Login
 
     public function getSubheading(): string|Htmlable|null
     {
-        return $this->codeSent ? 'Введите 4 цифры. Код действует '.intdiv((int) config('vampn.code_ttl_seconds'), 60).' минут.' : 'Только для суперадмина. Пароля нет: код придёт на почту.';
+        return $this->codeSent ? '4 цифры, действуют '.intdiv((int) config('vampn.code_ttl_seconds'), 60).' минут.' : 'Пароля нет: пришлём код на почту администратора.';
     }
 
     protected function getAuthenticateFormAction(): Action
     {
         return Action::make('authenticate')->label(fn () => $this->codeSent ? 'Войти' : 'Получить код')->submit('authenticate');
+    }
+
+    protected function getFormActions(): array
+    {
+        return [
+            $this->getAuthenticateFormAction(),
+            Action::make('startOver')->label('Другая почта или новый код')->link()->color('gray')->action('startOver')
+                ->visible(fn () => $this->codeSent)->extraAttributes(['class' => 'vp-again']),
+        ];
+    }
+
+    /** Вернуться к почте: ошиблись адресом или письмо не пришло. Лимиты на коды те же. */
+    public function startOver(): void
+    {
+        $this->codeSent = false;
+        $this->data['code'] = null;
+        $this->resetErrorBag();
     }
 
     private function ip(): string

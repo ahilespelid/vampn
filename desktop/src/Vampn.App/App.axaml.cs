@@ -32,8 +32,10 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime)
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life)
         {
+            // выключение компьютера, выход из системы, Cmd+Q на Mac: это выход, а не крестик, окна в трей не прячем
+            life.ShutdownRequested += (_, _) => Leaving();
             var controller = AppController.Instance;
             ApplyTheme(controller.State.Theme);
             _vm = new MainWindowViewModel(controller);
@@ -234,12 +236,29 @@ public partial class App : Application
         }
     }
 
+    private static void Leaving()
+    {
+        if (Exiting)
+        {
+            return;
+        }
+        Exiting = true;
+        AppController.Instance.Leave();
+        // окно или браузер внутри него могут зависнуть при закрытии: процесс без окна и значка не остаётся
+        new Thread(() =>
+        {
+            Thread.Sleep(5000);
+            Environment.Exit(0);
+        })
+        { IsBackground = true, Name = "vampn-exit" }.Start();
+    }
+
     private static WindowIcon LoadIcon(bool on) =>
         new(AssetLoader.Open(new Uri(on ? "avares://vampn/Assets/vampn-on.ico" : "avares://vampn/Assets/vampn-off.ico")));   // vampn.ico - значок программы и окна
 
     private void Quit()
     {
-        Exiting = true;
+        Leaving();
         if (_tray is not null)
         {
             _tray.IsVisible = false;

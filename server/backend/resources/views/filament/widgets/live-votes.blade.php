@@ -38,7 +38,6 @@
                 </div>
             @empty
                 <div class="vp-empty">
-                    <img src="{{ asset('vampn/icon.png') }}" alt="" width="96">
                     <div>Сейчас никто ничего не просит.</div>
                 </div>
             @endforelse

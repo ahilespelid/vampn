@@ -65,7 +65,16 @@ object TunnelCore {
   }
 
   fun backend(context: Context): GoBackend =
-      backend ?: synchronized(lock) { backend ?: GoBackend(context.applicationContext).also { backend = it } }
+      backend ?: synchronized(lock) {
+        backend ?: GoBackend(context.applicationContext).also {
+          backend = it
+          // приложение смахнули из недавних - VPN без него не работает; свёрнутое приложение VPN не выключает
+          GoBackend.setTaskRemovedCallback {
+            Log.i(TAG, "app removed from recents, VPN off")
+            Thread({ disconnect() }, "vampn-off").start()
+          }
+        }
+      }
 
   fun safeName(name: String): String =
       name.replace(Regex("[^a-zA-Z0-9_=+.-]"), "_").take(Tunnel.NAME_MAX_LENGTH).ifEmpty { "vampn" }

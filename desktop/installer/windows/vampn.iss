@@ -47,11 +47,11 @@ Source: "..\..\out\setup-ui\vampn-setup-ui.exe"; Flags: dontcopy
 Source: "..\..\out\app\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 ; Windows помнит значок по пути к файлу и после обновления показывает прежний. Рисунок поменялся - поменять и число в имени
-Source: "..\..\src\Vampn.App\Assets\vampn.ico"; DestDir: "{app}"; DestName: "vampn-2.ico"; Flags: ignoreversion
+Source: "..\..\src\Vampn.App\Assets\vampn.ico"; DestDir: "{app}"; DestName: "vampn-3.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\vampn"; Filename: "{app}\vampn.exe"; IconFilename: "{app}\vampn-2.ico"
-Name: "{autodesktop}\vampn"; Filename: "{app}\vampn.exe"; IconFilename: "{app}\vampn-2.ico"; Tasks: desktopicon
+Name: "{group}\vampn"; Filename: "{app}\vampn.exe"; IconFilename: "{app}\vampn-3.ico"
+Name: "{autodesktop}\vampn"; Filename: "{app}\vampn.exe"; IconFilename: "{app}\vampn-3.ico"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "vampn"; ValueData: """{app}\vampn.exe"" --tray"; Tasks: autostart; Flags: uninsdeletevalue

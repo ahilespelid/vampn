@@ -15,7 +15,7 @@ public static class IpcPaths
 {
     public const string PipeName = "vampn";
 
-    /// <summary>Канал, к которому обращается окно; другой - только для проверки сборки без настоящей службы (VAMPN_PIPE).</summary>
+    /// <summary>Канал окна и службы; другой - только для проверки сборки рядом с установленной программой (VAMPN_PIPE).</summary>
     public static string ClientPipe { get; } = Environment.GetEnvironmentVariable("VAMPN_PIPE") is { Length: > 0 } pipe ? pipe : PipeName;
 
     public static string UnixSocket => OperatingSystem.IsMacOS() ? "/var/run/vampn.sock" : "/run/vampn.sock";

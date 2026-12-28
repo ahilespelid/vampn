@@ -1,56 +1,33 @@
-"""Все значки vampn из одной картинки vampn.webp. Рисунок поменялся - положить новую картинку и запустить из корня репозитория:
+"""Все значки приложений vampn из пяти картинок этой папки: мышонок в пузыре. Поменялся рисунок - заменить картинки и запустить из корня репозитория:
   docker run --rm -v "$PWD:/r" -w /r python:3.12-slim-bookworm sh -c "pip install -q pillow numpy && python3 mobile/assets/icon/make.py"
-Крупный значок - картинка целиком. Мельче 100 точек надпись не прочесть: там пара без надписи, а до 32 точек - одна девочка."""
+full - с названием, для крупных; small - без названия, до 48 точек; tiny - одна мордочка, до 20 точек; round - название помещается в круг;
+android - рисунок с запасом по краям: телефон показывает средние 72 из 108 и сам вырезает форму. Картинки лепит src/toy.frag, снимает src/toy.js."""
 import io, os, struct
-from collections import deque
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-S = Image.open(HERE + '/vampn.webp').convert('RGB')
-N = S.width
-NIGHT = (12, 0, 16)
 L = Image.LANCZOS
+FULL, ROUND, SMALL, TINY, ANDROID = (Image.open(f'{HERE}/{n}.png').convert('RGB') for n in ('full', 'round', 'small', 'tiny', 'android'))
 
 
-def rounded(size, r):
-    m = Image.new('L', (size * 4, size * 4), 0)
-    ImageDraw.Draw(m).rounded_rectangle((0, 0, size * 4 - 1, size * 4 - 1), r * 4, fill=255)
-    return m.resize((size, size), L)
+def shape(im, r):
+    """Прозрачные скруглённые углы; r - доля стороны, .5 - круг."""
+    n = im.width
+    m = Image.new('L', (n * 2, n * 2), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, n * 2 - 1, n * 2 - 1), n * 2 * r, fill=255)
+    out = im.convert('RGBA')
+    out.putalpha(m.resize((n, n), L))
+    return out
 
 
-def whole():
-    """Картинка с прозрачными углами за неоновой рамкой."""
-    lum = np.asarray(S).astype(int).max(2)
-    out = np.zeros((N, N), bool)
-    for corner in ((0, 0), (N - 1, 0), (0, N - 1), (N - 1, N - 1)):
-        q = deque([corner])
-        while q:
-            x, y = q.popleft()
-            if 0 <= x < N and 0 <= y < N and not out[y, x] and lum[y, x] < 110:
-                out[y, x] = True
-                q.extend(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
-    im = S.convert('RGBA')
-    im.putalpha(Image.fromarray((~out * 255).astype('uint8')).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1)))
-    return im
-
-
-def crop(box):
-    c = ImageEnhance.Brightness(S.crop(box).resize((768, 768), L)).enhance(1.12).convert('RGBA')
-    c.putalpha(rounded(768, 184))
-    return c
-
-
-FULL, PAIR, GIRL = whole(), crop((300, 330, 1010, 1040)), crop((175, 325, 655, 805))
-edge = Image.new('L', (N, N), 0)
-ImageDraw.Draw(edge).rounded_rectangle((38, 38, N - 39, N - 39), 250, fill=255)
-# без рамки: края уходят в ночь - для систем, которые сами обрезают значок по своей форме
-FLAT = Image.composite(S, Image.new('RGB', (N, N), NIGHT), edge.filter(ImageFilter.GaussianBlur(13)))
+def pick(size):
+    return TINY if size <= 20 else SMALL if size <= 48 else FULL
 
 
 def icon(size):
-    return (FULL if size >= 100 else PAIR if size > 32 else GIRL).resize((size, size), L)
+    return shape(pick(size), .22).resize((size, size), L)
 
 
 def save(im, path):
@@ -79,16 +56,16 @@ def ico(path, draw, sizes=(16, 20, 24, 32, 48, 64, 256)):
 
 
 def tray(on):
-    """Значок у часов: VPN включён - цветная с зелёной точкой, выключен - серая."""
+    """Значок у часов: VPN включён - цветной с зелёной точкой, выключен - серый."""
     def draw(size):
-        im = GIRL.resize((256, 256), L)
+        im = shape(TINY, .22).resize((256, 256), L)
         if not on:
             alpha = im.getchannel('A')
             im = ImageEnhance.Brightness(im.convert('L').convert('RGB')).enhance(.8).convert('RGBA')
             im.putalpha(alpha)
         else:
             d = ImageDraw.Draw(im)
-            d.ellipse((150, 150, 255, 255), fill=(12, 0, 16, 255))
+            d.ellipse((150, 150, 255, 255), fill=(16, 20, 40, 255))
             d.ellipse((164, 164, 247, 247), fill=(72, 224, 138, 255))
         return im.resize((size, size), L)
     return draw
@@ -116,15 +93,8 @@ for name, k in (('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhd
     d = f'mobile/android/app/src/main/res/mipmap-{name}/ic_launcher'
     s, big = round(48 * k), round(108 * k)
     save(icon(s), d + '.png')
-    circle = PAIR.convert('RGB').resize((s * 4, s * 4), L).convert('RGBA')
-    m = Image.new('L', (s * 4, s * 4), 0)
-    ImageDraw.Draw(m).ellipse((0, 0, s * 4 - 1, s * 4 - 1), fill=255)
-    circle.putalpha(m)
-    save(circle.resize((s, s), L), d + '_round.png')
-    inner = round(big * 66 / 108)
-    fg = Image.new('RGBA', (big, big), NIGHT + (255,))
-    fg.paste(FLAT.resize((inner, inner), L), ((big - inner) // 2,) * 2)
-    save(fg, d + '_foreground.png')
+    save(shape(ROUND, .5).resize((s, s), L), d + '_round.png')
+    save(ANDROID.resize((big, big), L), d + '_foreground.png')
     w = round(big * .5)
     h = round(w * mark.height / mark.width)
     alpha = Image.new('L', (big, big), 0)
@@ -133,15 +103,11 @@ for name, k in (('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhd
     mono.putalpha(alpha)
     save(mono, d + '_monochrome.png')
 
-# iPhone: квадрат без прозрачности
+# iPhone: квадрат без прозрачности и скруглений
 I = 'mobile/ios/vampn/Images.xcassets/AppIcon.appiconset/'
 for f in sorted(os.listdir(I)):
     if f.endswith('.png'):
-        save(FLAT.resize(Image.open(I + f).size, L), I + f)
+        n = Image.open(I + f).width
+        save(pick(n).resize((n, n), L), I + f)
 
-# Кабинет и админка. На сайте vampn.ru свой знак - силуэт крылана (site/logo.svg, site/icon.svg), эту картинку туда не ставить
-ico('server/backend/public/favicon.ico', icon, (16, 32, 48))
-d = 'server/backend/public/vampn/'
-save(GIRL.resize((64, 64), L), d + 'favicon.png')
-save(PAIR.resize((192, 192), L), d + 'icon.png')
-save(FLAT.resize((180, 180), L), d + 'apple-touch-icon.png')
+# Мышонок - только для приложений. Кабинет, админка и сайт vampn.ru его не берут, у сайта свой фавикон: site/icon.svg и site/favicon.ico
