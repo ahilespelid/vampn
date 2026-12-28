@@ -44,6 +44,10 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-latest, macos-15-intel]
+        scenario: [clean]
+        include:
+          - runner: macos-latest
+            scenario: recover-0.2.11
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,13 +56,14 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           SHA: ${{ inputs.candidate_sha256 }}
+          SCENARIO: ${{ matrix.scenario }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
           pkg="$RUNNER_TEMP/vampn-$VERSION.pkg"
           curl --fail --show-error --silent --retry 2 -o "$pkg" "https://vampn.ru/download/candidates/$SHA/vampn-$VERSION.pkg"
           printf '%s  %s\n' "$SHA" "$pkg" | shasum -a 256 -c -
-          bash desktop/tests/macos/install-package.sh "$pkg" "$VERSION"
+          bash desktop/tests/macos/install-package.sh "$pkg" "$VERSION" "$SCENARIO"
 
   build:
     if: inputs.candidate_sha256 == ''

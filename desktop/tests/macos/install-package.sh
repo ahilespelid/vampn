@@ -22,6 +22,17 @@ install_and_check() {
     test "$(stat -f '%u:%Lp' "$data")" = '0:700'
 }
 
+case ${3:-clean} in
+    clean) ;;
+    recover-0.2.11)
+        bash "$(dirname "$0")/reproduce-first-start-0.2.11.sh"
+        # Клиент открывает исправленный обычный пакет поверх неработающей установки.
+        install_and_check
+        exit 0
+        ;;
+    *) echo "Неизвестный сценарий: $3" >&2; exit 2 ;;
+esac
+
 install_and_check
 
 # Прежние пакеты оставляли boot.json; остальные данные службы должны пережить обновление.
