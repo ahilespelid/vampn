@@ -6,6 +6,11 @@ name: Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Версия X.Y.Z (необязательно)
+        type: string
+        required: false
   workflow_call:
     inputs:
       version:
@@ -56,6 +61,9 @@ jobs:
         # числа, поэтому такая сборка не «обновляется» назад до выпуска, на котором основана, а следующий выпуск ставится на неё сам.
         run: |
           v="$RELEASE_VERSION"
+          if [[ -n "$v" && ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Требуется версия X.Y.Z"; exit 1
+          fi
           if [ -z "$v" ]; then
             last=$(git ls-remote --tags --refs origin 'desktop-v*' | sed 's#.*refs/tags/desktop-v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 || true)
             v="${last:-0.1.0}.${{ github.run_number }}"
@@ -126,6 +134,10 @@ jobs:
       - name: Portable zip
         shell: pwsh
         run: Compress-Archive -Path desktop/out/app/* -DestinationPath "desktop/out/vampn-windows-portable-$env:VAMPN_VERSION.zip"
+
+      - name: Verify clean install and reinstall
+        shell: pwsh
+        run: desktop/tests/windows/install-package.ps1 -Package "desktop/out/vampn-setup-$env:VAMPN_VERSION.exe" -Version $env:VAMPN_VERSION
 
       - name: Upload
         uses: actions/upload-artifact@v4
