@@ -75,7 +75,8 @@ def mobile(root, platform, version):
         if not info.startswith(f"package: name='com.vampn' versionCode='{code}' versionName='{version}'"):
             raise ValueError('APK metadata does not match release tag')
         verify_tunnel(apk, platform)
-        return {'vampn.apk': apk, 'vampn.aab': aab}
+        return {'vampn.apk': apk, 'vampn.aab': aab,
+                'vampn-rustore.apk': apk, 'vampn-google.aab': aab}
     ios = app / 'ios'
     run(app, 'bundle', 'config', 'set', '--local', 'path', 'vendor/bundle')
     run(app, 'bundle', 'install')

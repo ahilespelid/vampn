@@ -4,7 +4,7 @@ import zipfile
 
 
 OUTPUTS = {
-    'android': {'vampn.apk', 'vampn.aab'},
+    'android': {'vampn.apk', 'vampn.aab', 'vampn-rustore.apk', 'vampn-google.aab'},
     'ios': {'vampn-unsigned.ipa'},
     'macos': {'vampn-osx-arm64.pkg', 'vampn-osx-x64.pkg'},
     'windows': {'vampn-setup.exe', 'vampn-portable.zip'},

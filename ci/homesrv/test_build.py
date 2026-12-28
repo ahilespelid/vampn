@@ -141,7 +141,10 @@ class Routing(unittest.TestCase):
             stream = io.BytesIO()
             bundle = root / 'app-release.aab'
             bundle.write_bytes(b'local bundle')
-            package('android', {'vampn.apk': apk, 'vampn.aab': bundle}, stream)
+            with self.assertRaises(ValueError):
+                package('android', {'vampn.apk': apk, 'vampn.aab': bundle}, io.BytesIO())
+            package('android', {'vampn.apk': apk, 'vampn.aab': bundle,
+                                'vampn-rustore.apk': apk, 'vampn-google.aab': bundle}, stream)
             unpack(stream, output, 'android')
             self.assertEqual((output / 'vampn.apk').read_bytes(), apk.read_bytes())
             self.assertEqual((output / 'vampn.aab').read_bytes(), bundle.read_bytes())
@@ -156,6 +159,8 @@ class Routing(unittest.TestCase):
             with zipfile.ZipFile(data, 'w') as archive:
                 archive.writestr(name, b'artifact')
                 archive.writestr('vampn.aab', b'bundle')
+                archive.writestr('vampn-google.aab', b'play')
+                archive.writestr('vampn-rustore.apk', b'rustore')
             with tempfile.TemporaryDirectory() as tmp:
                 if valid:
                     unpack(data, Path(tmp), 'android')
