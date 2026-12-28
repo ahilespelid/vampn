@@ -10,7 +10,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-from transfer import OUTPUTS, unpack
+from transfer import OUTPUTS, outputs, unpack
 
 CORE = '16724484cfa00d9b2c14d8280dc055564e2e12ba'
 CORE_TAG = 'v1.260910.0'
@@ -203,7 +203,7 @@ def linux_packages(app, version):
     patched = app / 'out/package-linux.sh'
     patched.write_text(script.replace(marker, '  python3 /ci/seal_mac.py "$A"\n' + marker))
     run(app, 'bash', patched, version)
-    results = {}
+    results = {'vampn.pkg': Path('/out') / f'vampn-{version}.pkg'}
     for arch in ('arm64', 'x64'):
         payload = Path('/chk/r' + arch)
         mac = payload / 'Applications/vampn.app/Contents/MacOS'
@@ -287,7 +287,7 @@ def desktop(root, platform, version):
 
 
 def package(platform, files, stream):
-    if set(files) != OUTPUTS[platform]:
+    if set(files) != outputs(platform, 'vampn.pkg' in files):
         raise ValueError('incomplete build')
     with zipfile.ZipFile(stream, 'w') as archive:
         for name, file in files.items():

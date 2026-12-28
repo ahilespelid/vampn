@@ -7,6 +7,56 @@ import worker
 
 
 class Cross(unittest.TestCase):
+    def test_universal_transport_and_delivery(self):
+        import hashlib
+        import io
+        from storage import deliver, local_share
+        from transfer import unpack
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            dest = root / 'macos'
+            dest.mkdir()
+            files = {}
+            for name in ('vampn-osx-arm64.pkg', 'vampn-osx-x64.pkg', 'vampn.pkg'):
+                files[name] = root / name
+                files[name].write_bytes(name.encode())
+            stream = io.BytesIO()
+            try:
+                worker.package('macos', files, stream)
+            except ValueError as exc:
+                self.fail(str(exc))
+            unpack(stream, dest, 'macos')
+            sums = {n: f'{hashlib.sha256(n.encode()).hexdigest()}  {n}\n' for n in files}
+            (dest/'SHA256SUMS').write_text(''.join(sums[n] for n in sorted(files)))
+            deliver(local_share(root), '2.0.0', 'a'*40, dest)
+            for name in files:
+                self.assertEqual((root/'2.0.0'/name).read_bytes(), name.encode())
+                self.assertEqual((root/'2.0.0'/(name+'.sha256')).read_text(), sums[name])
+
+    def test_local_requires_universal_and_checks_each_component(self):
+        import guard
+        import struct
+        import zlib
+        def archive(*arches):
+            entries = '<file><name>Distribution</name></file>'
+            for arch in arches:
+                entries += f'<file><name>vampn-{arch}.pkg</name>'
+                for part in ('PackageInfo', 'Scripts', 'Payload', 'Bom'):
+                    if arch != 'x64' or part != 'Payload':
+                        entries += f'<file><name>{part}</name><data><offset>0</offset><length>1</length></data></file>'
+                entries += '</file>'
+            xml = f'<xar><toc>{entries}</toc></xar>'.encode()
+            data = zlib.compress(xml)
+            return struct.pack('>4sHHQQI', b'xar!', 28, 1, len(data), len(xml), 0) + data + b'x'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'vampn.pkg'
+            path.write_bytes(archive('arm64', 'x64'))
+            with self.assertRaisesRegex(ValueError, 'missing macOS package files'):
+                guard.pkg(path, True)
+            path.write_bytes(archive('arm64'))
+            with self.assertRaises(ValueError):
+                guard.pkg(path, True)
+
     def test_local_mac_does_not_fall_back_to_ssh_or_cloud(self):
         with tempfile.TemporaryDirectory() as tmp:
             keys = Path(tmp)

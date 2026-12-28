@@ -23,6 +23,8 @@ Android, Windows и macOS собираются на Debian. Для iOS нуже�
 
 `keys/macos.local`, `keys/macos.local-only` и `keys/macos.enabled` включают `macos.sh`. Если удалить `macos.local`, маркер `macos.local-only` блокирует переход к SSH и облаку. Для остановки отключите `macos.enabled`. Нужен коммит `master` с `desktop/installer/macos/on-linux/build.sh` и `bomcheck.py` (проверено на `c0c5761`). Приложение .NET и ядро Go собираются отдельно для Intel и Apple Silicon. Тесты ядра используют Linux. Установщики сохраняются как `vampn-osx-arm64.pkg` и `vampn-osx-x64.pkg`. Подпись приложения ad hoc, без Developer ID и нотариального заверения.
 
+На homeserv дополнительно сохраняется универсальный `vampn.pkg` с обеими архитектурами. Для сайта сверьте `commit.txt` и `vampn.pkg.sha256`, затем переименуйте копию в `vampn-ВЕРСИЯ.pkg`. Публикацию запускает владелец отдельно.
+
 Поместите в `macos-tools/bin/` программы `mkbom`, `lsbom` из `hogliux/bomutils` на `c247002e2f49878bab32dd0fcf805810ae0992cb` и `rcodesign` из `indygreg/apple-platform-rs` версии 0.29.0 (SHA-256 архива x86_64 Linux musl `dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002`). Распакуйте пакеты Debian `xar` и `libxar1` 1.8.0.498-2 в `macos-tools/` с сохранением `usr/`. В `macos-tools/box.git` нужен bare-клон `amnezia-vpn/amnezia-box` с тегом `CORE_TAG` и коммитом `CORE` из `worker.py`.
 
 Сборка работает без сети. В `mac-check-cache/` хранятся заранее загруженные зависимости `npm`, `nuget`, `go` и `go-build`. Каждая сборка получает свою временную копию. При изменении зависимостей сначала обновите кеш в отдельной среде и проверьте сборку до повторного запуска. Если зависимостей нет, автоматического выхода в сеть не будет.

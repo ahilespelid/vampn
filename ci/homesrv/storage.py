@@ -8,14 +8,14 @@ import stat
 import secrets
 from pathlib import Path
 
-from transfer import OUTPUTS
+from transfer import OUTPUTS, outputs
 
 SHARE = Path('/srv/share/v_easy_lo/releases/vampn/master')
 
 
 def local_share(root=SHARE):
     """Same protocol as WebDAV, with atomic create-only writes on the share."""
-    names = set().union(*OUTPUTS.values())
+    names = set().union(*OUTPUTS.values(), outputs('macos', True))
     allowed = names | {n + '.sha256' for n in names} | {'commit.txt'}
     base = '/releases/vampn/master/'
 
@@ -118,7 +118,7 @@ def deliver(request, version, sha, output, *, signing_root=None):
         from android_release import verify
         verify(signing_root, output, version)
     checks = {}
-    for name in sorted(OUTPUTS[output.name]):
+    for name in sorted(outputs(output.name, (output/'vampn.pkg').exists())):
         file = output / name
         if file.is_symlink() or not file.is_file() or not file.stat().st_size:
             raise ValueError('invalid build file')

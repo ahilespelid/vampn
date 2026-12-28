@@ -11,13 +11,19 @@ OUTPUTS = {
 }
 
 
+def outputs(platform, universal=False):
+    if platform == 'macos' and universal:
+        return OUTPUTS[platform] | {'vampn.pkg'}
+    return OUTPUTS[platform]
+
+
 def unpack(stream, folder, platform=None):
     try:
         with zipfile.ZipFile(stream) as archive:
             names = archive.namelist()
             if not names or len(set(names)) != len(names):
                 raise ValueError('empty archive or duplicate names')
-            if platform and set(names) != OUTPUTS[platform]:
+            if platform and set(names) != outputs(platform, 'vampn.pkg' in names):
                 raise ValueError('unexpected build outputs')
             if sum(item.file_size for item in archive.infolist()) > 2 * 1024**3:
                 raise ValueError('archive exceeds 2 GiB')

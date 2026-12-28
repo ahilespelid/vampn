@@ -6,7 +6,7 @@ import zipfile
 import zlib
 
 from ios_share import validate_ipa
-from transfer import OUTPUTS
+from transfer import outputs
 
 
 def pe(stream, setup=False):
@@ -39,14 +39,23 @@ def pkg(path, local):
         toc = ET.fromstring(xml).find('toc')
         if toc is None:
             raise ValueError('missing XAR table')
-        names = {node.findtext('name') for node in toc.findall('file')}
-        component = 'vampn-' + arch + '.pkg'
-        if names == {'Distribution', component}:
-            names = {node.findtext('name') for node in toc.findall('file/file')}
-        elif local:
+        files = {node.findtext('name'): node for node in toc.findall('file')}
+        arches = ('arm64', 'x64') if path.name == 'vampn.pkg' else (arch,)
+        components = {f'vampn-{a}.pkg' for a in arches}
+        if len(files) != len(toc.findall('file')):
+            raise ValueError('duplicate XAR entry')
+        if set(files) == {'Distribution'} | components:
+            packages = [files[name] for name in components]
+        elif local or path.name == 'vampn.pkg':
             raise ValueError('wrong macOS component')
-        if names != {'PackageInfo', 'Scripts', 'Payload', 'Bom'}:
-            raise ValueError('missing macOS package files')
+        else:
+            packages = [toc]
+        for package in packages:
+            parts = package.findall('file')
+            if len(parts) != 4 or {p.findtext('name') for p in parts} != {'PackageInfo', 'Scripts', 'Payload', 'Bom'}:
+                raise ValueError('missing macOS package files')
+            if any(part.find('data') is None for part in parts):
+                raise ValueError('missing macOS package files')
         heap = path.stat().st_size - size - compressed
         for data in toc.findall('.//file/data'):
             if int(data.findtext('offset', '-1')) < 0 or int(data.findtext('length', '0')) <= 0 or (
@@ -56,7 +65,7 @@ def pkg(path, local):
 
 def validate_outputs(folder, platform, version, local_mac=True):
     try:
-        for name in OUTPUTS[platform]:
+        for name in outputs(platform, local_mac or (Path(folder)/'vampn.pkg').exists()):
             path = Path(folder) / name
             if path.is_symlink() or not path.is_file() or not path.stat().st_size:
                 raise ValueError('missing or unsafe output')
