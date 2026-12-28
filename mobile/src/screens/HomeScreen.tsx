@@ -157,7 +157,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
             {/* кому крылан мешает, отправляет его работать на серверы: он улетает и не показывается, пока не позовут */}
             <Chip
               testID="home-work"
-              mark={<ToyIcon name={sky.working ? 'away' : 'home'} bat={sky.bat ?? 'he'} />}
+              mark={<ToyIcon name={sky.working ? 'away' : 'home'} size={sky.working ? 26 : 34} />}
               label={sky.working ? 'Позвать крылана с работы' : 'Отправить крылана работать на серверы'}
               onPress={() => sky.setWorking(!sky.working)}
             />

@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {Animated, Easing, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Defs, LinearGradient, Path, RadialGradient, Rect, Stop} from 'react-native-svg';
+import Svg, {Defs, LinearGradient, RadialGradient, Rect, Stop} from 'react-native-svg';
 
 import {useSkyHands} from './sky/Sky';
 import type {TabId, tabsFor} from './tabs';
@@ -9,10 +9,10 @@ import {fontStyle, useTheme} from './theme';
 import {ToyIcon} from './ToyIcon';
 
 const HEIGHT = 70;
-/** Свет с клыками над выбранным разделом. */
+/** Свет над выбранным разделом. */
 const BEAM = 120;
 
-/** Нижнее меню: над выбранным разделом два клыка и красный свет, при переходе они переезжают к новому. */
+/** Нижнее меню: над выбранным разделом полоска и красный свет, при переходе они переезжают к новому. */
 export function TabBar({tabs, active, badges, onOpen}: {
   tabs: ReturnType<typeof tabsFor>;
   active: TabId;
@@ -89,7 +89,6 @@ export function TabBar({tabs, active, badges, onOpen}: {
             </Defs>
             <Rect width={BEAM} height={HEIGHT} fill="url(#tab-light)" />
             <Rect width={BEAM} height={2} fill="url(#tab-lip)" />
-            <Path d="M44 1H56Q52 5 51 12Q45 7 44 1ZM76 1H64Q68 5 69 12Q75 7 76 1Z" fill={t.dark ? '#ff4d6a' : t.signal} />
           </Svg>
         </Animated.View>
       ) : null}
@@ -107,7 +106,7 @@ export function TabBar({tabs, active, badges, onOpen}: {
             onPress={() => onOpen(item.id)}
             style={({pressed}) => ({flex: 1, height: HEIGHT, paddingTop: 10, alignItems: 'center', justifyContent: 'center', gap: 4, transform: [{scale: pressed ? 0.94 : 1}]})}>
             <View style={{width: 48, height: 28, alignItems: 'center', justifyContent: 'center'}}>
-              <ToyIcon name={item.icon} size={on ? 28 : 25} dull={!on} />
+              <ToyIcon name={item.icon} size={25} dull={!on} />
               {badge > 0 ? (
                 <View
                   style={{
