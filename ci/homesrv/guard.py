@@ -73,11 +73,13 @@ def validate_outputs(folder, platform, version, local_mac=True):
                     if len(names) != len(set(names)) or sum(x.file_size for x in archive.infolist()) > 2 * 1024**3:
                         raise ValueError('duplicate or oversized archive')
                     if platform == 'android':
+                        prefix = 'base/' if name.endswith('.aab') else ''
                         for abi in ('arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'):
-                            with archive.open('lib/' + abi + '/libwg-go.so') as lib:
+                            with archive.open(prefix + 'lib/' + abi + '/libwg-go.so') as lib:
                                 if lib.read(4) != b'\x7fELF':
                                     raise ValueError('invalid tunnel library')
-                        if not archive.getinfo('AndroidManifest.xml').file_size:
+                        manifest = 'base/manifest/AndroidManifest.xml' if prefix else 'AndroidManifest.xml'
+                        if not archive.getinfo(manifest).file_size:
                             raise ValueError('empty Android manifest')
                     else:
                         for binary in ('vampn.exe', 'core/amnezia-box.exe'):

@@ -109,9 +109,14 @@ def immutable(request, path, data):
         raise ValueError(f'conflict or verification failure: {path} ({status})')
 
 
-def deliver(request, version, sha, output):
+def deliver(request, version, sha, output, *, signing_root=None):
     if not re.fullmatch(r'[1-9][0-9]{0,3}\.0\.0', version) or not re.fullmatch('[a-f0-9]{40}', sha):
         raise ValueError('invalid release identity')
+    if output.name == 'android':
+        if signing_root is None:
+            raise ValueError('trusted Android controller required')
+        from android_release import verify
+        verify(signing_root, output, version)
     checks = {}
     for name in sorted(OUTPUTS[output.name]):
         file = output / name

@@ -139,18 +139,23 @@ class Routing(unittest.TestCase):
             apk = root / 'app-release.apk'
             apk.write_bytes(b'local apk')
             stream = io.BytesIO()
-            package('android', {'vampn-test.apk': apk}, stream)
+            bundle = root / 'app-release.aab'
+            bundle.write_bytes(b'local bundle')
+            package('android', {'vampn.apk': apk, 'vampn.aab': bundle}, stream)
             unpack(stream, output, 'android')
-            self.assertEqual((output / 'vampn-test.apk').read_bytes(), apk.read_bytes())
+            self.assertEqual((output / 'vampn.apk').read_bytes(), apk.read_bytes())
+            self.assertEqual((output / 'vampn.aab').read_bytes(), bundle.read_bytes())
             with self.assertRaises(ValueError):
                 package('ios', {'vampn-test.apk': apk}, io.BytesIO())
 
     def test_artifact_names_and_archive_boundaries(self):
-        for name, valid in [('vampn-test.apk', True), ('../escape.apk', False),
+        for name, valid in [('vampn-test.apk', False), ('../escape.apk', False),
+                            ('vampn.apk', True),
                             ('vampn-unsigned.ipa', False), ('bad\\name.apk', False)]:
             data = io.BytesIO()
             with zipfile.ZipFile(data, 'w') as archive:
                 archive.writestr(name, b'artifact')
+                archive.writestr('vampn.aab', b'bundle')
             with tempfile.TemporaryDirectory() as tmp:
                 if valid:
                     unpack(data, Path(tmp), 'android')

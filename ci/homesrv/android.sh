@@ -18,7 +18,7 @@ test -r "$base/android-tools/sdk/platforms/android-35/android.jar"
 mkdir -p "$base/android-cache"
 exec systemd-run --user --quiet --pipe --wait --collect \
     -p CPUQuota=200% -p MemoryMax=8G -p MemorySwapMax=512M -p TasksMax=400 \
-    -p Nice=15 -p RuntimeMaxSec=7000 -p NoNewPrivileges=yes \
+    -p Nice=15 -p RuntimeMaxSec=7000 -p NoNewPrivileges=yes -p LimitFSIZE=1073741824 \
     /usr/bin/bwrap --unshare-all --share-net --die-with-parent --new-session \
     --clearenv --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --symlink usr/bin /bin --proc /proc --dev /dev --tmpfs /tmp \

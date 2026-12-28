@@ -58,17 +58,24 @@ def mobile(root, platform, version):
     if platform == 'android':
         android = app / 'android'
         code = android_version(android / 'app/build.gradle', version)
-        run(android, 'sh', './gradlew', ':app:assembleRelease', '--no-daemon',
+        init = root / 'unsigned.gradle'
+        init.write_text("""beforeProject { p ->
+    p.pluginManager.withPlugin('com.android.application') {
+        p.androidComponents.finalizeDsl { dsl -> dsl.buildTypes.release.signingConfig = null }
+    }
+}
+""")
+        run(android, 'sh', './gradlew', ':app:assembleRelease', ':app:bundleRelease',
+            '--init-script', str(init), '--no-daemon',
             '-PvampnVersionName=' + version, '-PvampnVersionCode=' + code)
-        apk = android / 'app/build/outputs/apk/release/app-release.apk'
+        apk = android / 'app/build/outputs/apk/release/app-release-unsigned.apk'
+        aab = android / 'app/build/outputs/bundle/release/app-release.aab'
         tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/37.0.0'
         info = subprocess.check_output([tools / 'aapt', 'dump', 'badging', apk], text=True)
         if not info.startswith(f"package: name='com.vampn' versionCode='{code}' versionName='{version}'"):
             raise ValueError('APK metadata does not match release tag')
-        run(android, tools / 'apksigner', 'verify', apk)
         verify_tunnel(apk, platform)
-        # Current master signs release builds with debug.keystore. Never promote to OTA.
-        return {'vampn-test.apk': apk}
+        return {'vampn.apk': apk, 'vampn.aab': aab}
     ios = app / 'ios'
     run(app, 'bundle', 'config', 'set', '--local', 'path', 'vendor/bundle')
     run(app, 'bundle', 'install')

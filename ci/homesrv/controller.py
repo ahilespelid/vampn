@@ -16,6 +16,7 @@ import zipfile
 import circle
 import github_ios
 import ios_drop
+import android_release
 from ios_share import receive_ios
 from guard import validate_outputs
 
@@ -76,6 +77,9 @@ def dispatch(repo, sha, version, platform, output, command=worker_command):
                        stdin=source, stdout=result, check=True, timeout=7200)
         result.seek(0)
         unpack(result, output, platform)
+        if platform == 'android':
+            validate_outputs(output, platform, version)
+            android_release.sign(repo.parent.parent, output, version)
 
 
 def report(state, ok, notify):
@@ -180,7 +184,7 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                                 continue
                         if validate:
                             validate(output, platform, version)
-                        deliver(request, version, sha, output)
+                        deliver(request, version, sha, output, signing_root=state.parent)
                         sent.write_text(sha + '\n')
                         delay.unlink(missing_ok=True)
                     except (OSError, ValueError, http.client.HTTPException) as error:
