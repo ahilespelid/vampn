@@ -28,7 +28,7 @@ for (const el of document.querySelectorAll('[data-fill]')) {
   const key = el.dataset.fill;
   const value = SITE[key];
   if (!value && key === 'telegram') {
-    el.closest('.foot-tg').remove(); // бота ещё нет: строка появится сама, когда впишем имя
+    el.remove(); // бота ещё нет: строка появится сама, когда впишем имя
   } else if (!value) {
     el.textContent = `заполнить: ${LABELS[key] || key}`;
     el.classList.add('todo');
@@ -49,18 +49,8 @@ for (const el of document.querySelectorAll('[data-fill]')) {
 }
 
 for (const el of document.querySelectorAll('[data-download]')) {
-  const url = SITE[el.dataset.download];
-  if (url) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.textContent = 'Скачать';
-    const v = SITE[el.dataset.download + 'Version'];
-    if (v) {
-      const s = document.createElement('small');
-      s.textContent = `Версия ${v}`;
-      el.replaceChildren(s, a);
-    } else {
-      el.replaceChildren(a);
-    }
-  }
+  el.href = SITE[el.dataset.download];
+}
+for (const el of document.querySelectorAll('[data-version]')) {
+  el.textContent = `Версия ${SITE[el.dataset.version + 'Version']}`;
 }
