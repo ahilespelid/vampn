@@ -46,6 +46,7 @@ public final class GoBackend implements Backend {
     private static final int DNS_RESOLUTION_RETRIES = 10;
     private static final String TAG = "AmneziaWG/GoBackend";
     @Nullable private static AlwaysOnCallback alwaysOnCallback;
+    @Nullable private static Runnable taskRemovedCallback;
     private static GhettoCompletableFuture<VpnService> vpnService = new GhettoCompletableFuture<>();
     private final Context context;
     @Nullable private Config currentConfig;
@@ -72,6 +73,11 @@ public final class GoBackend implements Backend {
      */
     public static void setAlwaysOnCallback(final AlwaysOnCallback cb) {
         alwaysOnCallback = cb;
+    }
+
+    /** vampn: called on the main thread when the user swipes the app away from the recents list. */
+    public static void setTaskRemovedCallback(final Runnable cb) {
+        taskRemovedCallback = cb;
     }
 
 
@@ -517,6 +523,13 @@ public final class GoBackend implements Backend {
             }
             vpnService = vpnService.newIncompleteFuture();
             super.onDestroy();
+        }
+
+        @Override
+        public void onTaskRemoved(final Intent rootIntent) {
+            if (taskRemovedCallback != null)
+                taskRemovedCallback.run();
+            super.onTaskRemoved(rootIntent);
         }
 
         @Override

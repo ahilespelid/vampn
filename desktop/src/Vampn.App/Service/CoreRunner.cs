@@ -53,6 +53,9 @@ internal sealed class CoreRunner : IAsyncDisposable
     private CoreStatus _status = new();
     private volatile bool _desired;
 
+    /// <summary>С какого времени VPN работает без единой программы (см. WatchOwner); null - программа на связи.</summary>
+    private DateTime? _aloneSince;
+
     /// <summary>Запущенные программы vampn: без них VPN не работает.</summary>
     public WindowGuard Windows { get; } = new();
 
@@ -218,6 +221,8 @@ internal sealed class CoreRunner : IAsyncDisposable
     /// </summary>
     public async Task StartFromUpdateAsync(CancellationToken ct)
     {
+        EnsureDataDir(); // на новом компьютере папки службы ещё нет
+        CoreJob.KillLeftovers(ServicePaths.CoreExe); // ядро, оставшееся от упавшей службы: VPN без хозяина
         await RestoreMacDnsAsync(); // прошлую службу прервали, не дав вернуть настройки
         File.Delete(ServicePaths.OldBootFile); // прежние версии включали VPN вместе с компьютером
         Windows.UpdateStarted();
@@ -356,9 +361,10 @@ internal sealed class CoreRunner : IAsyncDisposable
         p.OutputDataReceived += (_, e) => CoreLine(e.Data);
         p.ErrorDataReceived += (_, e) => CoreLine(e.Data);
         p.Start();
+        _proc = p;
+        CoreJob.Attach(p);
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
-        _proc = p;
         Line($"ядро запущено (pid {p.Id})");
 
         // Ядро готово, когда отвечает его API.
@@ -512,6 +518,10 @@ internal sealed class CoreRunner : IAsyncDisposable
             try
             {
                 await Task.Delay(2000, ct);
+                if (WatchOwner())
+                {
+                    return;
+                }
                 var p = _proc;
                 if (_desired && (p is null || p.HasExited))
                 {
@@ -581,6 +591,30 @@ internal sealed class CoreRunner : IAsyncDisposable
                 Line("сторож ядра: " + e.Message);
             }
         }
+    }
+
+    /// <summary>
+    /// Сторож: VPN не работает без программы, как бы он ни включился. Программу могли закрыть, пока ядро ещё запускалось, - тогда
+    /// в миг закрытия выключать было нечего. Пара секунд терпения - на случай, если связь с программой оборвалась на миг.
+    /// true - VPN выключается, следить дальше не за чем.
+    /// </summary>
+    private bool WatchOwner()
+    {
+        if (!Windows.Abandoned)
+        {
+            _aloneSince = null;
+            return false;
+        }
+        var now = DateTime.UtcNow;
+        _aloneSince ??= now;
+        if ((now - _aloneSince.Value).TotalSeconds < 3)
+        {
+            return false;
+        }
+        _aloneSince = null;
+        // отдельной задачей: остановка ждёт, пока закончится этот сторож
+        _ = Task.Run(() => StopAbandonedAsync("программы нет: выключаю VPN"));
+        return true;
     }
 
     private void WriteConfig(bool ipv6)

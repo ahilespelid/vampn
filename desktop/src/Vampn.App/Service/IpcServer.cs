@@ -49,7 +49,7 @@ internal sealed class IpcServer(CoreRunner runner, Updater updater, ILogger<IpcS
             NamedPipeServerStream? server = null;
             try
             {
-                server = NamedPipeServerStreamAcl.Create(IpcPaths.PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+                server = NamedPipeServerStreamAcl.Create(IpcPaths.ClientPipe, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
                 await server.WaitForConnectionAsync(ct);
                 var s = server;

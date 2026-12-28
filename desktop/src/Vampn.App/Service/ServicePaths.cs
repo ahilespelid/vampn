@@ -7,7 +7,7 @@ internal static class ServicePaths
     public const string LaunchdLabel = "com.vampn.service";
 
     /// <summary>Каталог службы: только для системы и администраторов (в конфиге ядра лежат приватные ключи).</summary>
-    public static string DataDir => OperatingSystem.IsWindows()
+    public static string DataDir => State.StateStore.DevHome is { } home ? Path.Combine(home, "service") : OperatingSystem.IsWindows()
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "vampn")
         : "/Library/Application Support/vampn";
 

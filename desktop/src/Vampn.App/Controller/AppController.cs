@@ -25,6 +25,8 @@ public sealed partial class AppController : ObservableObject
     private readonly DispatcherTimer _poll;
     private readonly DispatcherTimer _apply;
     private bool _applying;
+    /// <summary>Программа закрывается: связь со службой рвётся сразу, и служба выключает VPN, даже если процесс ещё не закончился.</summary>
+    private readonly CancellationTokenSource _leaving = new();
     /// <summary>С чем сейчас работает ядро; null - неизвестно (VPN включила не эта программа или он выключен).</summary>
     private string? _applied;
 
@@ -118,7 +120,7 @@ public sealed partial class AppController : ObservableObject
     private async Task AttendAsync(TaskCompletionSource ready)
     {
         var fresh = true;
-        while (true)
+        while (!_leaving.IsCancellationRequested)
         {
             try
             {
@@ -126,7 +128,7 @@ public sealed partial class AppController : ObservableObject
                 {
                     fresh = false;
                     ready.TrySetResult();
-                });
+                }, _leaving.Token);
             }
             catch (Exception e) when (e is IpcException or IOException or JsonException or OperationCanceledException)
             {
@@ -135,6 +137,9 @@ public sealed partial class AppController : ObservableObject
             await Task.Delay(1000);
         }
     }
+
+    /// <summary>Человек вышел из программы (или из системы).</summary>
+    public void Leave() => _leaving.Cancel();
 
     public void Save() => StateStore.Save(State);
 
