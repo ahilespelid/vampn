@@ -85,4 +85,21 @@ mv -T $part $list
   Remove-Item -LiteralPath $tmp
   try { Invoke-Site "rm -f -- $dir/$part" } catch { Write-Warning $_ }
 }
-if ($OnlyFor) { "пробный выпуск на сутки только для ${OnlyFor}: $os $version" } else { "выпущено всем: $os $version" }
+if ($OnlyFor) { "пробный выпуск на сутки только для ${OnlyFor}: $os $version"; return }
+
+# Пока сервер vampn не перечитал список, программы честно отвечают «последняя». Выпуск закончен, только когда он отдаёт новую версию.
+"список на сайте обновлён, жду сервер vampn (до 10 минут)"
+$until = [DateTime]::UtcNow.AddMinutes(13)
+$waiting = @(if ($os -eq 'macos') { 'macos-arm64', 'macos-x64' } else { $os })
+while ($true) {
+  $waiting = @($waiting | Where-Object {
+    try {
+      $seen = Invoke-RestMethod "https://vamp.new.litewms.ru/v1/app/latest?platform=$_" -TimeoutSec 15
+      $seen.version -ne $version -or $seen.sha256 -ne $sum
+    } catch { $true }
+  })
+  if (-not $waiting) { break }
+  if ([DateTime]::UtcNow -gt $until) { throw "$os $version записан в $list, но сервер vampn его ещё не отдаёт ($($waiting -join ', ')): программы пишут «последняя»" }
+  Start-Sleep -Seconds 15
+}
+"выпущено всем, программы уже видят: $os $version"
