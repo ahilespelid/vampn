@@ -518,10 +518,7 @@ internal sealed class CoreRunner : IAsyncDisposable
             try
             {
                 await Task.Delay(2000, ct);
-                if (WatchOwner())
-                {
-                    return;
-                }
+                WatchOwner();
                 var p = _proc;
                 if (_desired && (p is null || p.HasExited))
                 {
@@ -596,25 +593,23 @@ internal sealed class CoreRunner : IAsyncDisposable
     /// <summary>
     /// Сторож: VPN не работает без программы, как бы он ни включился. Программу могли закрыть, пока ядро ещё запускалось, - тогда
     /// в миг закрытия выключать было нечего. Пара секунд терпения - на случай, если связь с программой оборвалась на миг.
-    /// true - VPN выключается, следить дальше не за чем.
     /// </summary>
-    private bool WatchOwner()
+    private void WatchOwner()
     {
         if (!Windows.Abandoned)
         {
             _aloneSince = null;
-            return false;
+            return;
         }
         var now = DateTime.UtcNow;
         _aloneSince ??= now;
         if ((now - _aloneSince.Value).TotalSeconds < 3)
         {
-            return false;
+            return;
         }
         _aloneSince = null;
-        // отдельной задачей: остановка ждёт, пока закончится этот сторож
+        // отдельной задачей: остановка сама гасит этот сторож и ждёт его. Программа вернулась в последний миг - сторож работает дальше
         _ = Task.Run(() => StopAbandonedAsync("программы нет: выключаю VPN"));
-        return true;
     }
 
     private void WriteConfig(bool ipv6)
