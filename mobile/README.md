@@ -39,7 +39,13 @@ cd mobile/android
 ./gradlew assembleRelease
 ```
 
-The APK is `android/app/build/outputs/apk/release/app-release.apk`. The debug keystore signs release builds so CI can assemble them. Replace that before shipping.
+The release APK is `android/app/build/outputs/apk/release/app-release-unsigned.apk`.
+Run `./gradlew :app:bundleRelease` for the unsigned AAB. Only debug builds use the debug keystore.
+For distribution, tag a first-parent commit on master with `homesrv-vN.0.0-android` or `homesrv-vN.0.0-all`.
+The homeserv controller signs and verifies both files outside Gradle. Check `commit.txt` and both `.sha256` files in the team share.
+Rename the signed `vampn.apk` to `vampn-N.0.0.apk` for `server/site/publish.ps1`. The site scripts require Python 3, Java and Android SDK Build Tools 37.0.0 via `ANDROID_HOME`.
+The matching `mobile-vN.0.0` tag on that same commit publishes the verified site APK to GitHub. It does not enable automatic updates.
+Do not announce a release-key APK as an in-place update for installations signed with the public debug certificate.
 
 ## Mac / iOS
 

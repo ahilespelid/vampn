@@ -20,6 +20,11 @@ switch -Regex ([IO.Path]::GetFileName($File)) {
   default { throw "не похоже на сборку vampn: $File" }
 }
 $name = [IO.Path]::GetFileName($File)
+if ($os -eq 'android') {
+  $python = if ($env:OS -eq 'Windows_NT') { 'python' } else { 'python3' }
+  $verified = & $python -I -B (Join-Path $PSScriptRoot 'verify_android.py') (Resolve-Path -LiteralPath $File).Path $version
+  if ($LASTEXITCODE -ne 0 -or $verified -notmatch '^[0-9a-f]{64}$') { throw 'Android release verification failed' }
+}
 $js = Join-Path $PSScriptRoot '..\..\site\site.js' | Resolve-Path | ForEach-Object Path
 $to = 'griga_cligan@195.170.195.92'; $dir = '/var/www/vampn-site/site'
 $o = @('-i', $IdentityFile, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15')
@@ -34,6 +39,7 @@ function Send-Site([string]$From, [string]$Target) {
 }
 
 $sum = (Get-FileHash -LiteralPath $File).Hash.ToLowerInvariant()
+if ($os -eq 'android' -and $sum -ne $verified) { throw 'Android file changed' }
 $id = [guid]::NewGuid().ToString('N')
 $binaryPart = "download/.$name.$id.part"
 $aliasPart = "download/.$last.$id.part"
@@ -44,6 +50,13 @@ try {
   $oldHash = (Get-FileHash $stage).Hash.ToLowerInvariant()
   $oldBytes = [IO.File]::ReadAllBytes($stage)
   $old = [IO.File]::ReadAllText($stage)
+  if ($os -eq 'android') {
+    # The locked live hash check below binds this comparison to the exact site.js.
+    $current = [regex]::Matches($old, "(?m)^  androidVersion: '([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)'")
+    if ($current.Count -ne 1 -or [version]$version -lt [version]$current[0].Groups[1].Value) {
+      throw 'Android rollback or unknown current version'
+    }
+  }
   $new = [regex]::Replace($old, "(?m)^(  ${os}: )'[^']*'", "`${1}'download/$name'")
   $new = [regex]::Replace($new, "(?m)^(  ${os}Version: )'[^']*'", "`${1}'$version'")
   if ($new -notlike "*  ${os}: 'download/$name'*" -or $new -notlike "*  ${os}Version: '$version'*") { throw 'в site.js не нашлись строки ссылки и версии' }
