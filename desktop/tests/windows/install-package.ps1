@@ -35,3 +35,5 @@ Install-AndCheck
 if ((Test-Path "$data\boot.json") -or -not (Test-Path "$data\keep-on-update")) {
     throw 'При повторной установке нарушена обработка существующих файлов службы.'
 }
+
+& (Join-Path $PSScriptRoot 'vpn-needs-window.ps1')
