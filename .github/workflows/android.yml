@@ -90,7 +90,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease --no-daemon -PvampnVersionName="$VAMPN_VERSION" -PvampnVersionCode="$VAMPN_VERSION_CODE" 2>&1 | tee gradle-build.log
+          ./gradlew assembleDebug assembleRelease :app:bundleRelease --no-daemon -PvampnVersionName="$VAMPN_VERSION" -PvampnVersionCode="$VAMPN_VERSION_CODE" 2>&1 | tee gradle-build.log
 
       - name: Show build errors
         if: failure()
@@ -123,4 +123,5 @@ jobs:
           path: |
             mobile/android/app/build/outputs/apk/debug/*.apk
             mobile/android/app/build/outputs/apk/release/*.apk
+            mobile/android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error

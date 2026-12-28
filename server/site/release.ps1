@@ -23,6 +23,11 @@ switch -Regex ($name) {
   '^vampn-([0-9]+\.[0-9]+\.[0-9]+)\.apk\z' { $os = 'android'; $version = $Matches[1] }
   default { throw "для выпуска нужен номер из трёх чисел, например vampn-setup-0.2.3.exe, а это: $name" }
 }
+if ($os -eq 'android') {
+  $python = if ($env:OS -eq 'Windows_NT') { 'python' } else { 'python3' }
+  $verified = & $python -I -B (Join-Path $PSScriptRoot 'verify_android.py') (Resolve-Path -LiteralPath $File).Path $version
+  if ($LASTEXITCODE -ne 0 -or $verified -notmatch '^[0-9a-f]{64}$') { throw 'Android release verification failed' }
+}
 $to = 'griga_cligan@195.170.195.92'; $dir = '/var/www/vampn-site/site/download'
 $o = @('-i', $IdentityFile, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15')
 function Invoke-Site([string]$Command) {
@@ -32,6 +37,7 @@ function Invoke-Site([string]$Command) {
 }
 
 $sum = (Get-FileHash $File).Hash.ToLowerInvariant()
+if ($os -eq 'android' -and $sum -ne $verified) { throw 'Android file changed' }
 if ((Invoke-Site "test ! -f $dir/$name || sha256sum $dir/$name | cut -c1-64") -ne $sum) { throw "на сайте нет этого файла или он другой: сначала server\site\publish.ps1 $File" }
 
 $all = [ordered]@{}
