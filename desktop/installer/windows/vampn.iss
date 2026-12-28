@@ -57,8 +57,7 @@ Name: "{autodesktop}\vampn"; Filename: "{app}\vampn.exe"; IconFilename: "{app}\v
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "vampn"; ValueData: """{app}\vampn.exe"" --tray"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\vampn.exe"; Parameters: "--install-service"; StatusMsg: "Установка службы vampn…"; Flags: runhidden waituntilterminated
-Filename: "{app}\vampn.exe"; Description: "Запустить vampn"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\vampn.exe"; Description: "Запустить vampn"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: ServiceIsReady
 
 [UninstallRun]
 Filename: "{app}\vampn.exe"; Parameters: "--uninstall-service"; Flags: runhidden waituntilterminated; RunOnceId: "vampnservice"
@@ -70,9 +69,47 @@ const
 
 var
   LastProgress: Integer;
+  ServiceInstallError: String;
 
 function PostMessage(Wnd: HWND; Msg: UINT; W, L: Longint): BOOL;
 external 'PostMessageW@user32.dll stdcall';
+
+function ServiceIsReady(): Boolean;
+begin
+  Result := ServiceInstallError = '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  WizardForm.StatusLabel.Caption := 'Установка и проверка службы vampn…';
+  if not Exec(ExpandConstant('{app}\vampn.exe'), '--install-service', ExpandConstant('{app}'),
+              SW_HIDE, ewWaitUntilTerminated, Code) then
+    ServiceInstallError := 'Не удалось запустить установку службы vampn: ' + SysErrorMessage(Code)
+  else if Code <> 0 then
+    ServiceInstallError := Format('Служба vampn не подтвердила запуск. Код ошибки: %d.', [Code]);
+  if ServiceInstallError <> '' then
+    Log(ServiceInstallError);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and (ServiceInstallError <> '') then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := 'Не удалось установить службу vampn';
+    WizardForm.FinishedLabel.Caption := ServiceInstallError;
+  end;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  Result := 0;
+  if ServiceInstallError <> '' then
+    Result := 5;
+end;
 
 // Своё окно вместо мастера. Коды окна: 0 - закрыли, 10 - установлено, открыть vampn, 1 - окно упало посреди установки (она идёт сама);
 // остальное - окно не показалось, тогда обычный мастер. Тихая установка (обновление службой) сюда не заходит.

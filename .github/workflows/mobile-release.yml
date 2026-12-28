@@ -1,8 +1,8 @@
 name: Mobile release
 
-# Выпуск мобильного vampn (Android): мажорный тег mobile-vN.0.0 -> сборка android.yml с версией из тега -> выпуск на GitHub:
-# vampn-X.Y.Z.apk и SHA256SUMS. Установленные приложения находят его сами через свой сервер (/v1/app/latest): сервер берёт
-# APK с GitHub, проверяет сумму и раздаёт; приложение сверяет SHA-256, подпись и ставит поверх. Текст выпуска - сообщение
+# После одобренной публикации на сайте тег mobile-vN.0.0 переносит тот же подписанный APK в GitHub Releases.
+# Требуется тег homesrv на том же коммите. Контроллер подписывает APK вне GitHub.
+# Текст выпуска - сообщение
 # аннотированного тега (git tag -a mobile-v2.0.0 -m "что нового"), без него - сообщение коммита.
 # Версии выпусков начинаются с 1.1.0 (старые сборки - 1.0), сборки без тега - 0.0.N.
 
@@ -50,16 +50,10 @@ jobs:
           done < "$RUNNER_TEMP/releases.txt"
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-  android:
-    needs: version
-    uses: ./.github/workflows/android.yml
-    with:
-      version: ${{ needs.version.outputs.version }}
-
   release:
     concurrency: publish-mobile
     name: GitHub release
-    needs: [version, android]
+    needs: version
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -68,19 +62,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Artifacts
-        uses: actions/download-artifact@v4
         with:
-          name: vampn-apk
-          path: apk
+          fetch-depth: 0
+
+      - name: Check homeserv tag and install Android verification tools
+        run: |
+          set -euo pipefail
+          git tag --points-at HEAD --list "homesrv-v$VERSION-*" |
+            python3 -IB server/site/verify_android.py --check-tags "$VERSION"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"
 
       - name: APK and SHA256SUMS
         run: |
+          set -euo pipefail
           mkdir -p dist
-          src=$(find apk -path '*release*' -name '*.apk' | head -1)
-          test -s "$src" || { echo "::error::в сборке нет release APK"; find apk; exit 1; }
-          cp "$src" "dist/vampn-$VERSION.apk"
+          curl --fail --silent --show-error --max-time 300 "https://vampn.ru/download/vampn-$VERSION.apk" -o "dist/vampn-$VERSION.apk"
+          actual=$(python3 -IB server/site/verify_android.py "dist/vampn-$VERSION.apk" "$VERSION")
+          test "$actual" = "$(sha256sum "dist/vampn-$VERSION.apk" | cut -d' ' -f1)"
           cd dist
           sha256sum "vampn-$VERSION.apk" > SHA256SUMS
           cat SHA256SUMS

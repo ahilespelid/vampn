@@ -1,6 +1,16 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Principal;
+using System.ServiceProcess;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Win32.SafeHandles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Vampn.Core.Ipc;
 
 namespace Vampn.App.Service;
 
@@ -45,8 +55,65 @@ internal static class ServiceInstaller
         }
         Sc($"description {ServicePaths.ServiceName} \"{Description}\"");
         Sc($"failure {ServicePaths.ServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/30000");
-        return Sc($"start {ServicePaths.ServiceName}");
+        var start = Sc($"start {ServicePaths.ServiceName}");
+        return start == 0 ? CheckStartedServiceAsync().GetAwaiter().GetResult() : start;
     }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task<int> CheckStartedServiceAsync()
+    {
+        var version = typeof(ServiceInstaller).Assembly.GetName().Version!.ToString(3);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            using var controller = new ServiceController(ServicePaths.ServiceName);
+            // Установщик работает с повышенными правами. Проверяем штатный канал и его владельца через SCM.
+            using var pipe = new NamedPipeClientStream(".", IpcPaths.PipeName, PipeDirection.InOut,
+                PipeOptions.Asynchronous, TokenImpersonationLevel.Anonymous);
+            await pipe.ConnectAsync(limit.Token);
+            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pipePid)
+                || !QueryServiceStatusEx(controller.ServiceHandle, 0, out var service, Marshal.SizeOf<ServiceStatusProcess>(), out _))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            if (pipePid == 0 || pipePid != service.ProcessId)
+            {
+                throw new InvalidDataException("на канале vampn отвечает другой процесс");
+            }
+            await IpcJson.WriteAsync(pipe, new JsonObject { ["op"] = IpcOps.Status }, limit.Token);
+            var reply = await IpcJson.ReadAsync(pipe, limit.Token);
+            if (reply?["ok"]?.GetValue<bool>() != true || reply["status"]?["service_version"]?.GetValue<string>() != version)
+            {
+                throw new InvalidDataException($"служба не подтвердила версию {version}");
+            }
+            return 0;
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("Служба vampn не ответила за 30 секунд.");
+            return 1460; // ERROR_TIMEOUT
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or Win32Exception
+            or InvalidOperationException or UnauthorizedAccessException or JsonException)
+        {
+            Console.Error.WriteLine($"Ошибка проверки службы vampn: {e.Message}");
+            return 1;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatusProcess
+    {
+        public uint ServiceType, CurrentState, ControlsAccepted, Win32ExitCode, ServiceSpecificExitCode;
+        public uint CheckPoint, WaitHint, ProcessId, ServiceFlags;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool QueryServiceStatusEx(SafeHandle service, int infoLevel, out ServiceStatusProcess status,
+        int bufferSize, out int bytesNeeded);
 
     public static int Uninstall()
     {
@@ -69,8 +136,7 @@ internal static class ServiceInstaller
         try
         {
             using var p = Process.Start(new ProcessStartInfo(exe, "--install-service") { UseShellExecute = true, Verb = "runas" });
-            p?.WaitForExit(60000);
-            return p?.ExitCode == 0;
+            return p is not null && p.WaitForExit(60000) && p.ExitCode == 0;
         }
         catch (System.ComponentModel.Win32Exception)
         {
