@@ -4,7 +4,7 @@ import type {ToyName} from './ToyIcon';
 export type TabId = 'service' | 'keys' | 'users' | 'server' | 'settings';
 
 /** Экраны внутри «Настроек»: открываются строкой, назад - стрелкой или системной кнопкой. */
-export type SubId = 'help' | 'stats' | 'advanced' | 'routes' | 'subscription';
+export type SubId = 'help' | 'stats' | 'advanced' | 'routes' | 'subscription' | 'look';
 
 export type TabDef = {id: TabId; label: string; adminOnly: boolean; icon: ToyName};
 

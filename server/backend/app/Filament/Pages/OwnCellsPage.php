@@ -107,7 +107,7 @@ class OwnCellsPage extends Page implements HasTable
                 Action::make('key')->label('Ключ владельцу')->icon(Heroicon::OutlinedKey)->color('gray')
                     ->visible(fn (array $record) => (int) $record['keys'] < (int) $record['keys_max'])
                     ->requiresConfirmation()->modalHeading(fn (array $record) => 'Ключ владельцу в ячейку '.$record['cell'].'?')
-                    ->modalDescription(fn (array $record) => 'Свой ключ ячейки для '.$record['owner'].': в счёт трёх не идёт, уйдёт ему на почту.')
+                    ->modalDescription(fn (array $record) => 'Свой ключ ячейки для '.$record['owner'].': в счёт трёх не идёт, появится у него в приложении.')
                     ->action(function (array $record) {
                         Admin::run('Ключ в ячейку '.$record['cell'], fn ($ops, string $by) => self::own()->newKey($by, true, (int) $record['cell']));
                         $this->data(fresh: true);

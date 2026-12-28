@@ -24,7 +24,7 @@ jest.mock('../src/auth', () => ({
 }));
 
 import {TUNNEL_DOWN} from '../src/tunnel';
-import {dropTunnel, lastTunnelKey, pickTunnelKey, powerLabel, powerPhase, rememberTunnelKey} from '../src/tunnelSession';
+import {dropTunnel, lastTunnelKey, pickTunnelKey, powerLabel, powerPhase, rememberTunnelKey, switchToNewKey} from '../src/tunnelSession';
 import {PowerButton, useTunnelPower} from '../src/TunnelPower';
 
 function makeModule(): MockTunnel {
@@ -433,4 +433,34 @@ test('ячейку у ключа включённого VPN сменили - VPN
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('вставили новый ключ: кнопка включает его, а не прежний; прочие ключи остаются', async () => {
+  mockModule = makeModule();
+  await rememberTunnelKey('anna');
+  await switchToNewKey('boris');              // вставили на вкладке «Ключи», главный экран ещё не открыт
+  await mount(['anna', 'boris'], true, {id: 7, name: 'boris'});
+  expect(power.keyName).toBe('boris');
+  await act(async () => {
+    await power.press();
+  });
+  expect(mockApi.shareConf).toHaveBeenCalledWith(7);
+  expect(mockApi.keyLink).not.toHaveBeenCalled();
+});
+
+test('вставили новый ключ при включённом VPN: он переподключается через новый ключ один раз', async () => {
+  mockModule = makeModule();
+  mockState = 'up';
+  mockHandshake = Date.now();
+  await rememberTunnelKey('anna');
+  await mount(['anna', 'boris'], true, {id: 7, name: 'boris'});
+  expect(power.phase).toBe('on');
+  await act(async () => {
+    await switchToNewKey('boris');
+  });
+  await act(async () => {});
+  expect(mockModule.disconnect).toHaveBeenCalledTimes(1);
+  expect(mockApi.shareConf).toHaveBeenCalledTimes(1);
+  expect(mockModule.connect).toHaveBeenCalledTimes(1);
+  expect(mockModule.connect.mock.calls[0][0]).toBe('boris');
 });

@@ -25,7 +25,6 @@
               <Button.Flyout>
                 <MenuFlyout>
                   <MenuItem Header="ключ и QR…" Command="{Binding KeyCommand}" IsVisible="{Binding Active}" />
-                  <MenuItem Header="отправить ключ на почту" Command="{Binding ResendCommand}" IsVisible="{Binding Active}" />
                   <MenuItem Header="перевыпустить ключ…" Command="{Binding ReissueCommand}" IsVisible="{Binding Active}" />
                   <Separator />
                   <MenuItem Header="срок подписки…" Command="{Binding SubscriptionCommand}" IsVisible="{Binding !IsAdmin}" />

@@ -9,29 +9,20 @@ use App\Support\Time;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-/** Настройки подключения из админки: регистрация, чек, число ключей, сервер; выпуск доступа владельцем. */
+/** Настройки подключения из админки: регистрация, число ключей, сервер; выпуск доступа владельцем. */
 class ConnectSettingsTest extends TestCase
 {
-    private const PNG = "\x89PNG\r\n\x1a\n0000";
-
-    private function pay(string $h, int $months = 1): array
-    {
-        $o = $this->as($h)->postJson('/v1/orders', ['months' => $months])->assertOk()->json();
-        return $this->as($h)->postJson("/v1/orders/{$o['id']}/receipt", ['image' => base64_encode(self::PNG), 'mime' => 'image/png'])->assertOk()->json();
-    }
-
     protected function setUp(): void
     {
         parent::setUp();
-        DB::table('payment_methods')->insert(['kind' => 'transfer', 'bank' => 'Т-Банк', 'holder_name' => 'Иван И.', 'card_number' => '2200000000000000']);
         $this->user('boss', 'boss@example.com', ['role' => 'admin']);
     }
 
     public function test_defaults_keep_current_behaviour(): void
     {
-        $this->assertSame(['1', 'now', '3', '0'], array_map([Settings::class, 'get'], ['self_signup', 'receipt', 'key_limit', 'new_key_cell']));
+        $this->assertSame(['1', '3', '0'], array_map([Settings::class, 'get'], ['self_signup', 'key_limit', 'new_key_cell']));
         $this->expectException(\InvalidArgumentException::class);
-        Settings::set('receipt', 'whatever');
+        Settings::set('key_limit', 'whatever');
     }
 
     public function test_closed_signup_does_not_create_people_and_does_not_tell(): void
@@ -47,41 +38,6 @@ class ConnectSettingsTest extends TestCase
         // кто уже есть, входит как раньше
         $this->postJson('/v1/buy/request', ['email' => 'ivan@example.com'])->assertOk();
         $this->postJson('/v1/buy/verify', ['email' => 'ivan@example.com', 'code' => end($this->mailer->codes)[1]])->assertOk();
-    }
-
-    public function test_receipt_waits_for_check_and_period_starts_then(): void
-    {
-        Settings::set('receipt', 'check');
-        $this->user('payer', 'payer@example.com', ['active' => 0, 'revoked_reason' => 'awaiting_payment']);
-        $h = $this->login('payer@example.com');
-        $r = $this->pay($h, 3);
-        $this->assertSame(['receipt_uploaded', null], [$r['order']['status'], $r['order']['period_until']]);
-        $this->assertSame('pending', $r['user']['accounts'][0]['subscription']['state']);
-        $this->assertNotContains('add', $this->vampn->subs());
-        $this->travel2('+2 days');
-        $ha = $this->login('boss@example.com');
-        $v = $this->as($ha)->postJson("/v1/admin/orders/{$r['order']['id']}/verify")->assertOk()->json();
-        $this->assertSame(['verified', '2027-03-14T10:00:00Z'], [$v['status'], $v['period_until']]);
-        $u = DB::table('users')->where('name', 'payer')->first();
-        $this->assertSame([1, '2027-03-14 10:00:00'], [(int) $u->active, $u->paid_until]);
-        $this->assertContains(['add', 'payer payer@example.com'], $this->vampn->calls);
-        $this->assertSame('vampn: оплата подтверждена', end($this->mailer->texts)[1]);
-        // второй раз тот же чек срок не добавит
-        $this->as($ha)->postJson("/v1/admin/orders/{$r['order']['id']}/verify")->assertStatus(409);
-        $this->assertSame('2027-03-14 10:00:00', DB::table('users')->where('name', 'payer')->value('paid_until'));
-    }
-
-    public function test_rejected_unchecked_receipt_keeps_paid_period(): void
-    {
-        Settings::set('receipt', 'check');
-        $until = Time::db(Time::now()->addDays(20));
-        $this->user('payer', 'payer@example.com', ['paid_until' => $until]);
-        $r = $this->pay($this->login('payer@example.com'));
-        $this->as($this->login('boss@example.com'))->postJson("/v1/admin/orders/{$r['order']['id']}/reject", ['reason' => 'нет перевода'])->assertOk();
-        $u = DB::table('users')->where('name', 'payer')->first();
-        $this->assertSame([1, $until], [(int) $u->active, $u->paid_until]);
-        $this->assertSame('vampn: оплата не подтверждена', end($this->mailer->texts)[1]);
-        $this->assertStringNotContainsString('отключён', end($this->mailer->texts)[2]);
     }
 
     public function test_key_limit_and_server_for_new_keys(): void
@@ -109,6 +65,11 @@ class ConnectSettingsTest extends TestCase
         $ops->issueAccess('sasha@example.com', 12, null, 0, 'boss@example.com');
         $this->assertSame(['2027-03-12 10:00:00'], DB::table('users')->where('email', 'sasha@example.com')->distinct()->pluck('paid_until')->all());
         $this->assertSame(2, DB::table('users')->where('email', 'sasha@example.com')->count());
+        // письмо - только новым людям, один раз, и ключа в нём нет
+        $this->assertSame([['mama@example.com', 'vampn: вам открыт доступ'], ['sasha@example.com', 'vampn: вам открыт доступ']],
+            array_map(fn ($t) => [$t[0], $t[1]], $this->mailer->texts));
+        $this->assertStringContainsString('https://vampn.ru', $this->mailer->texts[0][2]);
+        $this->assertStringNotContainsString('vpn://', $this->mailer->texts[0][2]);
     }
 
     public function test_owner_opens_access_for_person_waiting_for_payment(): void

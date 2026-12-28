@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\AdminOps;
 use App\Services\Countries;
 use App\Services\Vampn;
 use App\Services\Principal;
@@ -66,8 +67,7 @@ class KeysController extends Base
         $p = $this->p($r);
         $acc = $this->core->accountFor($p, $name);
         $this->core->notWithFriend($acc);
-        $this->core->vampn->with(['by' => $p->email])->runOk('resend', $acc['name']);
-        return ['ok' => true];
+        throw ApiError::conflict(AdminOps::NO_KEY_MAIL);
     }
 
     /** Тот же ключ с новыми ключами шифрования (старые версии приложения и суперадмин). */
@@ -178,13 +178,19 @@ class KeysController extends Base
         if ($sh && $sh['status'] === 'accepted') {
             throw ApiError::conflict("ключ передан на {$sh['to_email']}: сначала заберите его", ['shared_to' => $sh['to_email']]);
         }
-        if ($sh) {
+        $expires = $now->addDays(KeyPool::FILE_TTL_DAYS);
+        // скопировали ещё раз, а ключ пока не вставили: тот же код, снова на 7 дней - уже отправленный не пропадает
+        $again = $sh && ! empty($b['file']) && $sh['via'] === 'file'
+            && ($store->shareByToken(KeyPool::tokenHash(KeyPool::shareToken((int) $sh['id'])))['id'] ?? null) == $sh['id'];
+        if ($sh && ! $again) {
             $this->core->finishShare($sh, 'cancelled', $p->email);
         }
-        if (! empty($b['file'])) {   // файл .vampn: кто откроет его в vampn, тот и примет ключ (код живёт 7 дней)
-            [$token, $digest] = KeyPool::newToken();
-            $expires = $now->addDays(KeyPool::FILE_TTL_DAYS);
-            $sid = $store->createShare((int) $key['id'], $p->email, null, 'file', $digest, $expires, $now);
+        if (! empty($b['file'])) {   // «Скопировать ключ»: кто вставит его в vampn, тот и примет (код живёт 7 дней)
+            $sid = $again ? (int) $sh['id'] : $store->createShare((int) $key['id'], $p->email, null, 'file', null, $expires, $now);
+            $token = KeyPool::shareToken($sid);
+            if (! $store->setShareToken($sid, KeyPool::tokenHash($token), $expires) && ($store->getShare($sid)['status'] ?? '') !== 'offered') {
+                throw ApiError::conflict('ключ только что забрали: обновите экран');
+            }
             Log::warning("SHARE #{$sid} file {$name} by {$p->email}");
             return $this->core->shareView($store->getShare($sid)) + ['qr' => KeyPool::QR_PREFIX.$token,
                 'file' => KeyPool::filePayload($token, $key['name'], KeyPool::profile($key), $p->email, $r->getSchemeAndHttpHost(), $expires),
@@ -242,6 +248,10 @@ class KeysController extends Base
             throw ApiError::badRequest('это не код и не файл ключа vampn');
         }
         $sh = $store->shareByToken(KeyPool::tokenHash($token));
+        // ответ потерялся в дороге, человек вставил ещё раз: ключ уже у него
+        if ($sh && $sh['status'] === 'accepted' && $sh['to_email'] === Security::normalizeEmail($p->email)) {
+            return $this->core->incomingView($sh);
+        }
         if (! $sh || $sh['status'] !== 'offered' || ! in_array($sh['via'], KeyPool::TOKEN_VIAS, true)) {
             throw ApiError::notFound('код не найден или уже использован: попросите новый');
         }
@@ -360,7 +370,7 @@ class KeysController extends Base
             'user' => $this->core->userView($p->email, $this->core->store->loginAccountsByEmail($p->email))];
     }
 
-    /** Вернуть свой отозванный ключ: снова заработает с новыми ключами шифрования (придёт на почту). Кончилась подписка - сначала оплата. */
+    /** Вернуть свой отозванный ключ: снова заработает с новыми ключами шифрования. Кончилась подписка - сначала оплата. */
     public function restore(Request $r, string $name)
     {
         $p = $this->p($r);
@@ -389,7 +399,7 @@ class KeysController extends Base
     public function prefs(Request $r)
     {
         $b = $this->body($r, ['name' => 'required|string|max:64', 'pinned' => 'nullable|boolean', 'label' => 'nullable|string|max:200',
-            'kind' => 'nullable|in:'.implode(',', KeyPool::KINDS), 'device' => 'nullable|string|max:200']);
+            'kind' => 'nullable|in:'.implode(',', [...KeyPool::KINDS, ...KeyPool::OLD_KINDS]), 'device' => 'nullable|string|max:200']);
         $p = $this->p($r);
         $name = $b['name'];
         if (! Security::validName($name)) {
@@ -416,7 +426,7 @@ class KeysController extends Base
             $cur['label'] = KeyPool::cleanLabel($b['label']);
         }
         if ($r->json()->has('kind')) {
-            $cur['kind'] = $b['kind'];
+            $cur['kind'] = in_array($b['kind'], KeyPool::KINDS, true) ? $b['kind'] : null;
         }
         $device = KeyPool::cleanLabel($b['device']);
         if ($device !== null) {

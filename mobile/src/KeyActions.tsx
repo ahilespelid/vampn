@@ -3,7 +3,6 @@ import {Alert, Share, View} from 'react-native';
 
 import {ApiError} from './api';
 import {useAuth} from './auth';
-import {shareConfFile} from './files';
 import {describeError} from './format';
 import {useTheme} from './theme';
 import {TunnelBlock} from './TunnelBlock';
@@ -17,22 +16,22 @@ type Token = {
   onChanged?: () => void;
   /** Как ключ называется в приложении (подпись или vampn1-anna); по умолчанию - имя. */
   title?: string;
-  /** Принятый от друга ключ: настройки берутся через передачу (номер передачи), на почту и перевыпуск - только у владельца. */
+  /** Принятый от друга ключ: настройки берутся через передачу (номер передачи), перевыпуск - только у владельца. */
   shareId?: number;
 };
 type Props = Token & {only?: 'link'; /** Другие действия с этим ключом: встают в тот же ряд. */ children?: ReactNode};
 
-/** Действия с ключом: save - сохранить файлом для роутера или телевизора; open - окно с ключом целиком (у суперадмина). */
+/** Действия с ключом: open - окно с ключом целиком (у суперадмина). */
 export function useKeyToken({name, notificationId, onChanged, title, shareId}: Token) {
   const t = useTheme();
   const {api, applyUser} = useAuth();
-  const [busy, setBusy] = useState<'' | 'link' | 'resend' | 'reissue'>('');
+  const [busy, setBusy] = useState<'' | 'link' | 'reissue'>('');
   const [link, setLink] = useState('');
   const [conf, setConf] = useState('');
   const [expert, setExpert] = useState(false);
   const [message, setMessage] = useState<{kind: 'error' | 'info'; text: string} | null>(null);
 
-  const run = async (kind: 'link' | 'resend' | 'reissue', job: () => Promise<void>) => {
+  const run = async (kind: 'link' | 'reissue', job: () => Promise<void>) => {
     setBusy(kind);
     setMessage(null);
     try {
@@ -52,15 +51,9 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
       onChanged?.();
     });
 
-  const resend = () =>
-    run('resend', async () => {
-      await api.keyResend(name);
-      setMessage({kind: 'info', text: 'Ключ отправлен на почту.'});
-    });
-
   // Перевыпуск = замена: вместо этого ключа выпускается новый (с новым именем), а этот уходит в историю отозванным.
   const reissue = () =>
-    Alert.alert('Перевыпустить ключ?', `Ключ «${name}» будет заменён новым: он перестанет работать и останется в истории. Новый придёт на почту и в приложение.`, [
+    Alert.alert('Перевыпустить ключ?', `Ключ «${name}» будет заменён новым: он перестанет работать и останется в истории. Новый появится в приложении.`, [
       {text: 'Отмена', style: 'cancel'},
       {
         text: 'Перевыпустить',
@@ -70,28 +63,19 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
             try {
               const out = await api.newKey(name);
               applyUser(out.user);
-              setMessage({kind: 'info', text: `Новый ключ «${out.name}» выпущен вместо «${name}», он придёт на почту и в уведомления.`});
+              setMessage({kind: 'info', text: `Новый ключ «${out.name}» выпущен вместо «${name}», он уже в приложении.`});
             } catch (e) {
               if (!(e instanceof ApiError && e.code === 'http_404')) {
                 throw e;
               }
               // старый сервер: перевыпуск того же ключа
               await api.keyReissue(name);
-              setMessage({kind: 'info', text: 'Новый ключ выпущен, он придёт на почту и в уведомления.'});
+              setMessage({kind: 'info', text: 'Новый ключ выпущен, он уже в приложении.'});
             }
             onChanged?.();
           }),
       },
     ]);
-
-  const save = () =>
-    run('link', async () => {
-      const result = shareId !== undefined ? await api.shareConf(shareId) : await api.keyLink(name, notificationId);
-      if (!result.conf) {
-        throw new Error('Сервер не отдал файл ключа');
-      }
-      await shareConfFile(title || name, result.conf);
-    });
 
   const sheet = (
       <Sheet
@@ -111,14 +95,6 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
               testID={`key-send-${name}`}
             />
           ) : null}
-          {shareId ? null : <Row title="Прислать себе на почту" onPress={resend} busy={busy === 'resend'} disabled={!!busy} testID={`resend-${name}`} />}
-          {conf ? (
-            <Row
-              title="Сохранить файлом"
-              onPress={() => shareConfFile(title || name, conf).catch(e => setMessage({kind: 'error', text: describeError(e)}))}
-              testID={`key-conf-file-${name}`}
-            />
-          ) : null}
           {expert ? null : <Row title="Для опытных" onPress={() => setExpert(true)} testID={`key-expert-${name}`} />}
         </View>
         {expert ? (
@@ -134,19 +110,18 @@ export function useKeyToken({name, notificationId, onChanged, title, shareId}: T
         {message ? <Notice kind={message.kind} text={message.text} /> : null}
       </Sheet>
   );
-  return {open: getLink, save, resend, reissue, busy, message, sheet};
+  return {open: getLink, reissue, busy, message, sheet};
 }
 
-/** Ряд кнопок ключа (у суперадмина в «Людях»): показать ключ (токен vpn://), выслать на почту, перевыпустить. */
+/** Ряд кнопок ключа (у суперадмина в «Людях»): показать ключ (токен vpn://), перевыпустить. */
 export function KeyActions({only, children, ...token}: Props) {
-  const {open, resend, reissue, busy, message, sheet} = useKeyToken(token);
+  const {open, reissue, busy, message, sheet} = useKeyToken(token);
   return (
     <View style={{gap: 10}}>
       <View style={{flexDirection: 'row', gap: 8, flexWrap: 'wrap'}}>
         <Btn small half title="показать ключ" onPress={open} busy={busy === 'link'} disabled={!!busy} testID={`key-link-${token.name}`} />
         {only === 'link' ? null : (
           <>
-            <Btn small half kind="ghost" title="на почту" onPress={resend} busy={busy === 'resend'} disabled={!!busy} />
             <Btn small half kind="ghost" title="перевыпустить" onPress={reissue} busy={busy === 'reissue'} disabled={!!busy} />
           </>
         )}

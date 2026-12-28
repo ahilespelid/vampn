@@ -9,7 +9,7 @@ using Vampn.Core.Api;
 
 namespace Vampn.App.ViewModels;
 
-/// <summary>Общее для ключей на сервере: подпись, закрепление, .conf и vpn:// для AmneziaVPN.</summary>
+/// <summary>Общее для ключей на сервере: подпись и закрепление.</summary>
 internal static class ServerKeyActions
 {
     public static async Task Label(AppController c, string name, string? current)
@@ -23,26 +23,6 @@ internal static class ServerKeyActions
     }
 
     public static Task Pin(AppController c, string name, bool pinned) => c.ServerKeyActionAsync(api => api.KeyPrefsAsync(name, !pinned, null));
-
-    /// <summary>Ключ для AmneziaVPN: файл .conf (и vpn:// в буфер обмена).</summary>
-    public static async Task Conf(AppController c, string title, Func<VampnApi, Task<KeyToken>> get)
-    {
-        var token = await c.ServerKeyActionAsync(get, refresh: false);
-        if (token is null)
-        {
-            return;
-        }
-        if (token.Link is { Length: > 0 } link)
-        {
-            await Dialogs.CopyAsync(link);
-        }
-        if (token.Conf is { Length: > 0 } conf)
-        {
-            var safe = string.Concat(title.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '-'));
-            await Dialogs.SaveTextFileAsync("Ключ vampn", safe + ".conf", "conf", conf.EndsWith('\n') ? conf : conf + "\n");
-        }
-        c.LastError = token.Link is { Length: > 0 } ? "Ключ (токен) vpn:// скопирован. Это сам ключ - не показывайте его чужим." : null;
-    }
 }
 
 /// <summary>Мой ключ на сервере vampn: работает, у друга, отправлен файлом, ждёт оплаты; действия с ним.</summary>
@@ -115,9 +95,6 @@ public sealed partial class ServerKeyRow : ObservableObject
 
     [RelayCommand]
     private Task SetLabel() => ServerKeyActions.Label(_c, Name, _k.Label);
-
-    [RelayCommand]
-    private Task Conf() => ServerKeyActions.Conf(_c, Title, api => api.KeyLinkAsync(Name));
 
     [RelayCommand]
     private async Task Recall()
@@ -249,6 +226,4 @@ public sealed partial class IncomingRow : ObservableObject
     [RelayCommand]
     private Task SetLabel() => _k.Name is { } n ? ServerKeyActions.Label(_c, n, _k.Label) : Task.CompletedTask;
 
-    [RelayCommand]
-    private Task Conf() => ServerKeyActions.Conf(_c, Title, api => api.ShareConfAsync(_k.Id));
 }

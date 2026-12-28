@@ -88,7 +88,7 @@ export function ShareKeySheet({
         onChanged();
       }
       Clipboard.setString(key.code);
-      setMessage({kind: 'info', text: 'Скопировано. На другом устройстве нажмите «Есть ключ» и вставьте.'});
+      setMessage({kind: 'info', text: 'Скопировано. На другом устройстве откройте в vampn «Ключи» и нажмите «Вставить ключ».'});
     });
 
   const copyNow = useRef(copy);

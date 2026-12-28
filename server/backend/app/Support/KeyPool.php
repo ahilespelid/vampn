@@ -25,6 +25,8 @@ final class KeyPool
     public const PAY_REASONS = ['awaiting_payment', 'payment_rejected', 'subscription_expired'];
     /** владелец сам отозвал свой ключ: не работает, но остаётся его ключом (место из трёх занято), вернуть может он сам */
     public const OWNER_REVOKED = 'revoked_by_owner';
+    /** админ заблокировал человека: все ключи отключены, войти и зарегистрироваться этой почтой нельзя, пока не разблокируют */
+    public const BLOCKED = 'blocked';
     /** ключ ушёл насовсем: удалён (место свободно) или заменён новым (строка истории имя.ММДД) - не возвращается */
     public const GONE_REASONS = ['deleted', 'replaced'];
 
@@ -97,6 +99,16 @@ final class KeyPool
         return [$token, self::tokenHash($token)];
     }
 
+    /**
+     * Код скопированного ключа: считается из номера передачи, поэтому, пока ключ не вставили, «Скопировать» даёт тот же
+     * код, а уже отправленный продолжает работать. В базе, как и раньше, только хеш.
+     */
+    public static function shareToken(int $shareId): string
+    {
+        $raw = hash_hmac('sha256', 'vampn-share:'.$shareId, (string) config('app.key'), true);
+        return rtrim(strtr(base64_encode(substr($raw, 0, 18)), '+/', '-_'), '=');
+    }
+
     public static function tokenHash(string $token): string
     {
         return hash('sha256', $token);
@@ -132,12 +144,15 @@ final class KeyPool
     }
 
     /** Какое устройство человек выбрал для ключа. */
-    public const KINDS = ['phone', 'tablet', 'laptop', 'tv', 'router'];
+    public const KINDS = ['phone', 'tablet', 'laptop'];
+
+    /** Телевизор и роутер убраны 28.12.2026; старые приложения их ещё присылают - считаем, что вид не выбран. */
+    public const OLD_KINDS = ['tv', 'router'];
 
     /** Закрепление, подпись и устройство ключа - как их видит приложение; $p - строка key_prefs или null. */
     public static function prefsView(?array $p): array
     {
-        return ['pinned' => (bool) ($p['pinned'] ?? false), 'label' => $p['label'] ?? null, 'kind' => $p['kind'] ?? null,
+        return ['pinned' => (bool) ($p['pinned'] ?? false), 'label' => $p['label'] ?? null, 'kind' => in_array($p['kind'] ?? null, self::KINDS, true) ? $p['kind'] : null,
             'device' => $p['device'] ?? null, 'device_at' => Time::iso($p['device_at'] ?? null)];
     }
 

@@ -16,18 +16,14 @@ use function Filament\Support\original_request;
 /** Меню админки: шесть разделов. Страницы одного раздела видны вкладками под заголовком, адреса у них прежние. */
 final class Tabs
 {
-    /** раздел => список [страница или ресурс, подпись вкладки, что добавить к адресу] */
+    /** раздел => список [страница или ресурс, подпись вкладки (null - вкладки нет, открывается с другой страницы), что добавить к адресу] */
     public static function sections(): array
     {
         return [
             'Обзор' => [[Pages\Dashboard::class, 'Обзор', []]],
             'Подключение и ключи' => [[Pages\ConnectPage::class, 'Подключение', []]],
-            'Люди' => [[Pages\PeoplePage::class, 'Люди', []], [Resources\UserResource::class, 'Все ключи', []]],
-            'Оплаты' => [
-                [Resources\OrderResource::class, 'На проверке', ['show' => 'check']],
-                [Resources\OrderResource::class, 'Все оплаты', ['show' => 'all']],
-                [Resources\PaymentMethodResource::class, 'Реквизиты', []],
-            ],
+            'Люди' => [[Pages\PeoplePage::class, 'Люди', []], [Resources\UserResource::class, null, []]],
+            'Оплаты' => [[Resources\OrderResource::class, 'Оплаты', []]],
             'Серверы' => [
                 [Pages\CellsPage::class, 'Наши серверы', []],
                 [Pages\OwnCellsPage::class, 'Серверы людей', []],
@@ -52,7 +48,7 @@ final class Tabs
         return $menu->items($items);
     }
 
-    /** Чеков ждёт проверки. */
+    /** Старых чеков ждёт проверки. */
     public static function checks(): int
     {
         return Order::query()->where('status', 'receipt_uploaded')->count();
@@ -66,6 +62,7 @@ final class Tabs
         }
         $show = Livewire::current()->show ?? null;
         foreach (self::sections() as $name => $tabs) {
+            $tabs = array_values(array_filter($tabs, fn (array $t) => $t[1] !== null));
             if (count($tabs) > 1 && array_intersect($scopes, array_column($tabs, 0))) {
                 return view('filament.tabs', ['name' => $name, 'tabs' => array_map(fn (array $t) => ['label' => $t[1], 'url' => self::url($t),
                     'active' => in_array($t[0], $scopes, true) && (! $t[2] || $t[2]['show'] === $show)], $tabs)])->render();
@@ -77,7 +74,7 @@ final class Tabs
     /** «Назад» над карточкой: к списку, из которого она открыта. */
     public static function back(array $scopes): string
     {
-        if (! is_subclass_of($scopes[0] ?? '', ViewRecord::class)) {
+        if (! is_subclass_of($scopes[0] ?? '', ViewRecord::class) && ($scopes[0] ?? '') !== Resources\UserResource\Pages\ListUsers::class) {
             return '';
         }
         foreach (self::sections() as $name => $tabs) {

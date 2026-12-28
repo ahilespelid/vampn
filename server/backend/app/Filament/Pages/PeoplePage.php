@@ -8,14 +8,18 @@ use App\Filament\Support\IssuesAccess;
 use App\Filament\Support\People;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Pages\Page;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\View;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View as Html;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Url;
 
-/** Люди: одна строка на человека, луна показывает остаток подписки. Карточка - UserResource\Pages\ViewUser. */
+/** Люди: поиск и отбор одной строкой, под ними - по строке на человека. Карточка - UserResource\Pages\ViewUser. */
 class PeoplePage extends Page implements HasTable
 {
     use ActsOnKeys;
@@ -31,34 +35,64 @@ class PeoplePage extends Page implements HasTable
     #[Url]
     public string $state = 'all';
 
-    public function pick(string $state): void
+    /** номер сервера, пусто - любой */
+    #[Url]
+    public string $server = '';
+
+    #[Url(as: 'q')]
+    public $tableSearch = '';
+
+    public function updated(string $name): void
     {
-        $this->state = $state;
+        if (in_array($name, ['state', 'server'], true)) {
+            $this->resetPage();
+        }
+    }
+
+    public function clear(): void
+    {
+        $this->reset('state', 'server', 'tableSearch');
         $this->resetPage();
+    }
+
+    private function people(): Builder
+    {
+        $q = People::filter(People::query(), $this->state);
+        return ctype_digit($this->server) ? People::onServer($q, (int) $this->server) : $q;
+    }
+
+    /** Enter в поиске: нашёлся один человек - сразу его карточка, на найденном ключе. */
+    public function openFound(): void
+    {
+        $text = trim((string) $this->tableSearch);
+        $found = $text === '' ? collect() : People::search($this->people(), $text)->limit(2)->get();
+        if ($found->count() === 1) {
+            $this->redirect(People::keyUrl(array_key_first(People::keyNames($found[0], $text)) ?? $found[0]->id));
+        }
     }
 
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => People::filter(People::query(), $this->state))
+            ->query(fn () => $this->people())
             ->defaultSort('users.id', 'desc')
-            ->searchPlaceholder('Почта или имя ключа')
             ->searchUsing(fn ($query, string $search) => People::search($query, $search))
             ->paginated([25, 50, 100])
             ->columns([View::make('filament.person-row')])
-            ->recordUrl(fn (User $u) => UserResource::getUrl('view', ['record' => $u]))
             ->recordActions([
-                UserResource::extendAction()->visible(fn (User $u) => self::needsExtend($u)),
-                Action::make('open')->label('Открыть')->button()->color('gray')->hidden(fn (User $u) => self::needsExtend($u))
-                    ->url(fn (User $u) => UserResource::getUrl('view', ['record' => $u])),
+                ActionGroup::make([
+                    Action::make('open')->label('Открыть карточку')->icon(Heroicon::OutlinedUser)
+                        ->url(fn (User $u) => UserResource::getUrl('view', ['record' => $u])),
+                    UserResource::keyAction()->visible(fn (User $u) => $u->active && count(People::keyNames($u)) === 1),
+                    UserResource::subscriptionAction(),
+                    UserResource::addKeyAction(),
+                    UserResource::signOutAction(),
+                    UserResource::blockAction(),
+                    UserResource::unblockAction(),
+                ])->label('Действия')->icon(Heroicon::Bars3)->iconButton()->color('gray')->dropdownWidth('sm'),
             ])
             ->emptyStateHeading('Никого не нашлось')
-            ->emptyStateDescription('Измените поиск или выпустите доступ новому человеку.');
-    }
-
-    private static function needsExtend(User $u): bool
-    {
-        return People::soon($u) || UserResource::state($u) === 'suspended';
+            ->emptyStateDescription('Попробуйте часть почты или имени ключа, либо сбросьте отбор.');
     }
 
     /** @return array<string, int> */
@@ -67,8 +101,25 @@ class PeoplePage extends Page implements HasTable
         return array_map(fn (string $f) => People::filter(People::query(), $f)->count(), array_combine(array_keys(People::FILTERS), array_keys(People::FILTERS)));
     }
 
+    /** @return list<int> серверы, на которых есть работающие ключи */
+    public function servers(): array
+    {
+        return User::query()->where('active', 1)->whereNotNull('cell')->distinct()->orderBy('cell')->pluck('cell')->all();
+    }
+
+    public function getHeader(): ?Html
+    {
+        return view('filament.people-bar');
+    }
+
     protected function getHeaderActions(): array
     {
-        return [$this->issueAction()];
+        return [
+            $this->issueAction(),
+            ActionGroup::make([
+                Action::make('many')->label('Несколько ключей сразу')->icon(Heroicon::OutlinedQueueList)->url(UserResource::getUrl('index')),
+                ...UserResource::mailActions()->getActions(),
+            ])->label('Ещё')->button()->color('gray')->dropdownWidth('sm'),
+        ];
     }
 }

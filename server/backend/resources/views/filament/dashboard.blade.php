@@ -15,7 +15,7 @@
         <section>
             <h2 class="vp-h2">Требует внимания</h2>
             @if ($quiet)
-                <p class="vp-nothing vp-block">Всё разобрано: чеков на проверку нет, сроки ни у кого не кончаются.</p>
+                <p class="vp-nothing vp-block">Всё разобрано: сроки ни у кого не кончаются.</p>
             @else
                 <ul class="vp-todo">
                     @foreach ($votes as $v)
@@ -49,7 +49,7 @@
             <section class="vp-money">
                 <h2 class="vp-h2">{{ mb_convert_case($month['name'], MB_CASE_TITLE) }}</h2>
                 <p class="vp-sum">{{ People::rub($month['sum']) }}</p>
-                <p class="vp-muted vp-small">{{ $month['unchecked'] ? 'из них '.People::rub($month['unchecked']).' по непроверенным чекам' : ($month['sum'] ? 'все чеки проверены' : 'оплат ещё не было') }}</p>
+                <p class="vp-muted vp-small">{{ $month['unchecked'] ? 'из них '.People::rub($month['unchecked']).' по непроверенным чекам' : ($month['sum'] ? 'деньги пришли' : 'оплат ещё не было') }}</p>
                 <div class="vp-bars">
                     @foreach ($money as $m)
                         <div title="{{ $m['name'] }}: {{ People::rub($m['sum']) }}"><i style="height: {{ round($m['sum'] / $top * 60) }}px"></i>{{ $m['short'] }}</div>

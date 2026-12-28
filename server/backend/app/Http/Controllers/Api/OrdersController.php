@@ -2,16 +2,15 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Services\AdminOps;
 use App\Services\Orders;
 use App\Services\Principal;
+use App\Services\Tbank;
 use App\Support\ApiError;
-use App\Support\Settings;
 use App\Support\Subs;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
-/** Подписка: заказы, чеки, реквизиты; проверка чеков суперадмином. */
+/** Подписка: заказы и оплата через Т-Банк; старые чеки проверяет суперадмин. */
 class OrdersController extends Base
 {
     private function orderAccount(Principal $p, ?string $name): array
@@ -44,56 +43,50 @@ class OrdersController extends Base
 
     public function create(Request $r)
     {
-        $b = $this->body($r, ['months' => 'required|integer', 'account' => 'nullable|string|max:32', 'kind' => 'nullable|in:transfer,alipay']);
-        $kind = $b['kind'] ?? 'transfer';
-        $acc = $this->orderAccount($this->p($r), $b['account']);
-        $total = Subs::planTotal((int) $b['months']);
-        $now = $this->core->now();
-        $store = $this->core->store;
-        $method = $store->pickPaymentMethod($now, $kind);
-        if (! $method) {
-            throw ApiError::conflict($kind === 'transfer' ? 'оплата сейчас недоступна: нет реквизитов, напишите администратору'
-                : 'оплата на Alipay сейчас недоступна, выберите перевод');
+        $b = $this->body($r, ['months' => 'required|integer', 'account' => 'nullable|string|max:32', 'kind' => 'nullable|string|max:16']);
+        if (($b['kind'] ?? null) !== 'tbank') {   // приложение, которое умеет только перевод и чек
+            throw ApiError::conflict('перевод по реквизитам закрыт: обновите приложение vampn');
         }
-        $store->cancelOpenOrders((int) $acc['id']);
-        $oid = $store->createOrder((int) $acc['id'], $acc['email'], (int) $b['months'], $total, $method, $now);
-        Log::warning("ORDER #{$oid} {$acc['name']} {$b['months']} мес {$total} руб");
-        return $this->core->orderView($store->getOrder($oid));
+        $acc = $this->orderAccount($this->p($r), $b['account']);
+        return $this->core->orderView(app(Orders::class)->open($acc, (int) $b['months'], Subs::planTotal((int) $b['months'])));
+    }
+
+    /** Оплачен ли заказ. Как только деньги пришли, ответ ждёт, пока включится ключ. */
+    public function show(Request $r, int $oid)
+    {
+        $p = $this->p($r);
+        $o = $this->core->store->getOrder($oid);
+        if (! $o || ! in_array((int) $o['user_id'], $p->ids(), true)) {
+            throw ApiError::notFound('нет такого заказа');
+        }
+        $orders = app(Orders::class);
+        $o = $orders->refresh($o);
+        $note = $o['status'] === 'verified' ? $orders->turnOn($o, $this->core->now()) : '';
+        return ['order' => $this->core->orderView($o), 'note' => $note,
+            'user' => $this->core->userView($p->email, $this->core->store->loginAccountsByEmail($p->email))];
+    }
+
+    /** Уведомление Т-Банка. Ответ банку - ровно OK, иначе он будет повторять; ключи включаются уже после ответа. */
+    public function bankNotify(Request $r, Tbank $bank)
+    {
+        $n = json_decode($r->getContent(), true);   // как прислал банк: подпись считается по нетронутым значениям
+        if (! is_array($n) || ! $bank->genuine($n)) {
+            Log::warning('TBANK: уведомление с чужой подписью');
+            throw ApiError::forbidden('подпись не сошлась');
+        }
+        $orders = app(Orders::class);
+        try {
+            $o = $orders->settle($n);
+            defer(fn () => $orders->turnOn($o, $this->core->now()));
+        } catch (ApiError $e) {   // не наш заказ или другая сумма: повтор не поможет, запись есть в журнале
+            Log::error('TBANK: '.($n['OrderId'] ?? '?').' '.($n['Status'] ?? '?').': '.$e->getMessage());
+        }
+        return response('OK', 200, ['Content-Type' => 'text/plain']);
     }
 
     public function mine(Request $r)
     {
         return ['orders' => array_map(fn ($o) => $this->core->orderView($o), $this->core->store->listOrders($this->p($r)->ids(), limit: 50))];
-    }
-
-    /** Чек: ключ выдаётся сразу, админ сверяет чек со счётом потом; в настройках можно поставить «сначала проверка». */
-    public function receipt(Request $r, int $oid)
-    {
-        $b = $this->body($r, ['image' => 'required|string|max:12000000', 'mime' => 'required|string|max:32']);
-        $p = $this->p($r);
-        $store = $this->core->store;
-        $o = $store->getOrder($oid);
-        if (! $o || ! in_array((int) $o['user_id'], $p->ids(), true)) {
-            throw ApiError::notFound('нет такого заказа');
-        }
-        if ($o['status'] !== 'created') {
-            throw ApiError::conflict(in_array($o['status'], ['receipt_uploaded', 'verified'], true) ? 'чек к этому заказу уже загружен' : 'заказ закрыт');
-        }
-        [$data, $mime, $ext] = Subs::decodeReceipt($b['image'], $b['mime'], (int) config('vampn.receipt_max_bytes'));
-        $file = Subs::saveReceipt((string) config('vampn.receipts_dir'), $oid, $data, $ext);
-        $now = $this->core->now();
-        $user = $store->getUserById((int) $o['user_id']);
-        $store->setOrderReceipt($oid, $file, $mime, $now);
-        $note = Settings::get('receipt') === 'check' ? 'чек получен: ключ включится, когда мы проверим оплату'
-            : app(Orders::class)->grant($store->getOrder($oid), $now);
-        foreach ($store->listUsers() as $a) {
-            if ($a['role'] === 'admin' && $a['active']) {
-                $store->addNotification((int) $a['id'], null, 'info', sprintf('Чек на проверку: заказ #%d, %d ₽, %s', $oid, $o['amount'], $user['name']), $now);
-            }
-        }
-        Log::warning("RECEIPT order #{$oid} {$user['name']}: {$note}");
-        return ['order' => $this->core->orderView($store->getOrder($oid)), 'note' => $note,
-            'user' => $this->core->userView($p->email, $store->loginAccountsByEmail($p->email))];
     }
 
     // ---------- суперадмин ----------
@@ -114,7 +107,7 @@ class OrdersController extends Base
         if (! $path) {
             throw ApiError::notFound('чека нет');
         }
-        return response(file_get_contents($path), 200, ['Content-Type' => $o['receipt_mime'] ?: 'application/octet-stream', 'Cache-Control' => 'no-store']);
+        return response(Subs::readReceipt($path), 200, ['Content-Type' => $o['receipt_mime'] ?: 'application/octet-stream', 'Cache-Control' => 'no-store']);
     }
 
     public function adminVerify(Request $r, int $oid)
@@ -127,27 +120,5 @@ class OrdersController extends Base
     {
         $b = $this->body($r, ['reason' => 'nullable|string|max:255']);
         return $this->core->orderView(app(Orders::class)->reject($oid, $this->p($r)->email, $b['reason'] ?? null), true);
-    }
-
-    public function methods()
-    {
-        return ['methods' => array_map(fn ($m) => $this->core->methodView($m), $this->core->store->listPaymentMethods())];
-    }
-
-    public function methodCreate(Request $r)
-    {
-        $b = $this->body($r, ['kind' => 'nullable|in:transfer,alipay', 'bank' => 'nullable|string|max:64', 'holder_name' => 'required|string|min:1|max:128',
-            'card_number' => 'nullable|string|max:32', 'sbp_phone' => 'nullable|string|max:32', 'alipay_account' => 'nullable|string|max:64',
-            'active' => 'nullable|boolean']);
-        return $this->core->methodView(app(AdminOps::class)->createMethod($b, $this->p($r)->email));
-    }
-
-    public function methodPatch(Request $r, int $mid)
-    {
-        $this->body($r, ['bank' => 'nullable|string|min:1|max:64', 'holder_name' => 'nullable|string|min:1|max:128',
-            'card_number' => 'nullable|string|max:32', 'sbp_phone' => 'nullable|string|max:32', 'alipay_account' => 'nullable|string|max:64',
-            'active' => 'nullable|boolean']);
-        $sent = $r->json()->all();
-        return $this->core->methodView(app(AdminOps::class)->patchMethod($mid, is_array($sent) ? $sent : [], $this->p($r)->email));
     }
 }

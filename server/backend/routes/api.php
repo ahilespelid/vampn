@@ -25,6 +25,7 @@ Route::prefix('v1')->group(function () {
     Route::get('plans', [Au::class, 'plans']);
     Route::post('buy/request', [Au::class, 'buyRequest']);
     Route::post('buy/verify', [Au::class, 'buyVerify']);
+    Route::post('tbank/notify', [O::class, 'bankNotify']);   // банк сообщает об оплате; подлинность - по подписи
     // автообновление приложений: последняя версия и сам файл (сервер берёт его с GitHub и сверяет SHA-256)
     Route::get('app/latest', [\App\Http\Controllers\Api\AppReleaseController::class, 'latest']);
     Route::get('app/download/{tag}/{file}', [\App\Http\Controllers\Api\AppReleaseController::class, 'download'])
@@ -39,7 +40,7 @@ Route::prefix('v1')->group(function () {
 
         Route::post('orders', [O::class, 'create']);
         Route::get('orders', [O::class, 'mine']);
-        Route::post('orders/{oid}/receipt', [O::class, 'receipt'])->whereNumber('oid');
+        Route::get('orders/{oid}', [O::class, 'show'])->whereNumber('oid');
         Route::post('codes/redeem', [CodesController::class, 'redeem']);   // код доступа вместо оплаты
 
         Route::get('status', [C::class, 'status']);
@@ -145,9 +146,6 @@ Route::prefix('v1')->group(function () {
         Route::get('orders/{oid}/receipt', [O::class, 'adminReceipt'])->whereNumber('oid');
         Route::post('orders/{oid}/verify', [O::class, 'adminVerify'])->whereNumber('oid');
         Route::post('orders/{oid}/reject', [O::class, 'adminReject'])->whereNumber('oid');
-        Route::get('payment-methods', [O::class, 'methods']);
-        Route::post('payment-methods', [O::class, 'methodCreate']);
-        Route::patch('payment-methods/{mid}', [O::class, 'methodPatch'])->whereNumber('mid');
 
         Route::get('votes', [C::class, 'votesAdmin']);
         Route::post('votes/{id}/approve', [C::class, 'voteApprove'])->whereNumber('id');

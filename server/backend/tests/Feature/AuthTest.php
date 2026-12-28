@@ -170,9 +170,10 @@ class AuthTest extends TestCase
 
     public function test_plans(): void
     {
-        DB::table('payment_methods')->insert(['kind' => 'alipay', 'bank' => 'Alipay', 'holder_name' => 'X', 'alipay_account' => '+8613800000000']);
         $this->getJson('/v1/plans')->assertOk()->assertExactJson(['plans' => [
             ['months' => 1, 'per_month' => 250, 'total' => 250], ['months' => 3, 'per_month' => 200, 'total' => 600],
-            ['months' => 12, 'per_month' => 180, 'total' => 2160]], 'currency' => 'RUB', 'methods' => ['alipay']]);
+            ['months' => 12, 'per_month' => 180, 'total' => 2160]], 'currency' => 'RUB', 'methods' => []]);
+        $this->bank();
+        $this->assertSame(['tbank'], $this->getJson('/v1/plans')->json('methods'));
     }
 }

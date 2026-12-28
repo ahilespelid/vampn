@@ -5,14 +5,12 @@ import {dayLabel, formatAgo} from '../format';
 import {isPaused, keyTitle, pinnedFirst} from '../keysModel';
 
 /** Ключ работает на одном устройстве, поэтому на экране он и показан устройством. */
-export type DeviceKind = 'phone' | 'tablet' | 'laptop' | 'tv' | 'router';
+export type DeviceKind = 'phone' | 'tablet' | 'laptop';
 
 export const KINDS: {id: DeviceKind; label: string}[] = [
   {id: 'phone', label: 'Телефон'},
   {id: 'laptop', label: 'Ноутбук'},
   {id: 'tablet', label: 'Планшет'},
-  {id: 'tv', label: 'Телевизор'},
-  {id: 'router', label: 'Роутер'},
 ];
 
 /** Как устройство выглядит: на связи, молчит, отключено, передан, выпускается, свободное место. */
@@ -30,10 +28,7 @@ export function kindOf(key: {kind?: string | null; label?: string | null; device
   if (/планшет|ipad|айпад|tablet/.test(text)) {
     return 'tablet';
   }
-  if (/телевиз|(^|\s)(тв|tv)(\s|$)|приставк/.test(text)) {
-    return 'tv';
-  }
-  return /роутер|router/.test(text) ? 'router' : 'phone';
+  return 'phone';
 }
 
 /** Передача, которую ещё можно принять или уже приняли; просроченный код ни на что не влияет. */

@@ -53,7 +53,7 @@ class AuthService
         $now = Time::now();
         $ttl = (int) $this->cfg('code_ttl_seconds');
         $secret = (string) $this->cfg('secret');
-        $known = $allowUnknown || (bool) $this->store->loginAccountsByEmail($email);
+        $known = ($allowUnknown && ! $this->store->blocked($email)) || (bool) $this->store->loginAccountsByEmail($email);   // заблокированному письмо не уходит, ответ тот же
         $row = $this->store->latestActiveCode($email, $now);
         $pause = fn (int $sent) => self::LETTER_PAUSES[min(max($sent, 1), count(self::LETTER_PAUSES)) - 1];
 
@@ -96,7 +96,7 @@ class AuthService
         $now = Time::now();
         $row = $this->store->latestActiveCode($email, $now);
         $accounts = $row ? $this->store->loginAccountsByEmail($email) : [];
-        if (! $row || (! $accounts && $create === null)) {
+        if (! $row || (! $accounts && ($create === null || $this->store->blocked($email)))) {
             $this->ipFail($email, $ip);
             throw ApiError::invalidCode('неверный или просроченный код', ['attempts_left' => 0]);
         }

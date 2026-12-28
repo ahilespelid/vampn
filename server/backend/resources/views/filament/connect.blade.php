@@ -9,15 +9,15 @@
         <section class="vp-way">
             <h2 class="vp-h2">Человек подключается сам</h2>
             @if ($this->setting('self_signup') === '1')
-                <p class="vp-muted">@if ($this->setting('free_key') === '1') Подтверждает почту кодом из письма и сразу получает один ключ, бесплатно. Подписка откроет остальные. @else Подтверждает почту кодом из письма и платит. {{ $this->setting('receipt') === 'check' ? 'Ключ включается, когда вы проверите чек.' : 'Ключ включается сразу, как только загружен чек.' }} @endif</p>
+                <p class="vp-muted">@if ($this->setting('free_key') === '1') Подтверждает почту кодом из письма и сразу получает один ключ, бесплатно. Подписка откроет остальные. @else Подтверждает почту кодом из письма и платит. Ключ включается сам, как только пришли деньги. @endif</p>
             @else
-                <p class="vp-warn">Регистрация закрыта: новые люди появляются, только когда вы отправляете им ключ на почту.</p>
+                <p class="vp-warn">Регистрация закрыта: новые люди появляются, только когда вы открываете им доступ.</p>
             @endif
             {{ $this->demoAction }}
         </section>
         <section class="vp-way">
             <h2 class="vp-h2">Доступ выдаёте вы</h2>
-            <p class="vp-muted">Бесплатно или на срок. Отправьте ключ сразу на почту или отдайте код, который человек введёт сам.</p>
+            <p class="vp-muted">Бесплатно или на срок. Откройте доступ по почте или отдайте код, который человек введёт сам.</p>
             {{ $this->issueAction }}
         </section>
     </div>
@@ -54,25 +54,20 @@
             <div class="vp-set">
                 <div><h2 class="vp-h2">Регистрация</h2><p class="vp-muted">Человек вводит почту, получает код из письма и заходит в приложение.</p></div>
                 <label class="vp-opt"><input type="checkbox" @checked($this->setting('self_signup') === '1') wire:change="save('self_signup', $event.target.checked ? '1' : '0')">
-                    <span><b>Можно зарегистрироваться самому</b><span class="vp-muted vp-small">Если выключить, новый человек появится, только когда вы отправите ему ключ на почту. Кто уже есть, входит как раньше</span></span></label>
+                    <span><b>Можно зарегистрироваться самому</b><span class="vp-muted vp-small">Если выключить, новый человек появится, только когда вы откроете ему доступ. Кто уже есть, входит как раньше</span></span></label>
                 <label class="vp-opt"><input type="checkbox" @checked($this->setting('free_key') === '1') wire:change="save('free_key', $event.target.checked ? '1' : '0')">
                     <span><b>Первый ключ бесплатно</b><span class="vp-muted vp-small">Зарегистрировался и сразу пользуется: один ключ, без срока. Если выключить, новые люди сначала платят, а уже выданные ключи работают дальше</span></span></label>
             </div>
             <div class="vp-set">
                 <div><h2 class="vp-h2">Оплата картой и СБП</h2><p class="vp-muted">Т-Банк сам сообщит серверу, что деньги пришли, и ключ включится без вас.</p></div>
-                <p class="vp-warn">Ещё не работает: магазин Т-Банка не подключён</p>
+                @if ($this->bank())
+                    <p class="vp-good">Работает</p>
+                @else
+                    <p class="vp-warn">Не работает: терминал Т-Банка не подключён, оплатить подписку сейчас нельзя</p>
+                @endif
             </div>
             <div class="vp-set">
-                <div><h2 class="vp-h2">Оплата переводом</h2><p class="vp-muted">Здесь банк ничего не сообщает: есть только чек, который загрузил человек.</p></div>
-                <div>
-                    @foreach (['now' => ['Включать сразу по чеку', 'Чек вы сверяете потом'], 'check' => ['Включать после вашей проверки', 'Надёжнее, но человек ждёт вас']] as $v => [$t, $d])
-                        <label class="vp-opt"><input type="radio" name="receipt" value="{{ $v }}" @checked($this->setting('receipt') === $v) wire:change="save('receipt', '{{ $v }}')">
-                            <span><b>{{ $t }}</b><span class="vp-muted vp-small">{{ $d }}</span></span></label>
-                    @endforeach
-                </div>
-            </div>
-            <div class="vp-set">
-                <div><h2 class="vp-h2">Ключи</h2><p class="vp-muted">Один ключ на одно устройство: телефон, ноутбук, телевизор.</p></div>
+                <div><h2 class="vp-h2">Ключи</h2><p class="vp-muted">Один ключ на одно устройство: телефон, планшет или ноутбук.</p></div>
                 <div>
                     <label class="vp-field">Сколько ключей человек выпускает сам
                         <select wire:change="save('key_limit', $event.target.value)">

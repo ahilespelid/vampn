@@ -69,7 +69,7 @@ class AuthController extends Base
 
     public function plans()
     {
-        return ['plans' => Subs::plansView(), 'currency' => 'RUB', 'methods' => $this->core->store->activePaymentKinds()];
+        return ['plans' => Subs::plansView(), 'currency' => 'RUB', 'methods' => app(\App\Services\Tbank::class)->ready() ? ['tbank'] : []];
     }
 
     /** Может ли новый человек завести учётку сам (настройка в админке). */

@@ -31,9 +31,21 @@ return [
         'max' => (float) env('STREAM_MAX_SECONDS', 1800.0),
     ],
 
-    // подписка: каталог скриншотов чеков (тот же, что у прежнего API) и предельный размер картинки
+    // скриншоты чеков времён оплаты переводом: новые не принимаются, старые открываются в админке
     'receipts_dir' => env('RECEIPTS_DIR', '/var/lib/vampn-api/receipts'),
-    'receipt_max_bytes' => (int) env('RECEIPT_MAX_BYTES', 8 * 1024 * 1024),
+
+    // оплата через Т-Банк. Терминал и пароль - из кабинета банка (Интернет-эквайринг, магазин, терминалы); без них оплата закрыта.
+    'tbank' => [
+        'terminal' => env('TBANK_TERMINAL', ''),
+        'password' => env('TBANK_PASSWORD', ''),
+        'url' => env('TBANK_URL', 'https://securepay.tinkoff.ru/v2'),
+        'prefix' => env('TBANK_ORDER_PREFIX', 'vampn-'),       // номер заказа в банке: не должен повторяться в одном терминале
+        // сертификат банка выдан российским центром (Минцифры), которого в системе нет: доверяем ему только здесь
+        'ca' => env('TBANK_CA', resource_path('certs/russian-trusted-root.pem')),
+        // подключена облачная касса - чек человеку отправит банк: usn_income, usn_income_outcome, patent, osn; пусто - без чека
+        'taxation' => env('TBANK_TAXATION', ''),
+        'tax' => env('TBANK_TAX', 'none'),
+    ],
 
     // журнал заданий: команды vampn выполняет исполнитель на хосте (vampn jobs), API кладёт задание в таблицу jobs и ждёт ответа.
     // jobs_dir - общий с хостом каталог: файл wake будит исполнителя, ID.in - секрет для stdin команды (в базу секреты не пишутся).

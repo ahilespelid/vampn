@@ -64,7 +64,7 @@ class Dashboard extends BaseDashboard
             $months[$m->format('Y-m')] = ['name' => $m->isoFormat('MMMM'), 'short' => mb_substr($m->isoFormat('MMM'), 0, 3), 'sum' => 0, 'unchecked' => 0];
         }
         $rows = DB::table('orders')->whereIn('status', ['receipt_uploaded', 'verified'])
-            ->whereRaw('COALESCE(receipt_at, created_at) >= ?', [Time::db($start->utc())])->get(['amount', 'status', DB::raw('COALESCE(receipt_at, created_at) as at')]);
+            ->whereRaw('COALESCE(receipt_at, checked_at, created_at) >= ?', [Time::db($start->utc())])->get(['amount', 'status', DB::raw('COALESCE(receipt_at, checked_at, created_at) as at')]);
         foreach ($rows as $o) {
             $key = Time::parse($o->at)->setTimezone($tz)->format('Y-m');
             if (isset($months[$key])) {

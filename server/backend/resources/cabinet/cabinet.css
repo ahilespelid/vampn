@@ -99,7 +99,6 @@ html.vp-intro .cab-card { animation-play-state: paused; }
 
 /* добавить ключ: файл .vampn или код */
 .cab-drop { border: 1px dashed rgba(212,175,55,.35); border-radius: 16px; padding: 16px; text-align: center; color: var(--vp-muted); transition: background .2s, border-color .2s; }
-.cab-drop.over { background: rgba(212,175,55,.08); border-color: var(--vp-gold); }
 .cab-inline { display: flex; gap: 8px; margin-top: 10px; }
 .cab-inline .cab-input { flex: 1; min-height: 40px; font-size: 14px; }
 
@@ -111,8 +110,6 @@ html.vp-intro .cab-card { animation-play-state: paused; }
 @keyframes vp-fade-in { from { opacity: 0; } }
 .cab-modal .cab-card { width: min(460px, 100%); max-height: calc(100vh - 36px); overflow: auto; padding: 22px; }
 .cab-modal h3 { font-family: var(--vp-serif); font-weight: 600; font-size: 28px; color: var(--vp-gold-hi); margin: 0 0 6px; line-height: 1.1; }
-.cab-qr { display: grid; place-items: center; margin: 14px auto 8px; padding: 14px; width: min(300px, 100%); border-radius: 16px; background: #f6efe0; }
-.cab-qr svg, .cab-qr img { width: 100%; height: auto; display: block; }
 .cab-timer { text-align: center; font-family: var(--vp-mono); font-size: 13px; color: var(--vp-muted); }
 .cab-tabs { display: flex; gap: 6px; margin: 12px 0 4px; padding: 4px; border-radius: 14px; background: rgba(0,0,0,.35); border: 1px solid var(--vp-line); }
 .cab-tabs button { flex: 1; min-height: 34px; border-radius: 10px; border: none; background: none; color: var(--vp-muted); cursor: pointer; font-size: 13px; }

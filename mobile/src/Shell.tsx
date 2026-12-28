@@ -10,6 +10,7 @@ import {AdvancedScreen} from './screens/AdvancedScreen';
 import {HelpScreen} from './screens/HelpScreen';
 import {HomeScreen} from './screens/HomeScreen';
 import {KeysScreen} from './screens/KeysScreen';
+import {LookScreen} from './screens/LookScreen';
 import {RoutesScreen} from './screens/RoutesScreen';
 import {ServerScreen} from './screens/ServerScreen';
 import {SettingsScreen} from './screens/SettingsScreen';
@@ -58,7 +59,7 @@ export function Shell() {
           {tab === 'keys' ? <KeysScreen notes={notes} /> : null}
           {tab === 'users' ? <UsersScreen /> : null}
           {tab === 'server' ? <ServerScreen /> : null}
-          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'stats' ? <StatsScreen onBack={back} /> : sub === 'advanced' ? <AdvancedScreen onBack={back} /> : sub === 'routes' ? <RoutesScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
+          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'stats' ? <StatsScreen onBack={back} /> : sub === 'advanced' ? <AdvancedScreen onBack={back} /> : sub === 'routes' ? <RoutesScreen onBack={back} /> : sub === 'look' ? <LookScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
         </View>
 
         {link !== 'ok' ? <OfflineBar link={link} busy={checking} onRetry={retry} /> : null}

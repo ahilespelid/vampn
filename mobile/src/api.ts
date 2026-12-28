@@ -19,27 +19,17 @@ export type Subscription = {state: SubscriptionState; paid_until: string | null;
 export type Account = {name: string; profile?: string | null; /** Имя, которое ключу дал человек. */ label?: string | null; role: Role; subscription?: Subscription};
 export type Plan = {months: number; per_month: number; total: number};
 export type OrderStatus = 'created' | 'receipt_uploaded' | 'verified' | 'rejected' | 'cancelled';
-/** Как платить: transfer - перевод по карте или СБП, alipay - перевод на Alipay из Т-Банка или Сбера. */
-export type PayKind = 'transfer' | 'alipay';
-export type Requisites = {
-  kind?: PayKind;
-  bank: string | null;
-  holder: string | null;
-  card: string | null;
-  phone: string | null;
-  /** Alipay: телефон с кодом страны, почта или ID получателя. */
-  alipay?: string | null;
-};
+/** Чем платят: только страница Т-Банка (карта, СБП, QR). Пусто - банк не подключён. */
+export type PayKind = 'tbank';
 export type Order = {
   id: number;
   account: string | null;
   months: number;
   amount: number;
   status: OrderStatus;
-  requisites: Requisites;
-  receipt: boolean;
+  /** Страница оплаты в банке, пока счёт не оплачен. */
+  pay_url?: string | null;
   created_at: string | null;
-  receipt_at: string | null;
   period_from: string | null;
   period_until: string | null;
   checked_at: string | null;
@@ -49,27 +39,8 @@ export type Order = {
   checked_by?: string | null;
   account_state?: SubscriptionState | null;
 };
-export type PaymentMethod = {
-  id: number;
-  kind?: PayKind;
-  alipay_account?: string | null;
-  bank: string;
-  holder_name: string;
-  card_number: string | null;
-  sbp_phone: string | null;
-  active: boolean;
-  last_used_at: string | null;
-};
-export type PaymentMethodInput = {
-  kind?: PayKind;
-  bank?: string;
-  holder_name?: string;
-  card_number?: string | null;
-  sbp_phone?: string | null;
-  alipay_account?: string | null;
-  active?: boolean;
-};
-export type ReceiptResult = {order: Order; note: string; user: SessionUser};
+/** Что стало с заказом; note - про ключ, когда деньги пришли. */
+export type OrderResult = {order: Order; note: string; user: SessionUser};
 
 /** Ключ, который мне передал друг: им можно только пользоваться (туннель и статистика). */
 export type IncomingKey = {
@@ -708,8 +679,15 @@ export class ApiClient {
     return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
-  createOrder(months: number, account?: string, kind: PayKind = 'transfer') {
-    return this.request<Order>('POST', '/v1/orders', {body: account ? {months, account, kind} : {months, kind}});
+  /** Счёт на подписку: в ответе страница оплаты банка. */
+  createOrder(months: number, account?: string) {
+    const kind: PayKind = 'tbank';
+    return this.request<Order>('POST', '/v1/orders', {body: account ? {months, account, kind} : {months, kind}, timeoutMs: 30000});
+  }
+
+  /** Пришли ли деньги. Если пришли, сервер сразу включает ключ - это может занять до трёх минут. */
+  order(id: number) {
+    return this.request<OrderResult>('GET', `/v1/orders/${id}`, {timeoutMs: 240000});
   }
 
   /** Код доступа вместо оплаты. Сервер сразу включает ключ - это может занять до трёх минут. months null - бесплатно, без срока. */
@@ -721,40 +699,8 @@ export class ApiClient {
     return this.request<{orders: Order[]}>('GET', '/v1/orders');
   }
 
-  /** Скриншот чека (base64). Сервер сразу выдаёт ключ (vampn add) - это может занять до трёх минут. */
-  uploadReceipt(orderId: number, image: string, mime: string) {
-    return this.request<ReceiptResult>('POST', `/v1/orders/${orderId}/receipt`, {body: {image, mime}, timeoutMs: 240000});
-  }
-
   adminOrders(status?: OrderStatus) {
     return this.request<{orders: Order[]}>('GET', `/v1/admin/orders${status ? `?status=${status}` : ''}`);
-  }
-
-  adminVerifyOrder(id: number) {
-    return this.request<Order>('POST', `/v1/admin/orders/${id}/verify`);
-  }
-
-  adminRejectOrder(id: number, reason: string) {
-    return this.request<Order>('POST', `/v1/admin/orders/${id}/reject`, {body: {reason}, timeoutMs: 240000});
-  }
-
-  /** Источник картинки чека для <Image>: адрес и заголовок с токеном (чек виден только суперадмину). */
-  receiptSource(id: number): {uri: string; headers: Record<string, string>} {
-    const token = this.getToken();
-    const headers: Record<string, string> = token ? {Authorization: `Bearer ${token}`} : {};
-    return {uri: `${this.baseUrl}/v1/admin/orders/${id}/receipt`, headers};
-  }
-
-  paymentMethods() {
-    return this.request<{methods: PaymentMethod[]}>('GET', '/v1/admin/payment-methods');
-  }
-
-  createPaymentMethod(body: PaymentMethodInput) {
-    return this.request<PaymentMethod>('POST', '/v1/admin/payment-methods', {body});
-  }
-
-  patchPaymentMethod(id: number, body: PaymentMethodInput) {
-    return this.request<PaymentMethod>('PATCH', `/v1/admin/payment-methods/${id}`, {body});
   }
 
   /** Закрыть сессию на сервере. token - если сессия в телефоне уже закрыта (выход не ждёт сервер). */

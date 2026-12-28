@@ -239,14 +239,14 @@ public class AdminApiTests
         var (api, h) = Make();
         Reply(h, "GET /v1/admin/orders?status=receipt_uploaded", """
             {"orders":[{"id":7,"account":"anna","months":3,"amount":600,"status":"receipt_uploaded",
-            "requisites":{"kind":"transfer","bank":"Т-Банк","holder":"Иван И.","card":"2200 0000 0000 0000","phone":null,"alipay":null},"receipt":true,
+            "receipt":true,
             "created_at":"2026-12-18T10:00:00+00:00","receipt_at":"2026-12-18T10:05:00+00:00","period_from":null,"period_until":null,"checked_at":null,
             "reject_reason":null,"email":"anna@mail.ru","checked_by":null,"account_state":"pending"}]}
             """);
         Reply(h, "GET /v1/admin/orders/7/receipt", "PNGDATA", type: "image/png");
         var orders = await api.AdminOrdersAsync("receipt_uploaded");
         Assert.Single(orders);
-        Assert.Equal("Т-Банк", orders[0].Requisites!.Bank);
+        Assert.True(orders[0].Receipt);
         Assert.Equal("pending", orders[0].AccountState);
         var (data, type) = await api.AdminOrderReceiptAsync(7);
         Assert.Equal("image/png", type);

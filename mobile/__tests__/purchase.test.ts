@@ -1,4 +1,4 @@
-import {canPay, DEFAULT_PLANS, formatCard, formatPhone, monthsLabel, mustPayFirst, planNote, rub, subscriptionInfo, subscriptionLabel} from '../src/purchase';
+import {canPay, DEFAULT_PLANS, monthsLabel, mustPayFirst, planNote, rub, subscriptionInfo, subscriptionLabel} from '../src/purchase';
 
 const acc = (state: string, paid: string | null = null) =>
   ({name: 'k', role: 'user', subscription: {state, paid_until: paid, exempt: state === 'exempt'}}) as never;
@@ -7,12 +7,6 @@ test('цены и сроки по-русски', () => {
   expect(rub(250)).toBe('250 ₽');
   expect(rub(2160)).toBe('2 160 ₽');
   expect([1, 3, 5, 12, 21, 22, 11].map(monthsLabel)).toEqual(['1 месяц', '3 месяца', '5 месяцев', '12 месяцев', '21 месяц', '22 месяца', '11 месяцев']);
-});
-
-test('реквизиты читаются: карта четвёрками, телефон с разделителями', () => {
-  expect(formatCard('2200700012345678')).toBe('2200 7000 1234 5678');
-  expect(formatPhone('+79123456789')).toBe('+7 912 345-67-89');
-  expect(formatPhone(null)).toBe('');
 });
 
 test('состояние подписки ключа и кнопка оплаты', () => {

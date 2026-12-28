@@ -8,7 +8,6 @@ use App\Support\EmergencyParse;
 use App\Support\JobPending;
 use App\Support\KeyNames;
 use App\Support\KeyPool;
-use App\Support\Requisites;
 use App\Support\Security;
 use App\Support\Subs;
 use App\Support\Time;
@@ -140,7 +139,7 @@ class AdminOps
 
     /**
      * Выдать ключ: новый человек или ещё один ключ человеку (сверх трёх - можно). С ячейкой (0 - самая свободная)
-     * vampn сразу заводит ключ и шлёт его на почту, без неё ключ заведёт синхронизация. Новый ключ получает подписку
+     * vampn сразу заводит ключ, без неё ключ заведёт синхронизация. Новый ключ получает подписку
      * человека: «без подписки» и срок - как у остальных его ключей.
      *
      * @return array{id: int, note: string, placed: bool, name: string}
@@ -156,6 +155,7 @@ class AdminOps
         if ($cell !== null && ($cell < 0 || $cell > VampnArgs::CELL_MAX)) {
             throw ApiError::badRequest('плохой номер ячейки');
         }
+        $this->notBlocked($email);
         $existing = $store->getUser($name);
         if ($existing && $existing['active']) {
             throw ApiError::conflict('пользователь уже есть');
@@ -195,11 +195,11 @@ class AdminOps
             $store->setSubscription($uid, $exempt, $paid);
         }
         return ['id' => $uid, 'name' => $name, 'placed' => $placed !== '',
-            'note' => $placed !== '' ? $placed : 'ключ придёт на почту в течение минуты после синхронизации со списком vampn'];
+            'note' => $placed !== '' ? $placed : 'ключ появится в приложении в течение минуты'];
     }
 
     /**
-     * Выпустить доступ на почту: ключ уходит письмом, доступ бесплатно ($months = null) или на срок.
+     * Выпустить доступ по почте: человеку уходит письмо, где взять приложение и как войти (без ключа), доступ бесплатно ($months = null) или на срок.
      * У кого доступ уже открыт, тот получает ещё один ключ, а подписка остаётся прежней.
      *
      * @return array{id: int, note: string, placed: bool, name: string, kept: bool}
@@ -214,6 +214,7 @@ class AdminOps
         if ($months !== null && ($months < 1 || $months > self::EXTEND_MAX)) {
             throw ApiError::badRequest('срок: 1-'.self::EXTEND_MAX.' месяцев');
         }
+        $this->notBlocked($email);
         $now = $this->core->now();
         $kept = false;
         $free = null;
@@ -224,6 +225,7 @@ class AdminOps
         }
         if (! $kept && $free && trim((string) $name) === '' && ! $cell) {   // бесплатный ключ уже работает: второй не нужен, открываем доступ
             $this->core->subs->open($email, $months, $now);
+            $this->core->mailer->sendWelcome($email);
             return ['id' => (int) $free['id'], 'name' => $free['name'], 'placed' => false, 'note' => 'ключ у человека уже есть, доступ открыт', 'kept' => false];
         }
         $name = trim((string) $name) ?: ($this->suggestName($email) ?? Subs::prettyName(fn ($n) => $store->nameTaken($n)));
@@ -240,10 +242,12 @@ class AdminOps
                 $store->addEvent($uid, 'created', null, $email, 'app');
             }
             $kept ? $store->setSubscription($uid, $exempt, $paid) : $this->core->subs->open($email, $months, $now);
+            $kept || $this->core->mailer->sendWelcome($email);
             throw $e;
         }
         if (! $kept) {
             $this->core->subs->open($email, $months, $now);
+            $this->core->mailer->sendWelcome($email);
         }
         return $r + ['kept' => $kept];
     }
@@ -262,6 +266,7 @@ class AdminOps
     {
         $store = $this->core->store;
         $u = $this->userRow($name);
+        $this->notBlocked($u['email']);
         $now = $this->core->now();
         $notes = [];
         $has = fn (string $k) => array_key_exists($k, $b);
@@ -292,6 +297,7 @@ class AdminOps
                 throw ApiError::badRequest('плохая почта');
             }
             if ($email !== $u['email']) {
+                $this->notBlocked($email);
                 $store->setEmail($name, $email);
                 $store->addEvent((int) $u['id'], 'email_changed', $u['email'], $email, 'app');
                 $notes[] = 'почта изменена';
@@ -396,7 +402,7 @@ class AdminOps
 
     /**
      * Вернуть отозванный ключ: vampn add в ячейку первого работающего ключа человека (нет такой - выберет vampn),
-     * новые ключи шифрования придут на почту. Удалённый и заменённый ключ не возвращается: человеку выдают новый.
+     * с новыми ключами шифрования. Удалённый и заменённый ключ не возвращается: человеку выдают новый.
      *
      * @return list<string>
      */
@@ -412,12 +418,106 @@ class AdminOps
                 ? 'ключ удалён: вернуть его нельзя, выдайте человеку новый'
                 : 'это запись истории: ключ заменён новым');
         }
+        $this->notBlocked($u['email']);
+        return $this->restoreRow($u, $by);
+    }
+
+    private function restoreRow(array $u, string $by): array
+    {
+        [$store, $name] = [$this->core->store, $u['name']];
         $cell = $this->core->personCell($u['email']);
         $note = $this->vampnAdd($u, $cell, $by);
         $store->restoreUser($name, $u['email']);
         $store->addEvent((int) $u['id'], 'restored', null, $u['email'], 'app');
         Log::warning("KEY RESTORED {$name} by {$by}");
         return ['ключ возвращён: '.$note];
+    }
+
+    private function notBlocked(?string $email): void
+    {
+        if ($this->core->store->blocked((string) $email)) {
+            throw ApiError::conflict('человек заблокирован: сначала разблокируйте его');
+        }
+    }
+
+    /**
+     * Заблокировать человека: все его ключи перестают работать, входы закрываются, войти и зарегистрироваться этой почтой
+     * нельзя. Прежнее состояние каждого ключа помнит история (old_value), по нему ключи возвращает unblockPerson.
+     *
+     * @return array{ok: true, notes: list<string>}
+     */
+    public function blockPerson(string $email, string $by): array
+    {
+        $store = $this->core->store;
+        $email = Security::normalizeEmail($email);
+        $now = $this->core->now();
+        $keys = array_values(array_filter($store->keysByEmail($email), fn ($k) => ! KeyPool::gone($k)));
+        if (! $keys) {
+            throw ApiError::notFound('нет такого человека');
+        }
+        if (in_array('admin', array_column($keys, 'role'), true)) {
+            throw ApiError::conflict('суперадмина заблокировать нельзя: сначала снимите с него права');
+        }
+        $keys = array_values(array_filter($keys, fn ($k) => $k['active'] || $k['revoked_reason'] !== KeyPool::BLOCKED));
+        if (! $keys) {
+            throw ApiError::conflict('человек уже заблокирован');
+        }
+        // сначала запись в базе: дальше ни входа, ни нового ключа, даже если сервер отвечает долго
+        foreach ($keys as $k) {
+            $store->revokeUser($k['name'], KeyPool::BLOCKED, $now);
+            $store->addEvent((int) $k['id'], 'revoked', $k['active'] ? null : ($k['revoked_reason'] ?: 'revoked_in_db'), KeyPool::BLOCKED, 'app');
+        }
+        $store->revokeEmailSessions($email, $now);
+        $notes = ['человек заблокирован, '.KeyPool::count(count($keys)).' отключено, входы закрыты'];
+        foreach ($keys as $k) {
+            $sh = $this->core->liveShare((int) $k['id'], $now);
+            if ($sh && $sh['status'] === 'offered') {
+                $this->core->finishShare($sh, 'cancelled', $by);
+            }
+            if ($k['active'] && ($late = $this->vampnDel($k['name'], $by)) !== null) {
+                $notes[] = $k['name'].': '.$late;
+            }
+        }
+        foreach ($this->core->liveIncoming($email) as $sh) {
+            if ($sh['status'] === 'accepted') {
+                $notes[] = "у него остался ключ, который передал {$sh['owner_email']}: отключите его отдельно";
+            }
+        }
+        Log::warning("PERSON BLOCKED {$email} by {$by}");
+        return ['ok' => true, 'notes' => $notes];
+    }
+
+    /** Разблокировать: ключи, работавшие до блокировки, включаются, остальные возвращаются в прежнее состояние. */
+    public function unblockPerson(string $email, string $by): array
+    {
+        $store = $this->core->store;
+        $email = Security::normalizeEmail($email);
+        $keys = array_values(array_filter($store->keysByEmail($email), fn ($k) => ! $k['active'] && $k['revoked_reason'] === KeyPool::BLOCKED));
+        if (! $keys) {
+            throw ApiError::conflict('человек не заблокирован');
+        }
+        $notes = ['человек разблокирован'];
+        foreach ($keys as $k) {
+            $was = $store->blockedFrom((int) $k['id']);
+            // пока был заблокирован, доступ могли открыть (оплата): тогда ключ, ждавший оплаты, включается
+            $open = $k['subscription_exempt'] || ($k['paid_until'] && $k['paid_until'] > $this->core->now());
+            if ($was === null || ($open && in_array($was, KeyPool::PAY_REASONS, true))) {
+                $notes = [...$notes, ...$this->restoreRow($k, $by)];
+            } else {
+                $store->revokeUser($k['name'], $was, $this->core->now());
+                $store->addEvent((int) $k['id'], 'revoked', KeyPool::BLOCKED, $was, 'app');
+            }
+        }
+        Log::warning("PERSON UNBLOCKED {$email} by {$by}");
+        return ['ok' => true, 'notes' => $notes];
+    }
+
+    /** Закрыть все входы человека в приложение: ключи работают, но войти нужно заново. */
+    public function closeSessions(string $email, string $by): array
+    {
+        $this->core->store->revokeEmailSessions(Security::normalizeEmail($email), $this->core->now());
+        Log::warning("SESSIONS CLOSED {$email} by {$by}");
+        return ['ok' => true, 'notes' => ['на всех устройствах нужно войти заново, ключи работают']];
     }
 
     /**
@@ -434,6 +534,7 @@ class AdminOps
         if (KeyPool::gone($u)) {
             throw ApiError::conflict($u['revoked_reason'] === 'deleted' ? 'ключ уже удалён' : 'это запись истории: ключ заменён новым');
         }
+        $this->notBlocked($u['email']);   // последняя запись о блокировке не должна исчезнуть вместе с ключом
         if ($u['role'] === 'admin' && $u['active'] && $store->activeAdminCount() <= 1) {
             throw ApiError::conflict('нельзя удалить последнего суперадмина');
         }
@@ -468,18 +569,18 @@ class AdminOps
         }
     }
 
-    /** vampn add сразу (ключ уходит на почту); не вышло - заведёт синхронизация по отметке в базе. */
+    /** vampn add сразу; не вышло - заведёт синхронизация по отметке в базе. */
     private function vampnAdd(array $u, ?int $cell, string $by): string
     {
         $arg = implode(' ', array_filter([$u['name'], $u['email'], $cell ? (string) $cell : '']));
         try {
             $out = trim($this->vampn($by)->runOk('add', $arg, timeout: 180));
-            return $out !== '' ? $out : 'придёт на почту в течение минуты';
+            return $out !== '' ? $out : 'появится в приложении в течение минуты';
         } catch (JobPending $e) {
-            return "заводится на сервере (задание #{$e->jobId}), придёт на почту";
+            return "заводится на сервере (задание #{$e->jobId}), появится в приложении";
         } catch (ApiError $e) {
             Log::warning("vampn add {$u['name']} не прошёл ({$e->getMessage()}): ключ добавит синхронизация");
-            return 'сервер VPN не ответил - синхронизация заведёт ключ и пришлёт на почту в течение минуты';
+            return 'сервер VPN не ответил - ключ заведётся сам в течение минуты';
         }
     }
 
@@ -557,14 +658,16 @@ class AdminOps
         return ['name' => $name, 'profile' => KeyPool::profile($u), 'link' => $link, 'conf' => $conf, 'with_friend' => $friend['to_email'] ?? null];
     }
 
-    /** Отправить ключ человеку на почту ещё раз (тот же ключ). */
+    /** Ключи по почте не ходят. Кнопка осталась в старых приложениях: отвечаем честно, а не «отправлено». */
+    public const NO_KEY_MAIL = 'ключи на почту больше не отправляем: ключ есть в приложении';
+
     public function resendKey(string $name, string $by): array
     {
         $this->activeUser($name);
-        return $this->cmd($by, 'resend', $name);
+        throw ApiError::conflict(self::NO_KEY_MAIL);
     }
 
-    /** Перевыпустить ключ: новый ключ под тем же именем на почту и в приложение, старый перестаёт работать. */
+    /** Перевыпустить ключ: новый ключ под тем же именем появляется в приложении, старый перестаёт работать. */
     public function reissueKey(string $name, string $by): array
     {
         $acc = $this->activeUser($name);
@@ -602,16 +705,7 @@ class AdminOps
 
     public function resendAll(string $by): array
     {
-        $res = $this->vampn($by)->run('resendall', timeout: 600);   // неушедшим vampn повторяет сам, поэтому до 3-4 минут
-        $summary = '';
-        foreach (array_reverse(preg_split('/\R/', $res->out)) as $l) {
-            if (str_starts_with($l, 'ИТОГ')) {
-                $summary = trim($l);
-                break;
-            }
-        }
-        return ['ok' => $res->code === 0, 'summary' => $summary !== '' ? $summary : mb_substr(trim($res->err !== '' ? $res->err : $res->out), -300),
-            'job' => $res->jobId];
+        return ['ok' => false, 'summary' => self::NO_KEY_MAIL, 'job' => null];
     }
 
     public function mailStatus(string $by): array
@@ -681,11 +775,14 @@ class AdminOps
         return $this->cmd($by, 'reboot', $hard ? 'hard' : '', cell: self::cellNo($n));
     }
 
-    /** users, mirror, sync, resendall для одной ячейки; 0 - для всех (users и mirror). */
+    /** users, mirror, sync для одной ячейки; 0 - для всех (users и mirror). */
     public function cellCommand(string $sub, int $n, string $by): array
     {
         $all = ['users' => 300, 'mirror' => 300];
-        $timeouts = $all + ['sync' => 0, 'resendall' => 600];
+        $timeouts = $all + ['sync' => 0];
+        if ($sub === 'resendall') {
+            throw ApiError::conflict(self::NO_KEY_MAIL);
+        }
         if (! array_key_exists($sub, $timeouts)) {
             throw ApiError::badRequest('нет такой команды');
         }
@@ -882,85 +979,6 @@ class AdminOps
             throw ApiError::badRequest('основной и запасной кабинеты удалить нельзя');
         }
         return $this->cmd($by, 'account-del', $name);
-    }
-
-    // =====================================================================================================================
-    // реквизиты для оплаты подписки
-    // =====================================================================================================================
-
-    /** Новые реквизиты: перевод (банк, карта и/или телефон СБП) или Alipay (счёт). */
-    public function createMethod(array $b, string $by): array
-    {
-        $store = $this->core->store;
-        $active = $b['active'] ?? true;
-        $holder = trim((string) ($b['holder_name'] ?? ''));
-        if ($holder === '') {
-            throw ApiError::badRequest('укажите получателя');
-        }
-        if (($b['kind'] ?? 'transfer') === 'alipay') {
-            $account = Requisites::cleanAlipay($b['alipay_account'] ?? null);
-            if (! $account) {
-                throw ApiError::badRequest('нужен счёт Alipay: телефон с кодом страны, почта или ID');
-            }
-            $mid = $store->createPaymentMethod(Requisites::ALIPAY_BANK, $holder, null, null, (bool) $active, 'alipay', $account);
-            Log::warning("PAYMENT METHOD #{$mid} (alipay) added by {$by}");
-            return $store->getPaymentMethod($mid);
-        }
-        if (trim((string) ($b['bank'] ?? '')) === '') {
-            throw ApiError::badRequest('укажите банк');
-        }
-        [$card, $phone] = [Requisites::cleanCard($b['card_number'] ?? null), Requisites::cleanPhone($b['sbp_phone'] ?? null)];
-        if (! $card && ! $phone) {
-            throw ApiError::badRequest('нужен номер карты или телефон для СБП');
-        }
-        $mid = $store->createPaymentMethod(trim($b['bank']), $holder, $card, $phone, (bool) $active);
-        Log::warning("PAYMENT METHOD #{$mid} added by {$by}");
-        return $store->getPaymentMethod($mid);
-    }
-
-    /** Изменить реквизиты: меняются только переданные поля (пустая карта или телефон - убрать, но что-то одно должно остаться). */
-    public function patchMethod(int $mid, array $sent, string $by): array
-    {
-        $store = $this->core->store;
-        $m = $store->getPaymentMethod($mid);
-        if (! $m) {
-            throw ApiError::notFound('нет таких реквизитов');
-        }
-        $f = [];
-        if (array_key_exists('bank', $sent) && trim((string) $sent['bank']) !== '') {
-            $f['bank'] = trim($sent['bank']);
-        }
-        if (array_key_exists('holder_name', $sent) && trim((string) $sent['holder_name']) !== '') {
-            $f['holder_name'] = trim($sent['holder_name']);
-        }
-        if (array_key_exists('card_number', $sent)) {
-            $f['card_number'] = Requisites::cleanCard($sent['card_number']);
-        }
-        if (array_key_exists('sbp_phone', $sent)) {
-            $f['sbp_phone'] = Requisites::cleanPhone($sent['sbp_phone']);
-        }
-        if (array_key_exists('alipay_account', $sent)) {
-            $f['alipay_account'] = Requisites::cleanAlipay($sent['alipay_account']);
-        }
-        if (array_key_exists('active', $sent) && $sent['active'] !== null) {
-            $f['active'] = $sent['active'] ? 1 : 0;
-        }
-        if (($m['kind'] ?: 'transfer') === 'alipay') {
-            unset($f['card_number'], $f['sbp_phone'], $f['bank']);
-            if (! (array_key_exists('alipay_account', $f) ? $f['alipay_account'] : $m['alipay_account'])) {
-                throw ApiError::badRequest('нужен счёт Alipay: телефон с кодом страны, почта или ID');
-            }
-        } else {
-            unset($f['alipay_account']);
-            $card = array_key_exists('card_number', $f) ? $f['card_number'] : $m['card_number'];
-            $phone = array_key_exists('sbp_phone', $f) ? $f['sbp_phone'] : $m['sbp_phone'];
-            if (! $card && ! $phone) {
-                throw ApiError::badRequest('нужен номер карты или телефон для СБП');
-            }
-        }
-        $store->updatePaymentMethod($mid, $f);
-        Log::warning("PAYMENT METHOD #{$mid} changed by {$by}");
-        return $store->getPaymentMethod($mid);
     }
 
     // =====================================================================================================================

@@ -66,9 +66,71 @@ class AdminPeoplePageTest extends TestCase
         Livewire::test(PeoplePage::class)->assertSee('mama@example.com')
             ->searchTable('laptop')->assertSee('ivan@example.com')->assertDontSee('mama@example.com')
             ->searchTable('nobody')->assertSee('Никого не нашлось')
-            ->searchTable('')->call('pick', 'wait')->assertSee('raven@example.com')->assertDontSee('ivan@example.com')
-            ->call('pick', 'all')->callTableAction('extend', People::find('ivan@example.com'), ['period' => 'extend', 'months' => 1, 'exempt' => false])->assertHasNoTableActionErrors();
+            ->searchTable('')->set('state', 'wait')->assertSee('raven@example.com')->assertDontSee('ivan@example.com')
+            ->call('clear')->callTableAction('subscription', People::find('ivan@example.com'), ['period' => 'extend', 'months' => 1, 'exempt' => false])->assertHasNoTableActionErrors();
         $this->assertSame(['2027-01-17 10:00:00'], DB::table('users')->where('email', 'ivan@example.com')->where('active', 1)->distinct()->pluck('paid_until')->all());
+    }
+
+    public function test_one_bar_with_search_filters_and_jump_to_key(): void
+    {
+        $id = fn (string $n) => User::where('name', $n)->value('id');
+        DB::table('key_prefs')->insert(['email' => 'mama@example.com', 'key_name' => 'mama', 'device' => 'Samsung SM-A336B', 'label' => 'Мамин телефон']);
+        $html = $this->get('/admin/people')->assertOk()->assertSee('Почта, ключ или устройство')->assertSee('Несколько ключей сразу')->getContent();
+        $this->assertStringNotContainsString('class="vp-tabs"', $html);
+        Livewire::test(PeoplePage::class)->assertSee('laptop')
+            ->searchTable('SM-A336')->assertSee('mama@example.com')->assertDontSee('ivan@example.com')
+            ->searchTable('мамин')->assertSee('mama@example.com')
+            ->searchTable('')->set('server', '2')->assertSee('ivan@example.com')->assertDontSee('mama@example.com');
+        // Enter: один найденный человек открывается сразу на найденном ключе, несколько - остаётся список
+        Livewire::test(PeoplePage::class)->set('tableSearch', 'lapt')->call('openFound')->assertRedirect(People::keyUrl($id('laptop')));
+        Livewire::test(PeoplePage::class)->set('tableSearch', 'example.com')->call('openFound')->assertNoRedirect();
+        $this->get('/admin/users')->assertOk()->assertSee('Назад: Люди');
+    }
+
+    public function test_block_and_unblock_person(): void
+    {
+        $token = $this->login('ivan@example.com');
+        DB::table('users')->where('name', 'laptop')->update(['active' => 0, 'revoked_reason' => 'revoked_by_owner']);
+        $row = fn (string $n) => array_values((array) DB::table('users')->where('name', $n)->first(['active', 'revoked_reason']));
+        Livewire::test(PeoplePage::class)->callTableAction('block', People::find('ivan@example.com'))->assertHasNoTableActionErrors();
+        $this->assertContains(['del', 'ivan'], $this->vampn->calls);
+        $this->assertSame([[0, 'blocked'], [0, 'blocked'], [0, 'replaced']], [$row('ivan'), $row('laptop'), $row('old.1101')]);
+        $this->assertSame([['ivan@example.com'], []], [$this->emails('blocked'), $this->emails('paid')]);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson('/v1/me')->assertUnauthorized();
+        // ни войти, ни зарегистрироваться, письма нет, а ответ такой же, как всем
+        $sent = count($this->mailer->codes);
+        $this->postJson('/v1/auth/request', ['email' => 'ivan@example.com'])->assertOk();
+        $this->postJson('/v1/buy/request', ['email' => 'ivan@example.com'])->assertOk();
+        $this->assertCount($sent, $this->mailer->codes);
+        // обойти блокировку продлением, удалением или новым ключом нельзя
+        $ops = app(\App\Services\AdminOps::class);
+        foreach ([fn () => $ops->patchUser('ivan', ['extend_months' => 1], 'boss'), fn () => $ops->deleteKey('ivan', 'boss'), fn () => $ops->restoreKey('ivan', 'boss'),
+            fn () => $ops->issueAccess('ivan@example.com', null, null, 0, 'boss'), fn () => $ops->patchUser('anna', ['email' => 'ivan@example.com'], 'boss'),
+            fn () => $ops->blockPerson('boss@example.com', 'boss')] as $i => $try) {
+            try {
+                $try();
+                $this->fail("обход {$i} прошёл");
+            } catch (\App\Support\ApiError $e) {
+                $this->assertStringContainsString($i === 5 ? 'суперадмина' : 'заблокирован', $e->getMessage());
+            }
+        }
+        $this->actingAs(User::where('name', 'boss')->first());
+        Livewire::test(ViewUser::class, ['record' => User::where('name', 'ivan')->value('id')])->assertSee('Заблокирован')->callAction('unblock')->assertHasNoActionErrors();
+        $this->assertSame([[1, null], [0, 'revoked_by_owner']], [$row('ivan'), $row('laptop')]);
+        $this->login('ivan@example.com');
+    }
+
+    public function test_payment_during_block_works_after_unblock(): void
+    {
+        $ops = app(\App\Services\AdminOps::class);
+        $ops->blockPerson('gleb@example.com', 'boss');
+        $gleb = User::where('name', 'gleb')->first();
+        $oid = DB::table('orders')->insertGetId(['user_id' => $gleb->id, 'email' => $gleb->email, 'months' => 1, 'amount' => 250, 'status' => 'receipt_uploaded']);
+        app(\App\Services\Orders::class)->verify($oid, 'boss');
+        $this->assertSame([0, 'blocked'], [(int) $gleb->refresh()->active, $gleb->revoked_reason]);
+        $ops->unblockPerson('gleb@example.com', 'boss');
+        $this->assertSame(1, (int) $gleb->refresh()->active);
     }
 
     public function test_card_acts_on_each_key(): void
@@ -80,8 +142,8 @@ class AdminPeoplePageTest extends TestCase
         $lw->callAction(TestAction::make('restore')->arguments(['id' => $id('laptop')]));
         $lw->callAction(TestAction::make('move')->arguments(['id' => $id('laptop')]), ['cell' => 1])->assertHasNoActionErrors();
         $this->assertContains(['move', 'laptop 1'], $this->vampn->calls);
-        $lw->callAction(TestAction::make('issue')->arguments(['email' => 'ivan@example.com']), ['name' => 'tv', 'cell' => 0])->assertActionMounted('issued');
-        $this->assertSame('2026-12-17 10:00:00', DB::table('users')->where('name', 'tv')->value('paid_until'));
+        $lw->callAction(TestAction::make('issue')->arguments(['email' => 'ivan@example.com']), ['name' => 'pad', 'cell' => 0])->assertActionMounted('issued');
+        $this->assertSame('2026-12-17 10:00:00', DB::table('users')->where('name', 'pad')->value('paid_until'));
     }
 
     public function test_free_subscription_turns_on_waiting_key(): void

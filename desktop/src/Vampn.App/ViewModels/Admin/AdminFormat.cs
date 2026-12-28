@@ -106,8 +106,8 @@ public static partial class AdminFormat
     {
         "created" => "ждёт оплаты",
         "receipt_uploaded" => "чек загружен, ждёт проверки",
-        "verified" => "проверен",
-        "rejected" => "отклонён, ключ отозван",
+        "verified" => "оплачен",
+        "rejected" => "не подтверждён или возвращён",
         "cancelled" => "заменён новым",
         _ => status,
     };

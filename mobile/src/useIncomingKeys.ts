@@ -5,6 +5,7 @@ import {useAuth} from './auth';
 import {takeIncoming} from './files';
 import {describeError} from './format';
 import {keyTitle, shareCodeFrom} from './keysModel';
+import {switchToNewKey} from './tunnelSession';
 
 /**
  * Ключ от друга, с которым открыли vampn: ссылка https://…/share/КОД или vampn://share/КОД, файл .vampn
@@ -25,9 +26,11 @@ export function useIncomingKeys() {
       seen.current.add(code);
       try {
         const key = await api.redeemShare(code);
+        await switchToNewKey(key.name);
         await refreshUser().catch(() => undefined);
         Alert.alert('Ключ добавлен', `«${keyTitle(key)}» включается большой кнопкой на главном экране.`);
       } catch (e) {
+        seen.current.delete(code);   // не было связи: ту же ссылку можно открыть ещё раз
         Alert.alert('Ключ не принят', describeError(e));
       }
     };

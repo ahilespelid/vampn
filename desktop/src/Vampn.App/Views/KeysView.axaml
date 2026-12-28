@@ -49,8 +49,6 @@
             <Button Classes="primary mini" Content="Вернуть" Command="{Binding RestoreCommand}" IsVisible="{Binding Paused}" Margin="0,0,6,6"
                     ToolTip.Tip="Ключ снова заработает с новыми ключами шифрования" />
             <Button Classes="ghost mini" Content="{Binding RecallText}" Command="{Binding RecallCommand}" IsVisible="{Binding Shared}" Margin="0,0,6,6" />
-            <Button Classes="ghost mini" Content="Сохранить файлом" Command="{Binding ConfCommand}" IsVisible="{Binding CanShare}" Margin="0,0,6,6"
-                    ToolTip.Tip="Файл .conf и ключ vpn:// в буфер обмена" />
             <Button Classes="ghost mini" Content="Подпись" Command="{Binding SetLabelCommand}" Margin="0,0,6,6" />
             <Button Classes="ghost mini" Content="Отозвать" Command="{Binding RevokeCommand}" IsVisible="{Binding CanRevoke}" Margin="0,0,6,6"
                     ToolTip.Tip="Ключ перестанет работать везде, но останется вашим: вернуть можно" />
@@ -72,7 +70,6 @@
           <WrapPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="430" HorizontalAlignment="Right">
             <Button Classes="primary mini" Content="Принять" Command="{Binding AcceptCommand}" IsVisible="{Binding IsOffered}" Margin="0,0,6,6" />
             <Button Classes="ghost mini" Content="Отказаться" Command="{Binding DeclineCommand}" IsVisible="{Binding IsOffered}" Margin="0,0,6,6" />
-            <Button Classes="ghost mini" Content="Сохранить файлом" Command="{Binding ConfCommand}" IsVisible="{Binding IsAccepted}" Margin="0,0,6,6" />
             <Button Classes="ghost mini" Content="Подпись" Command="{Binding SetLabelCommand}" IsVisible="{Binding HasPrefs}" Margin="0,0,6,6" />
             <Button Classes="ghost mini" Content="Вернуть" Command="{Binding GiveBackCommand}" IsVisible="{Binding IsAccepted}" Margin="0,0,6,6" />
           </WrapPanel>

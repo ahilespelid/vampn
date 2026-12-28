@@ -7,7 +7,7 @@ import {fontStyle, useTheme} from '../theme';
 import type {DeviceKind, DeviceLook} from './model';
 
 /** Середина экрана устройства (в сетке 72): там стоит плюс, ожидание или знак «передан». */
-const MIDDLE: Record<DeviceKind, number> = {phone: 32, tablet: 32, laptop: 20, tv: 22, router: 32};
+const MIDDLE: Record<DeviceKind, number> = {phone: 32, tablet: 32, laptop: 20};
 
 /** Устройство, висящее на нити: силуэт с экраном. Золотой экран - на связи, пунктир - отключено или место свободно. */
 export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; look: DeviceLook; chosen?: boolean; size?: number}) {
@@ -25,7 +25,6 @@ export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; lo
     fill: empty ? 'none' : t.dark ? '#111115' : '#ffffff',
   };
   const glass = empty ? null : `url(#${id})`;
-  const line = {...edge, fill: 'none'};
   return (
     <View
       style={{width: size, height: size}}>
@@ -58,21 +57,6 @@ export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; lo
             <Rect x={9} y={1} width={54} height={38} rx={4} {...edge} />
             {glass ? <Rect x={13} y={5} width={46} height={30} rx={2} fill={glass} /> : null}
             <Path d="M3 43H69L64 50H8Z" {...edge} />
-          </>
-        ) : null}
-        {kind === 'tv' ? (
-          <>
-            <Rect x={2} y={1} width={68} height={43} rx={4} {...edge} />
-            {glass ? <Rect x={6} y={5} width={60} height={35} rx={2} fill={glass} /> : null}
-            <Path d="M24 44 19 53M48 44 53 53" {...line} />
-          </>
-        ) : null}
-        {kind === 'router' ? (
-          <>
-            <Path d="M36 1V22M18 22V7M54 22V7" {...line} />
-            <Rect x={6} y={22} width={60} height={21} rx={6} {...edge} />
-            {glass ? <Rect x={10} y={26} width={52} height={13} rx={3} fill={glass} /> : null}
-            {glass ? <Circle cx={18} cy={32.5} r={2} fill={on ? '#fff1d0' : t.goldLine} /> : null}
           </>
         ) : null}
       </Svg>

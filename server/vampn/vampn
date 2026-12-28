@@ -11,8 +11,9 @@
 #   vampn list             пользователи ВСЕХ ячеек: имя, ячейка, IP, почта, последнее подключение (одной ячейки: VAMPN_CELL=N vampn list)
 #   vampn peers            только чтение: по каждому ключу сервер, IP клиента, рукопожатие, принято и отправлено байт (для статистики в приложении)
 #   vampn reissue ИМЯ      перевыпустить ключ (старый перестаёт работать), новый уйдёт на почту; пользователь из любой ячейки
-#   vampn resend ИМЯ       отправить текущий ключ на почту ещё раз (из любой ячейки)
-#   vampn resendall       отправить текущий ключ ВСЕМ из users.conf (всех ячеек) заново (с повтором неушедших и тревогой в Telegram)
+#   Письма с ключами отключены: ключ человек берёт в приложении. Вернуть: MAIL_KEYS=1 в /etc/vampn/secrets.env.
+#   vampn resend ИМЯ       напомнить о ключе в приложении (при MAIL_KEYS=1 - отправить на почту)
+#   vampn resendall       (только при MAIL_KEYS=1) отправить текущий ключ ВСЕМ из users.conf (всех ячеек) заново (с повтором неушедших и тревогой в Telegram)
 #   vampn mailstatus       кому и когда ушёл ключ (по всем ячейкам), у кого отправка не удалась
 #   vampn mailkey N        прописать на homeserv ключ почты сервера ячейки N (лечит «relay failed ... Permission denied» у resend)
 #   vampn keyconf ИМЯ      показать .conf ключа (из него приложение строит QR); пользователь из любой ячейки
@@ -317,6 +318,19 @@ def journal(m, status, detail=''):
         pass
 
 
+def keys_by_mail():
+    """Ключи почтой не рассылаются: приложение берёт их само. Вернуть письма - MAIL_KEYS=1 в /etc/vampn/secrets.env (homeserv)."""
+    return S.get('MAIL_KEYS') == '1'
+
+
+def key_to_app(m):
+    """Вместо письма с ключом - только уведомление в приложении. Запасной ключ человеку не интересен: о нём молчим."""
+    journal(m, 'app')
+    mark_sent(m)
+    if app_kind(m) != 'backup':
+        notify_app(m)
+
+
 def smtp_deliver(m):
     """Отправить письмо и записать итог в журнал: ok - SMTP-сервер принял письмо, fail - не удалось после повторов."""
     try:
@@ -348,6 +362,9 @@ def mark_sent(m):
 # Приложение vampn (API на homeserv): о каждом письме с ключом ему пишется ключ (keys) и уведомление (notifications).
 APP_DB = ['docker', 'exec', '-i', 'vampn_percona', 'sh', '-c',
           'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" --default-character-set=utf8mb4 -B -N']
+# письма не было - и в уведомлении о нём ни слова (keys_by_mail)
+APP_TITLES_NO_MAIL = {'rotation': 'Сервер обновился. Если VPN не работает, выключите и включите его', 'plain': 'Ключ VPN готов',
+                      'backup': 'Запасной ключ VPN готов'}
 APP_TITLES = {'rotation': 'Новый ключ VPN: сменился адрес сервера', 'reissued': 'Новый ключ VPN',
               'emergency': 'Аварийный ключ VPN', 'plain': 'Ключ VPN отправлен на почту',
               'backup': 'Запасной ключ VPN отправлен на почту'}
@@ -369,19 +386,21 @@ def app_kind(m):
 
 
 def app_sql(name, kind):
-    """SQL для приложения. Имя уже проверено регулярным выражением, заголовки - константы из APP_TITLES."""
+    """SQL для приложения. Имя уже проверено регулярным выражением, заголовки - константы из APP_TITLES и APP_TITLES_NO_MAIL."""
     if kind in ('plain', 'backup'):
         first = ("SET @first = (SELECT COUNT(*) = 0 FROM `keys` k JOIN users u ON u.id = k.user_id "
                  f"WHERE u.name = '{name}');\n")
         reason = "IF(@first, 'created', 'resent')"
     else:
         first, reason = '', "'reissued'"
+    title = APP_TITLES[kind] if keys_by_mail() else APP_TITLES_NO_MAIL.get(kind, APP_TITLES[kind])
+    mailed = 'UTC_TIMESTAMP()' if keys_by_mail() else 'NULL'
     # время в UTC, как у API (там init_command SET time_zone='+00:00'): иначе отметки разойдутся с часовым поясом сервера
     return ("SET time_zone = '+00:00';\n" + 'START TRANSACTION;\n' + first +
             'INSERT INTO `keys` (user_id, key_name, reason, issued_by, issued_at) '
             f"SELECT u.id, u.name, {reason}, 'vampn', UTC_TIMESTAMP() FROM users u WHERE u.name = '{name}' AND u.active = 1;\n"
             'INSERT INTO notifications (user_id, key_id, kind, title, email_sent_at, created_at) '
-            f"SELECT k.user_id, k.id, 'key', '{APP_TITLES[kind]}', UTC_TIMESTAMP(), UTC_TIMESTAMP() "
+            f"SELECT k.user_id, k.id, 'key', '{title}', {mailed}, UTC_TIMESTAMP() "
             'FROM `keys` k WHERE k.id = LAST_INSERT_ID();\n'
             'COMMIT;\n')
 
@@ -414,7 +433,8 @@ def relay_fresh():
 
 
 def deliver(m):
-    """Отправить одно письмо. Возвращает 'sent' или 'dup'."""
+    """Отправить одно письмо. Возвращает 'sent', 'dup' или 'app' (ключ: письма нет, только уведомление в приложении)."""
+    key_only_app = bool(m.get('X-Vampn-User')) and not keys_by_mail()
     if S.get('MAIL_METHOD', 'smtp').lower() == 'relay' and not relay_fresh():
         if not S.get('SMTP_HOST'):
             raise RuntimeError('relay skipped: homeserv сейчас не держит туннель с этим сервером')
@@ -427,12 +447,15 @@ def deliver(m):
             input=m.as_bytes(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
         out = r.stdout.decode(errors='replace').strip()
         if r.returncode == 0:
-            return 'dup' if out == 'dup' else 'sent'
+            return out if out in ('dup', 'app') else 'sent'
         if not S.get('SMTP_HOST'):
             raise RuntimeError(f'relay failed: {r.stderr.decode(errors="replace").strip()[-300:]}')
         # homeserv недоступен - пробуем SMTP напрямую (сработает, если хостер открыл порты)
     if already_sent(m):
         return 'dup'
+    if key_only_app:
+        key_to_app(m)
+        return 'app'
     smtp_deliver(m)
     mark_sent(m)
     notify_app(m)
@@ -530,6 +553,10 @@ def main(argv):
         m = mark_backup(m, relay_cell())
         if already_sent(m):
             print('dup')
+            return 0
+        if m.get('X-Vampn-User') and not keys_by_mail():
+            key_to_app(m)
+            print('app')
             return 0
         smtp_deliver(m)
         mark_sent(m)
@@ -2576,7 +2603,10 @@ mail_watch() {    # сторож: неудачные письма с ключо�
   done <<<"$failed"
 }
 
+keys_by_mail() { grep -qE '^[[:space:]]*MAIL_KEYS=["'"'"']?1' "${VAMPN_SECRETS:-/etc/vampn/secrets.env}" 2>/dev/null; }   # письма с ключами включены? (обычно нет)
+
 resend_all() {    # vampn resendall: текущий ключ всем из users.conf, неушедшим - ещё раз, итог и тревога
+  keys_by_mail || die "письма с ключами отключены: ключ есть у каждого в приложении (вернуть письма: MAIL_KEYS=1 в /etc/vampn/secrets.env)"
   exec 8>"$STATE/mail.lock"; flock -w 300 8
   [[ -f $MIRROR/server.env ]] || die "нет копии данных VPN-сервера ($MIRROR): рассылать нечего (vampn mirror)"
   pull_mirror >/dev/null 2>&1 || true
@@ -2633,7 +2663,7 @@ mailstatus() {    # vampn mailstatus: по каждому из users.conf (вс�
     last=$(awk -F'\t' -v n="$n" '$4=="key" && $2==n {l=$0} END{print l}' "$(cell_state 1)/mail-status.tsv" 2>/dev/null)
     if [[ -z $last ]]; then printf '%-14s %-7s %-34s %-12s %s\n' "$n" "$c" "$em" - "нет записи (письмо ушло до журнала)"; continue; fi
     IFS=$'\t' read -r ts _ _ _ st det <<<"$last"
-    if [[ $st == ok ]]; then line="принято почтовым сервером"; else line="НЕ УШЛО: $det"; bad=$(( bad + 1 )); fi
+    if [[ $st == app ]]; then line="в приложении (писем с ключами нет)"; elif [[ $st == ok ]]; then line="принято почтовым сервером"; else line="НЕ УШЛО: $det"; bad=$(( bad + 1 )); fi
     printf '%-14s %-7s %-34s %-12s %s\n' "$n" "$c" "$em" "$(date -d "@$ts" '+%d.%m %H:%M')" "$line"
   done < <(sed 's/\r$//' "$src" | awk '/^[[:space:]]*#/ || NF < 2 {next} {print $1, $2, (NF >= 3 && $3 ~ /^[0-9]+$/) ? $3 + 0 : 1}')
   echo
@@ -3431,6 +3461,7 @@ MOVE_MAIL_MAX=${VAMPN_MOVE_MAIL_MAX:-300}
 move_mail() { # N ВЫВОД ИМЯ... - после переноса в ячейку N: кого её сервер только что завёл (строка «+ ИМЯ» в выводе vampn users), тому ключ
   # ушёл сам; остальным ключ этой ячейки уже приходил как запасной - он уходит ещё раз, теперь как основной (тот же ключ, не новый)
   local n=$1 out=$2 u sent="" fail=""; shift 2
+  keys_by_mail || { echo "писем не будет: приложения сами возьмут новый основной сервер"; return 0; }
   # сотни писем подряд заняли бы сторожа на час, а ключ этой ячейки у людей уже есть и приложения берут его сами
   (( $# <= MOVE_MAIL_MAX )) || { echo "людей $#: письма не рассылаю, приложения перейдут сами (разослать: VAMPN_CELL=$n vampn resendall)"; return 0; }
   for u in "$@"; do

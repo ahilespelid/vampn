@@ -4,7 +4,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React from 'react';
-import {Alert, Text} from 'react-native';
+import {Alert, AppState, Linking, Text} from 'react-native';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 
 import App from '../App';
@@ -475,7 +475,7 @@ test('обычный пользователь: после кода вкладк�
   await press(renderer, 'page-back');
   await press(renderer, 'open-advanced');
   await flush();
-  expect(textOf(renderer.toJSON())).toContain('watcher: ok');
+  expect(textOf(renderer.toJSON())).not.toContain('watcher: ok');   // адреса и состояние серверов - только суперадмину
   expect(hasTestId(renderer, 'api-url')).toBe(true);
   // списка пользователей обычный пользователь не запрашивает
   expect(log.some(call => call.path.startsWith('/v1/admin'))).toBe(false);
@@ -891,7 +891,7 @@ test('нет сети: плашка с «повторить», сессия ос
   expect(offline).not.toContain('watcher: ok');
 
   // связь вернулась: «повторить» проверяет сервер (ответ 404 тоже ответ), плашка уходит, данные грузятся заново
-  mockServer('user');
+  const again = mockServer('user');
   await act(async () => {
     byTestId(renderer, 'offline-retry', 'onPress').props.onPress();
   });
@@ -899,8 +899,11 @@ test('нет сети: плашка с «повторить», сессия ос
   await flush();
 
   expect(hasTestId(renderer, 'offline-bar')).toBe(false);
-  await openInside(renderer, 'advanced');
-  expect(textOf(renderer.toJSON())).toContain('watcher: ok');
+  expect(again.some(c => c.path === '/v1/status')).toBe(true);
+  await openInside(renderer, 'stats');
+  await flush();
+  expect(textOf(renderer.toJSON())).not.toContain('Нет связи');
+  expect(textOf(renderer.toJSON())).toContain('Статистика');
   await act(async () => renderer.unmount());
 });
 
@@ -1931,10 +1934,8 @@ const SUB_ORDER = {
   months: 3,
   amount: 600,
   status: 'created',
-  requisites: {bank: 'Т-Банк', holder: 'Анна П.', card: '2200700012345678', phone: '+79123456789'},
-  receipt: false,
+  pay_url: 'https://bank.test/pay/77',
   created_at: '2026-12-09T10:00:00Z',
-  receipt_at: null,
   period_from: null,
   period_until: null,
   checked_at: null,
@@ -1943,17 +1944,15 @@ const SUB_ORDER = {
 const pending = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'pending', paid_until: null, exempt: false}}]};
 const paidUser = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'active', paid_until: '2027-03-09T10:00:00Z', exempt: false}}]};
 
-test('покупка с экрана входа: тариф, код на почту, реквизиты, скриншот чека - и приложение открывается', async () => {
+test('покупка с экрана входа: тариф, код на почту, страница банка, деньги пришли - и приложение открывается', async () => {
   let paid = false;
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   const log = mockServer('user', {
     'POST /v1/buy/request': {body: {ok: true}},
     'POST /v1/buy/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: pending}},
     'GET /v1/me': () => ({body: paid ? paidUser : pending}),
     'POST /v1/orders': {body: SUB_ORDER},
-    'POST /v1/orders/77/receipt': () => {
-      paid = true;
-      return {body: {order: {...SUB_ORDER, status: 'receipt_uploaded', receipt: true}, note: 'ключ отправлен на почту', user: paidUser}};
-    },
+    'GET /v1/orders/77': () => ({body: paid ? {order: {...SUB_ORDER, status: 'verified', pay_url: null}, note: 'ключ появится в приложении в течение минуты', user: paidUser} : {order: SUB_ORDER, note: '', user: pending}}),
   });
   const renderer = await mount();
   await act(async () => {
@@ -1984,42 +1983,25 @@ test('покупка с экрана входа: тариф, код на поч�
     byTestId(renderer, 'plan-3', 'onPress').props.onPress();
   });
   await flush();
-  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3, kind: 'transfer'}))).toBe(true);
+  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3, kind: 'tbank'}))).toBe(true);
   expect(hasTestId(renderer, 'tab-settings')).toBe(false);
   const shown = textOf(renderer.toJSON());
   expect(shown).toContain('600 ₽');
-  expect(shown).toContain('+7 912 345-67-89');
-  // нажатие на номер копирует его, соседняя вкладка показывает карту
-  const {setString} = jest.requireMock('@react-native-clipboard/clipboard');
-  await act(async () => {
-    byTestId(renderer, 'pay-phone-copy', 'onPress').props.onPress();
-  });
-  expect(setString).toHaveBeenLastCalledWith('+79123456789');
-  await act(async () => {
-    segmentedWith(renderer, 'card').props.onChange('card');
-  });
-  expect(textOf(renderer.toJSON())).toContain('2200 7000 1234 5678');
-  await act(async () => {
-    byTestId(renderer, 'pay-card-copy', 'onPress').props.onPress();
-  });
-  expect(setString).toHaveBeenLastCalledWith('2200700012345678');
-  jest.requireMock('react-native-image-picker').launchImageLibrary.mockResolvedValueOnce({
-    assets: [{base64: 'iVBORw0KGgo=', type: 'image/png', uri: 'file:///receipt.png', fileSize: 8}],
-  });
-  await act(async () => {
-    byTestId(renderer, 'receipt-pick', 'onPress').props.onPress();
-  });
+  expect(shown).toContain('Оплатите на странице банка');
+  expect(openURL).toHaveBeenLastCalledWith('https://bank.test/pay/77');     // страница банка открылась сама
+  await press(renderer, 'pay-open');                                        // и ещё раз, если человек её закрыл
+  expect(openURL).toHaveBeenCalledTimes(2);
+  await press(renderer, 'pay-check');
   await flush();
-  await act(async () => {
-    byTestId(renderer, 'receipt-upload', 'onPress').props.onPress();
-  });
+  expect(textOf(renderer.toJSON())).toContain('Банк ещё не сообщил об оплате');
+  expect(hasTestId(renderer, 'purchase-done')).toBe(false);
+  paid = true;
+  await press(renderer, 'pay-check');
   await flush();
   await flush();
-  const upload = log.find(c => c.path === '/v1/orders/77/receipt');
-  expect(upload?.body).toBe(JSON.stringify({image: 'iVBORw0KGgo=', mime: 'image/png'}));
-  expect(upload?.auth).toBe('Bearer tok-new');
+  expect(log.find(c => c.path === '/v1/orders/77')?.auth).toBe('Bearer tok-new');
   expect(textOf(renderer.toJSON())).toContain('Ключ готов');
-  expect(textOf(renderer.toJSON())).toContain('Ключ отправлен на почту');
+  expect(textOf(renderer.toJSON())).toContain('Ключ появится в приложении в течение минуты');
   await act(async () => {
     byTestId(renderer, 'purchase-done', 'onPress').props.onPress();
   });
@@ -2200,13 +2182,20 @@ test('неверный код: поле очищается, причина на 
 
 test('после покупки «Подключиться» открывает главный экран и сразу включает VPN', async () => {
   let paid = false;
+  jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  const back: ((state: string) => void)[] = [];
+  const listen = AppState.addEventListener;
+  AppState.addEventListener = ((_type: string, fn: (state: string) => void) => {
+    back.push(fn);
+    return {remove: () => undefined};
+  }) as unknown as typeof AppState.addEventListener;
   mockServer('user', {
     'POST /v1/auth/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: pending}},
     'GET /v1/me': () => ({body: paid ? paidUser : pending}),
     'POST /v1/orders': {body: SUB_ORDER},
-    'POST /v1/orders/77/receipt': () => {
+    'GET /v1/orders/77': () => {
       paid = true;
-      return {body: {order: SUB_ORDER, note: 'ключ отправлен на почту', user: paidUser}};
+      return {body: {order: {...SUB_ORDER, status: 'verified'}, note: '', user: paidUser}};
     },
     'POST /v1/keys/amber-fox/link': {body: {link: 'vpn://x', conf: '[Interface]'}},
   });
@@ -2228,15 +2217,9 @@ test('после покупки «Подключиться» открывает 
       byTestId(renderer, 'plan-3', 'onPress').props.onPress();
     });
     await flush();
-    jest.requireMock('react-native-image-picker').launchImageLibrary.mockResolvedValueOnce({
-      assets: [{base64: 'iVBORw0KGgo=', type: 'image/png', uri: 'file:///receipt.png', fileSize: 8}],
-    });
+    // человек вернулся из банка: приложение спрашивает само
     await act(async () => {
-      byTestId(renderer, 'receipt-pick', 'onPress').props.onPress();
-    });
-    await flush();
-    await act(async () => {
-      byTestId(renderer, 'receipt-upload', 'onPress').props.onPress();
+      back.forEach(fn => fn('active'));
     });
     await flush();
     expect(tunnel.connect).not.toHaveBeenCalled();
@@ -2249,6 +2232,7 @@ test('после покупки «Подключиться» открывает 
     expect(tunnel.connect).toHaveBeenCalledTimes(1);
     await act(async () => renderer.unmount());
   } finally {
+    AppState.addEventListener = listen;
     mockTunnelModule = null;
   }
 });
@@ -2258,7 +2242,7 @@ test('ключ без подписки: ответ 402 открывает окн
   const log = mockServer('user', {
     'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: unpaid}},
     'GET /v1/me': {body: unpaid},
-    'POST /v1/keys/griga/link': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
+    'POST /v1/keys/new': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
     'POST /v1/keys/griga/reissue': {status: 402, body: {error: 'subscription_required', message: 'нужна подписка', name: 'griga', state: 'suspended'}},
   });
   const renderer = await mount();
@@ -2273,9 +2257,9 @@ test('ключ без подписки: ответ 402 открывает окн
   });
   await flush();
   await press(renderer, 'more-griga');
-  await act(async () => {
-    byTestId(renderer, 'key-link-griga', 'onPress').props.onPress();          // «показать ключ» -> сервер ответил 402
-  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.[buttons.length - 1]?.onPress?.());
+  await press(renderer, 'replace-griga');                                  // «Заменить новым» -> сервер ответил 402
+  alert.mockRestore();
   await flush();
   expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
   expect(hasTestId(renderer, 'plan-12')).toBe(true);
@@ -2294,20 +2278,21 @@ test('ключ без подписки: ответ 402 открывает окн
   await press(renderer, 'purchase-close');
   // экран «Подписка»: выбрал срок - второй раз его не спрашивают, счёт выставляется сразу
   await press(renderer, 'open-subscription');
+  await flush();
   await press(renderer, 'subscribe-3');
+  expect(log.some(c => c.method === 'POST' && c.path === '/v1/orders')).toBe(false);   // срок только выбран
+  await press(renderer, 'subscription-pay');
   await flush();
   const orders = log.filter(c => c.method === 'POST' && c.path === '/v1/orders');
   expect(orders).toHaveLength(1);
-  expect(JSON.parse(orders[0].body as string)).toEqual({months: 3, account: 'griga', kind: 'transfer'});
+  expect(JSON.parse(orders[0].body as string)).toEqual({months: 3, account: 'griga', kind: 'tbank'});
   await act(async () => renderer.unmount());
 });
 
-test('админ: оплаты - чек на проверке подтверждается; отметка «без подписки» уходит в таблицу пользователей', async () => {
-  const uploaded = {...SUB_ORDER, status: 'receipt_uploaded', receipt: true, email: 'new@example.com', receipt_at: '2026-12-09T10:05:00Z'};
+test('админ: оплаты видны списком, без брошенных счетов; отметка «без подписки» уходит в таблицу пользователей', async () => {
+  const done = {...SUB_ORDER, status: 'verified', email: 'new@example.com', checked_at: '2026-12-09T10:05:00Z'};
   const log = mockServer('admin', {
-    'GET /v1/admin/orders': {body: {orders: [uploaded]}},
-    'GET /v1/admin/payment-methods': {body: {methods: [{id: 3, bank: 'Т-Банк', holder_name: 'Анна П.', card_number: null, sbp_phone: '+79123456789', active: true, last_used_at: null}]}},
-    'POST /v1/admin/orders/77/verify': {body: {...uploaded, status: 'verified'}},
+    'GET /v1/admin/orders': {body: {orders: [done, {...SUB_ORDER, id: 78}]}},
     'GET /v1/admin/users': {body: {users: [{id: 5, name: 'legacy', email: 'legacy@example.com', role: 'user', active: true, revoked_at: null, revoked_reason: null, created_at: '2026-01-01T00:00:00Z', subscription_exempt: false, paid_until: null, subscription: {state: 'unpaid', paid_until: null, exempt: false}}]}},
     'PATCH /v1/admin/users/legacy': {body: {ok: true}},
     'GET /v1/admin/events': {body: {events: []}},
@@ -2340,16 +2325,10 @@ test('админ: оплаты - чек на проверке подтвержд
     seg[0].props.onChange('payments');
   });
   await flush();
-  expect(textOf(second.toJSON())).toMatch(/№\s+77\s+·\s+amber-fox/);
-  expect(textOf(second.toJSON())).toContain('чек загружен, ждёт проверки');
-  await act(async () => {
-    byTestId(second, 'order-77', 'onPress').props.onPress();
-  });
-  await act(async () => {
-    byTestId(second, 'order-verify', 'onPress').props.onPress();
-  });
-  await flush();
-  expect(log.some(c => c.method === 'POST' && c.path === '/v1/admin/orders/77/verify')).toBe(true);
+  expect(textOf(second.toJSON())).toContain('new@example.com');
+  expect(textOf(second.toJSON())).toContain('оплачен');
+  expect(hasTestId(second, 'order-77')).toBe(true);
+  expect(hasTestId(second, 'order-78')).toBe(false);
   await act(async () => second.unmount());
 });
 
@@ -2360,7 +2339,6 @@ test('админ: срок подписки человека - продлить,
     created_at: '2026-01-01T00:00:00Z', subscription_exempt: false, paid_until: '2027-01-01T00:00:00Z', subscription: {state: 'active', paid_until: '2027-01-01T00:00:00Z', exempt: false}};
   const log = mockServer('admin', {
     'GET /v1/admin/orders': {body: {orders: []}},
-    'GET /v1/admin/payment-methods': {body: {methods: []}},
     'GET /v1/admin/users': {body: {users: [legacy]}},
     'PATCH /v1/admin/users/legacy': {body: {ok: true, notes: ['подписка до 01.04.2027']}},
     'GET /v1/admin/events': {body: {events: [{id: 1, name: 'legacy', event: 'subscription_changed', old_value: 'без срока', new_value: 'до 01.01.2027 03:00', source: 'app', created_at: '2026-12-21T10:00:00Z'}]}},
@@ -2416,7 +2394,7 @@ test('админ: срок подписки человека - продлить,
   await act(async () => renderer.unmount());
 });
 
-// ---------- ключи: до трёх, перевыпуск с заменой, передача другу, ключ друга, Alipay ----------
+// ---------- ключи: до трёх, перевыпуск с заменой, передача другу, ключ друга ----------
 
 function mineOf(keys: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) {
   const pool = keys.filter(k => k.in_pool !== false);
@@ -2568,7 +2546,7 @@ test('поделиться ключом: скопировать, по почте
   await flush();
   expect(textOf(renderer.toJSON())).toMatch(/Передан[\s\S]*friend@example\.com/);
   expect(textOf(renderer.toJSON())).not.toMatch(/друг[ауе]?[^и]/i); // никаких друзей на экране
-  expect(hasTestId(renderer, 'key-link-griga')).toBe(false);                 // пока ключ у друга, самому его не взять
+  expect(hasTestId(renderer, 'more-griga')).toBe(false);                     // пока ключ у друга, делать с ним нечего
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   expect(byTestId(renderer, 'recall-griga', 'onPress').props.action).toBe('Забрать');
   await act(async () => {
@@ -2624,7 +2602,7 @@ test('ключи: отозвать свой ключ и вернуть его; �
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/keys/griga2/revoke')).toBe(true);
   expect(textOf(renderer.toJSON())).toContain('Отключён');
-  expect(hasTestId(renderer, 'key-link-griga2')).toBe(false);   // не работает - ключа (токена) не показать
+  expect(hasTestId(renderer, 'more-griga2')).toBe(false);   // не работает - лишних действий нет
   await act(async () => {
     byTestId(renderer, 'restore-griga2', 'onPress').props.onPress();
   });
@@ -2656,7 +2634,6 @@ test('админ: отозвать, вернуть и удалить любой 
   const old = {...base, id: 3, name: 'vera', email: 'vera@example.com', active: false, revoked_reason: 'deleted', revoked_at: '2026-12-19T10:00:00Z'};
   const log = mockServer('admin', {
     'GET /v1/admin/orders': {body: {orders: []}},
-    'GET /v1/admin/payment-methods': {body: {methods: []}},
     'GET /v1/admin/users': {body: {users: [anna, boris, old]}},
     'GET /v1/admin/events': {body: {events: []}},
     'PATCH /v1/admin/users/anna': {body: {ok: true, notes: ['ключ отозван: перестал работать на серверах; вернуть можно']}},
@@ -2826,75 +2803,6 @@ test('реквизитов на сервере нет: вместо «напиш
   const text = textOf(renderer.toJSON());
   expect(text).toContain('Оплата пока не работает');
   expect(text).not.toContain('администратор');
-  await act(async () => renderer.unmount());
-});
-
-test('оплата на Alipay: выбор способа, счёт Alipay и сумма в рублях', async () => {
-  const alipayOrder = {...SUB_ORDER, id: 78, months: 1, amount: 250, requisites: {kind: 'alipay', bank: 'Alipay', holder: 'ZHANG SAN', card: null, phone: null, alipay: '+86 138 0013 8000'}};
-  const log = mockServer('user', {
-    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: pending}},
-    'GET /v1/me': {body: pending},
-    'GET /v1/plans': {body: {plans: [{months: 1, per_month: 250, total: 250}], currency: 'RUB', methods: ['transfer', 'alipay']}},
-    'POST /v1/orders': (body: unknown) => ({body: (body as {kind: string}).kind === 'alipay' ? alipayOrder : {...SUB_ORDER, months: 1, amount: 250}}),
-  });
-  const renderer = await mount();
-  await signIn(renderer);
-  await flush();
-  await act(async () => {
-    byTestId(renderer, 'pick-plans', 'onPress').props.onPress();
-  });
-  await act(async () => {
-    byTestId(renderer, 'plan-1', 'onPress').props.onPress();
-  });
-  await flush();
-  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 1, kind: 'transfer'}))).toBe(true);
-  await act(async () => {
-    segmentedWith(renderer, 'alipay').props.onChange('alipay');
-  });
-  await flush();
-  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 1, kind: 'alipay'}))).toBe(true);
-  const shown = textOf(renderer.toJSON());
-  expect(shown).toContain('+86 138 0013 8000');
-  expect(shown).toContain('ZHANG SAN');
-  expect(shown).toContain('Т-Банка или СберБанк Онлайн');
-  expect(shown).toContain('250 ₽');
-  await act(async () => renderer.unmount());
-});
-
-test('админ: реквизиты Alipay', async () => {
-  const log = mockServer('admin', {
-    'GET /v1/admin/orders': {body: {orders: []}},
-    'GET /v1/admin/payment-methods': {body: {methods: []}},
-    'POST /v1/admin/payment-methods': {body: {id: 4, kind: 'alipay', bank: 'Alipay', holder_name: 'ZHANG SAN', card_number: null, sbp_phone: null, alipay_account: 'zhang@example.com', active: true, last_used_at: null}},
-  });
-  const renderer = await mount();
-  await signIn(renderer);
-  await act(async () => {
-    byTestId(renderer, 'tab-users', 'onPress').props.onPress();
-  });
-  await flush();
-  await act(async () => {
-    segmentedWith(renderer, 'payments').props.onChange('payments');
-  });
-  await flush();
-  await act(async () => {
-    byTestId(renderer, 'pm-add', 'onPress').props.onPress();
-  });
-  await act(async () => {
-    segmentedWith(renderer, 'alipay').props.onChange('alipay');
-  });
-  await act(async () => {
-    byTestId(renderer, 'pm-alipay', 'onChangeText').props.onChangeText('zhang@example.com');
-  });
-  await act(async () => {
-    byTestId(renderer, 'pm-holder', 'onChangeText').props.onChangeText('ZHANG SAN');
-  });
-  await act(async () => {
-    byTestId(renderer, 'pm-save', 'onPress').props.onPress();
-  });
-  await flush();
-  const sent = log.find(c => c.method === 'POST' && c.path === '/v1/admin/payment-methods');
-  expect(JSON.parse(sent?.body ?? '{}')).toEqual({holder_name: 'ZHANG SAN', alipay_account: 'zhang@example.com', kind: 'alipay', active: true});
   await act(async () => renderer.unmount());
 });
 
@@ -3096,5 +3004,43 @@ test('журнал работы лежит в «Не работает VPN?» и 
   await flush();
   expect(hasTestId(renderer, 'diagnostics-export')).toBe(true);
   expect(textOf(renderer.toJSON())).toContain('Диагностика (UTC)');
+  await act(async () => renderer.unmount());
+});
+
+test('«Настройки»: почта, подписка и короткий список; оформление внутри; на странице оплаты - срок, банк и прошлые платежи', async () => {
+  const paidUntil = new Date(Date.now() + 77 * 86400000).toISOString();
+  const me = {email: 'me@example.com', role: 'user', accounts: [{name: 'griga', role: 'user', subscription: {state: 'active', paid_until: paidUntil, exempt: false}}]};
+  const order = (id: number, over: Record<string, unknown>) => ({...SUB_ORDER, id, months: 3, amount: 600, created_at: '2026-12-09T10:00:00Z', period_until: '2027-03-09T10:00:00Z', ...over});
+  const log = mockServer('user', {
+    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: me}},
+    'POST /v1/auth/login': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: me}},
+    'GET /v1/me': {body: me},
+    'GET /v1/plans': {body: {plans: [{months: 1, per_month: 250, total: 250}, {months: 3, per_month: 200, total: 600}], methods: ['tbank']}},
+    'GET /v1/orders': {body: {orders: [order(9, {status: 'created'}), order(8, {status: 'verified'}), order(7, {status: 'rejected'})]}},
+  });
+  const renderer = await mount();
+  await signIn(renderer);
+  await press(renderer, 'tab-settings');
+  const first = textOf(renderer.toJSON());
+  expect(first).toContain('me@example.com');
+  expect(first).toContain('Осталось 77 дней');
+  expect(hasTestId(renderer, 'pay-griga')).toBe(false);      // оплачено надолго - кнопка внутри страницы
+  expect(hasTestId(renderer, 'sound-toggle')).toBe(false);
+  await press(renderer, 'open-look');
+  expect(hasTestId(renderer, 'bat-choice')).toBe(true);
+  expect(hasTestId(renderer, 'sound-toggle')).toBe(true);
+  expect(hasTestId(renderer, 'intro-toggle')).toBe(true);
+  await press(renderer, 'page-back');
+  await press(renderer, 'open-subscription');
+  await flush();
+  expect(hasTestId(renderer, 'payment-8')).toBe(true);
+  expect(hasTestId(renderer, 'payment-7')).toBe(true);
+  expect(hasTestId(renderer, 'payment-9')).toBe(false);      // счёт не оплатили - это не платёж
+  expect(textOf(renderer.toJSON())).toContain('Платёж на странице Т-Банка');
+  await press(renderer, 'subscribe-1');
+  await press(renderer, 'subscription-pay');
+  await flush();
+  const sent = log.filter(c => c.method === 'POST' && c.path === '/v1/orders');
+  expect(sent.map(c => JSON.parse(c.body as string))).toEqual([{months: 1, account: 'griga', kind: 'tbank'}]);
   await act(async () => renderer.unmount());
 });

@@ -24,6 +24,7 @@ class ApiError extends RuntimeException
     public static function tooLarge(string $m = '', array $x = []): self { return new self(413, 'too_large', $m, $x); }
     public static function locked(string $m = '', array $x = []): self { return new self(429, 'locked', $m, $x); }
     public static function commandFailed(string $m = '', array $x = []): self { return new self(502, 'command_failed', $m, $x); }
+    public static function bank(string $m = '', array $x = []): self { return new self(502, 'bank_failed', $m, $x); }
     public static function error(string $m = '', array $x = []): self { return new self(400, 'error', $m, $x); }
 
     public function body(): array

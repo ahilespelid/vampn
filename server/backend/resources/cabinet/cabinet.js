@@ -1,7 +1,6 @@
 // Кабинет vampn на сайте: вход по коду на почту, свои ключи (выпустить до трёх, удалить, закрепить, подписать, передать
-// по почте, QR-кодом или файлом .vampn, выгрузить для AmneziaVPN) и принятые от других (сколько угодно).
+// по почте, QR-кодом или файлом .vampn) и принятые от других (сколько угодно).
 // Всё через API приложений (/v1): то же самое, что в мобильном и десктопном vampn.
-import qrcode from 'qrcode-generator';
 
 const root = document.getElementById('cab');
 const BASE = (root?.dataset.api || '').replace(/\/+$/, '');
@@ -161,11 +160,8 @@ function badge(k) {
   }
   if (sh && sh.status === 'offered') {
     const alive = sh.expires_at && new Date(sh.expires_at).getTime() > Date.now();
-    if (sh.via === 'qr') {
-      return ['muted', alive ? 'показан QR' : 'QR устарел'];
-    }
-    if (sh.via === 'file') {
-      return ['muted', alive ? 'отправлен файлом' : 'файл устарел'];
+    if (sh.via !== 'email') {
+      return ['muted', alive ? 'ждёт, пока вставят' : 'не вставили вовремя'];
     }
     return ['muted', 'предложен другу'];
   }
@@ -182,11 +178,8 @@ function shareLine(k) {
   if (sh.status === 'accepted') {
     return `У друга: ${esc(sh.to_email || '—')}${sh.accepted_at ? ' с ' + esc(inDate(sh.accepted_at)) : ''}. Пока ключ у друга, вы им не пользуетесь.`;
   }
-  if (sh.via === 'qr') {
-    return 'Показан QR-код: ждём, пока друг его отсканирует.';
-  }
-  if (sh.via === 'file') {
-    return `Отправлен файлом .vampn: ждём, пока друг его откроет${sh.expires_at ? ' (до ' + esc(inDate(sh.expires_at)) + ')' : ''}.`;
+  if (sh.via !== 'email') {
+    return `Скопирован: ждём, пока его вставят в vampn${sh.expires_at ? ' (до ' + esc(inDate(sh.expires_at)) + ')' : ''}.`;
   }
   return `Предложен другу: ${esc(sh.to_email || '—')}, ждём ответа.`;
 }
@@ -258,8 +251,6 @@ function keyCard(k) {
   } else if (usable) {
     acts = '<div class="cab-acts">'
       + btn('share', 'Передать', {name: n, kind: 'main'})
-      + btn('conf', 'Для AmneziaVPN', {name: n, busyKey: 'conf-' + n})
-      + btn('resend', 'На почту', {name: n, busyKey: 'resend-' + n})
       + btn('label', 'Подпись', {name: n})
       + btn('reissue', 'Перевыпустить', {name: n})
       + btn('revoke', 'Отозвать', {name: n})
@@ -292,8 +283,7 @@ function incomingCard(s) {
   const from = `<p class="cab-line">От ${esc(s.owner_email)}${s.accepted_at ? ' · с ' + esc(fmtDate(s.accepted_at)) : s.created_at ? ' · ' + esc(fmtDate(s.created_at)) : ''}</p>`;
   const acts = s.status === 'offered'
     ? '<div class="cab-acts">' + btn('accept', 'Принять', {id: s.id, kind: 'main', busyKey: 'accept-' + s.id}) + btn('decline', 'Отказаться', {id: s.id}) + '</div>'
-    : '<div class="cab-acts">' + btn('iconf', 'Для AmneziaVPN', {id: s.id, busyKey: 'iconf-' + s.id})
-      + btn('label', 'Подпись', {name: s.name}) + btn('giveback', 'Вернуть владельцу', {id: s.id, busyKey: 'giveback-' + s.id}) + '</div>';
+    : '<div class="cab-acts">' + btn('label', 'Подпись', {name: s.name}) + btn('giveback', 'Вернуть владельцу', {id: s.id, busyKey: 'giveback-' + s.id}) + '</div>';
   return `<article class="cab-card${pinned ? ' cab-pin' : ''}">${head}${from}${acts}</article>`;
 }
 
@@ -315,62 +305,35 @@ function cabinetView() {
     <div class="cab-kicker">Принятые ключи · ${inc.length}</div>
     ${inc.length ? `<div class="cab-grid">${inc.map(incomingCard).join('')}</div>` : '<p class="cab-note">Вам пока никто не передавал ключ.</p>'}
     <div class="cab-kicker">Добавить ключ</div>
-    <div class="cab-card"><div class="cab-drop" data-drop>Перетащите сюда файл <b>.vampn</b> или
-      <label class="cab-link" style="display:inline">выберите его<input type="file" accept=".vampn,application/json,text/plain" data-file hidden></label>.
-      <form class="cab-inline" data-form="redeem"><input class="cab-input" name="code" placeholder="или вставьте код vampn://share/…" value="${attr(st.pendingCode)}" autocomplete="off">
+    <div class="cab-card"><div class="cab-drop">Вставьте ключ, который вам прислали
+      <form class="cab-inline" data-form="redeem"><input class="cab-input" name="code" aria-label="Ключ" placeholder="vampn://share/…" value="${attr(st.pendingCode)}" autocomplete="off">
       <button class="cab-btn gold" type="submit"${st.busy ? ' disabled' : ''}>Принять</button></form></div>
       <p class="cab-note" style="margin:10px 0 0">Какой ключ какой программе - выбирается в приложении vampn на телефоне и компьютере.</p></div>
     ${hist.length ? `<details class="cab-hist"><summary>История ключей · ${hist.length}</summary><div class="cab-grid">${hist.map(keyCard).join('')}</div></details>` : ''}`;
 }
 
 // ---------- окна ----------
-function qrSvg(text) {
-  for (const level of ['M', 'L']) {
-    try {
-      const q = qrcode(0, level);
-      q.addData(text);
-      q.make();
-      return q.createSvgTag({cellSize: 4, margin: 0, scalable: true});
-    } catch {
-      // не влезло - уровень коррекции пониже
-    }
-  }
-  return '';
-}
-// ссылка для друга: с vampn на Android откроет приложение, без него - этот кабинет
-const webLink = code => BASE + '/share/' + code.slice(SHARE_PREFIX.length);
-
 function modalView(fresh) {
   const md = st.modal;
   let body = '';
   if (md.type === 'share') {
     const tab = md.tab;
-    const tabs = `<div class="cab-tabs">${[['email', 'По почте'], ['qr', 'QR-код'], ['file', 'Файлом']].map(([t, l]) =>
-      `<button type="button" class="${tab === t ? 'on' : ''}" data-act="tab" data-name="${t}"${md.result ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+    const tabs = `<div class="cab-tabs">${[['copy', 'Скопировать'], ['email', 'По почте']].map(([t, l]) =>
+      `<button type="button" class="${tab === t ? 'on' : ''}" data-act="tab" data-name="${t}">${l}</button>`).join('')}</div>`;
     let inner = '';
-    if (md.result && md.result.qr) {
-      const code = md.result.qr;
-      inner = (tab === 'qr' ? `<div class="cab-qr">${qrSvg(code)}</div><p class="cab-note">Друг сканирует код в приложении vampn: «Ключи» → «ключ друга».</p>`
-        : `<p class="cab-note">Файл <b>${esc(md.result.filename)}</b> скачан. Отправьте его другу любым способом: кто откроет файл в vampn или на этом сайте, тот и получит ключ (один раз, 7 дней). Пока ключ у друга, у вас он не работает.</p>`)
-        + '<div class="cab-timer" data-timer></div>'
-        + `<div class="cab-acts">${tab === 'file' ? btn('dlfile', 'Скачать ещё раз', {}) : ''}${btn('copy', 'Ссылка для браузера', {name: webLink(code)})}${btn('copy', 'Код', {name: code})}</div>`;
-    } else if (tab === 'email') {
-      inner = `<form data-form="share-email"><label class="cab-field" for="cab-to">Почта друга</label>
-        <input id="cab-to" class="cab-input" name="email" type="email" required data-autofocus placeholder="у друга должен быть вход в vampn">
-        <div style="margin-top:14px"><button class="cab-btn main wide" type="submit"${st.busy ? ' disabled' : ''}>${st.busy ? '…' : 'Предложить ключ'}</button></div></form>`;
-    } else if (tab === 'qr') {
-      inner = '<p class="cab-note">QR-код живёт 10 минут и срабатывает один раз.</p><div class="cab-acts">' + btn('mkshare', 'Показать QR-код', {kind: 'main', name: 'qr'}) + '</div>';
+    if (tab === 'email') {
+      inner = `<form data-form="share-email"><label class="cab-field" for="cab-to">Почта получателя</label>
+        <input id="cab-to" class="cab-input" name="email" type="email" required data-autofocus placeholder="с которой входят в vampn">
+        <div style="margin-top:14px"><button class="cab-btn main wide" type="submit"${st.busy ? ' disabled' : ''}>${st.busy ? '…' : 'Передать ключ'}</button></div></form>`;
+    } else if (md.result) {
+      inner = `<p class="cab-mono" style="overflow-wrap:anywhere;user-select:all">${esc(md.result.qr)}</p>
+        <p class="cab-note">На другом устройстве откройте в vampn «Ключи», «Вставить ключ». Когда ключ вставят, у вас он перестанет работать.</p>
+        <div class="cab-timer" data-timer></div><div class="cab-acts">${btn('copy', 'Скопировать ещё раз', {name: md.result.qr, kind: 'main'})}</div>`;
     } else {
-      inner = '<p class="cab-note">Файл .vampn - как QR-код, только его можно переслать: в мессенджере, по почте, на флешке. Живёт 7 дней и срабатывает один раз.</p>'
-        + '<div class="cab-acts">' + btn('mkshare', 'Скачать файл', {kind: 'main', name: 'file'}) + '</div>';
+      inner = '<p class="cab-note">Отправьте скопированный ключ как удобно. Он подойдёт один раз, в течение 7 дней.</p><div class="cab-acts">'
+        + btn('mkshare', 'Скопировать ключ', {kind: 'main'}) + '</div>';
     }
     body = `<h3>Передать ключ</h3><p class="cab-mono">${esc(md.title)}</p>${tabs}${inner}`;
-  } else if (md.type === 'conf') {
-    const d = md.data;
-    body = `<h3>Для AmneziaVPN</h3><p class="cab-mono">${esc(md.title)}</p>
-      ${d.link ? `<div class="cab-qr">${qrSvg(d.link)}</div>` : ''}
-      <p class="cab-note">Отсканируйте QR в AmneziaVPN или загрузите файл .conf. Это сам ключ: кто его получит, тот подключится им. Друзьям ключ лучше «Передать».</p>
-      <div class="cab-acts">${d.conf ? btn('dlconf', 'Скачать .conf', {kind: 'main'}) : ''}${d.link ? btn('copy', 'Скопировать vpn://', {name: d.link}) : ''}</div>`;
   } else if (md.type === 'label') {
     body = `<h3>Подпись ключа</h3><p class="cab-note">Своими словами, до 40 знаков: «телефон», «ноутбук мамы». Видна только вам.</p>
       <form data-form="label"><input class="cab-input" name="label" maxlength="40" value="${attr(md.value)}" data-autofocus>
@@ -405,24 +368,13 @@ function tick() {
   tick.t = setTimeout(tick, 1000);
 }
 
-// ---------- файлы ----------
-function download(name, text, type) {
-  const url = URL.createObjectURL(new Blob([text], {type}));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-const safeName = s => String(s || 'vampn').replace(/[^\p{L}\p{N}._-]+/gu, '-');
+// ---------- скопировать и вставить ----------
 async function copy(text) {
   try {
     await navigator.clipboard.writeText(text);
     st.msg = {kind: 'ok', text: 'Скопировано.'};
   } catch {
-    window.prompt('Скопируйте:', text);
+    st.msg = {kind: 'ok', text: 'Браузер не дал скопировать сам: нажмите «Скопировать ещё раз» или выделите ключ.'};
   }
   render();
 }
@@ -437,18 +389,6 @@ async function redeem(text) {
     st.msg = {kind: 'ok', text: `Ключ «${r.profile || r.name || ''}» теперь у вас: включайте его в приложении vampn.`};
   });
 }
-async function readFile(file) {
-  if (!file) {
-    return;
-  }
-  if (file.size > 64 * 1024) {
-    st.msg = {kind: 'error', text: 'Это не файл ключа vampn.'};
-    render();
-    return;
-  }
-  await redeem(await file.text());
-}
-
 // ---------- события ----------
 const findKey = name => (st.mine?.keys || []).find(k => k.name === name) || (st.mine?.incoming || []).find(s => s.name === name);
 const enc = encodeURIComponent;
@@ -566,7 +506,7 @@ root?.addEventListener('click', e => {
       break;
     case 'share': {
       const k = findKey(name);
-      st.modal = {type: 'share', name, title: keyTitle(k || {name}), tab: 'qr', result: null};
+      st.modal = {type: 'share', name, title: keyTitle(k || {name}), tab: 'copy', result: null};
       st.msg = null;
       render();
       break;
@@ -578,18 +518,10 @@ root?.addEventListener('click', e => {
       break;
     case 'mkshare':
       run('share', async () => {
-        const r = await api('POST', `/v1/keys/${enc(md.name)}/share`, name === 'file' ? {file: true} : {qr: true});
-        md.result = r;
-        if (name === 'file' && r.file) {
-          download(r.filename || 'ключ.vampn', JSON.stringify(r.file, null, 2), 'application/json');
-        }
+        md.result = await api('POST', `/v1/keys/${enc(md.name)}/share`, {file: true});
         await refresh();
+        await copy(md.result.qr);
       });
-      break;
-    case 'dlfile':
-      if (md.result?.file) {
-        download(md.result.filename || 'ключ.vampn', JSON.stringify(md.result.file, null, 2), 'application/json');
-      }
       break;
     case 'copy':
       copy(name);
@@ -598,20 +530,20 @@ root?.addEventListener('click', e => {
       const k = findKey(name);
       const accepted = k?.share?.status === 'accepted';
       st.modal = {type: 'confirm', title: accepted ? 'Отозвать ключ у друга?' : 'Отменить передачу?', yes: accepted ? 'Отозвать' : 'Отменить передачу',
-        text: accepted ? 'Ключ перевыпустится: копия у друга перестанет работать, а у вас ключ снова заработает.' : 'Код и файл передачи перестанут действовать.',
+        text: accepted ? 'Ключ перевыпустится: копия у друга перестанет работать, а у вас ключ снова заработает.' : 'Скопированный ключ больше не подойдёт.',
         go: () => api('POST', `/v1/keys/${enc(name)}/recall`)};
       render();
       break;
     }
     case 'reissue':
       st.modal = {type: 'confirm', title: 'Перевыпустить ключ?', yes: 'Перевыпустить',
-        text: 'У ключа будут новые ключи шифрования. Приложения vampn подхватят его сами, а настройки в AmneziaVPN нужно будет загрузить заново.',
+        text: 'У ключа будут новые ключи шифрования. Приложения vampn подхватят их сами.',
         go: () => api('POST', `/v1/keys/${enc(name)}/reissue`), ok: 'Ключ перевыпущен.'};
       render();
       break;
     case 'revoke':
       st.modal = {type: 'confirm', danger: true, title: 'Отозвать ключ?', yes: 'Отозвать',
-        text: `«${keyTitle(findKey(name) || {name})}» сразу перестанет работать везде, в том числе в AmneziaVPN. Он останется в ваших ключах: вернуть его можно в любой момент, с новыми ключами шифрования.`,
+        text: `«${keyTitle(findKey(name) || {name})}» сразу перестанет работать везде. Он останется в ваших ключах: вернуть его можно в любой момент, с новыми ключами шифрования.`,
         go: () => api('POST', `/v1/keys/${enc(name)}/revoke`), ok: 'Ключ отозван.'};
       render();
       break;
@@ -619,7 +551,7 @@ root?.addEventListener('click', e => {
       run('restore-' + name, async () => {
         await api('POST', `/v1/keys/${enc(name)}/restore`);
         await refresh();
-      }, 'Ключ снова работает: новые настройки придут на почту, приложения vampn подхватят их сами.');
+      }, 'Ключ снова работает: приложения vampn подхватят новые настройки сами.');
       break;
     case 'delete': {
       const k = findKey(name);
@@ -639,26 +571,6 @@ root?.addEventListener('click', e => {
           st.msg = {kind: 'ok', text: md.ok};
         }
       });
-      break;
-    case 'resend':
-      run('resend-' + name, () => api('POST', `/v1/keys/${enc(name)}/resend`), 'Ключ отправлен вам на почту.');
-      break;
-    case 'conf': {
-      const k = findKey(name);
-      run('conf-' + name, async () => {
-        st.modal = {type: 'conf', title: keyTitle(k || {name}), file: k?.profile || name, data: await api('POST', `/v1/keys/${enc(name)}/link`)};
-      });
-      break;
-    }
-    case 'iconf': {
-      const s = (st.mine?.incoming || []).find(x => String(x.id) === id);
-      run('iconf-' + id, async () => {
-        st.modal = {type: 'conf', title: keyTitle(s || {name: ''}), file: s?.profile || s?.name, data: await api('POST', `/v1/shares/${enc(id)}/conf`)};
-      });
-      break;
-    }
-    case 'dlconf':
-      download(safeName(md.file) + '.conf', md.data.conf + '\n', 'text/plain');
       break;
     case 'accept':
       run('accept-' + id, async () => {
@@ -680,31 +592,6 @@ root?.addEventListener('click', e => {
   }
 });
 
-root?.addEventListener('change', e => {
-  if (e.target.matches('[data-file]')) {
-    readFile(e.target.files && e.target.files[0]);
-    e.target.value = '';
-  }
-});
-// файл .vampn можно бросить в любое место страницы
-['dragover', 'dragenter'].forEach(t => document.addEventListener(t, e => {
-  if (st.user && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) {
-    e.preventDefault();
-    root.querySelector('[data-drop]')?.classList.add('over');
-  }
-}));
-document.addEventListener('dragleave', e => {
-  if (!e.relatedTarget) {
-    root.querySelector('[data-drop]')?.classList.remove('over');
-  }
-});
-document.addEventListener('drop', e => {
-  if (st.user && e.dataTransfer && e.dataTransfer.files.length) {
-    e.preventDefault();
-    root.querySelector('[data-drop]')?.classList.remove('over');
-    readFile(e.dataTransfer.files[0]);
-  }
-});
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && st.modal) {
     st.modal = null;
