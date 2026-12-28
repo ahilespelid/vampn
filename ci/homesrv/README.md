@@ -31,11 +31,15 @@ Android, Windows и macOS собираются на Debian. Для iOS нуже�
 
 ### iOS через GitHub Actions
 
-Используйте один способ получения IPA. Основной вариант: GitHub Actions собирает IPA, homeserv получает артефакт и пишет в тот же каталог, что Android, Windows и macOS. До подключения iOS остаётся в очереди. Без `keys/ios.actions` и `keys/ios.enabled` контроллер не обращается к API GitHub Actions и не запускает SSH для iOS.
+На homeserv включён `keys/ios.drop`. GitHub Actions собирает IPA на macOS. Отдельное задание `deliver` отправляет файл по SSH в закрытый каталог `inbox` (0700). Только контроллер пишет в командное хранилище. Остальные платформы могут завершить доставку, пока iOS ждёт файл.
+
+Для приёма нужны Python 3 с `cryptography`, доступ к ключам OIDC GitHub по HTTPS и отдельный ключ SSH с `restrict,command="/usr/bin/python3 -IB /home/v_easy_lo/.local/share/vampn-build/bin/ios_drop.py"` в `authorized_keys`. Секрет `VAMPN_IOS_DROP` содержит JSON с полями `key` (закрытый ключ), `known` (проверенная запись known_hosts для порта 777), `target` (пользователь и хост). Для отзыва доступа удалите только соответствующую строку ключа и этот секрет.
+
+Приёмник проверяет подпись GitHub, репозиторий, workflow, событие, коммит и SHA-256 файла. Допустимо до 64 МиБ на IPA и 512 МиБ ожидающих файлов. Контроллер независимо сверяет тег и коммит с `master`. При сбое передачи повторите только задание `deliver` с исходным артефактом. Другой файл для того же тега и SHA будет отклонён. Для проверки выберите `workflow_dispatch` на `master` с `test_delivery=true`: IPA версии `1.0` проверяется без записи в очередь или хранилище.
 
 Условие подключения: в целевом коммите `master` файл `.github/workflows/ios.yml` должен реагировать на создание мажорного тега с `ios` или `all`, проверять первую родительскую цепочку, задавать `MARKETING_VERSION` для приложения и расширения и загружать `vampn-release.ipa` в `vampn-ipa-ИМЯ_ТЕГА`. Обычный ручной запуск с именем `vampn-ipa` не считается релизом. Теги одной версии не должны дублировать iOS. Публичный workflow не должен получать доступ к WebDAV или ключам подписи.
 
-На сервере нужен отдельный служебный токен только для этого репозитория с `Actions: Read-only` в `keys/ios.actions` (владелец процесса, права 600). Не используйте личный токен, SSH-ключ или секреты WebDAV. Файл включает импорт сам по себе. Не совмещайте с `ios.share` или другими исполнителями iOS. Токен передаётся только api.github.com, запрос к временному адресу хранилища идёт без него. При смене домена выгрузки импорт остановится до проверки адреса.
+Для альтернативного получения через API отключите `keys/ios.drop`. Потребуется отдельный служебный токен только для этого репозитория с `Actions: Read-only` в `keys/ios.actions` (владелец процесса, права 600). Не используйте личный токен, SSH-ключ или секреты WebDAV. Файл включает импорт сам по себе. Не совмещайте с `ios.share` или другими исполнителями iOS. Токен передаётся только api.github.com, запрос к временному адресу хранилища идёт без него. При смене домена выгрузки импорт остановится до проверки адреса.
 
 Импорт сопоставляет событие push, тег, SHA, репозиторий, workflow и ID запуска с метаданными артефакта. Затем сверяет размер и SHA-256 архива, проверяет содержимое IPA и сохраняет результат в очереди. При временной недоступности API контроллер повторяет чтение. При отказе задания или неверном артефакте требуется проверить запуск, повторить его на GitHub при необходимости и разрешить повторный импорт через `ios.retry`. Контроллер не создаёт новые запуски на GitHub.
 
@@ -126,7 +130,7 @@ setfacl -m u:v_easy_lo:rwx /srv/share/v_easy_lo/releases/vampn/master
 
 ```sh
 sudo install -d -m 755 /opt/vampn-build
-sudo install -m 644 controller.py transfer.py storage.py circle.py ios_share.py github_ios.py guard.py /opt/vampn-build/
+sudo install -m 644 controller.py transfer.py storage.py circle.py ios_share.py ios_drop.py github_ios.py guard.py /opt/vampn-build/
 sudo install -m 644 vampn-build.service vampn-build.timer /etc/systemd/system/
 sudo systemd-analyze verify /etc/systemd/system/vampn-build.{service,timer}
 sudo -u vampn-build -H python3 -B /opt/vampn-build/controller.py --state /var/lib/vampn-build/state --preview
