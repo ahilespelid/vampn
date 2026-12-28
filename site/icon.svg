@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#c01f40"/><g transform="translate(5 17) scale(.45)">
-  <defs>
-    <mask id="cut">
-      <rect width="120" height="66" fill="#fff"/>
-      <g stroke="#000" stroke-width="2.2" stroke-linecap="round" fill="none">
-        <path d="M45 26 L33 48 M43 24 L13 38 M75 26 L87 48 M77 24 L107 38"/>
-      </g>
-      <path d="M52.5 26 L58 29.5 L53.5 30 Z M67.5 26 L62 29.5 L66.5 30 Z" fill="#000"/>
-    </mask>
-  </defs>
-  <path mask="url(#cut)" fill="#f8ead2" d="M60 64 L50 42 C46 37 38 38 33 49 C31 37 23 33 12 39 C13 27 9 17 1 10 C18 6 37 9 47 22 L51 4 L57.5 17 L62.5 17 L69 4 L73 22 C83 9 102 6 119 10 C111 17 107 27 108 39 C97 33 89 37 87 49 C82 38 74 37 70 42 Z"/>
-
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><radialGradient id="b" cx=".38" cy=".28" r=".85"><stop offset="0" stop-color="#8fe3ff"/><stop offset=".45" stop-color="#2a8dff"/><stop offset="1" stop-color="#0b3fd0"/></radialGradient></defs><path d="M56 34L87 5Q99 31 84 58Z" fill="#dff6ff" stroke="#dff6ff" stroke-width="7" stroke-linejoin="round"/><g transform="translate(100 0) scale(-1 1)"><path d="M56 34L87 5Q99 31 84 58Z" fill="#dff6ff" stroke="#dff6ff" stroke-width="7" stroke-linejoin="round"/></g><circle cx="50" cy="58" r="41.500" fill="#dff6ff"/><path d="M56 34L87 5Q99 31 84 58Z" fill="#131a33"/><path d="M70 32L84 17Q90 33 82 46Z" fill="#ff7f9c"/><g transform="translate(100 0) scale(-1 1)"><path d="M56 34L87 5Q99 31 84 58Z" fill="#131a33"/><path d="M70 32L84 17Q90 33 82 46Z" fill="#ff7f9c"/></g><circle cx="50" cy="58" r="35.500" fill="url(#b)" stroke="#131a33" stroke-width="5"/><path d="M-8 -28L31 -4L50 58L69 -4L108 -28L66 100H34Z" fill="#fff" transform="translate(28 43.600) scale(.44 .40)"/></svg>
