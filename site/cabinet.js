@@ -81,7 +81,7 @@
       return b.attempts_left > 0 ? `Код не подошёл. Осталось попыток: ${b.attempts_left}.` : 'Код не подошёл или устарел. Запросите новый.';
     }
     if (e.code === 'invalid_password') {
-      return 'Почта или пароль не подошли. Если пароля ещё не было, задайте его по ссылке ниже.';
+      return 'Почта или пароль не подошли. Если раньше вы входили по коду из письма, пароля у вас ещё нет: задайте его сейчас.';
     }
     if (e.code === 'subscription_required') {
       return 'Для этого нужна подписка.';
@@ -114,7 +114,7 @@
       el.inert = el.dataset.screen !== next;
     }
     if (next === 'login') {
-      st.gate = {...st.gate, step: 'enter', reset: false, password: ''};
+      st.gate = {...st.gate, step: 'enter', reset: false, denied: false, password: ''};
       gate();
       st.gate.error = '';
     }
@@ -171,8 +171,8 @@
           <label class="field">Почта<span class="box"><input type="email" name="email" autocomplete="username" required value="${esc(g.email)}" data-first></span></label>
           <label class="field">${g.reset ? 'Новый пароль, от 8 знаков' : 'Пароль'}<span class="box"><input type="password" name="password" autocomplete="${g.reset ? 'new-password' : 'current-password'}" required maxlength="128"${g.reset ? ' minlength="8"' : ''} value="${esc(g.password)}"><button type="button" class="peek" data-do="peek">Показать</button></span></label>
           ${oops}<button class="btn"${off}>${g.reset ? 'Получить код' : 'Войти'}</button></form>
-        <div class="more"><button type="button" class="plain" data-do="${g.reset ? 'back' : 'reset'}">${g.reset ? 'Назад ко входу' : 'Забыли пароль или ещё не задали?'}</button></div>
-        ${g.reset ? '' : '<p style="font-size:15px">Нет аккаунта? <a href="#">Скачайте vampn</a> и зарегистрируйтесь в приложении.</p>'}`;
+        <div class="more"><button type="button" class="${g.denied ? 'btn ghost' : 'plain'}" data-do="${g.reset ? 'back' : 'reset'}">${g.reset ? 'Назад ко входу' : g.denied ? 'Задать пароль' : 'Забыли пароль или ещё не задали?'}</button></div>
+        ${g.reset || g.denied ? '' : '<p style="font-size:15px">Нет аккаунта? <a href="#">Скачайте vampn</a> и зарегистрируйтесь в приложении.</p>'}`;
     scene.measure();
   }
   let ticking;
@@ -198,11 +198,13 @@
     const g = st.gate;
     st.busy = true;
     g.error = '';
+    g.denied = false;
     $('gate').querySelector('.btn').disabled = true;
     try {
       await work(g);
     } catch (e) {
       g.error = tell(e);
+      g.denied = e.code === 'invalid_password' && !g.reset;   // у прежних людей пароля нет: предлагаем задать его сразу
       if (g.step === 'code' && (e.code === 'weak_password' || e.code === 'invalid_password')) {
         g.step = 'enter';
       }
@@ -267,7 +269,7 @@
     }
     if (act === 'reset' || act === 'back') {
       const typed = $('gate').querySelector('[name="email"]');
-      Object.assign(g, {email: typed ? typed.value.trim() : g.email, reset: act === 'reset' || (g.step === 'code' && g.reset), step: 'enter', password: '', error: ''});
+      Object.assign(g, {email: typed ? typed.value.trim() : g.email, reset: act === 'reset' || (g.step === 'code' && g.reset), step: 'enter', password: '', error: '', denied: false});
       gate();
       $('gate').querySelector('[data-first]').focus();
     }
