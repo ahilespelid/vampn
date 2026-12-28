@@ -87,8 +87,9 @@ def sign(root, folder, version):
             raise ValueError('unsafe Android key permissions')
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         out = Path(tmp)
+        # PKCS12 uses one password. Repeating file: would read a second line.
         run(root, 'apksigner', 'sign', '--ks', key, '--ks-key-alias', 'vampn-release',
-            '--ks-pass', 'file:'+str(password), '--key-pass', 'file:'+str(password),
+            '--ks-pass', 'file:'+str(password),
             '--v4-signing-enabled', 'false', '--out', out/'vampn.apk', folder/'vampn.apk')
         run(root, 'jarsigner', '-keystore', key, '-storepass:file', password,
             '-digestalg', 'SHA-256', '-sigalg', 'SHA256withRSA', '-signedjar',
