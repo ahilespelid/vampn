@@ -37,3 +37,4 @@ if ((Test-Path "$data\boot.json") -or -not (Test-Path "$data\keep-on-update")) {
 }
 
 & (Join-Path $PSScriptRoot 'vpn-needs-window.ps1')
+& (Join-Path $PSScriptRoot 'window-from-taskbar.ps1')

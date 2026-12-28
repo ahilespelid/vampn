@@ -23,7 +23,7 @@ public sealed class ShellWindow : Window
     /// <summary>Шапка окна и просвет до края экрана.</summary>
     private const double Caption = 48;
     private static readonly Color Night = Color.Parse("#08080b");
-    private readonly NativeWebView _web = new() { Background = new SolidColorBrush(Night) };
+    private readonly SystemWebView _web = new() { Background = new SolidColorBrush(Night) };
     private readonly UiHost _host;
     // WebKit (macOS) страницу с диска по ссылке может не открыть: ей отдаётся текст страницы, а адрес - условный, как у заставки
     private readonly Uri _page = OperatingSystem.IsMacOS() ? new Uri("https://app.vampn.local/") : new Uri(PagePath);
@@ -113,6 +113,10 @@ public sealed class ShellWindow : Window
             {
                 var on = IsVisible && WindowState != WindowState.Minimized;
                 _ = RunAsync($"window.vampnHost&&window.vampnHost.visible({(on ? "true" : "false")})");
+                if (on)
+                {
+                    DispatcherTimer.RunOnce(_web.RetryFocus, TimeSpan.FromMilliseconds(200));   // браузер показывается чуть позже окна
+                }
             }
         };
     }

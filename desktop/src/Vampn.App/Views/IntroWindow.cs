@@ -19,7 +19,7 @@ namespace Vampn.App.Views;
 public sealed class IntroWindow : Window
 {
     private const string Done = "vampn:intro-done";
-    private readonly NativeWebView _web = new();
+    private readonly SystemWebView _web = new();
     private readonly string _html;
     private readonly DispatcherTimer _limit = new() { Interval = TimeSpan.FromSeconds(45) };
     private readonly DispatcherTimer _noBrowser = new() { Interval = TimeSpan.FromSeconds(6) };
