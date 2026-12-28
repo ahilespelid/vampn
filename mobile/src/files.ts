@@ -28,17 +28,6 @@ export async function shareVampnFile(file: VampnFile, filename: string): Promise
   return true;
 }
 
-/** Выгрузить .conf файлом (или текстом, если файлом нельзя). */
-export async function shareConfFile(title: string, conf: string): Promise<boolean> {
-  const native = getNativeVampnFiles();
-  const name = `${title.replace(/[^\p{L}\p{N}._-]+/gu, '-') || 'vampn'}.conf`;
-  if (native) {
-    return native.shareFile(name, conf.endsWith('\n') ? conf : `${conf}\n`, 'text/plain', 'Ключ vampn');
-  }
-  await Share.share({message: conf});
-  return true;
-}
-
 /** Выбрать файл .vampn: его текст или null (отменили, или нет нативного модуля). */
 export async function pickKeyFile(): Promise<string | null> {
   const native = getNativeVampnFiles();

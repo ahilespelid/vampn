@@ -89,11 +89,11 @@ public static partial class RuleValues
             {
                 return "(?i)\\\\" + Escape(v) + "$";
             }
-            return PackageRegex(v) ?? "(?i)^" + string.Join("\\\\", v.Split('\\').Select(VersionedPart)) + "$";
+            return PackageRegex(v) ?? "(?i)^" + string.Join("\\\\", v.Split('\\').Select(VersionedPart).SkipLast(1).Append(FilePart(v))) + "$";
         }
         if (v.EndsWith(".app", StringComparison.OrdinalIgnoreCase) || v.EndsWith(".app/", StringComparison.OrdinalIgnoreCase))
         {
-            return "^" + Escape(v.TrimEnd('/')) + "/";
+            return MacAppRegex(v.TrimEnd('/'));
         }
         return v.Contains('/') ? "^" + Escape(v) + "$" : "/" + Escape(v) + "$";
     }
@@ -118,6 +118,53 @@ public static partial class RuleValues
 
     [GeneratedRegex(@"\\WindowsApps\\(?<name>[^\\_]+)_\d[^\\]*_(?<publisher>[a-z0-9]+)\\", RegexOptions.IgnoreCase)]
     private static partial Regex StorePackage();
+
+    /// <summary>
+    /// Имя файла программы. Ярлык сайта-приложения (Telegram, YouTube) из браузера ведёт на запускалку «*_proxy.exe», а в сеть ходит сам
+    /// браузер из той же папки: запись берёт и его, иначе она не действует. Отделить одно такое приложение от браузера нельзя, процесс у них один.
+    /// </summary>
+    private static string FilePart(string path)
+    {
+        var file = path[(path.LastIndexOf('\\') + 1)..];
+        return file.ToLowerInvariant() switch
+        {
+            "browser_proxy.exe" => @"browser(?:_proxy)?\.exe",
+            "msedge_proxy.exe" => @"msedge(?:_proxy)?\.exe",
+            "chrome_proxy.exe" => @"(?:chrome(?:_proxy)?|brave)\.exe",   // Brave кладёт запускалку с именем Chrome
+            _ => Escape(file),
+        };
+    }
+
+    /// <summary>
+    /// Программа macOS - вся её папка .app. Два исключения, у которых в сеть ходит процесс из другого места:
+    /// - Safari: сеть у системного com.apple.WebKit.Networking, а сам Safari лежит в /System/.../Cryptexes, /Applications/Safari.app - ссылка туда
+    ///   (проверено на macOS 15). Этот же процесс обслуживает страницы внутри других программ, отделить их нельзя;
+    /// - сайт-приложение из браузера («Chrome Apps.localized/Telegram.app»): в сеть ходит сам браузер.
+    /// </summary>
+    private static string MacAppRegex(string app)
+    {
+        if (app.EndsWith("/Applications/Safari.app", StringComparison.OrdinalIgnoreCase))
+        {
+            const string system = "^/System/(?:Library|Cryptexes|Volumes/Preboot/Cryptexes)/";
+            return @"^/Applications/Safari\.app/|" + system + @".*(?:/Applications/Safari\.app/|/com\.apple\.(?:WebKit\.Networking|Safari\.SearchHelper)\.xpc/)";
+        }
+        var own = "^" + Escape(app) + "/";
+        var m = BrowserApps().Match(app);
+        if (!m.Success)
+        {
+            return own;
+        }
+        var browser = m.Groups["name"].Value switch
+        {
+            "Chrome" => "Google Chrome",
+            "Edge" => "Microsoft Edge",
+            var name => name,
+        };
+        return own + "|/Applications/" + Escape(browser) + @"\.app/";
+    }
+
+    [GeneratedRegex(@"/Applications/(?<name>[^/]+) Apps(?:\.localized)?/[^/]+\.app$")]
+    private static partial Regex BrowserApps();
 
     private static string VersionedPart(string part)
     {

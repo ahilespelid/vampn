@@ -12,7 +12,7 @@ backend=$(cd "$here/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "${tmp:?}"' EXIT
 
-(cd "$tmp" && npm i --silent --no-audit --no-fund three@0.187.0 qrcode-generator@2.0.4 esbuild >/dev/null)
+(cd "$tmp" && npm i --silent --no-audit --no-fund three@0.187.0 esbuild >/dev/null)
 esb="$tmp/node_modules/.bin/esbuild"
 export NODE_PATH="$tmp/node_modules"
 "$esb" "$here/night.js" --bundle --format=esm --minify --target=es2020 --legal-comments=eof --log-level=warning \

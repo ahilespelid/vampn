@@ -93,10 +93,11 @@ class AdminConnectTest extends TestCase
 
     public function test_settings_are_saved_and_checked(): void
     {
-        $lw = Livewire::test(ConnectPage::class)->set('tab', 'settings')->assertSee('магазин Т-Банка не подключён');
-        $lw->call('save', 'self_signup', '0')->assertSee('Регистрация закрыта')->call('save', 'receipt', 'check')->call('save', 'key_limit', '5')->call('save', 'new_key_cell', '2');
-        $this->assertSame(['0', 'check', '5', '2'], array_map([Settings::class, 'get'], ['self_signup', 'receipt', 'key_limit', 'new_key_cell']));
-        $lw->call('save', 'receipt', 'free')->assertNotified('Настройка не сохранена')->call('save', 'nothing', '1')->assertNotified('Настройка не сохранена');
-        $this->assertSame('check', Settings::get('receipt'));
+        $lw = Livewire::test(ConnectPage::class)->set('tab', 'settings')->assertSee('терминал Т-Банка не подключён');
+        $lw->call('save', 'self_signup', '0')->assertSee('Регистрация закрыта')->call('save', 'key_limit', '5')->call('save', 'new_key_cell', '2');
+        $this->assertSame(['0', '5', '2'], array_map([Settings::class, 'get'], ['self_signup', 'key_limit', 'new_key_cell']));
+        config(['vampn.tbank.terminal' => 'T', 'vampn.tbank.password' => 'p']);
+        $lw->call('save', 'key_limit', '99')->assertDontSee('терминал Т-Банка не подключён')->call('save', 'nothing', '1')->assertNotified('Настройка не сохранена');
+        $this->assertSame('5', Settings::get('key_limit'));
     }
 }

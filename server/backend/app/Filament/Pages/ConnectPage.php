@@ -10,6 +10,7 @@ use App\Filament\Support\People;
 use App\Models\User;
 use App\Services\AccessCodes;
 use App\Support\ApiError;
+use App\Services\Tbank;
 use App\Support\Settings;
 use App\Support\Time;
 use Filament\Actions\Action;
@@ -93,7 +94,7 @@ class ConnectPage extends Page
     {
         return Action::make('demo')->label('Показать по шагам')->color('gray')->modalHeading('Как человек подключается сам')
             ->modalSubmitAction(false)->modalCancelActionLabel('Понятно')
-            ->modalContent(fn () => view('filament.admin.steps', ['check' => Settings::get('receipt') === 'check', 'open' => Settings::get('self_signup') === '1', 'free' => Settings::get('free_key') === '1']));
+            ->modalContent(fn () => view('filament.admin.steps', ['open' => Settings::get('self_signup') === '1', 'free' => Settings::get('free_key') === '1']));
     }
 
     public function save(string $name, string $value): void
@@ -109,6 +110,11 @@ class ConnectPage extends Page
     public function setting(string $name): string
     {
         return Settings::get($name);
+    }
+
+    public function bank(): bool
+    {
+        return app(Tbank::class)->ready();
     }
 
     public function servers(): array

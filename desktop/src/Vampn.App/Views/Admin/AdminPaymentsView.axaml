@@ -23,17 +23,6 @@
         </Grid>
       </Border>
     </DataTemplate>
-    <DataTemplate DataType="vm:MethodRow">
-      <Border Classes="row" Margin="0,0,0,8">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Spacing="2" VerticalAlignment="Center">
-            <SelectableTextBlock Text="{Binding Title}" />
-            <TextBlock Classes="muted small" Text="{Binding Info}" />
-          </StackPanel>
-          <Button Grid.Column="1" Classes="ghost mini" Content="{Binding ToggleText}" Command="{Binding ToggleCommand}" VerticalAlignment="Center" />
-        </Grid>
-      </Border>
-    </DataTemplate>
   </UserControl.DataTemplates>
 
   <ScrollViewer>
@@ -44,17 +33,6 @@
         <Button Grid.Column="2" Classes="ghost" Content="Обновить" Command="{Binding LoadCommand}" />
       </Grid>
       <ItemsControl ItemsSource="{Binding Orders}" />
-
-      <Border Classes="card">
-        <StackPanel Spacing="10">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Classes="label" Text="РЕКВИЗИТЫ ДЛЯ ОПЛАТЫ" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="primary" Content="Добавить…" Command="{Binding AddMethodCommand}" />
-          </Grid>
-          <TextBlock Classes="muted small" TextWrapping="Wrap" Text="Включённые реквизиты видит покупатель, когда оплачивает подписку." />
-          <ItemsControl ItemsSource="{Binding Methods}" />
-        </StackPanel>
-      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -2,192 +2,79 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>vampn: свой маршрут для каждой программы и сайта</title>
-<meta name="description" content="vampn держит несколько защищённых подключений сразу, в том числе VPN, и ведёт каждую программу своим маршрутом. Для разработки с нейросетями, закупок в Китае и команд. От 180 ₽ в месяц.">
-<meta name="theme-color" content="#14050e">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>vampn: всегда на связи</title>
+<meta name="description" content="Нейросети под рукой, у каждой программы свой туннель, всё быстро. Приложение для Windows, macOS и Android и личный кабинет.">
+<meta name="theme-color" content="#0b0e16">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:site_name" content="vampn">
-<meta property="og:title" content="Каждой программе свой маршрут">
-<meta property="og:description" content="Редактор кода через один сервер, 1688 через другой, банк напрямую. Одно приложение для Windows, macOS и Android.">
+<meta property="og:title" content="vampn: всегда на связи">
+<meta property="og:description" content="Нейросети под рукой, у каждой программы свой туннель, всё быстро. А крылан на страже.">
 <link rel="canonical" href="https://vampn.ru/">
 <meta property="og:url" content="https://vampn.ru/">
-<meta property="og:image" content="https://vampn.ru/og.png">
+<meta property="og:image" content="https://vampn.ru/og.png?2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="icon.svg?2" type="image/svg+xml">
-<link rel="preload" href="fonts/CormorantGaramond-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.svg?3" type="image/svg+xml">
+<link rel="preload" href="fonts/IBMPlexSans-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="home.css">
 <script src="site.js" defer></script>
-<script src="scene.js" defer></script>
+<script src="bat.js" defer></script>
+<script src="flow.js" defer></script>
+<script src="cabinet.js" defer></script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@graph":[
-{"@type":"SoftwareApplication","name":"vampn","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11, macOS 12, Android","description":"Приложение держит несколько защищённых подключений, в том числе VPN, и распределяет между ними программы, сайты и адреса.","offers":[
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"vampn","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11, macOS 12, Android","description":"Приложение ведёт каждую программу своим защищённым туннелем.","offers":[
 {"@type":"Offer","name":"1 месяц","price":"250","priceCurrency":"RUB"},
 {"@type":"Offer","name":"3 месяца","price":"600","priceCurrency":"RUB"},
-{"@type":"Offer","name":"12 месяцев","price":"2160","priceCurrency":"RUB"}]}]}
+{"@type":"Offer","name":"12 месяцев","price":"2160","priceCurrency":"RUB"}]}
 </script>
 </head>
-<body class="night">
-<a class="skip" href="#main">К содержанию</a>
-<canvas id="sky" aria-hidden="true"></canvas>
+<body data-view="home">
+<canvas id="flow" aria-hidden="true"></canvas>
+<a class="word" href="#" aria-label="vampn, на главную"><svg viewBox="0 -8 560 152" aria-hidden="true"><g fill-rule="evenodd"><path d="M0 -8L21 5L45 73L69 5L90 -8L49 104L45 110L41 104Z"/><path d="M192 106V50A46 50 0 1 0 146 100C157 100 167 96.5 175 90ZM146 17A29 33 0 1 1 146 83A29 33 0 1 1 146 17Z"/><path d="M210 106V39A39 39 0 0 1 280 15.5A39 39 0 0 1 350 39V106L333 86V39A22 22 0 0 0 289 39V78L280 96L271 78V39A22 22 0 0 0 227 39V86Z"/><path d="M368 144V50A46 50 0 1 1 414 100C403 100 393 96.5 385 90V122ZM414 17A29 33 0 1 1 414 83A29 33 0 1 1 414 17Z"/><path d="M476 106V42A42 42 0 0 1 560 42V106L543 86V42A25 25 0 0 0 493 42V86Z"/></g></svg></a>
+<canvas id="actor" aria-hidden="true"></canvas>
+<a class="btn enter" href="#login">Войти</a>
 
-<header class="top">
-  <a class="brand" href="index.html" aria-label="vampn, на главную"><img src="logo.svg" alt="" width="64" height="35"><span>vampn</span></a>
-  <nav aria-label="Разделы">
-    <a href="#bay">Как работает</a>
-    <a href="#uses">Кому подходит</a>
-  </nav>
-  <a class="btn btn-small" href="#prices"><span>Цены</span></a>
-</header>
-
-<main id="main">
-<svg id="threads" aria-hidden="true"></svg>
-
-<section class="hero">
-  <div class="hero-text">
-    <h1>Каждой программе свой маршрут</h1>
-    <p>Редактор кода работает через один сервер, 1688 через другой, банк идёт напрямую. vampn держит несколько защищённых подключений сразу, в том числе VPN, и сам ведёт трафик куда нужно.</p>
-    <div class="actions">
-      <a class="btn" href="#download"><span>Скачать приложение</span></a>
-      <a class="link" href="#bay">Попробовать на схеме</a>
+<main>
+<section class="home" data-screen="home">
+  <div class="perch" aria-hidden="true"></div>
+  <div class="deck">
+    <div class="say">
+      <h1 tabindex="-1">Всегда на связи</h1>
+      <p>Нейросети под рукой, у каждой программы свой туннель, всё быстро. А крылан на страже.</p>
+    </div>
+    <div class="take">
+      <nav class="dock" aria-label="Скачать vampn">
+        <a data-download="windows" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM12 4.2 21 3v8.5h-9zM3 13h7.5v7.1L3 19zM12 13h9v8.5l-9-1.3z"/></svg><b><span class="verb">Скачать для </span>Windows</b><small><span data-version="windows"></span><span class="fits">Windows 10 и 11</span></small></a>
+        <a data-download="macos" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z" fill-rule="evenodd"/></svg><b><span class="verb">Скачать для </span>macOS</b><small><span data-version="macos"></span><span class="fits">macOS 12 и новее</span></small></a>
+        <a data-download="android" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10v20H7zM9 5v12h6V5zM11 18.5h2v1.5h-2z" fill-rule="evenodd"/></svg><b><span class="verb">Скачать для </span>Android</b><small><span data-version="android"></span><span class="fits">телефон и планшет</span></small></a>
+      </nav>
+      <p class="price">Подписка от 180 ₽ в месяц, оформить можно в <a href="#login">личном кабинете</a></p>
     </div>
   </div>
-  <div id="moon" aria-hidden="true"></div>
-</section>
-
-<section class="bay-section" id="bay">
-  <div class="head">
-    <h2>Соедините сами</h2>
-    <p>Четыре маршрута, пять программ. Нажмите на пересечение, и программа переключится. В vampn это работает так же, только названия вы придумываете сами.</p>
-  </div>
-  <div class="bay">
-    <div class="lanes" aria-hidden="true"><i></i><i data-route="dev"></i><i data-route="china"></i><i data-route="office"></i><i data-route="direct"></i></div>
-    <div class="bay-row bay-head" aria-hidden="true"><b></b><b data-route="dev">Разработка</b><b data-route="china">Закупки</b><b data-route="office">Офис</b><b data-route="direct">Напрямую</b></div>
-    <div class="bay-row plug" role="radiogroup" aria-label="Маршрут: Редактор кода" data-say="редактор кода идёт" data-route="dev" style="--sel:0"><b>Редактор кода</b><label data-route="dev"><input type="radio" name="p0" value="dev" checked><i class="pin"></i><span class="sr">Разработка</span></label><label data-route="china"><input type="radio" name="p0" value="china"><i class="pin"></i><span class="sr">Закупки</span></label><label data-route="office"><input type="radio" name="p0" value="office"><i class="pin"></i><span class="sr">Офис</span></label><label data-route="direct"><input type="radio" name="p0" value="direct"><i class="pin"></i><span class="sr">Напрямую</span></label></div>
-    <div class="bay-row plug" role="radiogroup" aria-label="Маршрут: Нейросеть-помощник" data-say="нейросеть-помощник идёт" data-route="dev" style="--sel:0"><b>Нейросеть-помощник</b><label data-route="dev"><input type="radio" name="p1" value="dev" checked><i class="pin"></i><span class="sr">Разработка</span></label><label data-route="china"><input type="radio" name="p1" value="china"><i class="pin"></i><span class="sr">Закупки</span></label><label data-route="office"><input type="radio" name="p1" value="office"><i class="pin"></i><span class="sr">Офис</span></label><label data-route="direct"><input type="radio" name="p1" value="direct"><i class="pin"></i><span class="sr">Напрямую</span></label></div>
-    <div class="bay-row plug" role="radiogroup" aria-label="Маршрут: 1688.com" data-say="1688.com идёт" data-route="china" style="--sel:1"><b>1688.com</b><label data-route="dev"><input type="radio" name="p2" value="dev"><i class="pin"></i><span class="sr">Разработка</span></label><label data-route="china"><input type="radio" name="p2" value="china" checked><i class="pin"></i><span class="sr">Закупки</span></label><label data-route="office"><input type="radio" name="p2" value="office"><i class="pin"></i><span class="sr">Офис</span></label><label data-route="direct"><input type="radio" name="p2" value="direct"><i class="pin"></i><span class="sr">Напрямую</span></label></div>
-    <div class="bay-row plug" role="radiogroup" aria-label="Маршрут: Рабочий сервер" data-say="рабочий сервер открывается" data-route="office" style="--sel:2"><b>Рабочий сервер</b><label data-route="dev"><input type="radio" name="p3" value="dev"><i class="pin"></i><span class="sr">Разработка</span></label><label data-route="china"><input type="radio" name="p3" value="china"><i class="pin"></i><span class="sr">Закупки</span></label><label data-route="office"><input type="radio" name="p3" value="office" checked><i class="pin"></i><span class="sr">Офис</span></label><label data-route="direct"><input type="radio" name="p3" value="direct"><i class="pin"></i><span class="sr">Напрямую</span></label></div>
-    <div class="bay-row plug" role="radiogroup" aria-label="Маршрут: Банк" data-say="банк идёт" data-route="direct" style="--sel:3"><b>Банк</b><label data-route="dev"><input type="radio" name="p4" value="dev"><i class="pin"></i><span class="sr">Разработка</span></label><label data-route="china"><input type="radio" name="p4" value="china"><i class="pin"></i><span class="sr">Закупки</span></label><label data-route="office"><input type="radio" name="p4" value="office"><i class="pin"></i><span class="sr">Офис</span></label><label data-route="direct"><input type="radio" name="p4" value="direct" checked><i class="pin"></i><span class="sr">Напрямую</span></label></div>
-  </div>
-  <p class="bay-said" aria-live="polite">Сейчас 1688.com идёт через «Закупки», а банк напрямую.</p>
-</section>
-
-<section class="story" id="uses">
-  <div class="cloud"><canvas id="cloud" aria-hidden="true"></canvas></div>
-  <div class="chapters">
-    <article data-route="dev">
-      <h2>Код и нейросети</h2>
-      <p>Редактор, терминал и помощник идут через стабильный сервер. Остальной компьютер работает как обычно.</p>
-      <p>Не нужно включать и выключать подключение перед каждой задачей.</p>
-    </article>
-    <article data-route="china">
-      <h2>Закупки в Китае</h2>
-      <p>Для 1688 и других площадок задайте отдельный маршрут и спокойно смотрите каталог поставщика.</p>
-      <p>Рабочая почта и банк в это время остаются на своих подключениях.</p>
-    </article>
-    <article data-route="office">
-      <h2>Команда на расстоянии</h2>
-      <p>Подключите сервер компании и направьте через него только рабочие адреса.</p>
-      <p>Внутренние системы доступны сотруднику, а личный трафик через офис не идёт.</p>
-    </article>
-  </div>
-</section>
-
-<section class="gates" id="rules">
-  <div class="gates-text">
-    <h2>Куда попадёт запрос</h2>
-    <p>Он спускается по правилам сверху вниз и останавливается на первом подходящем. Выберите запрос и проследите.</p>
-    <div class="packets" role="group" aria-label="Запрос">
-      <button type="button" data-gate="2" data-route="china" data-to="Дальше через «Закупки»" aria-pressed="true">1688.com</button>
-      <button type="button" data-gate="5" data-route="dev" data-to="Дальше через «Разработку»" aria-pressed="false">Редактор кода</button>
-      <button type="button" data-gate="3" data-route="office" data-to="Дальше через «Офис»" aria-pressed="false">Адрес сервера в офисе</button>
-      <button type="button" data-gate="4" data-route="direct" data-to="Дальше напрямую" aria-pressed="false">Принтер</button>
-      <button type="button" data-gate="1" data-route="stop" data-to="Дальше не пройдёт" aria-pressed="false">Сайт из вашего чёрного списка</button>
-      <button type="button" data-gate="6" data-route="direct" data-to="Дальше как вы решили для остального" aria-pressed="false">Музыка</button>
-    </div>
-    <p class="small">Если сервер перестал отвечать, vampn перейдёт на запасной. Можно запретить трафику уходить напрямую, пока связи нет.</p>
-    <p class="small">Маршруты по программам и сайтам есть в версии для Windows и macOS.</p>
-  </div>
-  <div class="gate-list">
-    <i class="fall" aria-hidden="true"></i>
-    <ol>
-      <li><b>Запрещённое вами</b><span>То, чему вы закрыли выход в сеть</span></li>
-      <li><b>Сайты</b><span>Домен вместе с поддоменами</span></li>
-      <li><b>Адреса</b><span>IP и подсети, например сеть офиса</span></li>
-      <li><b>Домашняя сеть</b><span>Принтер и другие устройства рядом</span></li>
-      <li><b>Программы</b><span>Из установленных или любой файл</span></li>
-      <li><b>Всё остальное</b><span>Через основное подключение или напрямую</span></li>
-    </ol>
-  </div>
-</section>
-
-<section class="prices" id="prices">
-  <div class="phase" aria-hidden="true">
-    <svg viewBox="-110 -110 220 220">
-      <defs><radialGradient id="lit" cx="35%" cy="35%" r="80%"><stop offset="0" stop-color="#fbe9cf"/><stop offset=".5" stop-color="#e5b592"/><stop offset="1" stop-color="#a32d47"/></radialGradient><clipPath id="phase-cut"><path d=""/></clipPath></defs>
-      <circle class="halo" r="104"/><circle r="92" fill="#1d0813"/><path id="phase" fill="url(#lit)" d=""/><g clip-path="url(#phase-cut)"><g class="maria"><ellipse cx="-30" cy="-34" rx="30" ry="21" transform="rotate(-24 -30 -34)"/><ellipse cx="22" cy="-42" rx="19" ry="13"/><ellipse cx="38" cy="-10" rx="21" ry="15" transform="rotate(30 38 -10)"/><ellipse cx="-48" cy="12" rx="17" ry="28"/><ellipse cx="-14" cy="36" rx="23" ry="12" transform="rotate(14 -14 36)"/><circle cx="57" cy="28" r="9"/><circle cx="16" cy="66" r="7"/><circle cx="2" cy="4" r="8"/></g></g>
-    </svg>
-  </div>
-  <div class="plan">
-    <h2>Подписка на vampn</h2>
-    <div class="terms" role="radiogroup" aria-label="Срок подписки">
-      <label><input type="radio" name="term" value="1"><span><b>1 месяц</b><em>250 ₽ в месяц</em></span></label>
-      <label><input type="radio" name="term" value="3"><span><b>3 месяца</b><em>200 ₽ в месяц</em></span></label>
-      <label><input type="radio" name="term" value="12" checked><span><b>12 месяцев</b><em>180 ₽ в месяц</em></span></label>
-    </div>
-    <p class="total" aria-live="polite"><strong id="sum">2160 ₽</strong> <span id="saving">На 840 ₽ дешевле, чем платить помесячно</span></p>
-    <ul class="gets">
-      <li>Доступ к VPN-серверам сервиса</li>
-      <li>До трёх ключей для ваших устройств</li>
-      <li>Свои подключения: WireGuard, AmneziaWG, VLESS, Trojan, Shadowsocks и другие</li>
-      <li>Без автосписаний: подписка сама не продлевается</li>
-    </ul>
-    <a class="btn" href="#download"><span>Скачать и оформить</span></a>
-  </div>
-</section>
-
-<section class="download" id="download">
-  <h2>Три шага до первого маршрута</h2>
-  <ol class="steps">
-    <li><b>Установите</b><span>Откройте vampn и нажмите «Купить подписку»</span></li>
-    <li><b>Подтвердите почту</b><span>Выберите срок и введите код из письма</span></li>
-    <li><b>Оплатите</b><span>Ключ появится в приложении и придёт на почту</span></li>
-  </ol>
-  <ul class="platforms">
-    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM12 4.2 21 3v8.5h-9zM3 13h7.5v7.1L3 19zM12 13h9v8.5l-9-1.3z"/></svg><b>Windows</b><span>10 и 11</span><span class="get" data-download="windows">Скоро</span></li>
-    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM5 6v8h14V6zM8 18h8v2H8z" fill-rule="evenodd"/></svg><b>macOS</b><span>12 и новее</span><span class="get" data-download="macos">Скоро</span></li>
-    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10v20H7zM9 5v12h6V5zM11 18.5h2v1.5h-2z" fill-rule="evenodd"/></svg><b>Android</b><span>Телефон и планшет</span><span class="get" data-download="android">Скоро</span></li>
-  </ul>
-</section>
-
-</main>
-
-<footer class="foot">
-  <div class="foot-main">
-    <div class="foot-brand">
-      <a class="brand" href="index.html" aria-label="vampn, на главную"><img src="logo.svg" alt="" width="64" height="35"><span>vampn</span></a>
-      <p>Каждой программе свой маршрут</p>
-    </div>
-    <nav aria-label="Разделы сайта">
-      <a href="#bay">Как работает</a>
-      <a href="#uses">Кому подходит</a>
-      <a href="#prices">Цены</a>
-      <a href="#download">Скачать</a>
-    </nav>
-    <nav aria-label="Документы">
-      <a href="oferta.html">Публичная оферта</a>
-      <a href="vozvrat.html">Оплата и возврат</a>
-      <a href="privacy.html">Персональные данные</a>
-    </nav>
-    <p class="foot-tg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 3.4 2.9 10.7c-1 .4-1 1.7.1 2l4.6 1.4 1.8 5.6c.3.9 1.4 1.1 2 .4l2.5-2.6 4.8 3.5c.7.5 1.7.1 1.9-.8l3-15.3c.2-1-.9-1.9-2-1.5ZM9.6 13.6l8.2-5.7-6.5 6.9-.3 2.9Z"/></svg><span data-fill="telegram"></span></p>
-  </div>
-  <div class="foot-legal">
+  <footer>
     <span>ИП <span data-fill="owner"></span></span>
     <span>ИНН <span data-fill="inn"></span></span>
-  </div>
-</footer>
+    <span class="foot-tg" data-fill="telegram"></span>
+    <nav aria-label="Документы"><a href="oferta.html">Оферта</a><a href="vozvrat.html">Оплата и возврат</a><a href="privacy.html">Персональные данные</a></nav>
+  </footer>
+</section>
+
+<section class="login" data-screen="login" inert>
+  <div class="perch" aria-hidden="true"></div>
+  <div class="gate" id="gate" aria-live="polite"></div>
+</section>
+
+<section class="cabinet" data-screen="cabinet" inert>
+  <div class="perch" aria-hidden="true"></div>
+  <div class="who"><b id="who"></b><button type="button" class="plain" id="out">Выйти</button></div>
+  <div class="room" id="room"></div>
+</section>
+</main>
+<dialog id="ask"></dialog>
+<div id="toast" role="status"></div>
+<noscript><p class="nojs">Для входа нужен JavaScript. Приложения: <a href="download/vampn-setup.exe">Windows</a>, <a href="download/vampn.pkg">macOS</a>, <a href="download/vampn.apk">Android</a>.</p></noscript>
 </body>
 </html>

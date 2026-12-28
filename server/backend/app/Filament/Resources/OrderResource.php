@@ -22,7 +22,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Support\HtmlString;
 
-/** Заказы подписки: чек, реквизиты, проверка - подтвердить или отклонить (как в приложении). */
+/** Оплаты подписки. Через Т-Банк приходят сами; старые чеки можно подтвердить или отклонить. */
 class OrderResource extends Resource
 {
     protected static ?string $model = Order::class;
@@ -33,8 +33,10 @@ class OrderResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Люди и оплата';
     protected static ?int $navigationSort = 2;
 
-    public const STATUS = ['created' => 'ждёт оплаты', 'receipt_uploaded' => 'чек на проверке', 'verified' => 'проверен', 'rejected' => 'отклонён',
+    public const STATUS = ['created' => 'ждёт оплаты', 'receipt_uploaded' => 'чек на проверке', 'verified' => 'оплачен', 'rejected' => 'снят',
         'cancelled' => 'заменён новым'];
+
+    public const WAY = ['tbank' => 'Т-Банк', 'transfer' => 'перевод', 'alipay' => 'Alipay'];
 
     public static function canCreate(): bool
     {
@@ -67,14 +69,14 @@ class OrderResource extends Resource
                 TextColumn::make('email')->label('Почта')->searchable(),
                 TextColumn::make('months')->label('Срок')->suffix(' мес'),
                 TextColumn::make('amount')->label('Сумма')->suffix(' ₽')->sortable(),
-                TextColumn::make('pay_kind')->label('Способ')->formatStateUsing(fn ($state) => $state === 'alipay' ? 'Alipay' : 'перевод')->badge()->color('gray'),
+                TextColumn::make('pay_kind')->label('Способ')->formatStateUsing(fn ($state) => self::WAY[$state] ?? $state)->badge()->color('gray'),
                 TextColumn::make('status')->label('Состояние')->badge()->color(fn ($state) => self::statusColor($state))->formatStateUsing(fn ($state) => self::STATUS[$state] ?? $state),
                 TextColumn::make('period_until')->label('До')->dateTime('d.m.Y')->placeholder('-'),
                 TextColumn::make('checked_by')->label('Проверил')->placeholder('-')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->recordUrl(fn (Order $o) => self::getUrl('view', ['record' => $o]))
-            ->emptyStateHeading('Чеков на проверку нет')->emptyStateDescription('Когда человек загрузит чек, он появится здесь.')
-            ->recordActions([self::verifyAction(), self::rejectAction(), ViewAction::make()->label('Чек')]);
+            ->emptyStateHeading('Оплат пока нет')->emptyStateDescription('Когда человек оплатит подписку, оплата появится здесь сама.')
+            ->recordActions([self::verifyAction(), self::rejectAction(), ViewAction::make()->label('Открыть')]);
     }
 
     public static function verifyAction(): Action
@@ -94,7 +96,7 @@ class OrderResource extends Resource
     public static function rejectAction(): Action
     {
         return Action::make('reject')->label('Отклонить')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
-            ->visible(fn (Order $o) => in_array($o->status, ['receipt_uploaded', 'verified'], true))
+            ->visible(fn (Order $o) => $o->pay_kind !== 'tbank' && in_array($o->status, ['receipt_uploaded', 'verified'], true))
             ->modalDescription(fn (Order $o) => $o->period_until ? 'Срок этой оплаты снимется. Если оплаченного срока не останется, ключи человека отключатся. Ему уйдёт письмо.'
                 : 'По этому чеку ничего ещё не включалось, прежний срок человека не изменится. Ему уйдёт письмо.')
             ->schema([TextInput::make('reason')->label('Причина')->placeholder('чек не совпал со счётом')->maxLength(255)])
@@ -119,16 +121,15 @@ class OrderResource extends Resource
             Section::make(fn (Order $o) => "{$o->email}, оплата {$o->id}")->columns(4)->columnSpanFull()->schema([
                 TextEntry::make('status')->label('Состояние')->badge()->color(fn ($state) => self::statusColor($state))->formatStateUsing(fn ($state) => self::STATUS[$state] ?? $state),
                 TextEntry::make('amount')->label('Сумма')->formatStateUsing(fn ($state, Order $o) => "{$state} ₽ за {$o->months} мес"),
-                TextEntry::make('pay_kind')->label('Реквизиты')->formatStateUsing(fn ($state, Order $o) => $state === 'alipay'
-                    ? "Alipay {$o->pay_alipay} · {$o->pay_holder}" : trim("{$o->pay_bank} · {$o->pay_holder} · ".($o->pay_card ?: $o->pay_phone))),
+                TextEntry::make('pay_kind')->label('Способ')->formatStateUsing(fn ($state, Order $o) => self::WAY[$state].($o->payment_id ? ", платёж {$o->payment_id}" : '')),
                 TextEntry::make('period_until')->label('Срок')->formatStateUsing(fn ($state, Order $o) => $o->period_from
                     ? $o->period_from->format('d.m.Y').' — '.$o->period_until->format('d.m.Y') : '-')->placeholder('-'),
-                TextEntry::make('receipt_at')->label('Чек загружен')->dateTime('d.m.Y H:i')->placeholder('-'),
-                TextEntry::make('checked_by')->label('Проверил')->placeholder('-'),
+                TextEntry::make('created_at')->label('Счёт открыт')->dateTime('d.m.Y H:i'),
+                TextEntry::make('checked_by')->label('Подтвердил')->placeholder('-'),
                 TextEntry::make('checked_at')->label('Когда')->dateTime('d.m.Y H:i')->placeholder('-'),
-                TextEntry::make('reject_reason')->label('Причина отказа')->placeholder('-'),
+                TextEntry::make('reject_reason')->label('Почему снят')->placeholder('-'),
             ]),
-            Section::make('Чек')->columnSpanFull()->schema([
+            Section::make('Чек')->columnSpanFull()->visible(fn (Order $o) => (bool) $o->receipt_file)->schema([
                 TextEntry::make('receipt_file')->hiddenLabel()->state(fn (Order $o) => Subs::receiptPath((string) config('vampn.receipts_dir'), $o->receipt_file)
                     ? new HtmlString('<img src="'.e(route('admin.receipt', $o->id)).'" alt="чек" style="max-height:70vh;border-radius:.6rem;border:1px solid rgba(212,175,55,.25)">')
                     : 'чека нет'),

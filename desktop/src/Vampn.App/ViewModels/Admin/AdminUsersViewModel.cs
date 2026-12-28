@@ -69,9 +69,6 @@ public sealed partial class AdminUserRow : ObservableObject
     private Task Key() => _owner.KeyAsync(this);
 
     [RelayCommand]
-    private Task Resend() => _owner.ResendAsync(this);
-
-    [RelayCommand]
     private Task Reissue() => _owner.ReissueAsync(this);
 
     [RelayCommand]
@@ -308,20 +305,6 @@ public sealed partial class AdminUsersViewModel : ObservableObject
         }
         await Dialogs.CopyAsync(key.Link);
         await Dialogs.ShowImageAsync($"{key.Profile ?? key.Name}: QR-код ключа", Vampn.App.Platform.QrImage.Encode(key.Link));
-        if (key.Conf is { Length: > 0 } conf
-            && await Dialogs.ConfirmAsync("Сохранить .conf?", $"Файл ключа «{key.Profile ?? key.Name}» для роутера или телевизора. Это сам ключ - не отдавайте его чужим."))
-        {
-            var safe = string.Concat((key.Profile ?? key.Name).Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' ? ch : '-'));
-            await Dialogs.SaveTextFileAsync("Ключ vampn", safe + ".conf", "conf", conf.EndsWith('\n') ? conf : conf + "\n");
-        }
-    }
-
-    public async Task ResendAsync(AdminUserRow row)
-    {
-        if (await Dialogs.ConfirmAsync("Отправить ключ на почту?", $"Тот же ключ «{row.Name}» уйдёт письмом на {row.Email}. Ключ не меняется."))
-        {
-            await _a.RunCommandAsync($"ключ {row.Name} на {row.Email}", ct => _a.Api.AdminResendKeyAsync(row.Name, ct));
-        }
     }
 
     public async Task ReissueAsync(AdminUserRow row)

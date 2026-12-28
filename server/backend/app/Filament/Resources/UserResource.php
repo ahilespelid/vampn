@@ -61,8 +61,8 @@ class UserResource extends Resource
         'pending' => 'ждёт оплаты', 'suspended' => 'отключён', 'paused' => 'отозван владельцем'];
 
     public const REASON = ['revoked_in_app' => 'отозван суперадмином', 'revoked_by_owner' => 'отозван владельцем',
-        'subscription_expired' => 'подписка кончилась или снята', 'payment_rejected' => 'чек не подтверждён',
-        'awaiting_payment' => 'ждёт оплаты', 'deleted' => 'удалён', 'replaced' => 'заменён новым',
+        'subscription_expired' => 'подписка кончилась или снята', 'payment_rejected' => 'оплата не подтвердилась',
+        'awaiting_payment' => 'ждёт оплаты', 'blocked' => 'человек заблокирован', 'deleted' => 'удалён', 'replaced' => 'заменён новым',
         'removed_from_file' => 'убран из users.conf', 'revoked_in_db' => 'отключён в базе'];
 
     public static function canCreate(): bool
@@ -103,7 +103,7 @@ class UserResource extends Resource
             ->columns([
                 TextColumn::make('name')->label('Ключ')->description(fn (User $u) => $u->profile())->searchable(query: fn ($query, string $search) => $query->where('users.name', 'like', "%{$search}%"))->sortable(),
                 TextColumn::make('email')->label('Почта')->searchable(query: fn ($query, string $search) => $query->where('users.email', 'like', "%{$search}%"))->sortable()->copyable(),
-                TextColumn::make('cell')->label('Ячейка')->placeholder('-')->sortable(),
+                TextColumn::make('cell')->label('Сервер')->placeholder('-')->sortable(),
                 IconColumn::make('active')->label('Работает')->boolean(),
                 TextColumn::make('state')->label('Подписка')->getStateUsing(fn (User $u) => self::subscriptionText($u))->badge()
                     ->color(fn (User $u) => self::stateColor(self::state($u))),
@@ -114,7 +114,7 @@ class UserResource extends Resource
                     ->placeholder('-')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                SelectFilter::make('cell')->label('Ячейка')->options(fn () => User::query()->whereNotNull('cell')->distinct()->orderBy('cell')->pluck('cell', 'cell')->all())
+                SelectFilter::make('cell')->label('Сервер')->options(fn () => User::query()->whereNotNull('cell')->distinct()->orderBy('cell')->pluck('cell', 'cell')->all())
                     ->query(fn ($query, array $data) => $data['value'] ? $query->where('users.cell', $data['value']) : $query),
                 TernaryFilter::make('active')->label('Работает')->queries(true: fn ($query) => $query->where('users.active', 1), false: fn ($query) => $query->where('users.active', 0)),
                 // удалённые и заменённые (история) по умолчанию не видны: «удалить» - ключ уходит из списка, запись остаётся
@@ -160,8 +160,9 @@ class UserResource extends Resource
     public static function manageGroups(): array
     {
         return [
-            [self::keyAction(), self::resendAction(), self::reissueAction()],
+            [self::keyAction(), self::reissueAction()],
             [self::subscriptionAction(), self::addKeyAction(), self::moveAction(), self::emailAction()],
+            [self::blockAction(), self::unblockAction(), self::signOutAction()],
             [self::makeAdminAction(), self::makeUserAction()],
             [self::revokeAction(), self::restoreAction(), self::deleteAction()],
         ];
@@ -215,31 +216,21 @@ class UserResource extends Resource
         return view('filament.admin.key', ['k' => $k, 'qr' => $qr]);
     }
 
-    public static function resendAction(): Action
-    {
-        return Action::make('resend')->label('Отправить ключ на почту')->icon(Heroicon::OutlinedEnvelope)
-            ->visible(fn (User $u) => (bool) $u->active)
-            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Отправить ключ '.$u->name.'?')
-            ->modalDescription(fn (User $u) => "Тот же ключ уйдёт письмом на {$u->email}. Ключ не меняется.")
-            ->modalSubmitActionLabel('Отправить')
-            ->action(fn (User $u) => Admin::run("Ключ {$u->name} отправлен на {$u->email}", fn (AdminOps $ops, string $by) => $ops->resendKey($u->name, $by), fn () => ''));
-    }
-
     public static function reissueAction(): Action
     {
         return Action::make('reissue')->label('Перевыпустить ключ')->icon(Heroicon::OutlinedArrowPath)->color('warning')
             ->visible(fn (User $u) => (bool) $u->active)
             ->requiresConfirmation()->modalHeading(fn (User $u) => 'Перевыпустить ключ '.$u->name.'?')
-            ->modalDescription('Новый ключ под тем же именем уйдёт на почту и в приложение, старый сразу перестанет работать. Если ключ передан, он вернётся владельцу.')
+            ->modalDescription('Нужно, если ключ попал в чужие руки. Старый сразу перестанет работать, новый появится у человека в приложении. Если ключ передан, он вернётся владельцу.')
             ->modalSubmitActionLabel('Перевыпустить')
             ->action(fn (User $u) => Admin::run("Ключ {$u->name} перевыпущен", fn (AdminOps $ops, string $by) => $ops->reissueKey($u->name, $by),
-                fn () => 'новый ключ уходит на почту и в приложение'));
+                fn () => 'новый ключ уже в приложении'));
     }
 
     public static function subscriptionAction(): Action
     {
         return Action::make('subscription')->label('Подписка')->icon(Heroicon::OutlinedCalendarDays)
-            ->visible(fn (User $u) => $u->role !== 'admin')
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! self::blocked($u))
             ->modalHeading(fn (User $u) => 'Подписка: '.$u->email)
             ->modalDescription(fn (User $u) => 'Сейчас: '.self::subscriptionText($u).'. Подписка - про человека: действует на все его ключи.')
             ->modalSubmitActionLabel('Сохранить')
@@ -283,21 +274,60 @@ class UserResource extends Resource
     public static function extendAction(): Action
     {
         return self::subscriptionAction()->name('extend')->label('Продлить')->icon(null)->color('gray')->button()
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! $u->subscription_exempt && ! self::blocked($u))
             ->fillForm(fn (User $u) => ['exempt' => (bool) $u->subscription_exempt, 'period' => 'extend', 'months' => 1]);
+    }
+
+    public static function blocked(User $u): bool
+    {
+        return ! $u->active && $u->revoked_reason === KeyPool::BLOCKED;
+    }
+
+    /** Заблокировать человека целиком: все ключи и вход. Письмо ему не уходит. */
+    public static function blockAction(): Action
+    {
+        return Action::make('block')->label('Заблокировать')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! self::blocked($u))
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Заблокировать '.$u->email.'?')
+            ->modalDescription('Все ключи человека сразу перестанут работать, на всех устройствах его выбросит из приложения, войти или зарегистрироваться с этой почтой он не сможет. Письмо ему не уйдёт. Подписка и история сохранятся, разблокировать можно в любой момент.')
+            ->modalSubmitActionLabel('Заблокировать')
+            ->action(fn (User $u) => Admin::run('Блокировка '.$u->email, fn (AdminOps $ops, string $by) => $ops->blockPerson($u->email, $by)));
+    }
+
+    public static function unblockAction(): Action
+    {
+        return Action::make('unblock')->label('Разблокировать')->icon(Heroicon::OutlinedLockOpen)->color('primary')
+            ->visible(fn (User $u) => self::blocked($u))
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Разблокировать '.$u->email.'?')
+            ->modalDescription('Ключи, которые работали до блокировки, снова включатся. Войти в приложение он сможет сразу.')
+            ->modalSubmitActionLabel('Разблокировать')
+            ->action(fn (User $u) => Admin::run('Разблокировка '.$u->email, fn (AdminOps $ops, string $by) => $ops->unblockPerson($u->email, $by)));
+    }
+
+    /** Потерял телефон, вошёл на чужом: выйти везде, ключи не трогая. */
+    public static function signOutAction(): Action
+    {
+        return Action::make('signOut')->label('Выйти на всех устройствах')->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
+            ->hidden(fn (User $u) => self::blocked($u))
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Закрыть все входы '.$u->email.'?')
+            ->modalDescription('На каждом устройстве придётся войти заново. Сами ключи продолжат работать: чтобы закрыть и их, перевыпустите ключ.')
+            ->modalSubmitActionLabel('Закрыть входы')
+            ->action(fn (User $u) => Admin::run('Входы '.$u->email.' закрыты', fn (AdminOps $ops, string $by) => $ops->closeSessions($u->email, $by)));
     }
 
     /** Ещё один ключ человеку (сверх трёх - можно): имя по правилу admin → admin2, admin3, ячейку выбирает суперадмин. */
     public static function addKeyAction(): Action
     {
-        return Action::make('addKey')->label('Ещё ключ этому человеку')->icon(Heroicon::OutlinedPlusCircle)
+        return Action::make('addKey')->label('Выдать ещё ключ')->icon(Heroicon::OutlinedPlusCircle)
+            ->hidden(fn (User $u) => self::blocked($u))
             ->modalHeading(fn (User $u) => 'Новый ключ для '.$u->email)
-            ->modalDescription('Ключ сразу уйдёт на почту и в приложение. Подписка у нового ключа - как у остальных ключей человека.')
+            ->modalDescription('Ключ появится у человека в приложении. Подписка у нового ключа - как у остальных ключей человека.')
             ->modalSubmitActionLabel('Выдать ключ')
             ->fillForm(fn (User $u) => ['name' => Admin::ops()->suggestName($u->email), 'cell' => $u->cell ?: 0])
             ->schema([
                 TextInput::make('name')->label('Имя ключа')->required()->maxLength(32)->regex('/^[A-Za-z0-9._-]{1,32}$/')
                     ->helperText('латиница, цифры, точка, _ и -; по правилу - имя первого ключа с номером'),
-                Select::make('cell')->label('Ячейка')->options(fn () => Admin::cellOptions())->required(),
+                Select::make('cell')->label('Сервер')->options(fn () => Admin::servers())->required(),
             ])
             ->action(fn (User $u, array $data) => Admin::run("Ключ {$data['name']} выдан {$u->email}",
                 fn (AdminOps $ops, string $by) => $ops->createUser($data['name'], $u->email, 'user', (int) $data['cell'], $by)));
@@ -305,21 +335,21 @@ class UserResource extends Resource
 
     public static function moveAction(): Action
     {
-        return Action::make('move')->label('Перенести в другую ячейку')->icon(Heroicon::OutlinedArrowsRightLeft)
+        return Action::make('move')->label('Перенести на другой сервер')->icon(Heroicon::OutlinedArrowsRightLeft)
             ->visible(fn (User $u) => (bool) $u->active)
-            ->modalHeading(fn (User $u) => 'Перенести '.$u->name.' в другую ячейку')
+            ->modalHeading(fn (User $u) => 'Перенести '.$u->name.' на другой сервер')
             ->modalSubmitActionLabel('Перенести')
             ->schema(fn (User $u) => [
                 Callout::make('Человеку уйдёт новый ключ. Прежний останется запасным и продолжит работать.')->warning(),
                 Select::make('cell')->label('Куда')->options(fn () => Admin::cellOptions(auto: false, except: $u->cell))->required(),
             ])
-            ->action(fn (User $u, array $data) => Admin::run("Перенос {$u->name} в ячейку {$data['cell']}",
+            ->action(fn (User $u, array $data) => Admin::run("Перенос {$u->name} на сервер {$data['cell']}",
                 fn (AdminOps $ops, string $by) => $ops->move([$u->name], (int) $data['cell'], $by)));
     }
 
     public static function emailAction(): Action
     {
-        return Action::make('email')->label('Сменить почту: отдать ключ другому')->icon(Heroicon::OutlinedAtSymbol)
+        return Action::make('email')->label('Отдать на другую почту')->icon(Heroicon::OutlinedAtSymbol)
             ->modalHeading(fn (User $u) => 'Почта ключа '.$u->name)
             ->modalDescription('Ключ перейдёт к этой почте - другому человеку или тому же с новым адресом: вход в приложение, письма и ключи - по ней.')
             ->modalSubmitActionLabel('Сохранить')
@@ -350,28 +380,28 @@ class UserResource extends Resource
 
     public static function revokeAction(): Action
     {
-        return Action::make('revoke')->label('Отозвать ключ')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
+        return Action::make('revoke')->label('Отключить ключ')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
             ->visible(fn (User $u) => (bool) $u->active)
-            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Отозвать ключ '.$u->name.'?')
-            ->modalDescription('Ключ сразу перестанет работать (и у того, кому передан), входы в приложение с ним закроются. Запись и история останутся, вернуть можно. Последнего суперадмина отозвать нельзя.')
-            ->modalSubmitActionLabel('Отозвать')
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Отключить ключ '.$u->name.'?')
+            ->modalDescription('Ключ сразу перестанет работать (и у того, кому передан), входы в приложение с ним закроются. Запись и история останутся, вернуть можно. Последнего суперадмина отключить нельзя.')
+            ->modalSubmitActionLabel('Отключить')
             ->action(fn (User $u) => self::patch($u, 'Ключ '.$u->name, ['active' => false]));
     }
 
     public static function restoreAction(): Action
     {
-        return Action::make('restore')->label('Вернуть ключ')->icon(Heroicon::OutlinedPower)->color('success')
-            ->visible(fn (User $u) => ! $u->active && ! KeyPool::gone($u->toArray()))
-            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Вернуть ключ '.$u->name.'?')
+        return Action::make('restore')->label('Включить ключ')->icon(Heroicon::OutlinedPower)->color('success')
+            ->visible(fn (User $u) => ! $u->active && ! self::blocked($u) && ! KeyPool::gone($u->toArray()))
+            ->requiresConfirmation()->modalHeading(fn (User $u) => 'Включить ключ '.$u->name.'?')
             ->modalDescription(fn (User $u) => "Ключ снова заработает с новыми ключами шифрования и придёт на {$u->email}.")
-            ->modalSubmitActionLabel('Вернуть')
+            ->modalSubmitActionLabel('Включить')
             ->action(fn (User $u) => self::patch($u, 'Ключ '.$u->name, ['active' => true]));
     }
 
     public static function deleteAction(): Action
     {
         return Action::make('deleteKey')->label('Удалить ключ')->icon(Heroicon::OutlinedTrash)->color('danger')
-            ->visible(fn (User $u) => ! KeyPool::gone($u->toArray()))
+            ->visible(fn (User $u) => ! self::blocked($u) && ! KeyPool::gone($u->toArray()))
             ->requiresConfirmation()->modalHeading(fn (User $u) => 'Удалить ключ '.$u->name.' насовсем?')
             ->modalDescription('Ключ перестанет работать везде, в том числе у того, кому передан, и уйдёт из ключей человека: место освободится. Запись и история останутся в базе, но вернуть ключ нельзя - только выдать новый. Последнего суперадмина удалить нельзя.')
             ->modalSubmitActionLabel('Удалить')
@@ -417,19 +447,14 @@ class UserResource extends Resource
                 ->requiresConfirmation()->modalDescription('У выбранных людей срок и «без подписки» снимутся, ключи отключатся, каждому уйдёт письмо. Суперадмины пропускаются.')
                 ->modalSubmitActionLabel('Снять подписку')
                 ->action($byPerson('Подписка снята', ['cancel_subscription' => true]))->deselectRecordsAfterCompletion(),
-            BulkAction::make('bulkResend')->label('Отправить ключи на почту')->icon(Heroicon::OutlinedEnvelope)
-                ->requiresConfirmation()->modalDescription('Каждому работающему ключу - письмо с тем же ключом. Отправка идёт заданиями в журнале.')
-                ->action(fn (Collection $records) => Admin::each('Ключи поставлены в отправку', $records->filter(fn (User $u) => $u->active),
-                    fn (User $u) => $u->name, fn (AdminOps $ops, string $by, User $u) => $ops->vampn($by)->enqueue('resend', $u->name)))
-                ->deselectRecordsAfterCompletion(),
-            BulkAction::make('bulkMove')->label('Перенести в ячейку')->icon(Heroicon::OutlinedArrowsRightLeft)
+            BulkAction::make('bulkMove')->label('Перенести на сервер')->icon(Heroicon::OutlinedArrowsRightLeft)
                 ->schema([
                     Callout::make('Всем выбранным уйдут новые ключи, старые перестанут работать.')->warning(),
                     Select::make('cell')->label('Куда')->options(fn () => Admin::cellOptions(auto: false))->required(),
                 ])
                 ->action(function (Collection $records, array $data) {
                     $names = $records->filter(fn (User $u) => $u->active)->pluck('name')->sort()->values()->all();
-                    Admin::run('Перенос в ячейку '.$data['cell'].' ('.count($names).')', fn (AdminOps $ops, string $by) => $ops->move($names, (int) $data['cell'], $by));
+                    Admin::run('Перенос на сервер '.$data['cell'].' ('.count($names).')', fn (AdminOps $ops, string $by) => $ops->move($names, (int) $data['cell'], $by));
                 })->deselectRecordsAfterCompletion(),
             BulkAction::make('bulkRevoke')->label('Отозвать ключи')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
                 ->requiresConfirmation()->modalDescription('Выбранные ключи сразу перестанут работать; запись и история останутся, вернуть можно. Последнего суперадмина отозвать нельзя.')
@@ -438,7 +463,7 @@ class UserResource extends Resource
                     fn (AdminOps $ops, string $by, User $u) => $ops->patchUser($u->name, ['active' => false], $by)))
                 ->deselectRecordsAfterCompletion(),
             BulkAction::make('bulkRestore')->label('Вернуть ключи')->icon(Heroicon::OutlinedPower)->color('success')
-                ->requiresConfirmation()->modalDescription('Выбранные отозванные ключи снова заработают и придут на почту. Удалённые не возвращаются.')
+                ->requiresConfirmation()->modalDescription('Выбранные отозванные ключи снова заработают. Удалённые не возвращаются.')
                 ->modalSubmitActionLabel('Вернуть')
                 ->action(fn (Collection $records) => Admin::each('Ключи возвращены', $records->filter(fn (User $u) => ! $u->active && ! KeyPool::gone($u->toArray())),
                     fn (User $u) => $u->name, fn (AdminOps $ops, string $by, User $u) => $ops->patchUser($u->name, ['active' => true], $by)))
@@ -462,7 +487,7 @@ class UserResource extends Resource
     {
         return Action::make('create')->label('Выдать ключ')->icon(Heroicon::OutlinedKey)->color('primary')
             ->modalHeading('Выдать ключ')
-            ->modalDescription('Ключ сразу уйдёт на почту и в приложение. Вход в приложение - по коду на эту почту. У человека с ключами имя подставится по правилу: admin → admin2, admin3.')
+            ->modalDescription('Ключ появится у человека в приложении. Вход в приложение - по коду на эту почту. У человека с ключами имя подставится по правилу: admin → admin2, admin3.')
             ->modalSubmitActionLabel('Выдать ключ')
             ->fillForm(['cell' => 0, 'role' => 'user'])
             ->schema([
@@ -478,26 +503,17 @@ class UserResource extends Resource
                     ->helperText('латиница, цифры, точка, _ и -; станет профилем vampnN-имя в AmneziaVPN')
                     ->afterStateUpdated(fn (Set $set) => $set('name_auto', false)),
                 \Filament\Forms\Components\Hidden::make('name_auto')->default(false),
-                Select::make('cell')->label('Ячейка')->options(fn () => Admin::cellOptions())->required(),
+                Select::make('cell')->label('Сервер')->options(fn () => Admin::servers())->required(),
                 Radio::make('role')->label('Роль')->options(['user' => 'пользователь', 'admin' => 'суперадмин'])->inline()->required(),
             ])
             ->action(fn (array $data) => Admin::run("Ключ {$data['name']} выдан {$data['email']}",
                 fn (AdminOps $ops, string $by) => $ops->createUser($data['name'], $data['email'], $data['role'], (int) $data['cell'], $by)));
     }
 
-    /** Рассылка и проверка почты. */
+    /** Проверка почты. */
     public static function mailActions(): ActionGroup
     {
         return ActionGroup::make([
-            Action::make('resendAll')->label('Ключ всем заново')->icon(Heroicon::OutlinedPaperAirplane)
-                ->requiresConfirmation()->modalHeading('Отправить ключ всем?')
-                ->modalDescription('Каждый работающий ключ уйдёт письмом владельцу. Ключи не меняются. Займёт несколько минут - итог будет в журнале заданий.')
-                ->modalSubmitActionLabel('Отправить всем')
-                ->action(fn () => Admin::run('Ключ всем заново', fn (AdminOps $ops, string $by) => $ops->resendAll($by))),
-            Action::make('mailStatus')->label('Кому ушёл ключ')->icon(Heroicon::OutlinedInboxStack)
-                ->modalHeading('Кому и когда ушёл ключ')->modalWidth('4xl')
-                ->modalContent(fn () => Admin::output(fn (AdminOps $ops, string $by) => $ops->mailStatus($by)))
-                ->modalSubmitAction(false)->modalCancelActionLabel('Закрыть'),
             Action::make('mailTest')->label('Проверить почту')->icon(Heroicon::OutlinedEnvelopeOpen)
                 ->requiresConfirmation()->modalHeading('Тестовое письмо')
                 ->modalDescription(fn () => 'Письмо уйдёт только вам: '.Admin::by().'. Не пришло - ключи тоже не дойдут. Не чаще раза в минуту.')

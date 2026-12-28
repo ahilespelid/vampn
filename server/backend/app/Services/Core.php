@@ -159,19 +159,18 @@ class Core
         return $nid;
     }
 
-    /** Перевыпуск того же ключа: vampn сам отправляет новый ключ на почту владельца. @return array{0:?int,1:int} */
+    /** Перевыпуск того же ключа: новый появляется у владельца в приложении. @return array{0:?int,1:int} */
     public function reissueKey(array $acc, string $issuedBy): array
     {
         $this->vampn->runOk('reissue', $acc['name']);
         $now = $this->now();
-        // при отправке письма vampn сам заводит ключ и уведомление в базе: второе не создаём
+        // vampn сам заводит ключ и уведомление в базе: второе не создаём
         $recent = $this->store->recentKeyNotification((int) $acc['id'], $now->subMinutes(2));
         if ($recent) {
             [$keyId, $nid] = [$recent['key_id'] !== null ? (int) $recent['key_id'] : null, (int) $recent['id']];
         } else {
             $keyId = $this->store->addKey((int) $acc['id'], $acc['name'], 'reissued', $issuedBy, $now);
             $nid = $this->store->addNotification((int) $acc['id'], $keyId, 'key', 'Новый ключ VPN', $now);
-            $this->store->markNotification($nid, [(int) $acc['id']], 'email_sent_at', $now);
         }
         $devices = $this->store->devicesByEmail($acc['email']);
         if ($devices && $this->push->send($devices, 'Новый ключ VPN', 'Откройте приложение, чтобы получить ключ') > 0) {
@@ -209,7 +208,7 @@ class Core
      * Новый ключ почты или замена её ключа $old.
      * Имена: первый ключ - основа (admin), дальше admin2, admin3 - самый маленький свободный номер; новый ключ
      * встаёт в ячейку первого действующего ключа человека (не в «самую свободную»: она может быть мёртвой).
-     * Замена: новый ключ под тем же именем (vampn reissue - новые ключи, старый перестаёт работать, письмо),
+     * Замена: новый ключ под тем же именем (vampn reissue - новые ключи, старый перестаёт работать),
      * старая строка со статистикой уходит в историю как имя.ММДД.
      *
      * @return array{name: string, note: string, replaced: ?string}
@@ -228,13 +227,13 @@ class Core
             $uid = $store->retireNameAnd($old, $hist, $now, fn () => $store->createReplacementRow($old, $now));
             $store->addEvent((int) $old['id'], 'replaced', $old['name'], $hist, 'app');
             $store->addEvent($uid, 'created', $hist, $email, 'app');
-            $note = 'ключ заменён: новый придёт на почту в течение минуты';
+            $note = 'ключ заменён: новый уже в приложении';
             if (! empty($old['active'])) {
                 try {
                     $this->reissueKey($store->getUserById($uid), $by);
                 } catch (ApiError $e) {
                     Log::warning("vampn reissue {$old['name']} не прошёл ({$e->getMessage()})");
-                    $note = 'ключ заменён, но сервер VPN сейчас не ответил: новый ключ придёт, когда он ответит (или перевыпустите ещё раз)';
+                    $note = 'ключ заменён, но сервер VPN сейчас не ответил: новый ключ появится, когда он ответит (или перевыпустите ещё раз)';
                 }
             }
             Log::warning("KEY REPLACED {$old['name']} for {$email}: старый в истории как {$hist}");
@@ -316,7 +315,9 @@ class Core
     /** Друг принял ключ. Принятых ключей у человека может быть сколько угодно. */
     public function acceptShare(array $sh, Principal $p): array
     {
-        $this->store->acceptShare((int) $sh['id'], $p->email, $this->now());
+        if (! $this->store->acceptShare((int) $sh['id'], $p->email, $this->now())) {
+            throw ApiError::conflict('ключ уже забрал другой человек или передачу отменили');
+        }
         $key = $this->store->getUserById((int) $sh['key_user_id']);
         $this->notifyPerson($sh['owner_email'], sprintf('Ключ VPN «%s» принят: %s', $key['name'] ?? '?', $p->email));
         Log::warning("SHARE #{$sh['id']} accepted by {$p->email}");
@@ -360,8 +361,9 @@ class Core
         $view = [
             'id' => (int) $o['id'], 'account' => $u['name'] ?? null, 'months' => (int) $o['months'], 'amount' => (int) $o['amount'],
             'status' => $o['status'],
-            'requisites' => ['kind' => $o['pay_kind'] ?: 'transfer', 'bank' => $o['pay_bank'], 'holder' => $o['pay_holder'],
+            'requisites' => ['kind' => $o['pay_kind'], 'bank' => $o['pay_bank'], 'holder' => $o['pay_holder'],
                 'card' => $o['pay_card'], 'phone' => $o['pay_phone'], 'alipay' => $o['pay_alipay']],
+            'pay_url' => $o['status'] === 'created' ? $o['pay_url'] : null,
             'receipt' => (bool) $o['receipt_file'], 'created_at' => Time::iso($o['created_at']), 'receipt_at' => Time::iso($o['receipt_at']),
             'period_from' => Time::iso($o['period_from']), 'period_until' => Time::iso($o['period_until']),
             'checked_at' => Time::iso($o['checked_at']), 'reject_reason' => $o['reject_reason'],
@@ -371,13 +373,6 @@ class Core
                 'account_state' => $u ? Subs::accountState($u, $this->now()) : null];
         }
         return $view;
-    }
-
-    public function methodView(array $m): array
-    {
-        return ['id' => (int) $m['id'], 'kind' => $m['kind'] ?: 'transfer', 'bank' => $m['bank'], 'holder_name' => $m['holder_name'],
-            'card_number' => $m['card_number'], 'sbp_phone' => $m['sbp_phone'], 'alipay_account' => $m['alipay_account'],
-            'active' => (bool) $m['active'], 'last_used_at' => Time::iso($m['last_used_at'])];
     }
 
     // ---------- статистика по ключам ----------

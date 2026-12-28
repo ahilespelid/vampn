@@ -20,17 +20,6 @@ export function monthsLabel(n: number): string {
   return `${n} ${word}`;
 }
 
-/** «2200 7000 1234 5678» */
-export function formatCard(card: string | null): string {
-  return card ? card.replace(/(\d{4})(?=\d)/g, '$1 ') : '';
-}
-
-/** «+7 912 345-67-89» */
-export function formatPhone(phone: string | null): string {
-  const m = phone ? /^\+7(\d{3})(\d{3})(\d{2})(\d{2})$/.exec(phone) : null;
-  return m ? `+7 ${m[1]} ${m[2]}-${m[3]}-${m[4]}` : phone ?? '';
-}
-
 function day(iso: string | null): string {
   if (!iso) {
     return '';
@@ -58,7 +47,7 @@ export function subscriptionLabel(sub: Subscription | undefined): string {
     case 'active':
       return `оплачено до ${day(sub.paid_until)}`;
     case 'pending':
-      return 'ждёт оплаты: ключ придёт после загрузки чека';
+      return 'ждёт оплаты';
     case 'suspended':
       return 'ключ отключён: оплатите подписку, и он заработает снова';
     default:
@@ -138,7 +127,7 @@ export function canPay(account: Account): boolean {
 }
 
 /**
- * Новый покупатель (все ключи ждут оплаты): вместо приложения сразу экран оплаты, до загрузки чека.
+ * Новый покупатель (все ключи ждут оплаты): вместо приложения сразу экран оплаты.
  * Кто пользуется ключом друга, попадает в приложение и без оплаты (только кнопка VPN и статистика).
  */
 export function mustPayFirst(user: SessionUser | null): boolean {
@@ -147,9 +136,9 @@ export function mustPayFirst(user: SessionUser | null): boolean {
 
 export const ORDER_STATUS: Record<OrderStatus, string> = {
   created: 'ждёт оплаты',
-  receipt_uploaded: 'чек загружен, ждёт проверки',
-  verified: 'проверен',
-  rejected: 'отклонён, ключ отозван',
+  receipt_uploaded: 'проверяем оплату',
+  verified: 'оплачен',
+  rejected: 'не подтверждён или возвращён',
   cancelled: 'заменён новым',
 };
 

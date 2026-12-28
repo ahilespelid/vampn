@@ -154,11 +154,11 @@ final class OwnCells
         try {
             $out = trim($this->v($email)->runOk('owncell-key', "{$cell} {$name} {$owner}", timeout: 180));
         } catch (JobPending $e) {
-            $out = "заводится в ячейке (задание #{$e->jobId}), придёт на почту";
+            $out = "заводится в ячейке (задание #{$e->jobId}), появится в приложении";
         }
         $store->restoreUser($name, $owner);
         Log::warning("OWNCELL key {$name} in cell {$cell} for {$owner} by {$email}");
-        return ['ok' => true, 'name' => $name, 'cell' => $cell, 'note' => $out !== '' ? $out : 'ключ придёт на почту в течение минуты'];
+        return ['ok' => true, 'name' => $name, 'cell' => $cell, 'note' => $out !== '' ? $out : 'ключ появится в приложении в течение минуты'];
     }
 
     /** Владелец (или суперадмин) убирает свою ячейку: её свои ключи отзываются, сервер не трогается. */

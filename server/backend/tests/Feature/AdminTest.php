@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\AdminOps;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -129,11 +130,11 @@ class AdminTest extends TestCase
         $this->assertSame('alert', $this->vampn->stdins[0][0]);
     }
 
-    public function test_resendall_summary_and_partial_failure(): void
+    public function test_keys_are_not_mailed(): void
     {
-        $this->vampn->outputs['resendall'] = "строка\nИТОГ: 17 из 18\n";
-        $this->vampn->codes['resendall'] = 1;
-        $this->as($this->ha)->postJson('/v1/admin/keys/resendall')->assertOk()->assertExactJson(['ok' => false, 'summary' => 'ИТОГ: 17 из 18']);
+        $this->as($this->ha)->postJson('/v1/admin/keys/resendall')->assertOk()->assertExactJson(['ok' => false, 'summary' => AdminOps::NO_KEY_MAIL]);
+        $this->as($this->ha)->postJson('/v1/admin/cells/1/resendall')->assertStatus(409);
+        $this->assertNotContains('resendall', array_column($this->vampn->calls, 0));
     }
 
     public function test_create_user_in_cell_and_revoke_rules(): void

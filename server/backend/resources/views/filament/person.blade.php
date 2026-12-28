@@ -9,23 +9,37 @@
     $events = UserResource::history((string) $person->email);
 @endphp
 <x-filament-panels::page>
+    <dl class="vp-about">
+        @foreach ($this->facts($person) as [$what, $value])
+            <div><dt>{{ $what }}</dt><dd>{{ $value }}</dd></div>
+        @endforeach
+    </dl>
     <section>
         <div class="vp-headline">
             <h2 class="vp-h2">Ключи</h2>
-            {{ ($this->issueAction)(['email' => $person->email])->color('gray') }}
+            @unless (UserResource::blocked($person))
+                {{ ($this->issueAction)(['email' => $person->email])->color('gray') }}
+            @endunless
         </div>
         @foreach ($keys->where('gone', false) as $k)
             @php([$seen, $color] = $k->active ? People::seen($k->seen_at) : [UserResource::REASON[$k->revoked_reason ?? ''] ?? 'отключён', 'vp-bad'])
-            <div class="vp-keyrow" wire:key="key-{{ $k->id }}">
+            <div class="vp-keyrow" id="key-{{ $k->id }}" wire:key="key-{{ $k->id }}">
                 <div><b>{{ $k->name }}</b><div class="vp-muted vp-small">{{ People::device($k) }}</div></div>
                 <div class="vp-small">{{ $k->cell ? "Сервер {$k->cell}" : 'сервер ещё не выбран' }}
                     <div class="vp-muted">{{ number_format(($k->up_total + $k->down_total) / 1073741824, 1, ',', ' ') }} ГБ всего</div></div>
                 <div class="vp-small {{ $color }}">{{ $seen }}</div>
                 <div class="vp-acts">
+                    @if ($k->active)
                     {{ ($this->keyAction)(['id' => $k->id]) }}
+                    {{ ($this->revokeAction)(['id' => $k->id])->label('Отключить')->icon(null)->color('gray')->button() }}
+                    @elseif (! UserResource::blocked($k))
+                    {{ ($this->restoreAction)(['id' => $k->id])->label('Включить')->icon(null)->color('gray')->button() }}
+                    @endif
+                    @unless (UserResource::blocked($k))
                     <x-filament-actions::group label="Ещё" :button="true" color="gray" dropdown-width="sm" :actions="array_map(
                         fn (string $a) => ($this->{$a.'Action'})(['id' => $k->id]),
-                        ['resend', 'reissue', 'move', 'email', 'revoke', 'restore', 'deleteKey'])" />
+                        ['reissue', 'move', 'email', 'deleteKey'])" />
+                    @endunless
                 </div>
             </div>
         @endforeach

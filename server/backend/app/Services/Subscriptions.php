@@ -27,11 +27,14 @@ class Subscriptions
     }
 
     /**
-     * Включить ключ после оплаты: vampn add (ключ уходит на почту сразу), иначе - пометка в базе для синхронизации.
+     * Включить ключ после оплаты: vampn add, иначе - пометка в базе для синхронизации.
      * $cell - в какую ячейку завести; без неё - в выбранную в настройках, а если не выбрана, vampn add берёт самую свободную.
      */
     public function activate(array $user, CarbonImmutable $now, ?int $cell = null): string
     {
+        if (empty($user['active']) && ($user['revoked_reason'] ?? null) === KeyPool::BLOCKED) {
+            return 'человек заблокирован: ключ заработает, когда его разблокируют';
+        }
         $note = '';
         if (empty($user['active'])) {
             $cell ??= Settings::int('new_key_cell') ?: null;
@@ -43,7 +46,7 @@ class Subscriptions
             $this->store->restoreUser($user['name'], $user['email']);
             $this->store->addEvent((int) $user['id'], 'restored', null, $user['email'], 'app');
         }
-        return $note !== '' ? $note : 'ключ придёт на почту в течение минуты';
+        return $note !== '' ? $note : 'ключ появится в приложении в течение минуты';
     }
 
     /**

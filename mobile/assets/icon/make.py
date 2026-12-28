@@ -1,8 +1,8 @@
-"""Все значки приложений vampn из пяти картинок этой папки: мышонок в пузыре. Поменялся рисунок - заменить картинки и запустить из корня репозитория:
+"""Все значки приложений vampn из пяти картинок этой папки: огненное затмение. Поменялся рисунок - снять картинки (node mobile/assets/icon/src/eclipse.js) и запустить из корня репозитория:
   docker run --rm -v "$PWD:/r" -w /r python:3.12-slim-bookworm sh -c "pip install -q pillow numpy && python3 mobile/assets/icon/make.py"
-full - с названием, для крупных; small - без названия, до 48 точек; tiny - одна мордочка, до 20 точек; round - название помещается в круг;
-android - рисунок с запасом по краям: телефон показывает средние 72 из 108 и сам вырезает форму. Картинки лепит src/toy.frag, снимает src/toy.js."""
-import io, os, struct
+full - для крупных; small - кольцо толще, до 48 точек; tiny - ещё толще, до 24 точек; round - для круглой рамки;
+android - рисунок с запасом по краям: телефон показывает средние 72 из 108 и сам вырезает форму."""
+import io, math, os, struct
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance
@@ -23,7 +23,7 @@ def shape(im, r):
 
 
 def pick(size):
-    return TINY if size <= 20 else SMALL if size <= 48 else FULL
+    return TINY if size <= 24 else SMALL if size <= 48 else FULL
 
 
 def icon(size):
@@ -87,20 +87,29 @@ for s in (16, 32, 128, 256, 512):
         im.paste(icon(inner), ((px - inner) // 2,) * 2)
         save(im, f'desktop/installer/macos/vampn.iconset/icon_{s}x{s}{"@2x" if k == 2 else ""}.png')
 
-# Android: видны средние 72 из 108, форму вырезает телефон; одноцветный слой - прежний крылан
-mark = Image.open(A + 'vampn-mark.png').getchannel('A')
+# Android: видны средние 72 из 108, форму вырезает телефон; одноцветный слой - кольцо со вспышкой
+
+
+def mono_mark(big):
+    n = big * 4
+    a = Image.new('L', (n, n), 0)
+    d = ImageDraw.Draw(a)
+    c, r, w = n / 2, n * .215, n * .034
+    d.ellipse((c - r - w / 2,) * 2 + (c + r + w / 2,) * 2, fill=255)
+    d.ellipse((c - r + w / 2,) * 2 + (c + r - w / 2,) * 2, fill=0)
+    x, y, l, t = c + r * math.cos(.75), c - r * math.sin(.75), n * .115, n * .021
+    d.polygon([(x - l, y), (x - t, y - t), (x, y - l), (x + t, y - t), (x + l, y), (x + t, y + t), (x, y + l), (x - t, y + t)], fill=255)
+    return a.resize((big, big), L)
+
+
 for name, k in (('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)):
     d = f'mobile/android/app/src/main/res/mipmap-{name}/ic_launcher'
     s, big = round(48 * k), round(108 * k)
     save(icon(s), d + '.png')
     save(shape(ROUND, .5).resize((s, s), L), d + '_round.png')
     save(ANDROID.resize((big, big), L), d + '_foreground.png')
-    w = round(big * .5)
-    h = round(w * mark.height / mark.width)
-    alpha = Image.new('L', (big, big), 0)
-    alpha.paste(mark.resize((w, h), L), ((big - w) // 2, (big - h) // 2))
     mono = Image.new('RGBA', (big, big), (255, 255, 255, 0))
-    mono.putalpha(alpha)
+    mono.putalpha(mono_mark(big))
     save(mono, d + '_monochrome.png')
 
 # iPhone: квадрат без прозрачности и скруглений
@@ -110,4 +119,5 @@ for f in sorted(os.listdir(I)):
         n = Image.open(I + f).width
         save(pick(n).resize((n, n), L), I + f)
 
-# Мышонок - только для приложений. Кабинет, админка и сайт vampn.ru его не берут, у сайта свой фавикон: site/icon.svg и site/favicon.ico
+# Сайт vampn.ru: запасной фавикон, основной - site/icon.svg. Админка этот знак не берёт
+ico('site/favicon.ico', icon, (16, 32, 48))

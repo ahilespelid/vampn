@@ -84,15 +84,12 @@ public sealed record CommandResult(bool Ok, string? Text, string? Summary, strin
 
 public sealed record CreatedUser(int Id, string? Note, bool? Placed);
 
-public sealed record Requisites(string? Kind, string? Bank, string? Holder, string? Card, string? Phone, string? Alipay);
-
 public sealed record AdminOrder(
     int Id,
     string? Account,
     int Months,
     int Amount,
     string Status,
-    Requisites? Requisites,
     bool Receipt,
     string? CreatedAt,
     string? ReceiptAt,
@@ -103,17 +100,6 @@ public sealed record AdminOrder(
     string? Email,
     string? CheckedBy,
     string? AccountState);
-
-public sealed record PaymentMethod(
-    int Id,
-    string? Kind,
-    string? Bank,
-    string? HolderName,
-    string? CardNumber,
-    string? SbpPhone,
-    string? AlipayAccount,
-    bool Active,
-    string? LastUsedAt);
 
 public sealed record AdminVote(
     int Id,
@@ -164,16 +150,6 @@ public sealed record SubscriptionChanged(bool Ok, List<string>? Notes, Subscript
 /// <summary>Ключ человека: имя, профиль AmneziaVPN, vpn://, .conf; WithFriend - у кого ключ сейчас (передан другу).</summary>
 public sealed record AdminKey(string Name, string? Profile, string Link, string? Conf, string? WithFriend);
 
-/// <summary>Реквизиты для оплаты: kind - transfer (карта или СБП) или alipay.</summary>
-public sealed record PaymentMethodInput(
-    string? Kind = null,
-    string? Bank = null,
-    string? HolderName = null,
-    string? CardNumber = null,
-    string? SbpPhone = null,
-    string? AlipayAccount = null,
-    bool? Active = null);
-
 public sealed partial class VampnApi
 {
     /// <summary>Ответы и тела запросов админа: snake_case, пустые поля не отправляются.</summary>
@@ -192,7 +168,6 @@ public sealed partial class VampnApi
     private sealed record CellUsersList(List<CellUser> Users, string? Text);
     private sealed record AccountsList(List<HostingAccount> Accounts);
     private sealed record OrdersList(List<AdminOrder> Orders);
-    private sealed record MethodsList(List<PaymentMethod> Methods);
     private sealed record VotesList(List<AdminVote> Votes);
     private sealed record JobsList(List<AdminJob> Jobs);
 
@@ -422,15 +397,6 @@ public sealed partial class VampnApi
 
     public Task<AdminOrder> AdminRejectOrderAsync(int id, string reason, CancellationToken ct = default) =>
         AdminAsync<AdminOrder>(HttpMethod.Post, $"/orders/{id}/reject", new { reason }, TimeSpan.FromSeconds(240), ct);
-
-    public async Task<List<PaymentMethod>> AdminPaymentMethodsAsync(CancellationToken ct = default) =>
-        (await AdminAsync<MethodsList>(HttpMethod.Get, "/payment-methods", ct: ct)).Methods;
-
-    public Task<PaymentMethod> AdminPaymentMethodCreateAsync(PaymentMethodInput input, CancellationToken ct = default) =>
-        AdminAsync<PaymentMethod>(HttpMethod.Post, "/payment-methods", input, ct: ct);
-
-    public Task<PaymentMethod> AdminPaymentMethodPatchAsync(int id, PaymentMethodInput patch, CancellationToken ct = default) =>
-        AdminAsync<PaymentMethod>(HttpMethod.Patch, $"/payment-methods/{id}", patch, ct: ct);
 
     // ---------- голоса и журнал заданий ----------
 

@@ -414,7 +414,7 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
 
       <Sheet visible={more} onClose={() => setMore(false)} title="Дополнительно">
         <Switch title="Только через VPN" note="Если VPN оборвётся, интернет остановится, а не пойдёт в обход" value={routes.kill} onChange={kill => run('set', {kill})} testID="routes-kill" />
-        <Switch title="Принтер и роутер напрямую" note="Чтобы домашние устройства были видны при включённом VPN" value={routes.lan} onChange={lan => run('set', {lan})} testID="routes-lan" />
+        <Switch title="Домашняя сеть напрямую" note="Чтобы принтер и другие домашние устройства были видны при включённом VPN" value={routes.lan} onChange={lan => run('set', {lan})} testID="routes-lan" />
       </Sheet>
     </Page>
   );

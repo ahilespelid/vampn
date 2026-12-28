@@ -10,7 +10,7 @@ import {describeError} from './format';
 import {loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
 import {ThreadEnd, useSky} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
-import {lastTunnelKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
+import {clearNewKey, lastTunnelKey, onNewKey, pendingNewKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {PowerToy} from './ToyIcon';
 import {useTunnel} from './useTunnel';
 
@@ -253,6 +253,17 @@ export function useTunnelPower(
     },
     [connectWith, phase, setError],
   );
+
+  // Вставили новый ключ: кнопка переходит на него; VPN был включён - переподключается уже новым ключом.
+  const [, noticeNewKey] = useState(0);
+  useEffect(() => onNewKey(() => noticeNewKey(n => n + 1)), []);
+  useEffect(() => {
+    const fresh = pendingNewKey();
+    if (fresh && names.includes(fresh) && phase !== 'stopping') {
+      clearNewKey();
+      choose(fresh);
+    }
+  });
 
   // У ключа включённого VPN сменили ячейку (на вкладке «ключи»): переподключаемся по новому выбору.
   const restart = useRef<(name: string) => void>(() => undefined);

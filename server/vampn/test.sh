@@ -376,6 +376,9 @@ else
 fi
 
 echo "== 9. рассылка ключей: resend-all, журнал, повторы, тревога"
+export VAMPN_SECRETS=$T/mail-secrets.env; echo 'MAIL_METHOD=smtp' > "$VAMPN_SECRETS"
+ok "письма с ключами отключены: resendall отказывает, перенос людей писем не шлёт" '! (resend_all) >/dev/null 2>&1 && [[ $(resend_all 2>&1) == *"отключены"* && $(SELF=/bin/false move_mail 2 "" a) == *"писем не будет"* ]]'
+echo 'MAIL_KEYS=1' >> "$VAMPN_SECRETS"   # дальше проверяется рассылка, включённая вручную
 cat > "$T/fakeself" <<'FS'
 #!/bin/bash
 # заглушка vampn: mailsend ИМЯ / mailsend --link ИМЯ / conf ИМЯ; failfirst_ИМЯ - первый вызов неудачный, fail_ИМЯ - всегда
@@ -537,6 +540,9 @@ chk('журнал усекается и новая запись в конце', 
 # 8. deliver(): ok пишется, если письмо принято; дубль не пишется
 ns['_smtp_once'] = lambda m: None
 ns['mark_sent'] = lambda m: None; ns['notify_app'] = lambda m: None
+ns['S'].pop('MAIL_KEYS', None); reset(); r = ns['deliver'](msg('gus'))
+chk('deliver: письма с ключами отключены - app, письма нет', r == 'app' and [l[4] for l in lines()] == ['app'])
+ns['S']['MAIL_KEYS'] = '1'
 reset()
 r = ns['deliver'](msg('gus'))
 chk('deliver: sent и запись ok', r == 'sent' and [l[4] for l in lines()] == ['ok'])

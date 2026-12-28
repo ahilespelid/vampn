@@ -17,9 +17,9 @@ final class People
     /** столько дней до конца подписки и меньше - «скоро кончится» */
     public const SOON_DAYS = 14;
     public const ONLINE_MINUTES = 3;
-    public const KINDS = ['phone' => 'телефон', 'tablet' => 'планшет', 'laptop' => 'ноутбук', 'tv' => 'телевизор', 'router' => 'роутер'];
+    public const KINDS = ['phone' => 'телефон', 'tablet' => 'планшет', 'laptop' => 'ноутбук'];
     public const FILTERS = ['all' => 'Все', 'paid' => 'Платят', 'soon' => 'Скоро кончится', 'wait' => 'Ждут оплаты', 'free' => 'Бесплатно',
-        'open' => 'Без срока', 'off' => 'Отключены'];
+        'open' => 'Без срока', 'off' => 'Отключены', 'blocked' => 'Заблокированы'];
 
     private const ALIVE = 'NOT (%1$s.active = 0 AND COALESCE(%1$s.revoked_reason, \'\') IN (\'deleted\', \'replaced\'))';
 
@@ -38,7 +38,7 @@ final class People
             ->selectSub($keys()->leftJoin('key_prefs as p', fn ($j) => $j->on('p.email', '=', 'k.email')->on('p.key_name', '=', 'k.name'))
                 ->selectRaw("GROUP_CONCAT(COALESCE(p.kind, '-') ORDER BY k.id)"), 'kinds')
             ->selectSub($keys()->join('key_stats as s', 's.key_name', '=', 'k.name')->selectRaw('MAX(s.last_seen_at)'), 'stat_seen_at')
-            ->selectSub($keys()->selectRaw('GROUP_CONCAT(k.name)'), 'key_names')
+            ->selectSub($keys()->selectRaw("GROUP_CONCAT(CONCAT(k.id, ':', k.name) ORDER BY k.id)"), 'key_list')
             ->selectSub($keys()->selectRaw('MIN(k.created_at)'), 'joined_at');
     }
 
@@ -53,7 +53,10 @@ final class People
         if ($filter === 'all' || ! isset(self::FILTERS[$filter])) {
             return $q;
         }
-        $q->where('users.role', '<>', 'admin')->where('users.subscription_exempt', $filter === 'free' ? 1 : 0);
+        if ($filter === 'blocked') {
+            return $q->where('users.active', 0)->where('users.revoked_reason', KeyPool::BLOCKED);
+        }
+        $q->whereRaw("NOT (users.active = 0 AND COALESCE(users.revoked_reason, '') = 'blocked')")->where('users.role', '<>', 'admin')->where('users.subscription_exempt', $filter === 'free' ? 1 : 0);
         return match ($filter) {
             'paid' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now)),
             'soon' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now))->where('users.paid_until', '<=', Time::db($now->addDays(self::SOON_DAYS))),
@@ -64,12 +67,20 @@ final class People
         };
     }
 
-    /** Поиск по почте и по имени любого ключа человека. */
+    /** У кого есть ключ на этом сервере. */
+    public static function onServer(Builder $q, int $cell): Builder
+    {
+        return $q->whereExists(fn ($e) => $e->from('users as c')->whereColumn('c.email', 'users.email')->where('c.cell', $cell)->where('c.active', 1));
+    }
+
+    /** Поиск по почте, имени любого ключа человека, его названию и модели устройства. */
     public static function search(Builder $q, string $text): Builder
     {
         $like = '%'.addcslashes(trim($text), '%_\\').'%';
         return $q->where(fn ($w) => $w->where('users.email', 'like', $like)->orWhereExists(fn ($e) => $e->from('users as f')
-            ->whereColumn('f.email', 'users.email')->where('f.name', 'like', $like)->whereRaw(self::alive('f'))));
+            ->leftJoin('key_prefs as fp', fn ($j) => $j->on('fp.email', '=', 'f.email')->on('fp.key_name', '=', 'f.name'))
+            ->whereColumn('f.email', 'users.email')->whereRaw(self::alive('f'))
+            ->where(fn ($k) => $k->where('f.name', 'like', $like)->orWhere('fp.label', 'like', $like)->orWhere('fp.device', 'like', $like))));
     }
 
     /** Подписка словами: [главное, подробность, класс цвета]. */
@@ -77,11 +88,13 @@ final class People
     {
         $paid = $u->paid_until ? Time::parse($u->paid_until) : null;
         return match (UserResource::state($u)) {
+            'suspended' => UserResource::blocked($u) ? ['Заблокирован', 'ключи не работают, войти нельзя', 'vp-bad']
+                : ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
             'admin' => ['Суперадмин', 'подписка не нужна', 'vp-muted'],
             'exempt' => ['Бесплатно', 'без срока', 'vp-muted'],
             'pending' => ['Ждёт оплаты', 'ключ включится после оплаты', 'vp-muted'],
             'active' => ['До '.self::date($paid), 'осталось '.self::days(self::daysLeft($u)), self::soon($u) ? 'vp-warn' : 'vp-muted'],
-            'free' => ['Бесплатно', 'один ключ, получен при регистрации', 'vp-muted'],
+            'free' => ['Бесплатно', 'ключ за регистрацию', 'vp-muted'],
             'unpaid' => ['Без срока', $paid ? 'срок кончился '.self::date($paid) : 'ключ работает, срок не задан', 'vp-muted'],
             default => ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
         };
@@ -123,7 +136,28 @@ final class People
     /** Последнее подключение человека по любому его ключу (запись из query()). */
     public static function seenAt(User $u): ?string
     {
-        return Seen::at($u->stat_seen_at, ...array_filter(explode(',', (string) $u->key_names)));
+        return Seen::at($u->stat_seen_at, ...array_values(self::keyNames($u)));
+    }
+
+    /** Ключи человека (запись из query()): номер => имя; найденные поиском - первыми. @return array<int, string> */
+    public static function keyNames(User $u, string $search = ''): array
+    {
+        $keys = [];
+        foreach (array_filter(explode(',', (string) $u->key_list)) as $k) {
+            [$id, $name] = explode(':', $k, 2) + [1 => ''];
+            $keys[(int) $id] = $name;
+        }
+        if (($search = trim($search)) !== '') {
+            $hit = array_filter($keys, fn (string $n) => mb_stripos($n, $search) !== false);
+            $keys = $hit + $keys;
+        }
+        return $keys;
+    }
+
+    /** Карточка человека, открытая на этом ключе. */
+    public static function keyUrl(int $id): string
+    {
+        return UserResource::getUrl('view', ['record' => $id]).'#key-'.$id;
     }
 
     /** Чем пользуются: своё название или тип, рядом модель, которую сообщило приложение. */

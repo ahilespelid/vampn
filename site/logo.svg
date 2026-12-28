@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 66" role="img" aria-label="vampn">
-  <defs>
-    <mask id="cut">
-      <rect width="120" height="66" fill="#fff"/>
-      <g stroke="#000" stroke-width="2.2" stroke-linecap="round" fill="none">
-        <path d="M45 26 L33 48 M43 24 L13 38 M75 26 L87 48 M77 24 L107 38"/>
-      </g>
-      <path d="M52.5 26 L58 29.5 L53.5 30 Z M67.5 26 L62 29.5 L66.5 30 Z" fill="#000"/>
-    </mask>
-  </defs>
-  <path mask="url(#cut)" fill="#f8ead2" d="M60 64 L50 42 C46 37 38 38 33 49 C31 37 23 33 12 39 C13 27 9 17 1 10 C18 6 37 9 47 22 L51 4 L57.5 17 L62.5 17 L69 4 L73 22 C83 9 102 6 119 10 C111 17 107 27 108 39 C97 33 89 37 87 49 C82 38 74 37 70 42 Z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -8 560 152" role="img" aria-label="vampn"><path fill="#0b0e16" fill-rule="evenodd" d="M0 -8L21 5L45 73L69 5L90 -8L49 104L45 110L41 104ZM192 106V50A46 50 0 1 0 146 100C157 100 167 96.5 175 90ZM146 17A29 33 0 1 1 146 83A29 33 0 1 1 146 17ZM210 106V39A39 39 0 0 1 280 15.5A39 39 0 0 1 350 39V106L333 86V39A22 22 0 0 0 289 39V78L280 96L271 78V39A22 22 0 0 0 227 39V86ZM368 144V50A46 50 0 1 1 414 100C403 100 393 96.5 385 90V122ZM414 17A29 33 0 1 1 414 83A29 33 0 1 1 414 17ZM476 106V42A42 42 0 0 1 560 42V106L543 86V42A25 25 0 0 0 493 42V86Z"/></svg>

@@ -1,23 +1,57 @@
 import {useCallback, useEffect, useState} from 'react';
-import {View} from 'react-native';
+import {Pressable, Text, View} from 'react-native';
 
-import type {Order, PayKind, Plan} from '../api';
+import type {Order, Plan} from '../api';
 import {useAuth} from '../auth';
+import {FangBtn} from '../FangBtn';
 import {Icon} from '../icons';
+import {Frame, frameBg} from '../keys/Frame';
 import {KEY_LIMIT} from '../keysModel';
 import {DEFAULT_PLANS, formatDay, monthsLabel, ORDER_STATUS, planNote, rub, subscriptionInfo} from '../purchase';
-import {useTheme} from '../theme';
+import {fontStyle, useTheme} from '../theme';
 import {Body, Heading, Label, Notice, Page, Row} from '../ui';
 
 const INCLUDED = ['VPN-серверы vampn, страну выбираете сами', `До ${KEY_LIMIT} ключей: себе и близким`, 'Работает на телефоне и компьютере'];
 
-/** «Перевод по карте или СБП, либо Alipay»: только то, что сервер сейчас принимает. */
-function waysLabel(methods: PayKind[] | null): string {
-  const ways = methods?.map(m => (m === 'alipay' ? 'через Alipay' : 'переводом по карте или СБП')) ?? [];
-  return ways.length ? `Оплатить можно ${ways.join(' и ')}. ` : '';
+/** Срок: одна из плиток в ряд, выбранная обведена. */
+function Term({plan, on, onPress}: {plan: Plan; on: boolean; onPress: () => void}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      testID={`subscribe-${plan.months}`}
+      accessibilityRole="radio"
+      accessibilityLabel={`${monthsLabel(plan.months)}, ${rub(plan.total)}`}
+      accessibilityState={{checked: on}}
+      onPress={onPress}
+      style={({pressed}) => ({flex: 1, minHeight: 84, alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 16, borderWidth: on ? 2 : 1, borderColor: on ? t.signal : t.border, backgroundColor: frameBg(t), opacity: pressed ? 0.7 : 1})}>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{color: on ? t.text : t.muted, fontFamily: t.font.sans, fontSize: 15, lineHeight: 20}}>
+        {monthsLabel(plan.months)}
+      </Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 24}}>
+        {rub(plan.total)}
+      </Text>
+    </Pressable>
+  );
 }
 
-/** Подписка человека: что с ней сейчас, продлить на срок, что она даёт и прошлые платежи. */
+/** Платёж: когда, за что, сколько; отметка - только если с ним ещё не всё в порядке. */
+function Payment({order}: {order: Order}) {
+  const t = useTheme();
+  const trouble = order.status === 'rejected';
+  const until = order.period_until ? `до ${formatDay(order.period_until)}` : '';
+  return (
+    <View testID={`payment-${order.id}`} style={{flexDirection: 'row', gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.border}}>
+      <View style={{flex: 1}}>
+        <Body style={{fontSize: 16}}>{formatDay(order.created_at)}</Body>
+        <Body muted>{[monthsLabel(order.months), trouble ? '' : until].filter(Boolean).join(', ')}</Body>
+        {order.status === 'verified' ? null : <Body style={{fontSize: 14, color: trouble ? t.signalSoft : t.muted}}>{ORDER_STATUS[order.status]}</Body>}
+      </View>
+      <Body style={{fontSize: 16}}>{rub(order.amount)}</Body>
+    </View>
+  );
+}
+
+/** Подписка и оплата на одной странице: до какого числа, продлить, чем платить и прошлые платежи. */
 export function SubscriptionScreen({onBack}: {onBack: () => void}) {
   const t = useTheme();
   const {api, user, openPaywall, paywall} = useAuth();
@@ -25,12 +59,15 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
   const payable = !!info?.pay;
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
   /** null - сервер ещё не ответил или не умеет отвечать, чем платить. */
-  const [methods, setMethods] = useState<PayKind[] | null>(null);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const closed = methods?.length === 0;
+  const [methods, setMethods] = useState<string[] | null>(null);
+  /** null - ещё не загрузились. */
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [ordersFailed, setOrdersFailed] = useState(false);
+  const [term, setTerm] = useState<number | null>(null);
+  const closed = !!methods && !methods.includes('tbank');
   // бесплатный ключ: пока платить нечем, тарифы не показываем
   const free = info?.state === 'free';
-  const offer = payable && (!free || !!methods?.length);
+  const offer = payable && (!free || (!!methods && !closed));
 
   const load = useCallback(() => {
     if (payable) {
@@ -46,8 +83,12 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
     }
     api
       .myOrders()
-      .then(out => setOrders(out.orders.filter(o => o.receipt && o.status !== 'cancelled')))
-      .catch(() => undefined);
+      .then(out => {
+        // брошенные счета - не платежи
+        setOrders(out.orders.filter(o => o.status !== 'cancelled' && o.status !== 'created'));
+        setOrdersFailed(false);
+      })
+      .catch(() => setOrdersFailed(true));
   }, [api, payable]);
   // окно оплаты закрылось: там мог появиться новый платёж
   const paying = !!paywall;
@@ -57,34 +98,55 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
     }
   }, [load, paying]);
 
+  // срок - как в прошлый раз, пока человек не выбрал другой
+  const last = orders?.[0];
+  const plan = plans.find(p => p.months === (term ?? last?.months)) ?? plans[Math.floor(plans.length / 2)];
+
   return (
-    <Page title="Подписка" back={onBack}>
+    <Page title="Подписка и оплата" back={onBack}>
       {info ? (
-        <View testID="subscription-state" style={{gap: 4}}>
-          <Heading size={23}>{info.title}</Heading>
-          {info.note ? <Body muted>{info.note}</Body> : null}
+        <Frame testID="subscription-state">
+          <View style={{gap: 4, paddingVertical: 8, paddingHorizontal: 4}}>
+            <Heading size={23}>{info.title}</Heading>
+            {info.note ? <Body muted>{info.note}</Body> : null}
+          </View>
+        </Frame>
+      ) : null}
+
+      {info?.pay && offer ? (
+        <View style={{gap: 12}}>
+          <Label>{info.state === 'active' ? 'продлить на срок' : 'выберите срок'}</Label>
+          <View accessibilityRole="radiogroup" style={{flexDirection: 'row', gap: 10}}>
+            {plans.map(p => (
+              <Term key={p.months} plan={p} on={p.months === plan.months} onPress={() => setTerm(p.months)} />
+            ))}
+          </View>
+          <Body muted style={{textAlign: 'center', minHeight: 21}}>{planNote(plan, plans) ?? ''}</Body>
+        </View>
+      ) : null}
+
+      {offer && !closed ? (
+        <View testID="pay-way" style={{gap: 4}}>
+          <Label>способ оплаты</Label>
+          <Body style={{fontSize: 17}}>Карта, СБП или QR</Body>
+          <Body muted>Платёж на странице Т-Банка. Данные карты к нам не попадают.</Body>
         </View>
       ) : null}
 
       {info?.pay && offer ? (
-        <View>
-          <Label>{info.state === 'active' ? 'продлить на срок' : 'выберите срок'}</Label>
-          {plans.map(p => (
-            <Row key={p.months} title={monthsLabel(p.months)} note={planNote(p, plans)} value={rub(p.total)} disabled={closed} onPress={() => openPaywall(info.pay, p.months)} testID={`subscribe-${p.months}`} />
-          ))}
-          <View style={{marginTop: 14}}>
-            {closed ? (
-              <Notice kind="info" text="Оплата пока не работает. Попробуйте позже" />
-            ) : (
-              <Body muted>{waysLabel(methods)}Срок прибавится сразу, как загрузите чек. Сами деньги не списываем.</Body>
-            )}
+        closed ? (
+          <Notice kind="info" text="Оплата пока не работает. Попробуйте позже" />
+        ) : (
+          <View style={{gap: 12}}>
+            <FangBtn loose title={`${info.state === 'active' ? 'Продлить' : 'Оплатить'} за ${rub(plan.total)}`} onPress={() => openPaywall(info.pay, plan.months)} testID="subscription-pay" />
+            <Body muted style={{textAlign: 'center'}}>Сами деньги не списываем: каждый раз платите вы.</Body>
           </View>
-        </View>
+        )
       ) : null}
 
       {free ? <Row title="Ввести код доступа" onPress={() => openPaywall(info?.pay)} testID="subscription-code" /> : null}
 
-      {free && !offer ? null : (
+      {offer && info?.state !== 'active' ? (
         <View style={{gap: 12}}>
           <Label>что входит</Label>
           {INCLUDED.map(line => (
@@ -96,20 +158,13 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
             </View>
           ))}
         </View>
-      )}
+      ) : null}
 
-      {orders.length ? (
-        <View testID="subscription-orders" style={{gap: 14}}>
+      {orders?.length || payable ? (
+        <View testID="subscription-orders">
           <Label>платежи</Label>
-          {orders.map(o => (
-            <View key={o.id} style={{flexDirection: 'row', gap: 16}}>
-              <View style={{flex: 1}}>
-                <Body style={{fontSize: 16}}>{monthsLabel(o.months)}</Body>
-                <Body muted>{[formatDay(o.created_at), ORDER_STATUS[o.status]].filter(Boolean).join(', ')}</Body>
-              </View>
-              <Body style={{fontSize: 16}}>{rub(o.amount)}</Body>
-            </View>
-          ))}
+          {orders?.map(o => <Payment key={o.id} order={o} />)}
+          {orders?.length ? null : <Body muted style={{paddingVertical: 12}}>{orders ? 'Здесь появятся ваши платежи' : ordersFailed ? 'Не удалось загрузить платежи' : 'Загрузка…'}</Body>}
         </View>
       ) : null}
     </Page>

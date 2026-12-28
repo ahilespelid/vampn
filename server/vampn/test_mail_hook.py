@@ -24,6 +24,7 @@ def load_mail_py():
 
 
 NS = load_mail_py()
+MAILED = {'MAIL_KEYS': '1'}   # письма с ключами включены вручную; обычно их нет
 
 
 def msg(user='ann', rotation=False, subject='Ваш VPN: ключ «ann»'):
@@ -60,9 +61,9 @@ def sql_of(call):
 
 
 class Notify(unittest.TestCase):
-    def run_notify(self, m, **env):
+    def run_notify(self, m, s=MAILED, **env):
         rec = Recorder()
-        with mock.patch.object(subprocess, 'run', rec), mock.patch.dict(NS, env):
+        with mock.patch.object(subprocess, 'run', rec), mock.patch.dict(NS, dict(env, S=s)):
             NS['notify_app'](m)
         return rec
 
@@ -119,6 +120,42 @@ class Notify(unittest.TestCase):
             self.assertNotIn('}', sql)
 
 
+class NoKeyMail(unittest.TestCase):
+    """Обычная работа: письма с ключом нет ни одним путём, человеку - только уведомление в приложении."""
+
+    def go(self, m, relay=False, **s):
+        rec, smtp, log = Recorder(), [], []
+        stdin = mock.Mock(buffer=io.BytesIO(m.as_bytes()))
+        with mock.patch.object(subprocess, 'run', rec), mock.patch.object(sys, 'stdin', stdin), mock.patch('builtins.print') as out, \
+                mock.patch.dict(NS, {'S': s, 'smtp_send': smtp.append, 'mark_sent': lambda mm: None, 'already_sent': lambda mm: False,
+                                     'relay_fresh': lambda: False, 'journal': lambda mm, st, d='': log.append(st)}):
+            res = NS['main'](['--relay']) if relay else NS['deliver'](m)
+        return res, smtp, log, rec, out
+
+    def test_key_goes_to_app_not_to_mail(self):
+        for m in (msg(), msg(rotation=True), msg(subject='Ваш VPN: новый ключ «ann»')):
+            res, smtp, log, rec, _ = self.go(m)
+            self.assertEqual((res, smtp, log, len(rec.db())), ('app', [], ['app'], 1))
+            self.assertNotIn('почт', sql_of(rec.db()[0]))
+            self.assertIn(', NULL, UTC_TIMESTAMP()', sql_of(rec.db()[0]))
+
+    def test_letter_from_vpn_server_is_stopped_at_homeserv(self):
+        res, smtp, log, rec, out = self.go(msg(), relay=True)
+        self.assertEqual((res, smtp, log, len(rec.db())), (0, [], ['app'], 1))
+        out.assert_called_with('app')
+
+    def test_vpn_server_without_homeserv_does_not_mail_either(self):
+        self.assertEqual(self.go(msg(), MAIL_METHOD='relay', SMTP_HOST='smtp.example.com')[:2], ('app', []))
+
+    def test_backup_key_is_silent(self):
+        res, smtp, _, rec, _ = self.go(msg(subject='Ваш VPN: запасной ключ «ann»'))
+        self.assertEqual((res, smtp, rec.db()), ('app', [], []))
+
+    def test_other_letters_still_go(self):
+        res, smtp, log, _, _ = self.go(msg(user=None, subject='[vampn] тревога'))
+        self.assertEqual((res, len(smtp), log), ('sent', 1, ['ok']))
+
+
 class MailBody(unittest.TestCase):
     """В письме с ключом указан текущий IP сервера (из файла endpoint)."""
 
@@ -143,7 +180,7 @@ class Delivery(unittest.TestCase):
         order = []
         smtp = lambda mm: order.append('smtp')
         with mock.patch.object(subprocess, 'run', rec), \
-                mock.patch.dict(NS, {'S': dict({'MAIL_METHOD': method}, **({'SMTP_HOST': smtp_host} if smtp_host else {})), 'smtp_send': smtp, 'relay_fresh': lambda: fresh,
+                mock.patch.dict(NS, {'S': dict({'MAIL_METHOD': method, 'MAIL_KEYS': '1'}, **({'SMTP_HOST': smtp_host} if smtp_host else {})), 'smtp_send': smtp, 'relay_fresh': lambda: fresh,
                                      'mark_sent': lambda mm: order.append('mark'),
                                      'already_sent': lambda mm: already}):
             real = NS['notify_app']
@@ -242,7 +279,7 @@ class RelayEntry(unittest.TestCase):
         stdin = mock.Mock(buffer=io.BytesIO(m.as_bytes()))
         with mock.patch.object(subprocess, 'run', rec), mock.patch.object(sys, 'stdin', stdin), \
                 mock.patch('builtins.print') as out, \
-                mock.patch.dict(NS, {'S': {}, 'smtp_send': lambda mm: order.append('smtp'),
+                mock.patch.dict(NS, {'S': MAILED, 'smtp_send': lambda mm: order.append('smtp'),
                                      'mark_sent': lambda mm: order.append('mark'),
                                      'already_sent': lambda mm: already}):
             code = NS['main'](['--relay'])
@@ -282,7 +319,7 @@ class BackupKey(unittest.TestCase):
         env = {'VAMPN_ROLE': role, 'VAMPN_USERS': self.users, 'SSH_CLIENT': client}
         with mock.patch.dict(os.environ, env), mock.patch.object(subprocess, 'run', rec), \
                 mock.patch.object(sys, 'stdin', stdin), mock.patch('builtins.print'), \
-                mock.patch.dict(NS, {'S': {}, 'smtp_send': sent.append, 'mark_sent': lambda mm: None,
+                mock.patch.dict(NS, {'S': MAILED, 'smtp_send': sent.append, 'mark_sent': lambda mm: None,
                                      'already_sent': lambda mm: False}):
             self.assertEqual(NS['main'](['--relay']), 0)
         return sent[0], rec

@@ -5,7 +5,6 @@ namespace App\Filament\Resources\OrderResource\Pages;
 use App\Filament\Resources\OrderResource;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Tables\Table;
-use Livewire\Attributes\Url;
 
 class ListOrders extends ListRecords
 {
@@ -13,12 +12,9 @@ class ListOrders extends ListRecords
 
     protected static ?string $title = 'Оплаты';
 
-    /** check - только чеки на проверке, all - все оплаты (вкладки раздела) */
-    #[Url]
-    public string $show = 'check';
-
+    /** Брошенные счета не показываем: человек открыл оплату и передумал. */
     public function table(Table $table): Table
     {
-        return parent::table($table)->modifyQueryUsing(fn ($query) => $this->show === 'all' ? $query : $query->where('status', 'receipt_uploaded'));
+        return parent::table($table)->modifyQueryUsing(fn ($query) => $query->whereNotIn('status', ['created', 'cancelled']));
     }
 }

@@ -16,8 +16,7 @@ class Store
     public const NOTIF_FIELDS = ['email_sent_at', 'push_sent_at', 'delivered_at', 'read_at'];
     public const USER_SUB_FIELDS = 'subscription_exempt,paid_until,reminded_at,cell,own_cell,free';
     public const ORDER_FIELDS = 'id,user_id,email,months,amount,status,method_id,pay_kind,pay_bank,pay_holder,pay_card,pay_phone,pay_alipay,'
-        .'receipt_file,receipt_mime,receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at';
-    public const METHOD_FIELDS = 'id,kind,bank,holder_name,card_number,sbp_phone,alipay_account,active,last_used_at,created_at';
+        .'receipt_file,receipt_mime,receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at,payment_id,pay_url';
     public const KEY_FIELDS = 'id,name,email,role,active,revoked_at,revoked_reason,created_at,'.self::USER_SUB_FIELDS;
     public const SHARE_FIELDS = 'id,key_user_id,owner_email,to_email,via,status,token_expires_at,created_at,accepted_at,ended_at';
 
@@ -78,6 +77,19 @@ class Store
             [$email, ...KeyPool::PAY_REASONS]);
     }
 
+    /** Заблокирован ли человек админом (AdminOps::blockPerson). */
+    public function blocked(string $email): bool
+    {
+        return $this->one('SELECT id FROM users WHERE email=? AND active=0 AND revoked_reason=? LIMIT 1', [$email, KeyPool::BLOCKED]) !== null;
+    }
+
+    /** Состояние ключа до блокировки: null - работал, иначе прежняя причина отключения. */
+    public function blockedFrom(int $userId): ?string
+    {
+        return $this->one("SELECT old_value FROM user_events WHERE user_id=? AND event='revoked' AND new_value=? ORDER BY id DESC LIMIT 1",
+            [$userId, KeyPool::BLOCKED])['old_value'] ?? null;
+    }
+
     public function getUser(string $name): ?array
     {
         return $this->one('SELECT id,name,email,role,active,revoked_at,revoked_reason,created_at,'.self::USER_SUB_FIELDS
@@ -134,8 +146,9 @@ class Store
 
     public function setPaidUntilEmail(string $email, ?CarbonImmutable $paidUntil): void
     {
+        $reasons = [...KeyPool::poolReasons(), KeyPool::BLOCKED];   // оплата заблокированного не пропадает: подействует, когда разблокируют
         $this->exec('UPDATE users SET paid_until=?,reminded_at=NULL WHERE email=? AND (active=1 OR revoked_reason IN ('
-            .self::in(count(KeyPool::poolReasons())).'))', [$paidUntil, $email, ...KeyPool::poolReasons()]);
+            .self::in(count($reasons)).'))', [$paidUntil, $email, ...$reasons]);
     }
 
     // ---------- ключи человека ----------
@@ -216,9 +229,16 @@ class Store
         return $this->all('SELECT '.self::SHARE_FIELDS." FROM key_shares WHERE to_email=? AND status IN ('offered','accepted') ORDER BY id DESC", [$email]);
     }
 
-    public function acceptShare(int $sid, string $toEmail, CarbonImmutable $now): void
+    /** Принять может только один: false - передачу уже закрыли или ключ взял другой. Хеш кода остаётся: повтор того же человека узнаём. */
+    public function acceptShare(int $sid, string $toEmail, CarbonImmutable $now): bool
     {
-        $this->exec("UPDATE key_shares SET status='accepted',to_email=?,accepted_at=?,token_hash=NULL WHERE id=?", [$toEmail, $now, $sid]);
+        return $this->exec("UPDATE key_shares SET status='accepted',to_email=?,accepted_at=? WHERE id=? AND status='offered'", [$toEmail, $now, $sid]) === 1;
+    }
+
+    /** Код и срок открытой передачи. */
+    public function setShareToken(int $sid, string $tokenHash, CarbonImmutable $expires): bool
+    {
+        return $this->exec("UPDATE key_shares SET token_hash=?,token_expires_at=? WHERE id=? AND status='offered'", [$tokenHash, $expires, $sid]) === 1;
     }
 
     public function endShare(int $sid, string $status, CarbonImmutable $now): void
@@ -272,58 +292,11 @@ class Store
             .'AND free=0 AND paid_until IS NOT NULL AND paid_until<=? ORDER BY paid_until', [$now]);   // бесплатный ключ остаётся и после подписки
     }
 
-    // ---------- реквизиты ----------
-    public function listPaymentMethods(): array
-    {
-        return $this->all('SELECT '.self::METHOD_FIELDS.' FROM payment_methods ORDER BY id');
-    }
-
-    public function createPaymentMethod(string $bank, string $holder, ?string $card, ?string $phone, bool $active,
-        string $kind = 'transfer', ?string $alipay = null): int
-    {
-        return $this->exec('INSERT INTO payment_methods (kind,bank,holder_name,card_number,sbp_phone,alipay_account,active) VALUES (?,?,?,?,?,?,?)',
-            [$kind, $bank, $holder, $card, $phone, $alipay, $active ? 1 : 0]);
-    }
-
-    public function activePaymentKinds(): array
-    {
-        return array_column($this->all('SELECT DISTINCT kind FROM payment_methods WHERE active=1 ORDER BY kind DESC'), 'kind');
-    }
-
-    public function getPaymentMethod(int $mid): ?array
-    {
-        return $this->one('SELECT '.self::METHOD_FIELDS.' FROM payment_methods WHERE id=?', [$mid]);
-    }
-
-    public function updatePaymentMethod(int $mid, array $fields): void
-    {
-        $cols = array_values(array_filter(['bank', 'holder_name', 'card_number', 'sbp_phone', 'alipay_account', 'active'],
-            fn ($c) => array_key_exists($c, $fields)));
-        if ($cols) {
-            $this->exec('UPDATE payment_methods SET '.implode(',', array_map(fn ($c) => "$c=?", $cols)).' WHERE id=?',
-                [...array_map(fn ($c) => $fields[$c], $cols), $mid]);
-        }
-    }
-
-    /** Активные реквизиты нужного вида, которые дольше всех не выдавались; отметка о выдаче ставится сразу. */
-    public function pickPaymentMethod(CarbonImmutable $now, string $kind = 'transfer'): ?array
-    {
-        $m = $this->one('SELECT '.self::METHOD_FIELDS.' FROM payment_methods WHERE active=1 AND kind=? '
-            .'ORDER BY last_used_at IS NOT NULL, last_used_at, id LIMIT 1', [$kind]);
-        if ($m) {
-            $this->exec('UPDATE payment_methods SET last_used_at=? WHERE id=?', [$now, $m['id']]);
-        }
-        return $m;
-    }
-
     // ---------- заказы ----------
-    public function createOrder(int $userId, string $email, int $months, int $amount, ?array $m, CarbonImmutable $now): int
+    public function createOrder(int $userId, string $email, int $months, int $amount, CarbonImmutable $now): int
     {
-        $m = $m ?? [];
-        return $this->exec('INSERT INTO orders (user_id,email,months,amount,status,method_id,pay_kind,pay_bank,pay_holder,pay_card,'
-            ."pay_phone,pay_alipay,created_at) VALUES (?,?,?,?,'created',?,?,?,?,?,?,?,?)",
-            [$userId, $email, $months, $amount, $m['id'] ?? null, ($m['kind'] ?? null) ?: 'transfer', $m['bank'] ?? null,
-                $m['holder_name'] ?? null, $m['card_number'] ?? null, $m['sbp_phone'] ?? null, $m['alipay_account'] ?? null, $now]);
+        return $this->exec("INSERT INTO orders (user_id,email,months,amount,status,pay_kind,pay_bank,created_at) VALUES (?,?,?,?,'created','tbank','Т-Банк',?)",
+            [$userId, $email, $months, $amount, $now]);
     }
 
     public function cancelOpenOrders(int $userId): void
@@ -355,11 +328,6 @@ class Store
         return $this->all($sql, [...$args, $limit]);
     }
 
-    public function setOrderReceipt(int $oid, string $file, string $mime, CarbonImmutable $now): void
-    {
-        $this->exec("UPDATE orders SET status='receipt_uploaded',receipt_file=?,receipt_mime=?,receipt_at=? WHERE id=?", [$file, $mime, $now, $oid]);
-    }
-
     public function setOrderPeriod(int $oid, CarbonImmutable $from, CarbonImmutable $until): void
     {
         $this->exec('UPDATE orders SET period_from=?,period_until=? WHERE id=?', [$from, $until, $oid]);
@@ -369,6 +337,33 @@ class Store
     public function claimOrderVerified(int $oid, string $by, CarbonImmutable $now): bool
     {
         return $this->exec("UPDATE orders SET status='verified',checked_by=?,checked_at=? WHERE id=? AND status='receipt_uploaded'", [$by, $now, $oid]) > 0;
+    }
+
+    /** Банк подтвердил деньги. Заменённый новым заказ тоже: страницу оплаты могли открыть раньше. false - уже отмечен. */
+    public function claimOrderPaid(int $oid, CarbonImmutable $now): bool
+    {
+        return $this->exec("UPDATE orders SET status='verified',checked_by='Т-Банк',checked_at=? WHERE id=? AND status IN ('created','cancelled')", [$now, $oid]) > 0;
+    }
+
+    public function getOrderByPayment(string $paymentId): ?array
+    {
+        return $paymentId === '' ? null : $this->one('SELECT '.self::ORDER_FIELDS.' FROM orders WHERE payment_id=?', [$paymentId]);
+    }
+
+    public function setOrderPayment(int $oid, string $paymentId, string $url): void
+    {
+        $this->exec('UPDATE orders SET payment_id=?,pay_url=? WHERE id=?', [$paymentId, $url, $oid]);
+    }
+
+    public function cancelOrder(int $oid): void
+    {
+        $this->exec("UPDATE orders SET status='cancelled' WHERE id=? AND status='created'", [$oid]);
+    }
+
+    /** Счета банка, по которым ещё не ясно, заплатили ли. */
+    public function ordersToCheck(CarbonImmutable $since): array
+    {
+        return $this->all('SELECT '.self::ORDER_FIELDS." FROM orders WHERE payment_id IS NOT NULL AND status IN ('created','cancelled') AND created_at>=? ORDER BY id DESC LIMIT 100", [$since]);
     }
 
     public function setOrderChecked(int $oid, string $status, string $by, CarbonImmutable $now, ?string $reason = null): void

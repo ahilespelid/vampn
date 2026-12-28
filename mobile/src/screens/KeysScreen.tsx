@@ -18,7 +18,7 @@ import {usePasteKey} from '../pasteKey';
 import {ShareKeySheet} from '../ShareKeySheet';
 import {SkyStage, useSky} from '../sky/Sky';
 import {useTheme} from '../theme';
-import {lastTunnelKey, pickTunnelKey} from '../tunnelSession';
+import {lastTunnelKey, pickTunnelKey, switchToNewKey} from '../tunnelSession';
 import type {NotificationsState} from '../useNotifications';
 import {useReconnect} from '../useReconnect';
 import {Body, ErrorNote, Field, Heading, Label, Notice, Row, Sheet} from '../ui';
@@ -278,9 +278,10 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
 
   // ---------- ключи от других почт ----------
   const got = async (key: IncomingKey) => {
+    await switchToNewKey(key.name);
     await changed();
     setPicked(`in-${key.id}`);
-    setMessage({kind: 'info', text: 'Ключ добавлен'});
+    setMessage({kind: 'info', text: 'Ключ добавлен. Теперь VPN включается через него.'});
   };
 
   const ready = usePasteKey(adding, key => {
@@ -355,7 +356,6 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
       onDelete={v2 ? remove : undefined}
       onRevoke={v2 ? revoke : undefined}
       onRestore={v2 ? restore : undefined}
-      onChanged={changed}
     />
   ) : other ? (
     <ForeignKeyPanel

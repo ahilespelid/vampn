@@ -3,7 +3,6 @@ import {ActivityIndicator, Pressable, Text, View} from 'react-native';
 
 import type {IncomingKey, KeyStats, MyKey} from '../api';
 import {dayLabel, formatBytes, pasteUntil} from '../format';
-import {useKeyToken} from '../KeyActions';
 import {KeyCellButton} from '../KeyCellSheet';
 import {isPaused, keyTitle, usableByOwner} from '../keysModel';
 import {fontStyle, useTheme} from '../theme';
@@ -106,7 +105,7 @@ function Details({stats}: {stats?: KeyStats}) {
 const placeOf = (here: boolean, device?: string | null) => (here ? (device ? `это устройство, ${device}` : 'это устройство') : device);
 
 /** Мой ключ, коротко: у кого он, когда создан, сам ключ с «Скопировать», урна. Остальное - под тремя точками. */
-export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onName, onShare, onRecall, onPay, onReissue, onPin, onDelete, onRevoke, onRestore, onChanged}: {
+export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onName, onShare, onRecall, onPay, onReissue, onPin, onDelete, onRevoke, onRestore}: {
   /** В списке имя и карандаш уже стоят в строке. */
   bare?: boolean;
   item: MyKey;
@@ -125,12 +124,10 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
   onDelete: Act<MyKey>;
   onRevoke: Act<MyKey>;
   onRestore: Act<MyKey>;
-  onChanged: () => void;
 }) {
   const [more, setMore] = useState(false);
   const title = keyTitle(item);
   const name = item.name;
-  const token = useKeyToken({name, title, onChanged});
   const share = liveShare(item);
   const lent = share?.status === 'accepted';
   const paused = isPaused(item);
@@ -165,7 +162,6 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
         }
       />
       {notice}
-      {token.message ? <Notice kind={token.message.kind} text={token.message.text} /> : null}
 
       {usable && onShare ? <KeyLine text="vampn://••••••••••••" action="Скопировать" label="Скопировать ключ для другого устройства" icon="copy" onPress={() => onShare(item)} disabled={off} testID={`share-${name}`} /> : null}
       {lent ? <KeyLine text="Ключ у получателя" action="Забрать" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} /> : null}
@@ -180,7 +176,6 @@ export function MyKeyPanel({bare, item, stats, here, busy, several, notice, onNa
           {onPin && several ? <Row title="Показывать первым" mark={!!item.pinned} onPress={() => onPin(item)} disabled={off} testID={`pin-${name}`} /> : null}
           {share ? <Row title="Отменить передачу" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} /> : null}
           {item.own_cell ? null : <Row title="Заменить новым" note="Если ключ попал в чужие руки" onPress={() => onReissue(item)} disabled={off} testID={`replace-${name}`} />}
-          <Row title="Сохранить файлом" note="Для роутера или телевизора" onPress={token.save} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
           {onRevoke ? <Row title="Отключить на время" onPress={() => onRevoke(item)} busy={busy === `revoke-${name}`} disabled={off} testID={`revoke-${name}`} /> : null}
         </View>
       ) : null}
@@ -203,7 +198,6 @@ export function ForeignKeyPanel({bare, item, stats, here, busy, notice, onName, 
   const [more, setMore] = useState(false);
   const title = keyTitle(item);
   const name = item.name ?? '';
-  const token = useKeyToken({name, title, shareId: item.id});
   const place = placeOf(here, item.device);
   const off = !!busy;
   return (
@@ -222,7 +216,6 @@ export function ForeignKeyPanel({bare, item, stats, here, busy, notice, onName, 
         tools={<More open={more} onPress={() => setMore(v => !v)} name={`in-${item.id}`} />}
       />
       {notice}
-      {token.message ? <Notice kind={token.message.kind} text={token.message.text} /> : null}
       {more ? (
         <View style={{marginBottom: -10}}>
           <Details stats={stats} />
@@ -230,7 +223,6 @@ export function ForeignKeyPanel({bare, item, stats, here, busy, notice, onName, 
             <>
               <KeyCellButton row name={name} title={title} shareId={item.id} />
               {onPin ? <Row title="Показывать первым" mark={!!item.pinned} onPress={() => onPin(item)} disabled={off} testID={`pin-in-${item.id}`} /> : null}
-              <Row title="Сохранить файлом" note="Для роутера или телевизора" onPress={token.save} busy={token.busy === 'link'} disabled={off || !!token.busy} testID={`key-link-${name}`} />
             </>
           ) : null}
           <Row danger title="Вернуть владельцу" onPress={() => onReturn(item)} busy={busy === `return-${item.id}`} disabled={off} testID={`return-${item.id}`} />

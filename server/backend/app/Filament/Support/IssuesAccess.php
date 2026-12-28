@@ -21,7 +21,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 
-/** «Выпустить доступ»: ключ на почту или код, бесплатно или на срок. Одно окно для Обзора, Подключения и Людей. */
+/** «Выпустить доступ»: по почте или кодом, бесплатно или на срок. Одно окно для Обзора, Подключения и Людей. */
 trait IssuesAccess
 {
     /** Аргумент email - доступ для этого человека: почту не спрашиваем, код не предлагаем. */
@@ -38,8 +38,8 @@ trait IssuesAccess
                 $new = fn (Get $get) => $get('how') === 'code' || ! People::connected($get('email'));
                 return [
                     Radio::make('how')->label('Как отдать')->live()->visible(empty($arguments['email']))
-                        ->options(['mail' => 'Ключ на почту', 'code' => 'Код доступа'])
-                        ->descriptions(['mail' => 'Человек сразу подключён, письмо с ключом уйдёт само', 'code' => 'Почту знать не нужно: отправьте код в любом мессенджере. Нужна новая версия приложения']),
+                        ->options(['mail' => 'По почте', 'code' => 'Код доступа'])
+                        ->descriptions(['mail' => 'Человек сразу подключён. Ему придёт письмо, где скачать приложение и как войти', 'code' => 'Почту знать не нужно: отправьте код в любом мессенджере. Нужна новая версия приложения']),
                     TextInput::make('email')->label('Почта')->email()->required()->maxLength(255)->placeholder('chelovek@mail.ru')->autocomplete('off')
                         ->live(onBlur: true)->readOnly(! empty($arguments['email']))->visible($mail),
                     TextInput::make('note')->label('Для кого')->maxLength(60)->placeholder('Например, Лёша с работы')->helperText('Видите только вы')->autocomplete('off')

@@ -86,14 +86,6 @@ class SupportTest extends TestCase
         $this->assertSame('2028-02-29', Subs::addMonths(CarbonImmutable::parse('2027-02-28'), 12)->addDay()->toDateString());
     }
 
-    public function test_receipt_types_checked_by_content(): void
-    {
-        [$data, $mime, $ext] = Subs::decodeReceipt('data:image/jpeg;base64,'.base64_encode("\xff\xd8\xff123"), 'image/jpg', 1000);
-        $this->assertSame(['image/jpeg', 'jpg'], [$mime, $ext]);
-        $this->expectException(ApiError::class);
-        Subs::decodeReceipt(base64_encode('GIF89a'), 'image/png', 1000);
-    }
-
     public function test_pretty_names(): void
     {
         $seen = [];

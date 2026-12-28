@@ -19,7 +19,7 @@ Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class.':admin'
     $o = \Illuminate\Support\Facades\DB::table('orders')->where('id', $oid)->first();
     $path = $o ? \App\Support\Subs::receiptPath((string) config('vampn.receipts_dir'), $o->receipt_file) : null;
     abort_unless($path, 404);
-    return response()->file($path, ['Content-Type' => $o->receipt_mime ?: 'application/octet-stream', 'Cache-Control' => 'no-store']);
+    return response(\App\Support\Subs::readReceipt($path), 200, ['Content-Type' => $o->receipt_mime ?: 'application/octet-stream', 'Cache-Control' => 'no-store']);
 })->whereNumber('oid')->name('admin.receipt');
 
 // ночная сцена веб-админки: события для анимаций (только вошедшему суперадмину)

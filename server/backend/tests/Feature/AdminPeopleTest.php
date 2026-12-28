@@ -93,13 +93,13 @@ class AdminPeopleTest extends TestCase
         $this->assertSame(['admin', 0, null], [$this->row('olga')->role, (int) $this->row('olga')->subscription_exempt, $this->row('olga')->paid_until]);
     }
 
-    public function test_key_link_resend_reissue_for_any_person(): void
+    public function test_key_link_reissue_for_any_person_and_no_key_mail(): void
     {
         $k = $this->as($this->ha)->getJson('/v1/admin/users/ivan/key')->assertOk()->json();
         $this->assertSame(['ivan', 'vampn2-ivan', 'vpn://TESTLINK', null], [$k['name'], $k['profile'], $k['link'], $k['with_friend']]);
         $this->assertStringContainsString('PrivateKey', $k['conf']);
-        $this->as($this->ha)->postJson('/v1/admin/users/ivan/resend')->assertOk();
-        $this->assertContains(['resend', 'ivan'], $this->vampn->calls);
+        $this->as($this->ha)->postJson('/v1/admin/users/ivan/resend')->assertStatus(409);   // ключи по почте не ходят
+        $this->assertNotContains(['resend', 'ivan'], $this->vampn->calls);
         $this->as($this->ha)->postJson('/v1/admin/users/ivan/reissue')->assertOk();
         $this->assertContains(['reissue', 'ivan'], $this->vampn->calls);
         $this->as($this->ha)->getJson('/v1/admin/users/nobody/key')->assertStatus(404);

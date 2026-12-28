@@ -1,19 +1,19 @@
 import {useState} from 'react';
-import {Alert, View} from 'react-native';
+import {Alert, Pressable, View} from 'react-native';
 
 import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
 import type {IncomingKey} from '../api';
 import {useAuth} from '../auth';
 import {FangBtn} from '../FangBtn';
 import {describeError} from '../format';
+import {Icon} from '../icons';
+import {Frame} from '../keys/Frame';
 import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
 import {phoneRoutes} from '../phoneRoutes';
 import {DEFAULT_PLANS, rub, subscriptionInfo} from '../purchase';
-import {BATS} from '../sky/batPrefs';
-import {useSky} from '../sky/Sky';
 import type {SubId} from '../tabs';
-import type {ThemeMode} from '../theme';
-import {Body, Label, Notice, Page, Row, Segmented, TextBtn, Toggle} from '../ui';
+import {useTheme} from '../theme';
+import {Body, Heading, Label, Notice, Page, Row, TextBtn} from '../ui';
 import {UpdateCard} from '../UpdateCard';
 import {VersionLine} from '../VersionLine';
 
@@ -61,12 +61,31 @@ function FriendKey({held}: {held: IncomingKey}) {
   );
 }
 
+/** Подписка на первом экране «Настроек»: до какого числа и сколько осталось. Нажатие - вся страница оплаты. */
+function SubscriptionCard({title, note, onPress}: {title: string; note: string; onPress: () => void}) {
+  const t = useTheme();
+  return (
+    <Pressable testID="open-subscription" accessibilityRole="button" accessibilityLabel={`Подписка и оплата. ${title}. ${note}`} onPress={onPress} style={({pressed}) => ({opacity: pressed ? 0.7 : 1})}>
+      <Frame>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, paddingLeft: 4}}>
+          <View style={{flex: 1, gap: 4}}>
+            <Label>подписка и оплата</Label>
+            <Heading size={21}>{title}</Heading>
+            {note ? <Body muted>{note}</Body> : null}
+          </View>
+          <Icon name="next" size={20} color={t.muted} />
+        </View>
+      </Frame>
+    </Pressable>
+  );
+}
+
+/** Личный кабинет: кто вошёл, подписка и короткий список остального. Всё, что настраивают редко, - внутри своих страниц. */
 export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
   const auth = useAuth();
   const user = auth.user;
   const guest = isGuest(user);
   const sub = guest ? null : subscriptionInfo(user);
-  const sky = useSky();
   const desktop = getNativeVampnDesktop();
 
   const logout = () =>
@@ -77,70 +96,49 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
 
   return (
     <Page>
+      <View style={{gap: 2}}>
+        <Heading>Настройки</Heading>
+        <Body muted selectable testID="account-email">{user?.email ?? ''}</Body>
+      </View>
+
       <UpdateCard onlyReady />
 
-      <View style={{gap: 14}}>
-        {sub ? (
-          <View>
-            <Label>подписка</Label>
-            <Row title={sub.title} note={sub.note} onPress={() => onOpen('subscription')} testID="open-subscription" />
-            {sub.pay && sub.state !== 'free' ? (
-              <View style={{marginTop: 18}}>
-                <FangBtn loose side={!sub.due} title={sub.state === 'active' ? 'Продлить' : 'Оплатить'} note={`от ${rub(CHEAPEST)} в месяц`} onPress={() => auth.openPaywall(sub.pay)} testID={`pay-${sub.pay}`} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        {guest ? (
-          <>
-            <Label>ключ от друга</Label>
-            {pinnedFirst(receivedKeys(user).filter(k => k.status === 'accepted')).map(held => (
-              <FriendKey key={held.id} held={held} />
-            ))}
-            <FangBtn title="Своя подписка" onPress={() => auth.openPaywall()} testID="guest-subscribe" />
-          </>
-        ) : null}
-      </View>
+      {sub ? (
+        <View style={{gap: 18}}>
+          <SubscriptionCard title={sub.title} note={sub.note} onPress={() => onOpen('subscription')} />
+          {/* платить пора - кнопка сразу здесь; оплачено - она внутри страницы */}
+          {sub.pay && sub.due ? <FangBtn loose title={sub.state === 'active' ? 'Продлить' : 'Оплатить'} note={`от ${rub(CHEAPEST)} в месяц`} onPress={() => auth.openPaywall(sub.pay)} testID={`pay-${sub.pay}`} /> : null}
+        </View>
+      ) : null}
+      {guest ? (
+        <View style={{gap: 14}}>
+          <Label>ключ от друга</Label>
+          {pinnedFirst(receivedKeys(user).filter(k => k.status === 'accepted')).map(held => (
+            <FriendKey key={held.id} held={held} />
+          ))}
+          <FangBtn title="Своя подписка" onPress={() => auth.openPaywall()} testID="guest-subscribe" />
+        </View>
+      ) : null}
 
       <View>
         {desktop ? (
           <>
-            <Row title="Программы и сайты" note="Что открывать через VPN, а что напрямую" onPress={() => onOpen('routes')} testID="open-routes" />
+            <Row title="Программы и сайты" onPress={() => onOpen('routes')} testID="open-routes" />
             <Row title="Ключи других VPN" onPress={() => desktop.openPage('keys')} testID="open-other-keys" />
           </>
         ) : phoneRoutes() ? (
-          <Row title="Приложения" note="Что открывать через VPN, а что напрямую" onPress={() => onOpen('routes')} testID="open-routes" />
+          <Row title="Приложения через VPN" onPress={() => onOpen('routes')} testID="open-routes" />
         ) : null}
-        <Row title="Не работает VPN?" onPress={() => onOpen('help')} testID="open-help" />
         <Row title="Статистика" onPress={() => onOpen('stats')} testID="open-stats" />
-        <Row title="Расширенные настройки" onPress={() => onOpen('advanced')} testID="open-advanced" />
+        <Row title="Оформление и звук" onPress={() => onOpen('look')} testID="open-look" />
+        <Row title="Не работает VPN?" onPress={() => onOpen('help')} testID="open-help" />
+        <Row title="Расширенные" onPress={() => onOpen('advanced')} testID="open-advanced" />
       </View>
 
-      <View style={{gap: 4}}>
-        <Label>оформление</Label>
-        <Segmented<ThemeMode>
-          value={auth.themeMode === 'light' ? 'light' : 'dark'}
-          onChange={auth.setThemeMode}
-          options={[
-            {value: 'dark', label: 'ночь'},
-            {value: 'light', label: 'светлая'},
-          ]}
-        />
-        <View testID="bat-choice" style={{marginTop: 18}}>
-          <Label>персонаж</Label>
-          <Segmented value={sky.bat ?? 'he'} onChange={sky.setBat} options={BATS} />
-        </View>
-        <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, marginTop: 8}}>
-          <Body style={{flex: 1, fontSize: 16}}>Звуки</Body>
-          <Toggle testID="sound-toggle" label="звуки" value={sky.sound !== false} onValueChange={sky.setSound} />
-        </View>
+      <View style={{alignItems: 'center'}}>
+        <TextBtn title="Выйти" onPress={logout} testID="logout" />
+        <VersionLine />
       </View>
-
-      <View>
-        <Row title="Выйти" value={user?.email} onPress={logout} testID="logout" />
-      </View>
-
-      <VersionLine />
     </Page>
   );
 }

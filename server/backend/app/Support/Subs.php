@@ -3,10 +3,14 @@
 namespace App\Support;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Crypt;
 
 /** Подписка vampn: тарифы, состояние учётки, красивые имена, чеки, тексты писем (server/api/vampn_api/subscriptions.py). */
 final class Subs
 {
+    /** Начало файла зашифрованного чека; ключ - APP_KEY. */
+    private const RECEIPT_SEALED = "VAMPN-RECEIPT-1\n";
+
     /** месяцев => цена за месяц, рублей */
     public const PLANS = [1 => 250, 3 => 200, 12 => 180];
     public const REMIND_DAYS = 3;
@@ -29,17 +33,6 @@ final class Subs
         'orca', 'otter', 'owl', 'panda', 'puffin', 'quail', 'raven', 'robin', 'sable', 'seal', 'sparrow', 'stork',
         'swan', 'tiger', 'toucan', 'trout', 'walrus', 'whale', 'wolf', 'wren', 'yak', 'zebra',
     ];
-
-    /** тип => [расширение, проверка начала файла] */
-    private static function receiptTypes(): array
-    {
-        return [
-            'image/jpeg' => ['jpg', fn ($b) => substr($b, 0, 3) === "\xff\xd8\xff"],
-            'image/png' => ['png', fn ($b) => substr($b, 0, 8) === "\x89PNG\r\n\x1a\n"],
-            'image/webp' => ['webp', fn ($b) => substr($b, 0, 4) === 'RIFF' && substr($b, 8, 4) === 'WEBP'],
-            'image/heic' => ['heic', fn ($b) => substr($b, 4, 4) === 'ftyp' && in_array(substr($b, 8, 4), ['heic', 'heix', 'mif1', 'msf1', 'hevc'], true)],
-        ];
-    }
 
     public static function plansView(): array
     {
@@ -68,6 +61,9 @@ final class Subs
     {
         if (empty($user['active']) && ($user['revoked_reason'] ?? null) === KeyPool::OWNER_REVOKED) {
             return 'paused';   // владелец сам отозвал ключ: про подписку тут нечего сказать
+        }
+        if (empty($user['active']) && ($user['revoked_reason'] ?? null) === KeyPool::BLOCKED) {
+            return 'suspended';   // заблокирован: «без подписки» уже ничего не открывает
         }
         if (($user['role'] ?? null) === 'admin') {
             return 'admin';
@@ -114,57 +110,29 @@ final class Subs
         throw ApiError::error('не удалось подобрать свободное имя, повторите');
     }
 
-    /** @return array{0: string, 1: string, 2: string} байты, тип, расширение; тип проверяется по содержимому */
-    public static function decodeReceipt(?string $imageB64, ?string $mime, int $maxBytes): array
+    /** Чек как его прислали. Старые чеки лежат открытыми, пока их не закрыла команда vampn:seal-receipts. */
+    public static function readReceipt(string $path): string
     {
-        $mime = strtolower(trim((string) $mime));
-        if ($mime === 'image/jpg') {
-            $mime = 'image/jpeg';
-        }
-        $types = self::receiptTypes();
-        if (! isset($types[$mime])) {
-            throw ApiError::badRequest('чек должен быть картинкой: JPEG, PNG, WEBP или HEIC');
-        }
-        $text = trim((string) $imageB64);
-        if (str_starts_with($text, 'data:') && str_contains(substr($text, 0, 64), ',')) {
-            $text = explode(',', $text, 2)[1];
-        }
-        $mb = intdiv($maxBytes, 1024 * 1024);
-        if (strlen($text) > intdiv($maxBytes * 4, 3) + 8) {
-            throw ApiError::tooLarge("картинка слишком большая: до {$mb} МБ");
-        }
-        $data = base64_decode($text, true);
-        if ($data === false || preg_match('/[^A-Za-z0-9+\/=]/', $text)) {
-            throw ApiError::badRequest('картинка повреждена');
-        }
-        if ($data === '') {
-            throw ApiError::badRequest('пустая картинка');
-        }
-        if (strlen($data) > $maxBytes) {
-            throw ApiError::tooLarge("картинка слишком большая: до {$mb} МБ");
-        }
-        [$ext, $check] = $types[$mime];
-        if (! $check($data)) {
-            throw ApiError::badRequest('файл не похож на картинку '.strtoupper($ext));
-        }
-        return [$data, $mime, $ext];
+        $raw = (string) file_get_contents($path);
+        return str_starts_with($raw, self::RECEIPT_SEALED) ? Crypt::decryptString(substr($raw, strlen(self::RECEIPT_SEALED))) : $raw;
     }
 
-    public static function saveReceipt(string $dir, int $orderId, string $data, string $ext): string
+    /** Зашифровать чеки, сохранённые раньше. Возвращает, сколько закрыто. */
+    public static function sealReceipts(string $dir): int
     {
-        if (! is_dir($dir)) {
-            @mkdir($dir, 0700, true);
+        $n = 0;
+        foreach (glob($dir.'/order-*') ?: [] as $path) {
+            $raw = (string) @file_get_contents($path);
+            if ($raw === '' || str_ends_with($path, '.part') || str_starts_with($raw, self::RECEIPT_SEALED)) {
+                continue;
+            }
+            $sealed = self::RECEIPT_SEALED.Crypt::encryptString($raw);
+            // сначала рядом, потом на место: оборвалось посередине - прежний чек цел
+            if (@file_put_contents($path.'.part', $sealed) === strlen($sealed) && @chmod($path.'.part', 0600) && @rename($path.'.part', $path)) {
+                $n++;
+            }
         }
-        $name = sprintf('order-%d-%s.%s', $orderId, bin2hex(random_bytes(8)), $ext);
-        $path = $dir.'/'.$name;
-        $fh = @fopen($path, 'xb');
-        if ($fh === false) {
-            throw ApiError::error('не удалось сохранить чек');
-        }
-        fwrite($fh, $data);
-        fclose($fh);
-        @chmod($path, 0600);
-        return $name;
+        return $n;
     }
 
     public static function receiptPath(string $dir, ?string $fileName): ?string

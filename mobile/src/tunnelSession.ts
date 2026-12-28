@@ -29,6 +29,33 @@ export function pickTunnelKey(names: string[], last: string | null): string | nu
   return last && names.includes(last) ? last : names[0];
 }
 
+let newKey: string | null = null;
+const newKeyWatchers = new Set<() => void>();
+
+/** На этом устройстве вставили или приняли ключ: дальше большая кнопка включает его, а не прежний. */
+export async function switchToNewKey(name: string | null | undefined): Promise<void> {
+  if (!name) {
+    return;
+  }
+  newKey = name;
+  await rememberTunnelKey(name);
+  newKeyWatchers.forEach(tell => tell());
+}
+
+/** Новый ключ, на который большая кнопка ещё не перешла. */
+export const pendingNewKey = () => newKey;
+
+export function clearNewKey(): void {
+  newKey = null;
+}
+
+export function onNewKey(tell: () => void): () => void {
+  newKeyWatchers.add(tell);
+  return () => {
+    newKeyWatchers.delete(tell);
+  };
+}
+
 let connectWanted = false;
 
 /** Человек только что получил ключ и нажал «Подключиться»: главный экран включит VPN сам, один раз. */
@@ -48,6 +75,7 @@ export function takeConnect(): boolean {
  */
 export async function dropTunnel(): Promise<void> {
   connectWanted = false;
+  newKey = null;
   // разрыв запускается первым и не ждёт ни сервера, ни хранилища
   const stop = tunnelAvailable() ? tunnelDisconnect().catch(() => undefined) : Promise.resolve();
   try {

@@ -177,7 +177,11 @@ class KeysSharingTest extends TestCase
         // файл живёт неделю: через 6 дней открывается - целиком, как текст файла
         $this->travel2('+6 days');
         $this->as($hf)->postJson('/v1/shares/redeem', ['code' => json_encode($f)])->assertOk()->assertJson(['status' => 'accepted', 'name' => 'owner', 'via' => 'file']);
-        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => json_encode($f)])->assertStatus(404);   // одноразовый
+        // тот же человек вставил ещё раз (ответ потерялся): ключ у него, а не «код уже использован»; другому код не подойдёт
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => json_encode($f)])->assertOk()->assertJson(['status' => 'accepted', 'name' => 'owner']);
+        $this->user('third', 'third@example.com', ['subscription_exempt' => 1]);
+        $ht = $this->login('third@example.com');
+        $this->as($ht)->postJson('/v1/shares/redeem', ['code' => json_encode($f)])->assertStatus(404);
         $this->as($hf)->postJson('/v1/shares/redeem', ['code' => '{"format":"other","code":"x"}'])->assertStatus(400);
         // через 8 дней - устарел
         $this->as($hf)->postJson('/v1/shares/'.DB::table('key_shares')->value('id').'/return')->assertOk();
@@ -185,6 +189,29 @@ class KeysSharingTest extends TestCase
         $this->travel2('+8 days');
         $this->as($hf)->postJson('/v1/shares/redeem', ['code' => json_encode($f2)])->assertStatus(409);
         $this->assertSame('expired', DB::table('key_shares')->orderByDesc('id')->value('status'));
+    }
+
+    public function test_copying_again_keeps_the_key_already_sent(): void
+    {
+        $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1]);
+        $this->user('friendkey', 'friend@example.com', ['subscription_exempt' => 1]);
+        $ho = $this->login('owner@example.com');
+        $hf = $this->login('friend@example.com');
+        $copy = fn () => $this->as($ho)->postJson('/v1/keys/owner/share', ['file' => true])->assertOk()->json('file.code');
+        $first = $copy();
+        $this->assertMatchesRegularExpression('#^vampn://share/[A-Za-z0-9_-]{24}$#', $first);
+        $this->travel2('+5 days');
+        $this->assertSame($first, $copy());   // тот же код, и снова на неделю
+        $this->assertSame(1, DB::table('key_shares')->count());
+        $this->travel2('+6 days');
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => $first])->assertOk();
+        // передачу отменили: старый код больше не подходит, новый - другой
+        $this->as($hf)->postJson('/v1/shares/'.DB::table('key_shares')->value('id').'/return')->assertOk();
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => $first])->assertStatus(404);
+        $second = $copy();
+        $this->assertNotSame($first, $second);
+        $this->as($ho)->postJson('/v1/keys/owner/recall')->assertOk();
+        $this->as($hf)->postJson('/v1/shares/redeem', ['code' => $second])->assertStatus(404);
     }
 
     public function test_receive_any_number_of_keys_and_export_received_key(): void
@@ -282,6 +309,7 @@ class KeysSharingTest extends TestCase
         $k = $this->as($h)->getJson('/v1/keys/mine')->json('keys.0');
         $this->assertSame(['Мама', 'laptop', 'Samsung S23'], [$k['label'], $k['kind'], $k['device']]);
         $this->assertNotNull($k['device_at']);
+        $this->as($h)->postJson('/v1/keys/prefs', ['name' => 'owner', 'kind' => 'router'])->assertOk()->assertJson(['kind' => null]);   // старое приложение
         $this->assertGreaterThanOrEqual(400, $this->as($h)->postJson('/v1/keys/prefs', ['name' => 'owner', 'kind' => 'spaceship'])->status());
     }
 
@@ -318,7 +346,7 @@ class KeysSharingTest extends TestCase
         $r = $this->as($h)->postJson('/v1/keys/ivan/reissue')->assertOk()->json();
         $n = DB::table('notifications')->find($r['notification_id']);
         $this->assertSame('key', $n->kind);
-        $this->assertNotNull($n->email_sent_at);
+        $this->assertNull($n->email_sent_at);   // ключи по почте не ходят
         $this->assertNotNull($n->push_sent_at);
         $this->assertSame('reissued', DB::table('keys')->find($r['key_id'])->reason);
     }

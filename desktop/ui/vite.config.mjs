@@ -41,7 +41,6 @@ export default defineConfig({
       {find: /^@react-native-async-storage\/async-storage$/, replacement: src('storage.ts')},
       {find: /^@react-native-clipboard\/clipboard$/, replacement: src('clipboard.ts')},
       {find: /^react-native-keychain$/, replacement: src('keychain.ts')},
-      {find: /^react-native-image-picker$/, replacement: src('image-picker.ts')},
       {find: /^react-native-camera-kit$/, replacement: src('camera.tsx')},
       {find: /^react-native-webview$/, replacement: src('webview.tsx')},
       {find: /^react-native-svg$/, replacement: own('react-native-svg/lib/module/ReactNativeSVG.web.js')},

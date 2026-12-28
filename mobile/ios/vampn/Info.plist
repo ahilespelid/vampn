@@ -89,8 +89,6 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Чтобы загрузить скриншот чека об оплате подписки.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Чтобы отсканировать QR-код ключа, которым делится друг.</string>
 </dict>
