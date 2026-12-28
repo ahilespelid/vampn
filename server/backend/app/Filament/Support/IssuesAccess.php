@@ -21,7 +21,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 
-/** «Выпустить доступ»: по почте или кодом, бесплатно или на срок. Одно окно для Обзора, Подключения и Людей. */
+/** «Выпустить доступ»: по почте или кодом, бесплатно или на срок. Одно окно для Обзора, Людей и кодов. */
 trait IssuesAccess
 {
     /** Аргумент email - доступ для этого человека: почту не спрашиваем, код не предлагаем. */
@@ -31,7 +31,7 @@ trait IssuesAccess
             ->label(fn (array $arguments) => empty($arguments['email']) ? 'Выпустить доступ' : (People::connected($arguments['email']) ? 'Выдать ещё ключ' : 'Дать доступ'))
             ->modalHeading(fn (array $arguments) => empty($arguments['email']) ? 'Выпустить доступ' : (People::connected($arguments['email']) ? 'Ещё один ключ' : 'Дать доступ'))
             ->modalSubmitActionLabel('Выпустить')->modalCancelActionLabel('Отмена')
-            ->fillForm(fn (array $arguments) => ['how' => 'mail', 'email' => $arguments['email'] ?? '', 'plan' => 'free', 'months' => 1,
+            ->fillForm(fn (array $arguments) => ['how' => $arguments['how'] ?? 'mail', 'email' => $arguments['email'] ?? '', 'plan' => 'free', 'months' => 1,
                 'cell' => Settings::int('new_key_cell')])
             ->schema(function (array $arguments): array {
                 $mail = fn (Get $get) => $get('how') !== 'code';

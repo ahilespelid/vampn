@@ -127,6 +127,8 @@ class PeoplePage extends Page implements HasTable
         return [
             $this->issueAction(),
             ActionGroup::make([
+                Action::make('codes')->label('Коды доступа')->icon(Heroicon::OutlinedTicket)->url(CodesPage::getUrl()),
+                Action::make('connect')->label('Настройка подключения')->icon(Heroicon::OutlinedCog6Tooth)->url(ConnectPage::getUrl()),
                 Action::make('many')->label('Несколько ключей сразу')->icon(Heroicon::OutlinedQueueList)->url(UserResource::getUrl('index')),
                 ...UserResource::mailActions()->getActions(),
             ])->label('Ещё')->button()->color('gray')->dropdownWidth('sm'),

@@ -14,11 +14,12 @@ use Illuminate\Support\HtmlString;
 /** Человек в админке - это почта: одна строка, сколько бы ключей у него ни было. */
 final class People
 {
+    public const STAGES = ['Почта подтверждена', 'Доступ открыт', 'Ключ выпущен', 'Подключился'];
     /** столько дней до конца подписки и меньше - «скоро кончится» */
     public const SOON_DAYS = 14;
     public const ONLINE_MINUTES = 3;
     public const KINDS = ['phone' => 'телефон', 'tablet' => 'планшет', 'laptop' => 'ноутбук'];
-    public const FILTERS = ['all' => 'Все', 'paid' => 'Платят', 'soon' => 'Скоро кончится', 'wait' => 'Ждут оплаты', 'free' => 'Бесплатно',
+    public const FILTERS = ['all' => 'Все', 'new' => 'Ещё не подключились', 'paid' => 'Платят', 'soon' => 'Скоро кончится', 'wait' => 'Ждут оплаты', 'free' => 'Бесплатно',
         'open' => 'Без срока', 'off' => 'Отключены', 'blocked' => 'Заблокированы'];
 
     private const ALIVE = 'NOT (%1$s.active = 0 AND COALESCE(%1$s.revoked_reason, \'\') IN (\'deleted\', \'replaced\'))';
@@ -56,6 +57,10 @@ final class People
         if ($filter === 'blocked') {
             return $q->where('users.active', 0)->where('users.revoked_reason', KeyPool::BLOCKED);
         }
+        if ($filter === 'new') {   // доступ открыт, а ни один ключ ни разу не подключался
+            return $q->where('users.active', 1)->where('users.role', '<>', 'admin')
+                ->whereNotIn('users.email', self::seenTable()->havingRaw('MAX('.self::SEEN_SQL.') > ?', [self::NEVER])->select('k.email'));
+        }
         $q->whereRaw("NOT (users.active = 0 AND COALESCE(users.revoked_reason, '') = 'blocked')")->where('users.role', '<>', 'admin')->where('users.subscription_exempt', $filter === 'free' ? 1 : 0);
         return match ($filter) {
             'paid' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now)),
@@ -73,19 +78,27 @@ final class People
         return $q->whereExists(fn ($e) => $e->from('users as c')->whereColumn('c.email', 'users.email')->where('c.cell', $cell)->where('c.active', 1));
     }
 
-    /** По последнему подключению, как его показывает seenAt(): key_stats и ответы самих серверов. Кто не подключался ни разу - дольше всех. */
-    public static function bySeen(Builder $q, bool $onlineFirst = true): Builder
+    private const NEVER = '1970-01-02 00:00:00';
+    private const SEEN_SQL = "GREATEST(COALESCE(CAST(s.last_seen_at AS DATETIME), CAST('".self::NEVER."' AS DATETIME)), COALESCE(live.t, CAST('".self::NEVER."' AS DATETIME)))";
+
+    /** Почта => последнее подключение, как его показывает seenAt(): key_stats и ответы самих серверов. */
+    private static function seenTable(): \Illuminate\Database\Query\Builder
     {
         $live = [];
         foreach (Seen::all() as $name => $at) {
             $live[] = ['n' => (string) $name, 't' => $at];
         }
         $servers = DB::query()->fromRaw("JSON_TABLE(CAST(? AS JSON), '$[*]' COLUMNS (n VARCHAR(190) PATH '$.n', t DATETIME PATH '$.t')) as j", [json_encode($live)])->select('j.n', 'j.t');
-        $seen = DB::table('users as k')->whereRaw(self::alive('k'))->whereNotNull('k.email')
+        return DB::table('users as k')->whereRaw(self::alive('k'))->whereNotNull('k.email')
             ->leftJoin('key_stats as s', 's.key_name', '=', 'k.name')
             ->leftJoinSub($servers, 'live', fn ($j) => $j->whereRaw('live.n COLLATE utf8mb4_bin = k.name COLLATE utf8mb4_bin'))
-            ->groupBy('k.email')
-            ->selectRaw("k.email, MAX(GREATEST(COALESCE(CAST(s.last_seen_at AS DATETIME), CAST('1970-01-02' AS DATETIME)), COALESCE(live.t, CAST('1970-01-02' AS DATETIME)))) as at");
+            ->groupBy('k.email');
+    }
+
+    /** По последнему подключению. Кто не подключался ни разу - дольше всех. */
+    public static function bySeen(Builder $q, bool $onlineFirst = true): Builder
+    {
+        $seen = self::seenTable()->selectRaw('k.email, MAX('.self::SEEN_SQL.') as at');
         $to = $onlineFirst ? 'desc' : 'asc';
         return $q->leftJoinSub($seen, 'seen', 'seen.email', '=', 'users.email')->orderBy('seen.at', $to)->orderBy('users.id', 'desc');
     }
@@ -154,6 +167,31 @@ final class People
     public static function seenAt(User $u): ?string
     {
         return Seen::at($u->stat_seen_at, ...array_values(self::keyNames($u)));
+    }
+
+    /** Докуда человек дошёл: [сколько шагов из STAGES пройдено, как попал]. Отключённым и заблокированным шаги не нужны - null. */
+    public static function path(User $u): ?array
+    {
+        $state = UserResource::state($u);
+        if ($state === 'admin' || (! $u->active && $state !== 'pending')) {
+            return null;
+        }
+        // ключ создан, если vampn назначил сервер или сам add прошёл без ошибки: доступ бывает открыт и раньше ключа
+        $made = fn () => DB::table('jobs')->where('sub', 'add')->where('status', 'done')->where('exit_code', 0)->where('arg', 'like', addcslashes($u->name, '%_\\').' %')->exists();
+        $stage = match (true) {
+            ! $u->active => 1,
+            (bool) self::seenAt($u) => 4,
+            $u->cell || $made() => 3,
+            default => 2,
+        };
+        $order = DB::table('orders')->where('email', $u->email)->whereIn('status', ['receipt_uploaded', 'verified'])->orderByDesc('id')->first();
+        return [$stage, match (true) {
+            DB::table('access_codes')->where('used_by', $u->email)->exists() => 'по вашему коду',
+            (bool) $order => 'сам, '.($order->status === 'verified' ? 'оплатил ' : 'прислал чек за ').self::months((int) $order->months),
+            $state === 'pending' => 'сам, пока не оплатил',
+            $state === 'free' => 'сам, первый ключ бесплатно',
+            default => 'доступ выдали вы',
+        }];
     }
 
     /** Ключи человека (запись из query()): номер => имя; найденные поиском - первыми. @return array<int, string> */

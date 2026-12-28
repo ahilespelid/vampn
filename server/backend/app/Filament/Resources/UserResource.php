@@ -516,7 +516,7 @@ class UserResource extends Resource
         return ActionGroup::make([
             Action::make('mailTest')->label('Проверить почту')->icon(Heroicon::OutlinedEnvelopeOpen)
                 ->requiresConfirmation()->modalHeading('Тестовое письмо')
-                ->modalDescription(fn () => 'Письмо уйдёт только вам: '.Admin::by().'. Не пришло - ключи тоже не дойдут. Не чаще раза в минуту.')
+                ->modalDescription(fn () => 'Письмо уйдёт только вам: '.Admin::by().'. Не пришло - коды для входа тоже не дойдут. Не чаще раза в минуту.')
                 ->modalSubmitActionLabel('Отправить')
                 ->action(fn () => Admin::run('Тестовое письмо отправлено на '.Admin::by(), fn (AdminOps $ops, string $by) => $ops->mailTest($by))),
             Action::make('mailAlert')->label('Проверить тревогу')->icon(Heroicon::OutlinedBellAlert)

@@ -77,7 +77,7 @@
 3. Обновить код в `/var/www/vampn/backend` (кроме `.env` и `storage`), собрать `vampn:image`.
 4. Миграции до переключения на новый код, из нового образа: `docker compose run --rm vampn php artisan migrate --force`.
    Новые: `own_cells`, `passwords`, `key_devices`, `access_codes`.
-5. Перезапустить сервис `vampn`, проверить `/health` и `/admin/login`, затем в админке «Обзор», «Подключение и ключи», «Люди», «Оплаты».
+5. Перезапустить сервис `vampn`, проверить `/health` и `/admin/login`, затем в админке «Обзор», «Люди», «Оплаты».
 6. Откат: вернуть образ `vampn:before-admin`. Базу назад не катить: прежний код с новыми таблицами работает.
 
 ### Оплата через Т-Банк

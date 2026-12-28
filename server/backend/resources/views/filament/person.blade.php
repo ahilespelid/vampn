@@ -14,6 +14,17 @@
             <div><dt>{{ $what }}</dt><dd>{{ $value }}</dd></div>
         @endforeach
     </dl>
+    @if (($path = People::path($person)) && $path[0] < count(People::STAGES))
+        <section class="vp-way">
+            <h2 class="vp-h2">Ещё не подключился</h2>
+            <p class="vp-muted vp-small">{{ $path[1] }}</p>
+            <ol class="vp-path">
+                @foreach (People::STAGES as $i => $t)
+                    <li class="{{ $i < $path[0] ? 'vp-done' : ($i === $path[0] ? 'vp-now' : '') }}">{{ $t }}</li>
+                @endforeach
+            </ol>
+        </section>
+    @endif
     <section>
         <div class="vp-headline">
             <h2 class="vp-h2">Ключи</h2>
