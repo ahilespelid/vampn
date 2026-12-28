@@ -106,7 +106,11 @@ public sealed class ShellWindow : Window
                 _limit.Start();
             }
         };
-        Activated += (_, _) => Dialogs.Owner = this;
+        Activated += (_, _) =>
+        {
+            Dialogs.Owner = this;
+            _web.TakeKeyboard();
+        };
         PropertyChanged += (_, e) =>
         {
             if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
@@ -115,7 +119,7 @@ public sealed class ShellWindow : Window
                 _ = RunAsync($"window.vampnHost&&window.vampnHost.visible({(on ? "true" : "false")})");
                 if (on)
                 {
-                    DispatcherTimer.RunOnce(_web.RetryFocus, TimeSpan.FromMilliseconds(200));   // браузер показывается чуть позже окна
+                    _web.TakeKeyboard();
                 }
             }
         };

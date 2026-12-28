@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Vampn.Core.Platform;
 
 namespace Vampn.App.Views;
@@ -11,8 +13,6 @@ namespace Vampn.App.Views;
 /// </summary>
 internal sealed class SystemWebView : NativeWebView
 {
-    private bool _missed;
-
     protected override Type StyleKeyOverride => typeof(NativeWebView);
 
     protected override void OnGotFocus(GotFocusEventArgs e)
@@ -20,22 +20,49 @@ internal sealed class SystemWebView : NativeWebView
         try
         {
             base.OnGotFocus(e);
-            _missed = false;
         }
         catch (Exception error) when (WebViewGuard.IsWebViewFailure(error))
         {
-            _missed = true;
+            // окно ещё свёрнуто: клавиатуру отдаст TakeKeyboard, когда оно развернётся
         }
     }
 
-    /// <summary>Окно снова на экране: отдать браузеру клавиатуру, которую он не смог принять, пока был свёрнут.</summary>
-    public void RetryFocus()
+    /// <summary>
+    /// Окно снова на экране: клавиатура должна быть у страницы, а не у самого окна (Windows). Браузер показывается чуть позже окна,
+    /// поэтому попыток несколько; если клавиатура уже у браузера, ничего не меняется.
+    /// </summary>
+    public void TakeKeyboard(int attempts = 6)
     {
-        if (_missed && IsFocused && TopLevel.GetTopLevel(this) is { } top)
+        if (!OperatingSystem.IsWindows())
         {
-            _missed = false;
-            top.FocusManager?.ClearFocus();
-            Focus();
+            return;
         }
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (TopLevel.GetTopLevel(this) is not Window { IsActive: true, IsVisible: true } window
+                || window.WindowState == WindowState.Minimized || BrowserHasKeyboard())
+            {
+                return;
+            }
+            window.FocusManager?.ClearFocus();   // без этого Focus() решит, что клавиатура уже там
+            Focus();
+            if (attempts > 1)
+            {
+                TakeKeyboard(attempts - 1);
+            }
+        }, TimeSpan.FromMilliseconds(150));
     }
+
+    private static bool BrowserHasKeyboard()
+    {
+        var name = new char[64];
+        var length = GetClassName(GetFocus(), name, name.Length);
+        return new string(name, 0, length).StartsWith("Chrome_", StringComparison.Ordinal);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
+    private static extern int GetClassName(IntPtr window, [Out] char[] name, int size);
 }
