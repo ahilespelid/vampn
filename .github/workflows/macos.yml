@@ -15,6 +15,11 @@ on:
         description: SHA-256 универсального пакета из каталога проверки на vampn.ru
         type: string
         required: false
+      candidate_arm_os:
+        description: Версия macOS для установки проверяемого пакета на Apple Silicon
+        type: choice
+        options: [macos-latest, macos-15]
+        default: macos-latest
   workflow_call:
     inputs:
       version:
@@ -23,7 +28,7 @@ on:
         default: ''
 
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.ref }}-${{ inputs.candidate_sha256 && inputs.candidate_arm_os || 'build' }}
   cancel-in-progress: true
 
 env:
@@ -43,10 +48,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, macos-15-intel]
-        scenario: [clean]
         include:
-          - runner: macos-latest
+          - runner: ${{ inputs.candidate_arm_os || 'macos-latest' }}
+            scenario: clean
+          - runner: macos-15-intel
+            scenario: clean
+          - runner: ${{ inputs.candidate_arm_os || 'macos-latest' }}
             scenario: recover-0.2.11
     steps:
       - uses: actions/checkout@v4
