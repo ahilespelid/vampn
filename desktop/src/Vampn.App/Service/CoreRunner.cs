@@ -218,6 +218,7 @@ internal sealed class CoreRunner : IAsyncDisposable
     /// </summary>
     public async Task StartFromUpdateAsync(CancellationToken ct)
     {
+        EnsureDataDir();
         await RestoreMacDnsAsync(); // прошлую службу прервали, не дав вернуть настройки
         File.Delete(ServicePaths.OldBootFile); // прежние версии включали VPN вместе с компьютером
         Windows.UpdateStarted();
