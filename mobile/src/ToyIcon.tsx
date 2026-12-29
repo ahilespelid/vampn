@@ -5,7 +5,7 @@ import {BAT} from './night';
 import {useTheme} from './theme';
 
 /** guard - щит с кольцом затмения, как на значке приложения; home - крылан на экране; away - он работает на серверах. */
-export type ToyName = 'trash' | 'copy' | 'edit' | 'guard' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe' | 'qr' | 'mail' | 'done';
+export type ToyName = 'trash' | 'copy' | 'edit' | 'guard' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe' | 'qr' | 'mail' | 'done' | 'save' | 'send';
 
 const EVEN = {fillRule: 'evenodd' as const, clipRule: 'evenodd' as const};
 const ROUND = {strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none'};
@@ -118,6 +118,20 @@ export function ToyIcon({name, size = 26, dull = false}: {name: ToyName; size?: 
         <>
           <Path d="M4 17.500 21.400 28a5 5 0 0 0 5.200 0L44 17.500V35a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" fill={body} />
           <Path d="M9 8h30a5 5 0 0 1 5 5v.5L24.800 25a1.600 1.600 0 0 1-1.600 0L4 13.500V13a5 5 0 0 1 5-5z" fill={hot} />
+        </>
+      ) : null}
+
+      {name === 'save' ? (
+        <>
+          <Path d="M24 6v20M14.500 17.500 24 27l9.500-9.500" stroke={hot} strokeWidth={5.500} {...ROUND} />
+          <Path d="M7 32v5.500a4 4 0 0 0 4 4h26a4 4 0 0 0 4-4V32" stroke={body} strokeWidth={5.500} {...ROUND} />
+        </>
+      ) : null}
+
+      {name === 'send' ? (
+        <>
+          <Path d="M42.500 5.500 5 19.500a1.500 1.500 0 0 0 0 2.800L18 27z" fill={body} />
+          <Path d="M42.500 5.500 28.500 43a1.500 1.500 0 0 1-2.800 0L21 30z" fill={hot} />
         </>
       ) : null}
 

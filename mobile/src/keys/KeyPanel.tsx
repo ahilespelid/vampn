@@ -4,13 +4,17 @@ import {ActivityIndicator, Pressable, Text, View} from 'react-native';
 import type {IncomingKey, MyKey} from '../api';
 import {isPaused, keyTitle, usableByOwner} from '../keysModel';
 import {fontStyle, useTheme} from '../theme';
-import {ToyIcon, type ToyName} from '../ToyIcon';
+import {ToyIcon} from '../ToyIcon';
 import {Fact, Frame} from './Frame';
 import {liveShare} from './model';
+import {Way} from './Way';
 
 type Act<T> = ((key: T) => void) | undefined;
 /** Как передать ключ: QR-код, скопировать, на почту. */
 export type ShareWay = 'qr' | 'copy' | 'mail';
+
+/** Три способа передать стоят в ряд слева, урна справа. */
+const WAY = {flexGrow: 1, flexShrink: 1, flexBasis: 'auto' as const, maxWidth: 88};
 
 const HIT = {top: 6, bottom: 6, left: 2, right: 2};
 
@@ -77,24 +81,6 @@ function KeyLine({text, action, onPress, busy, disabled, testID}: {text: string;
   );
 }
 
-/** Способ передать ключ: значок и слово под ним. */
-function Way({icon, title, label, onPress, busy, disabled, testID}: {icon: ToyName; title: string; label: string; onPress: () => void; busy?: boolean; disabled?: boolean; testID: string}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{disabled: !!disabled, busy: !!busy}}
-      disabled={disabled}
-      onPress={onPress}
-      style={({pressed}) => ({flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 12, backgroundColor: t.surfaceAlt, opacity: disabled && !busy ? 0.5 : pressed ? 0.7 : 1})}>
-      <View style={{height: 24, justifyContent: 'center'}}>{busy ? <ActivityIndicator size="small" color={t.text} /> : <ToyIcon name={icon} size={24} />}</View>
-      <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{color: t.text, fontFamily: t.font.sans, fontSize: 13, lineHeight: 18}}>{title}</Text>
-    </Pressable>
-  );
-}
-
 /** Мой ключ: передать (QR-код, скопировать, почта) или удалить. Больше здесь ничего нет. */
 export function MyKeyPanel({bare, item, busy, copied, notice, onName, onShare, onRecall, onPay, onDelete, onRestore}: {
   /** В списке имя и карандаш уже стоят в строке. */
@@ -126,14 +112,13 @@ export function MyKeyPanel({bare, item, busy, copied, notice, onName, onShare, o
       {bare && ways ? null : <Top title={bare ? null : title} onName={onName ? () => onName(item) : undefined} nameID={`label-${name}`} tool={trash} />}
       {notice}
       {ways ? (
-        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
-          <Way icon="qr" title="QR-код" label={`QR-код ключа ${title}`} onPress={() => onShare(item, 'qr')} disabled={off} testID={`qr-${name}`} />
-          <Way icon={copied ? 'done' : 'copy'} title={copied ? 'Готово' : 'Скопировать'} label={copied ? 'Ключ скопирован' : `Скопировать ключ ${title}`} onPress={() => onShare(item, 'copy')} busy={busy === `copy-${name}`} disabled={off} testID={`share-${name}`} />
-          <Way icon="mail" title="Почта" label={`Передать ключ ${title} по почте`} onPress={() => onShare(item, 'mail')} disabled={off} testID={`mail-${name}`} />
-          {bare ? trash : null}
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
+          <Way style={WAY} icon="qr" title="QR-код" label={`QR-код ключа ${title}`} onPress={() => onShare(item, 'qr')} disabled={off} testID={`qr-${name}`} />
+          <Way style={WAY} icon={copied ? 'done' : 'copy'} title={copied ? 'Готово' : 'Скопировать'} label={copied ? 'Ключ скопирован' : `Скопировать ключ ${title}`} onPress={() => onShare(item, 'copy')} busy={busy === `copy-${name}`} disabled={off} testID={`share-${name}`} />
+          <Way style={WAY} icon="mail" title="Почта" label={`Передать ключ ${title} по почте`} onPress={() => onShare(item, 'mail')} disabled={off} testID={`mail-${name}`} />
+          {bare ? <View style={{marginLeft: 'auto'}}>{trash}</View> : null}
         </View>
       ) : null}
-      {share && !lent ? <KeyLine text={share.to_email ? `Ждёт ${share.to_email}` : 'Ещё не принят'} action="Отменить" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} /> : null}
       {lent ? <KeyLine text={share?.to_email ?? 'У получателя'} action="Забрать" onPress={() => onRecall(item)} busy={busy === `recall-${name}`} disabled={off} testID={`recall-${name}`} /> : null}
       {paused && onRestore ? <KeyLine text="Ключ отключён" action="Включить" onPress={() => onRestore(item)} busy={busy === `restore-${name}`} disabled={off} testID={`restore-${name}`} /> : null}
       {payable ? <KeyLine text="Ключ ждёт оплаты" action="Оплатить" onPress={() => onPay(item)} disabled={off} testID={`pay-key-${name}`} /> : null}

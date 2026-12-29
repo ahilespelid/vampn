@@ -242,19 +242,14 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     });
   };
 
-  const recall = (key: MyKey) => {
-    const go = () =>
+  const recall = (key: MyKey) =>
+    ask('Забрать ключ?', `«${keyTitle(key)}» вернётся к вам и перестанет работать на почте ${key.share?.to_email ?? 'получателя'}.`, 'Забрать', () =>
       run(`recall-${key.name}`, async () => {
-        const out = await api.recallKey(key.name);
+        await api.recallKey(key.name);
         await changed();
-        setMessage({kind: 'info', text: out.reissued ? 'Ключ снова у вас' : 'Передача отменена'});
-      });
-    if (key.share?.status !== 'accepted') {
-      go();
-      return;
-    }
-    ask('Забрать ключ?', `«${keyTitle(key)}» вернётся к вам и перестанет работать на почте ${key.share?.to_email ?? 'получателя'}.`, 'Забрать', go);
-  };
+        setMessage({kind: 'info', text: 'Ключ снова у вас'});
+      }),
+    );
 
   const restore = (key: MyKey) =>
     run(`restore-${key.name}`, async () => {

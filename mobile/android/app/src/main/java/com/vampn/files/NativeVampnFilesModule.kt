@@ -1,8 +1,12 @@
 package com.vampn.files
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
 import androidx.core.content.FileProvider
 import com.facebook.react.bridge.ActivityEventListener
@@ -56,6 +60,35 @@ class NativeVampnFilesModule(private val reactContext: ReactApplicationContext) 
     } catch (e: Exception) {
       promise.reject("FILES_ERROR", e.message ?: e.javaClass.simpleName, e)
     }
+  }
+
+  /** Картинка - в «Фото», альбом vampn. До Android 10 для этого нужно лишнее разрешение: там открываем «Поделиться». */
+  override fun saveImage(name: String, content: String, promise: Promise) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      shareFile(name, content, "image/png", "QR-код ключа", promise)
+      return
+    }
+    Thread {
+          val resolver = reactContext.contentResolver
+          var uri: Uri? = null
+          try {
+            val values =
+                ContentValues().apply {
+                  put(MediaStore.Images.Media.DISPLAY_NAME, safeName(name))
+                  put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                  put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/vampn")
+                }
+            uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("картинка не сохранилась")
+            (resolver.openOutputStream(uri) ?: throw IllegalStateException("картинка не сохранилась")).use {
+              it.write(Base64.decode(content, Base64.DEFAULT))
+            }
+            promise.resolve(true)
+          } catch (e: Exception) {
+            uri?.let { resolver.delete(it, null, null) }   // пустая картинка в «Фото» не остаётся
+            promise.reject("FILES_ERROR", e.message ?: e.javaClass.simpleName, e)
+          }
+        }
+        .start()
   }
 
   override fun pickFile(promise: Promise) {

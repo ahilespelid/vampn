@@ -7,6 +7,8 @@ import {TurboModuleRegistry, type TurboModule} from 'react-native';
 export interface Spec extends TurboModule {
   /** Системное меню «Поделиться» с файлом name (текст content, тип mime; для image/* content - base64). false - некому показать меню. */
   readonly shareFile: (name: string, content: string, mime: string, title: string) => Promise<boolean>;
+  /** Сохранить картинку PNG (base64): телефон - в «Фото», компьютер - окно «Сохранить». Android до 10 вместо этого открывает «Поделиться». false - отменили. */
+  readonly saveImage: (name: string, content: string) => Promise<boolean>;
   /** Системный выбор файла: текст файла (до 64 КБ) или null, если выбор отменили. */
   readonly pickFile: () => Promise<string | null>;
   /** Текст файла по адресу (content://, file://), до 64 КБ. */

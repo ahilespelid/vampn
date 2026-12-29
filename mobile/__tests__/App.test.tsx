@@ -2517,13 +2517,14 @@ test('поделиться ключом: скопировать, по почте
   await press(renderer, 'share-copy');
   expect(setString).toHaveBeenCalledWith('vampn://share/AbC_def-1234567890xyz');
   expect(textOf(renderer.toJSON())).not.toMatch(/Вставьте до|ещё раз/);
-  // в почту и обратно: тот же QR-код, нового ключа не просим
-  await press(renderer, 'share-way');
-  expect(hasTestId(renderer, 'key-qr')).toBe(false);
+  expect(hasTestId(renderer, 'share-way')).toBe(false); // почта - на карточке, второй раз здесь не нужна
+  await act(async () => renderer.root.findAll(n => n.props.accessibilityLabel === 'закрыть' && typeof n.props.onPress === 'function')[0].props.onPress());
+  expect(hasTestId(renderer, 'recall-griga')).toBe(false); // пока ключ не вставили, лишних строк нет
+  await press(renderer, 'mail-griga');
   await press(renderer, 'sheet-back');
-  expect(hasTestId(renderer, 'key-qr')).toBe(true);
+  expect(hasTestId(renderer, 'share-email')).toBe(false);
   expect(log.filter(c => c.path === '/v1/keys/griga/share')).toHaveLength(asked);
-  await press(renderer, 'share-way');
+  await press(renderer, 'mail-griga');
   await act(async () => {
     byTestId(renderer, 'share-email', 'onChangeText').props.onChangeText('friend@example.com');
   });

@@ -29,10 +29,16 @@ export async function shareVampnFile(file: VampnFile, filename: string): Promise
   return true;
 }
 
-/** Картинка с QR-кодом: на телефоне - меню «Поделиться», на компьютере - сохранить файл. false - передумали. */
+const pictureName = (title: string) => `vampn-${title.replace(/[\\/:*?"<>|\s]+/g, '-')}.png`;
+
+/** Скачать картинку с QR-кодом: в телефоне - в «Фото», на компьютере - куда скажет человек. false - передумали. */
+export async function saveQrPicture(rows: boolean[][], title: string): Promise<boolean> {
+  return (await getNativeVampnFiles()?.saveImage(pictureName(title), qrPng(rows))) ?? false;
+}
+
+/** Отправить картинку с QR-кодом через меню «Поделиться» (телефон). */
 export async function shareQrPicture(rows: boolean[][], title: string): Promise<boolean> {
-  const name = title.replace(/[\\/:*?"<>|\s]+/g, '-');
-  return (await getNativeVampnFiles()?.shareFile(`vampn-${name}.png`, qrPng(rows), 'image/png', 'QR-код ключа')) ?? false;
+  return (await getNativeVampnFiles()?.shareFile(pictureName(title), qrPng(rows), 'image/png', 'QR-код ключа')) ?? false;
 }
 
 /** Выбрать файл .vampn: его текст или null (отменили, или нет нативного модуля). */
