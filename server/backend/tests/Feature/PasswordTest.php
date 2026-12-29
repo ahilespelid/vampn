@@ -83,7 +83,7 @@ class PasswordTest extends TestCase
         $this->user('griga', self::MAIL);
         $this->postJson('/v1/auth/request', ['email' => self::MAIL])->assertOk();
         $code = $this->mailer->codes[0][1];
-        foreach (['ab12', '12345678', 'abcdefgh', 'пароль123', 'zима2026', "ab123\n"] as $bad) {
+        foreach (['ab12', 'пароль123', 'zима2026', "ab123\n", 'ab 123'] as $bad) {
             $r = $this->postJson('/v1/auth/verify', ['email' => self::MAIL, 'code' => $code, 'password' => $bad])->assertStatus(422);
             $this->assertSame('weak_password', $r->json('error'), $bad);
         }
@@ -94,6 +94,8 @@ class PasswordTest extends TestCase
     {
         $this->user('griga', self::MAIL);
         $this->setPassword('qwe12');
+        $this->assertNull(\App\Support\Security::weakPassword('ivan@mail.ru'));   // пароль как почта: без цифр, с @
+        $this->assertNull(\App\Support\Security::weakPassword('abcdefgh'));
         $this->signIn('йцу12')->assertOk();   // те же клавиши в русской раскладке
         $this->signIn('йцу13')->assertStatus(401);
         // прежний пароль с кириллицей продолжает работать

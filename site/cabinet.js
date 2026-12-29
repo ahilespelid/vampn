@@ -169,7 +169,7 @@
         <p>${g.reset ? 'Придумайте пароль, а почту подтвердим кодом. Он подойдёт и в приложении.' : 'Почта и пароль те же, что в приложении vampn.'}</p>
         <form data-form="${g.reset ? 'reset' : 'enter'}">
           <label class="field">Почта<span class="box"><input type="email" name="email" autocomplete="username" required value="${esc(g.email)}" data-first></span></label>
-          <label class="field">${g.reset ? 'Новый пароль: от 5 знаков, латинские буквы и цифры' : 'Пароль'}<span class="box"><input type="password" name="password" autocomplete="${g.reset ? 'new-password' : 'current-password'}" required maxlength="128"${g.reset ? ' minlength="5"' : ''} value="${esc(g.password)}"><button type="button" class="peek" data-do="peek">Показать</button></span></label>
+          <label class="field">${g.reset ? 'Новый пароль: от 5 знаков: латинские буквы, цифры и знаки вроде ! и @' : 'Пароль'}<span class="box"><input type="password" name="password" autocomplete="${g.reset ? 'new-password' : 'current-password'}" required maxlength="128"${g.reset ? ' minlength="5"' : ''} value="${esc(g.password)}"><button type="button" class="peek" data-do="peek">Показать</button></span></label>
           ${oops}<button class="btn"${off}>${g.reset ? 'Получить код' : 'Войти'}</button></form>
         <div class="more"><button type="button" class="${g.denied ? 'btn ghost' : 'plain'}" data-do="${g.reset ? 'back' : 'reset'}">${g.reset ? 'Назад ко входу' : g.denied ? 'Задать пароль' : 'Забыли пароль или ещё не задали?'}</button></div>
         ${g.reset || g.denied ? '' : '<p style="font-size:15px">Нет аккаунта? <a href="#">Скачайте vampn</a> и зарегистрируйтесь в приложении.</p>'}`;

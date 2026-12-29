@@ -398,7 +398,8 @@ test('слабый новый пароль не уходит на сервер',
   await press(renderer, 'login-new');
   await press(renderer, 'login-who-next');
   await typeInto(renderer, 'login-email', 'me@example.com');
-  for (const [weak, why] of [['ab12', 'от 5 знаков'], ['12345678', 'буквы и цифры'], ['abcdefgh', 'буквы и цифры']]) {
+  // от 5 латинских знаков; цифры не обязательны, ! и @ можно, пробел нельзя (русская раскладка сама становится латинской)
+  for (const [weak, why] of [['ab12', 'от 5 знаков'], ['ab 12', 'от 5 знаков']]) {
     await typeInto(renderer, 'login-password', weak);
     await press(renderer, 'login-send');
     expect(textOf(renderer.toJSON())).toContain(why);

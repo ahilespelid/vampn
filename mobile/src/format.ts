@@ -99,7 +99,7 @@ export function latinKeys(value: string): string {
 
 /** Почему новый пароль не годится, или пустая строка. То же правило, что на сервере (Security::weakPassword): он проверяет ещё раз. */
 export function passwordProblem(password: string): string {
-  return /^(?=.*[a-z])(?=.*\d)[\x20-\x7e]{5,}$/i.test(password) ? '' : 'Пароль: от 5 знаков, латинские буквы и цифры';
+  return /^[\x21-\x7e]{5,}$/.test(password) ? '' : 'Пароль: от 5 знаков: латинские буквы, цифры и знаки вроде ! и @';
 }
 
 export function lockMessage(seconds?: number): string {

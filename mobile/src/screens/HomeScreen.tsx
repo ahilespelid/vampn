@@ -23,18 +23,22 @@ import {useReconnect} from '../useReconnect';
 
 const TITLE = {off: 'VPN выключен', starting: 'Подключаем', on: 'VPN включён', stopping: 'Отключаем'} as const;
 
-/** Сколько прошло через VPN с момента включения. */
+/**
+ * Сколько прошло через VPN с момента включения: слева и справа от нити, над кнопкой.
+ * Там свободно, поэтому крупный шрифт телефона ничего не сдвигает и не наезжает на подпись под кнопкой.
+ */
 function Traffic({down, up}: {down: number; up: number}) {
   const t = useTheme();
   const part = (value: number, word: string) => (
-    <View style={{width: 98, alignItems: 'center'}}>
-      <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 24}}>{formatBytes(value)}</Text>
-      <Body muted style={{fontSize: 14, lineHeight: 19}}>{word}</Body>
+    <View style={{flex: 1, alignItems: 'center', paddingHorizontal: 12}}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.4} style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 24}}>{formatBytes(value)}</Text>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.4} style={{color: t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 19}}>{word}</Text>
     </View>
   );
   return (
-    <View testID="home-traffic" style={{flexDirection: 'row'}}>
+    <View testID="home-traffic" pointerEvents="none" style={{position: 'absolute', left: 0, right: 0, bottom: 10, flexDirection: 'row'}}>
       {part(down, 'Скачано')}
+      <View style={{width: 40}} />
       {part(up, 'Отправлено')}
     </View>
   );
@@ -198,6 +202,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
               </View>
             </View>
           ) : null}
+          {power.visible && phase === 'on' && power.rx + power.tx > 0 ? <Traffic down={power.rx} up={power.tx} /> : null}
         </SkyStage>
 
         <View style={{alignItems: 'center', paddingHorizontal: 24, paddingTop: 34, paddingBottom: 14}}>
@@ -212,8 +217,6 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
 
           {phase === 'on' && power.server ? <Body muted>Страна: {power.server}</Body> : null}
 
-          {/* место под трафик занято всегда: при включении кнопка и шар не прыгают */}
-          {power.visible ? <View style={{minHeight: 46}}>{phase === 'on' && power.rx + power.tx > 0 ? <Traffic down={power.rx} up={power.tx} /> : null}</View> : null}
 
           {!power.visible && tunnelAvailable() && !isGuest(user) ? (
             <View style={{alignSelf: 'stretch', marginTop: 18}}>

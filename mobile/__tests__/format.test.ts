@@ -108,9 +108,9 @@ test('срок передачи: дата словами, в последний 
   expect(pasteUntil(new Date(2026, 11, 26, 21, 5).toISOString(), now)).toBe('Вставьте до 21:05, потом работает без срока');
 });
 
-test('пароль: пять знаков, латинские буквы и цифры; русская раскладка сама становится латинской', () => {
-  expect(['qwe12', 'QWERTY1', 'a-1 b.'].map(passwordProblem)).toEqual(['', '', '']);
-  expect(['ab12', '12345678', 'abcdefgh', 'пароль123', ''].every(p => passwordProblem(p).includes('от 5 знаков'))).toBe(true);
+test('пароль: от пяти латинских знаков, цифра не обязательна, ! и @ можно; русская раскладка сама становится латинской', () => {
+  expect(['qwe12', 'QWERTY1', '12345678', 'abcdefgh', 'ivan@mail.ru', 'Ab!@#'].map(passwordProblem)).toEqual(['', '', '', '', '', '']);
+  expect(['ab12', 'пароль123', 'a-1 b.', ''].every(p => passwordProblem(p).includes('от 5 знаков'))).toBe(true);
   expect(latinKeys('йцукен12')).toBe('qwerty12');
   expect(latinKeys('Ghbdtn!7 ЖэЁ')).toBe('Ghbdtn!7 :\'~');
 });
