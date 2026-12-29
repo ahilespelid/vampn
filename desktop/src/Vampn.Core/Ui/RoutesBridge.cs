@@ -64,8 +64,7 @@ public static class RoutesBridge
     public static void Set(RoutingProfile p, JsonObject d)
     {
         p.OtherViaVpn = Flag(d, "other") ?? p.OtherViaVpn;
-        p.KillSwitch = Flag(d, "kill") ?? p.KillSwitch;
-        p.LanDirect = Flag(d, "lan") ?? p.LanDirect;
+        // «Только через VPN» и «домашняя сеть напрямую» включены всегда (AppState.Migrate), экран их больше не меняет
     }
 
     /// <summary>Сменить дорогу записи. Ключ и страна меняются, только если названы: null - как у всего VPN.</summary>

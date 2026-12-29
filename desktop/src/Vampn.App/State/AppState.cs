@@ -152,6 +152,10 @@ public static class StateStore
         {
             state.DirectDns = "";
         }
+        // Решение владельца 29.12.2026: выбора нет, оба правила работают у всех всегда - VPN оборвался, интернет мимо VPN не идёт;
+        // домашняя сеть (роутер, принтер) напрямую. Переключателей больше нет, поэтому выключенные раньше включаются здесь.
+        state.Routing.KillSwitch = true;
+        state.Routing.LanDirect = true;
         state.StateRev = CurrentRev;
         return state;
     }
