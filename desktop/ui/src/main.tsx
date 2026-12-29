@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import App from '../../../mobile/App';
 import {call, tell} from './host';
 
-const files = import.meta.glob('../../../mobile/android/app/src/main/assets/fonts/{Cormorant,IBMPlex,Doto}*.ttf', {eager: true, query: '?inline', import: 'default'});
+const files = import.meta.glob('../../../mobile/android/app/src/main/assets/fonts/{IBMPlex,Doto}*.ttf', {eager: true, query: '?inline', import: 'default'});
 const css = Object.entries(files).map(([file, url]) => `@font-face{font-family:"${file.split('/').pop().replace('.ttf', '')}";src:url("${url}")}`);
 document.head.append(Object.assign(document.createElement('style'), {textContent: css.join('')}));
 
