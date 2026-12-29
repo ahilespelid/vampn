@@ -7,6 +7,7 @@ import type {Epigraph} from '../api';
 import introHtml from './introHtml';
 import {introWithBat, introWithEpigraph} from './introPrefs';
 import {useSky, type Place} from '../sky/Sky';
+import {useAwake} from '../awake';
 
 type WebHandle = {injectJavaScript: (js: string) => void};
 // типы WebView в библиотеке выбираются по платформе (.ios.d.ts без свойств Android): здесь нужны свойства обеих
@@ -40,11 +41,19 @@ export function IntroOverlay({epigraph, fresh, onDone}: {
   const bat = sky.bat ?? 'he';
   const html = useMemo(() => introWithEpigraph(introWithBat(introHtml, bat), epigraph), [bat, epigraph]);
   const place = useRef<Place | null>(null);
+  // свёрнутое приложение заставку не рисует: она стоит и ждёт
+  const awake = useAwake();
+  const awakeRef = useRef(awake);
+  awakeRef.current = awake;
   const tellPlace = useCallback(() => {
     if (place.current) {
       web.current?.injectJavaScript(`window.vampnStage && window.vampnStage(${JSON.stringify(place.current)}); true;`);
     }
+    web.current?.injectJavaScript(`window.vampnIntroHold && window.vampnIntroHold(${awakeRef.current ? 'false' : 'true'}); true;`);
   }, []);
+  useEffect(() => {
+    web.current?.injectJavaScript(`window.vampnIntroHold && window.vampnIntroHold(${awake ? 'false' : 'true'}); true;`);
+  }, [awake]);
   useEffect(
     () =>
       rest(p => {

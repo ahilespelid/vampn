@@ -9,6 +9,7 @@ import {Icon} from './icons';
 import {useIntroControl} from './intro/useIntro';
 import {useSkyHands} from './sky/Sky';
 import {fontStyle, useTheme} from './theme';
+import {useAwake} from './awake';
 
 /**
  * Что сейчас с обновлением: offer - вышла новая версия, page - то же, но ставить её с сайта, load - скачивается (progress - проценты,
@@ -32,6 +33,7 @@ let told = '';
 
 /** Обновление программы на компьютере: качает и ставит служба, экран спрашивает, что с ним. */
 function useDesktopUpdate(): Update {
+  const awake = useAwake();
   const [look, setLook] = useState<UpdateLook | null>(null);
   useEffect(() => {
     const desktop = getNativeVampnDesktop();
@@ -44,13 +46,16 @@ function useDesktopUpdate(): Update {
         .updateOffer()
         .then(raw => alive && setLook(raw ? (JSON.parse(raw) as UpdateLook) : null))
         .catch(() => undefined);
+    if (!awake) {
+      return undefined;
+    }
     ask();
     const timer = setInterval(ask, LOOK_EVERY_MS);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [awake]);
   const press = useCallback(() => {
     // кнопка отвечает сразу, не дожидаясь службы
     setLook(l => (l && l.step !== 'page' ? {...l, step: 'load', progress: 0} : l));

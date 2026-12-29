@@ -4,11 +4,13 @@ import {record} from './diagnostics';
 import {describeError} from './format';
 import {TUNNEL_DOWN, tunnelAvailable, tunnelConnect, tunnelDisconnect, tunnelLog, tunnelStatus, type TunnelStatus} from './tunnel';
 import {rememberTunnelKey} from './tunnelSession';
+import {useAwake} from './awake';
 
 const POLL_MS = 2000;
 
 /** Состояние встроенного туннеля: опрос раз в пару секунд, пока экран открыт, и команды «подключить / отключить». */
 export function useTunnel() {
+  const awake = useAwake();
   const available = tunnelAvailable();
   const [status, setStatus] = useState<TunnelStatus>(TUNNEL_DOWN);
   const [busy, setBusy] = useState<'' | 'connect' | 'disconnect'>('');
@@ -46,6 +48,9 @@ export function useTunnel() {
 
   useEffect(() => {
     alive.current = true;
+    if (!awake) {
+      return undefined;
+    }
     refresh();
     const timer = available ? setInterval(refresh, POLL_MS) : undefined;
     return () => {
@@ -54,7 +59,7 @@ export function useTunnel() {
         clearInterval(timer);
       }
     };
-  }, [available, refresh]);
+  }, [available, refresh, awake]);
 
   const connect = useCallback(
     async (name: string, conf: string, servers?: Parameters<typeof tunnelConnect>[2]): Promise<boolean> => {

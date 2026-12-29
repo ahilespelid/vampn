@@ -22,6 +22,8 @@ function build(ctx) {
 function wake() {
   if (!on || quiet) return false;
   if (!cx) { var A = window.AudioContext || window.webkitAudioContext; if (!A) return false; try { build(new A()); } catch (e) { return false; } }
+  /* сами усыпили после тишины: будим и играем сразу, звук начнётся, как только пульт проснётся */
+  if (napping) { napping = false; if (cx.resume) { var z = cx.resume(); if (z && z.catch) z.catch(function () {}); } return true; }
   /* браузер разрешает звук только после первого нажатия: до него молчим, а не копим */
   if (cx.state === 'suspended' && cx.resume) { var r = cx.resume(); if (r && r.catch) r.catch(function () {}); }
   return cx.state !== 'suspended';
@@ -67,10 +69,13 @@ var GAIN = {press: 4, toss: 4, splat: 4, discharge: 4, on: 2, bad: 3, done: 1.2,
 function sing(name, o) { mul = (GAIN[name] || 1) * (o.vol === undefined ? 1 : o.vol); try { PLAY[name](o); } finally { mul = 1; } }
 function play(name, o) {
   if (!PLAY[name] || !wake()) return false; var t = cx.currentTime; if (t - (lastAt[name] === undefined ? -9 : lastAt[name]) < (GAP[name] || .05)) return false; lastAt[name] = t;
-  o = o || {}; sing(name, {vol: o.vol, pan: o.pan || 0, force: o.force || 0, n: o.n || 0}); return true;
+  o = o || {}; sing(name, {vol: o.vol, pan: o.pan || 0, force: o.force || 0, n: o.n || 0}); doze(); return true;
 }
+/* после последнего звука и его эха (1,7 с) пульт засыпает: молчащий звук не тратит батарею */
+var nap = 0, napping = false;
+function doze() { clearTimeout(nap); nap = setTimeout(function () { if (cx && cx.suspend && cx.state === 'running') { napping = true; cx.suspend(); } }, 4500); }
 function set(v) { on = !!v; if (!on && cx) { if (cx.suspend) cx.suspend(); } else if (on) wake(); }
-function hush(v) { quiet = !!v; if (!cx) return; if (quiet) { if (cx.suspend) cx.suspend(); } else wake(); }
+function hush(v) { quiet = !!v; if (!cx) return; if (quiet && cx.state === 'running') { clearTimeout(nap); napping = true; if (cx.suspend) cx.suspend(); } }
 document.addEventListener('visibilitychange', function () { hush(document.hidden); });
 return {play: play, set: set, hush: hush, wake: wake, names: Object.keys(PLAY),
   /* для проверки: сыграть в запись, а не в динамик */

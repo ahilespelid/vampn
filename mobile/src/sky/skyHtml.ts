@@ -55,12 +55,16 @@ var rush = 0, live = 0, idle = 0, charges = [], rings = [], CHARGE = .6;
 
 function now() { return clock; }
 function aim(x, y) { tilt.gx = clamp(x, -1, 1); tilt.gy = clamp(y, -1, 1); tilt.at = performance.now(); }
-addEventListener('deviceorientation', function (e) {
+/* наклон телефона слушаем, только пока небо рисуется: свёрнутое приложение датчик не держит */
+function lean(e) {
   if (e.gamma === null || e.beta === null) return;
   if (!zero) zero = {b: e.beta, g: e.gamma};
   zero.b += (e.beta - zero.b) * .004; zero.g += (e.gamma - zero.g) * .004;
   aim((e.gamma - zero.g) / 24, (e.beta - zero.b) / 24);
-});
+}
+var leaning = false, poked = 0, drawnAt = 0;
+function listen(on) { if (on === leaning) return; leaning = on; if (on) addEventListener('deviceorientation', lean); else removeEventListener('deviceorientation', lean); }
+listen(true);
 function wave(p, a) { if (calm) return; waves = waves.slice(-2); waves.push({p: p, a: a, t0: now()}); }
 /* место на экране - в долях радиуса шара */
 function local(px, py) { var G = place(innerWidth, innerHeight); return [(px - G.X) / G.R, (py - G.Y) / G.R]; }
@@ -279,12 +283,16 @@ function drawNodes(G, t, dt) {
 }
 function draw(ms) {
   if (S.paused) { raf = 0; return; }
+  /* в покое (крылан спит или сидит, никто не трогает, VPN не переключается) хватает 30 кадров: вдвое меньше работы */
+  var calmNow = !S.busy && !stir && !S.duo && performance.now() - poked > 3000 && /^(rest|doze|peek|sleep|hang)$/.test(fl.b.pose || '');
+  if (calmNow && raf && ms - drawnAt < 30) { raf = requestAnimationFrame(draw); return; }
+  drawnAt = ms;
   /* под заставкой рисовать незачем: один кадр на случай, если она уйдёт, и спать. Крылан в это время лепится мелкими порциями */
   var covered = S.rest && !stir; raf = covered ? 0 : requestAnimationFrame(draw);
   var w = innerWidth, h = innerHeight, d = Math.min(sharp, devicePixelRatio || 1);
   if (!w || !h) return;
   if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
-  var gap = ms / 1000 - last, dt = calm || covered ? 0 : gap > .25 ? .034 : clamp(gap, 0, .25); last = ms / 1000; clock += dt; var t = calm ? 0 : clock; pace(gap);
+  var gap = ms / 1000 - last, dt = calm || covered ? 0 : gap > .25 ? .034 : clamp(gap, 0, .25); last = ms / 1000; clock += dt; var t = calm ? 0 : clock; pace(calmNow ? gap / 2 : gap);
   /* пока крылан не готов, шар уже на экране, а он прилетит, когда сможет лететь без остановок */
   if (!covered && !puppet.warm() && !S.rest) fl.reset(t); else if (!begun && !S.rest) { begun = true; if (!calm) fl.start('in', t); }
   if (S.h) { if (!reg || calm || covered) reg = {y: S.y, h: S.h}; else { var f = 1 - Math.exp(-dt * 8); reg.y += (S.y - reg.y) * f; reg.h += (S.h - reg.h) * f; } }
@@ -363,6 +371,7 @@ function wake() { if (!raf && !S.paused) { last = performance.now() / 1000; raf 
 function tell(what) { if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(what); }
 /* приказы приложения: каждое поле необязательно */
 window.vampnSky = function (o) {
+  poked = performance.now();
   if (o.dark !== undefined) { pal = o.dark ? PAL.dark : PAL.light; document.body.style.background = pal.bg; }
   /* звук: VPN включился или выключился по нажатию человека; переподключился сам - молчим */
   if (o.quiet !== undefined) sound.hush(o.quiet);
@@ -371,6 +380,7 @@ window.vampnSky = function (o) {
   if (mine && o.live && !S.live && S.busy) sound.play('on'); else if (mine && o.live === false && S.live && o.busy && o.flow < 0) sound.play('off');
   if (o.bat && o.bat !== S.bat) { puppet.be(o.bat); if (S.duo && !calm) { var ch = pair[o.bat], G0 = place(innerWidth, innerHeight), dy = (ch.y - G0.Y) / G0.R; ch.mood = 'cheer'; ch.end = now() + 2.2; sparks.burst('star', 0, dy, 12, 1.9); sparks.burst('glint', 0, dy, 12, 1.6); } else if (seenBat && !calm && !S.rest && !bat.gone) { fl.greet(o.bat === 'he' ? 'flex' : 'flirt'); sparks.burst('star', bat.x, bat.y, 9, 1.4); sparks.burst('glint', bat.x, bat.y, 12, 1.2); flare = 1; } } if (o.bat) seenBat = true;
   if (o.stir) { stir = true; puppet.warm(true); } if (o.rest !== undefined) stir = false; ['rest', 'goal', 'busy', 'flow', 'live', 'idle', 'lens', 'corner', 'paused', 'floor', 'duo', 'work', 'bat', 'perchKey', 'perchSound', 'perch', 'word', 'y', 'h'].forEach(function (k) { if (o[k] !== undefined) S[k] = o[k]; });
+  if (o.paused !== undefined) listen(!o.paused);
   /* приложение свернули и открыли снова: он опять на своём месте - спит, а при включённом VPN - посреди шара */
   if (o.dawn && !calm) { port = -1; P = null; glow = suck = 0; tail = []; sparks.clear(); fl.reset(now()); fl.bed(now(), around()); }
   if (o.nodes) { if (o.nodes.length !== S.nodes.length) nodeSig = []; S.nodes = o.nodes; }

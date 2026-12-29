@@ -4,6 +4,7 @@ import {Share, View} from 'react-native';
 import {formatBytes, handshakeAge, tunnelWarning} from './tunnel';
 import {useTunnel} from './useTunnel';
 import {Body, Btn, Card, KV, Label, Notice} from './ui';
+import {useAwake} from './awake';
 
 type Props = {
   name: string;
@@ -16,16 +17,18 @@ type Props = {
  * с кнопкой «открыть в VPN-клиенте»: можно пользоваться любой.
  */
 export function TunnelBlock({name, conf}: Props) {
+  const awake = useAwake();
   const {available, status, busy, error, connect, disconnect, upSince, log, logBusy, loadLog, hideLog} = useTunnel();
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    if (status.state !== 'up') {
+    if (!awake || status.state !== 'up') {
       return undefined;
     }
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [status.state]);
+  }, [status.state, awake]);
 
   if (!available) {
     return (

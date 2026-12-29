@@ -12,6 +12,7 @@ import {ThreadEnd, useSky} from './sky/Sky';
 import {tunnelWarning} from './tunnel';
 import {clearNewKey, lastTunnelKey, onNewKey, pendingNewKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {PowerToy} from './ToyIcon';
+import {useAwake} from './awake';
 import {useTunnel} from './useTunnel';
 
 /**
@@ -28,6 +29,7 @@ export function useTunnelPower(
   lent: string[] = [],
 ) {
   const {api, refreshUser} = useAuth();
+  const awake = useAwake();
   const tunnel = useTunnel();
   const {available, status, busy, error, setError, connect, disconnect, upSince} = tunnel;
   /** Предупреждение без ошибки: VPN включён, но не совсем так, как выбрано (выбранной ячейки у ключа сейчас нет). */
@@ -70,12 +72,13 @@ export function useTunnelPower(
   const phase: PowerPhase = powerPhase(status, busy, fetching);
 
   useEffect(() => {
-    if (phase !== 'starting' && phase !== 'on') {
+    if (!awake || (phase !== 'starting' && phase !== 'on')) {
       return undefined;
     }
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [phase]);
+  }, [phase, awake]);
 
   // Все ключи удалены: кнопка исчезает, и туннель на удалённом ключе не должен оставаться включённым.
   const noKeys = namesKnown && names.length === 0;

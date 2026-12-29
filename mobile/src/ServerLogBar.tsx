@@ -6,18 +6,20 @@ import {formatClock, formatElapsed} from './format';
 import {clearLog, dismissLatest, useServerLog, type LogEntry} from './serverLog';
 import {fontStyle, useTheme} from './theme';
 import {Body, Btn, Card, Sheet} from './ui';
+import {useAwake} from './awake';
 
 /** Пока значение истинно, отдаёт текущее время раз в секунду: на нём живёт счётчик ожидания. */
 function useNow(active: boolean): number {
+  const awake = useAwake();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    if (!active) {
+    if (!active || !awake) {
       return undefined;
     }
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [active]);
+  }, [active, awake]);
   return now;
 }
 

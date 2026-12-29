@@ -351,9 +351,11 @@ function paint(t, dt, st, out) {
 function leave(len) { if (outAt >= 0) return; nest = stage && stage.bed; outAt = T; outLen = nest ? Math.max(1.1, len) : len; root.classList.add('leave'); try { window.ReactNativeWebView.postMessage('vampn:intro-leave'); } catch (e) { /* открыта не в приложении */ } }
 box.addEventListener('click', function () { leave(.75); }); addEventListener('keydown', function () { leave(.75); });
 /* телефон не успевает - проще становится крылан, потом вода */
-var last = 0, slow = 0, seen = 0, frozen = false;
+var last = 0, slow = 0, seen = 0, frozen = false, held = false;
+/* приложение свернули: заставка стоит и ничего не рисует, а потом идёт дальше с того же места */
+window.vampnIntroHold = function (on) { on = !!on; if (on === held) return; held = on; if (!on && !frozen && !sent) { last = 0; requestAnimationFrame(frame); } };
 function frame(ms) {
-  if (frozen || sent) return;
+  if (frozen || sent || held) return;
   requestAnimationFrame(frame);
   if (jobs.length) { last = ms; if (boot() && performance.mark) performance.mark('intro-go'); return; } /* часы пойдут, когда всё готово */
   var dt = last ? (ms - last) / 1000 : .016; last = ms; seen++;

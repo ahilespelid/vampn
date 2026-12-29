@@ -90,6 +90,8 @@ public sealed class ShellWindow : Window
         {
             _shown = true;
             _limit.Stop();
+            // окно могли свернуть, пока страница грузилась: тот сигнал до неё не дошёл, повторяем
+            TellVisible();
         };
         _host.Failed += text =>
         {
@@ -115,8 +117,7 @@ public sealed class ShellWindow : Window
         {
             if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
             {
-                var on = IsVisible && WindowState != WindowState.Minimized;
-                _ = RunAsync($"window.vampnHost&&window.vampnHost.visible({(on ? "true" : "false")})");
+                var on = TellVisible();
                 if (on)
                 {
                     _web.TakeKeyboard();
@@ -162,6 +163,14 @@ public sealed class ShellWindow : Window
         _broken = true;
         _limit.Stop();
         Broken?.Invoke();
+    }
+
+    /// <summary>Сказать странице, видно ли окно: спрятанное ничего не рисует и не опрашивает.</summary>
+    private bool TellVisible()
+    {
+        var on = IsVisible && WindowState != WindowState.Minimized;
+        _ = RunAsync($"window.vampnHost&&window.vampnHost.visible({(on ? "true" : "false")})");
+        return on;
     }
 
     private async Task RunAsync(string script)

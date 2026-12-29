@@ -28,6 +28,7 @@ import {useTheme} from '../theme';
 import {lastTunnelKey, pickTunnelKey, switchToNewKey} from '../tunnelSession';
 import {useReconnect} from '../useReconnect';
 import {Body, ErrorNote, Field, Heading, Notice, Row, Sheet} from '../ui';
+import {useAwake} from '../awake';
 
 type Message = {kind: 'error' | 'info'; text: string} | null;
 
@@ -43,6 +44,7 @@ const TILES = 3;
  * Свободное место - пунктир с плюсом: нажал, сказал для кого, и свет от шара приносит туда новый ключ.
  */
 export function KeysScreen({paste}: {/** Открыть сразу с окном «Добавить ключ». */ paste?: boolean}) {
+  const awake = useAwake();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const sky = useSky();
@@ -97,9 +99,15 @@ export function KeysScreen({paste}: {/** Открыть сразу с окном
 
   useEffect(() => {
     load();
+  }, [load]);
+  useEffect(() => {
+    if (!awake) {
+      return undefined;
+    }
+    loadStats();
     const timer = setInterval(loadStats, LIVE_MS);
     return () => clearInterval(timer);
-  }, [load, loadStats]);
+  }, [loadStats, awake]);
 
   // ответа ждём отдельно: экран не должен стоять из-за него; старый сервер своих серверов не знает
   const loadCells = useCallback(async () => {
