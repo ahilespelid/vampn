@@ -2711,6 +2711,13 @@ test('ключ друга без подписки: принять в «Ключ�
   expect(hasTestId(renderer, 'open-own')).toBe(false);
   expect(textOf(renderer.toJSON())).toMatch(/владелец\s+friend@example\.com/i);
   expect(hasTestId(renderer, 'guest-subscribe')).toBe(true);
+  // гостю прислали ещё ключ по ссылке: «Мне прислали ключ» открывает «Ключи» с полем для ключа
+  await press(renderer, 'guest-paste');
+  await flush();
+  expect(hasTestId(renderer, 'tab-keys')).toBe(true);
+  expect(hasTestId(renderer, 'add-code')).toBe(true);
+  await press(renderer, 'tab-settings');
+  expect(hasTestId(renderer, 'tab-keys')).toBe(false);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await act(async () => {
     byTestId(renderer, 'foreign-return-9', 'onPress').props.onPress();

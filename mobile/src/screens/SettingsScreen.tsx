@@ -99,7 +99,7 @@ function Me({email, onLogout}: {email: string; onLogout: () => void}) {
 }
 
 /** Личный кабинет: кто вошёл, подписка и короткий список остального. Всё, что настраивают редко, - внутри своих страниц. */
-export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
+export function SettingsScreen({onOpen, onPaste}: {onOpen: (sub: SubId) => void; /** Гость: «Мне прислали ключ». */ onPaste?: () => void}) {
   const auth = useAuth();
   const user = auth.user;
   const guest = isGuest(user);
@@ -132,6 +132,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
             <FriendKey key={held.id} held={held} />
           ))}
           <PhaseBtn title="Своя подписка" onPress={() => auth.openPaywall()} testID="guest-subscribe" />
+          {onPaste ? <Row title="Мне прислали ключ" onPress={onPaste} testID="guest-paste" /> : null}
         </View>
       ) : null}
 

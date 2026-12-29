@@ -3,7 +3,7 @@ import {Pressable, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from './auth';
-import {isGuest} from './keysModel';
+import {isGuest, receivedKeys} from './keysModel';
 import {useIncomingKeys} from './useIncomingKeys';
 import {OfflineBar} from './OfflineBar';
 import {OwnServerScreen} from './screens/OwnServerScreen';
@@ -30,7 +30,11 @@ export function Shell() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const {api, user, link, checkLink, paywall} = useAuth();
-  const tabs = tabsFor(user?.role ?? 'user', isGuest(user), !!getNativeVampnDesktop() || phoneRoutes());
+  /** Гость (только ключ друга) открыл «Мне прислали ключ»: «Ключи» видны, пока он там. */
+  const [guestKeys, setGuestKeys] = useState(false);
+  // гостю прислали ещё ключ - «Ключи» появляются, чтобы его принять
+  const offered = (user?.offers ?? 0) > 0 || receivedKeys(user).some(k => k.status === 'offered');
+  const tabs = tabsFor(user?.role ?? 'user', isGuest(user) && !offered && !guestKeys, !!getNativeVampnDesktop() || phoneRoutes());
   const [active, setActive] = useState<TabId>('service');
   /** Экран внутри «Настроек». */
   const [sub, setSub] = useState<SubId | null>(null);
@@ -44,6 +48,10 @@ export function Shell() {
   const open = (id: TabId, inside: SubId | null = null) => {
     setActive(id);
     setSub(inside);
+    if (id !== 'keys') {
+      setGuestKeys(false);
+      setPasting(false);
+    }
   };
   const back = () => setSub(null);
 
@@ -75,7 +83,11 @@ export function Shell() {
           {tab === 'routes' ? <RoutesScreen /> : null}
           {tab === 'users' ? <UsersScreen /> : null}
           {tab === 'server' ? <ServerScreen /> : null}
-          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'own' ? <OwnServerScreen onBack={back} /> : sub === 'look' ? <LookScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
+          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'own' ? <OwnServerScreen onBack={back} /> : sub === 'look' ? <LookScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} onPaste={() => {
+            setGuestKeys(true);
+            setPasting(true);
+            open('keys');
+          }} />}
         </View>
 
         {link !== 'ok' ? <OfflineBar link={link} busy={checking} onRetry={retry} /> : null}
