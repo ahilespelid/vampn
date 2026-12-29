@@ -85,7 +85,7 @@ class AuthController extends Base
         return ['ok' => true, 'resend_in' => $this->auth->requestCode($b['email'], $this->clientIp($r), allowUnknown: $this->signupOpen())];   // регистрация закрыта: ответ тот же, письмо - только своим
     }
 
-    /** Код подтверждён: вход, а для новой почты - учётка с красивым именем, которая ждёт оплаты (ключа пока нет). */
+    /** Код подтверждён: вход, а для новой почты - учётка с красивым именем, которая ждёт оплаты (ключа пока нет), и приветственное письмо. */
     public function buyVerify(Request $r)
     {
         $b = $this->body($r, self::CODE + self::DEVICE);
@@ -95,6 +95,8 @@ class AuthController extends Base
             $uid = $store->createPendingUser($name, $email, $this->core->now());
             $store->addEvent($uid, 'created', null, $email, 'app');
             Log::warning("BUY new account {$name}");
+            // приветственное письмо уходит после ответа: регистрация его не ждёт; учётка уже есть, поэтому и при ошибке дальше
+            \Illuminate\Support\defer(fn () => $this->core->mailer->sendWelcome($email, opened: false), always: true);
             return $store->loginAccountsByEmail($email);
         };
         [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b),

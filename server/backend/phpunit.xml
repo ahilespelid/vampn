@@ -37,6 +37,7 @@
         <env name="LOG_CHANNEL" value="null"/>
         <env name="JOBS_POLL_MS" value="50"/>
         <env name="MAIL_MAILER" value="array"/>
+        <env name="MAIL_FROM_ADDRESS" value="vampn@example.com"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
