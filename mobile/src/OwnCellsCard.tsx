@@ -89,11 +89,11 @@ export function OwnCellsCard({onChanged}: {onChanged: () => void}) {
   }
   return (
     <View style={{gap: 12}}>
-      <Label>свои ячейки{own.cells.length ? ` · ${own.cells.length}` : ''}</Label>
       {message ? <Notice kind={message.kind} text={message.text} /> : null}
       <Body muted>
-        Свой сервер в системе vampn: в нём можно выпустить до {own.keys_max} своих ключей сверх трёх обычных. Сутки без обрывов - и система может взять его в общий пул.
+        Арендовали свой сервер? Подключите его к vampn и выпускайте на нём до {own.keys_max} своих ключей прямо здесь, сверх трёх обычных. Если сервер сутки работает без перебоев, vampn может пускать через него и других людей.
       </Body>
+      {own.cells.length ? <Label>ваши серверы · {own.cells.length}</Label> : null}
       {own.cells.map(c => {
         const st = ownCellState(c);
         return (
@@ -144,14 +144,14 @@ export function OwnCellsCard({onChanged}: {onChanged: () => void}) {
       })}
       <View style={{flexDirection: 'row', gap: 8}}>
         <View style={{flex: 1}}>
-          <Btn small title="добавить свою ячейку" onPress={() => setAdding(true)} busy={busy === 'add'} disabled={!!busy} testID="own-add" />
+          <Btn small title="подключить сервер" onPress={() => setAdding(true)} busy={busy === 'add'} disabled={!!busy} testID="own-add" />
         </View>
         <View style={{flex: 1}}>
           <Btn small kind="ghost" title="обновить" onPress={load} disabled={!!busy} testID="own-refresh" />
         </View>
       </View>
 
-      <Sheet visible={adding} onClose={() => setAdding(false)} title="Своя ячейка">
+      <Sheet visible={adding} onClose={() => setAdding(false)} title="Подключить сервер">
         <View style={{gap: 14}}>
           <Body muted selectable>
             {own.terms.text}

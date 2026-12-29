@@ -2,11 +2,14 @@ import {useMemo, useState} from 'react';
 import {Alert, View} from 'react-native';
 
 import type {Vote} from '../api';
+import {ServerLogSheet} from '../ServerLogBar';
 import {ServersCard} from '../ServersCard';
+import {ServerUrlEditor} from '../ServerUrlEditor';
 import {useServerControl, voteLine} from '../serverControl';
 import {cabinetState, parseCabinets, parseEmergency, type Cabinet} from '../serviceStatus';
 import {useTheme} from '../theme';
-import {Body, Btn, Card, ErrorNote, KV, Label, Page, Pill, Segmented, Toggle} from '../ui';
+import {Body, Btn, Card, ErrorNote, KV, Label, Page, Pill, Row, Segmented, Toggle} from '../ui';
+import {StatsScreen} from './StatsScreen';
 
 /** Живые просьбы людей по ячейкам и решение в одно нажатие (то же, что в веб-админке). */
 function AdminVotesCard({votes, onDecide, busy}: {votes: Vote[]; onDecide: (v: Vote, approve: boolean) => void; busy: string}) {
@@ -46,6 +49,8 @@ export function ServerScreen() {
   const t = useTheme();
   const {api, status, info, emergency, votes, loading, error, busy, load, act} = useServerControl();
   const [mode, setMode] = useState<'rotate' | 'force'>('rotate');
+  const [stats, setStats] = useState(false);
+  const [log, setLog] = useState(false);
   // На каком кабинете хостинга действовать: на активном (как раньше), на основном или на запасном.
   const [target, setTarget] = useState<'auto' | '1' | '2'>('auto');
 
@@ -110,6 +115,10 @@ export function ServerScreen() {
       {text: 'Отмена', style: 'cancel'},
       {text: 'Да', onPress: () => act('emergency', () => api.emergency(value))},
     ]);
+
+  if (stats) {
+    return <StatsScreen onBack={() => setStats(false)} />;
+  }
 
   return (
     <Page title="Сервер" refreshing={loading && !!status} onRefresh={load}>
@@ -220,6 +229,8 @@ export function ServerScreen() {
 
       <ServersCard />
 
+      <Row title="Статистика" note="Трафик всех ключей и сколько людей на сервере" onPress={() => setStats(true)} testID="open-stats" />
+
       <Card style={{gap: 8}}>
         <Label>состояние</Label>
         <View>
@@ -235,6 +246,15 @@ export function ServerScreen() {
           <Body muted>{loading ? 'Загрузка…' : 'Нет данных'}</Body>
         )}
       </Card>
+
+      <Card style={{gap: 12}}>
+        <Label>адрес vampn</Label>
+        <Body muted>Куда приложение ходит за аккаунтом. При смене вы выйдете из аккаунта.</Body>
+        <ServerUrlEditor />
+      </Card>
+
+      <Row title="Журнал обмена с сервером" onPress={() => setLog(true)} testID="open-log" />
+      <ServerLogSheet visible={log} onClose={() => setLog(false)} />
     </Page>
   );
 }

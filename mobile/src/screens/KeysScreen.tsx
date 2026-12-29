@@ -7,7 +7,8 @@ import {ApiError, type IncomingKey, type KeyStats, type MyKey, type MyKeys, type
 import {useAuth} from '../auth';
 import {Chip} from '../Chip';
 import {PhaseBtn} from '../PhaseBtn';
-import {describeError} from '../format';
+import {describeError, formatBytes} from '../format';
+import {volume} from '../keyStats';
 import {DeviceList, type Place, TRUNK} from '../keys/DeviceList';
 import {DeviceTile} from '../keys/DeviceTile';
 import {Frame} from '../keys/Frame';
@@ -353,6 +354,7 @@ export function KeysScreen({paste}: {/** Открыть сразу с окном
       bare={asList}
       item={own}
       trial={trialLeft(user?.accounts.find(a => a.name === own.name)?.subscription)}
+      used={usedLine(stats[own.name])}
       busy={busy}
       copied={copied === own.name}
       notice={notice}
@@ -482,4 +484,14 @@ function removeNote(key: MyKey): string {
 function byNewest(places: Place[], keys: MyKey[]): Place[] {
   const pinned = keys.filter(k => k.pinned).length;
   return [...places.slice(0, pinned), ...places.slice(pinned).reverse()];
+}
+
+/** Сколько прошло через ключ: за месяц, а если за месяц ничего - за всё время. Пусто - ключом ещё не пользовались. */
+function usedLine(k: KeyStats | undefined): string | undefined {
+  if (!k) {
+    return undefined;
+  }
+  const month = volume(k, '30d');
+  const total = volume(k, 'total');
+  return month > 0 ? `За месяц ${formatBytes(month)}` : total > 0 ? `За всё время ${formatBytes(total)}` : undefined;
 }

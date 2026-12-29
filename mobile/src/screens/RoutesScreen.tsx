@@ -1,5 +1,6 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {type ReactNode, useCallback, useEffect, useMemo, useState} from 'react';
 import {ActivityIndicator, Image, Pressable, ScrollView, Text, View} from 'react-native';
+import Svg, {Path} from 'react-native-svg';
 
 import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
 import {useAuth} from '../auth';
@@ -9,6 +10,7 @@ import {describeError} from '../format';
 import {keyTitle, receivedKeys} from '../keysModel';
 import {phoneAsk} from '../phoneRoutes';
 import {fontStyle, useTheme} from '../theme';
+import {ToyIcon} from '../ToyIcon';
 import {Body, Field, Label, Notice, Page, Row, Segmented, Sheet, TextBtn, Toggle} from '../ui';
 
 /** Дорога: через VPN, напрямую или закрыто совсем. */
@@ -229,10 +231,81 @@ function AddSite({visible, start, countries, onClose, onDone}: {visible: boolean
 }
 
 /** Что идёт через VPN, а что напрямую. На компьютере - программы и сайты, на Android - приложения. */
-export function RoutesScreen({onBack}: {onBack: () => void}) {
+/** Прямая дорога мимо туннеля: значок для «Напрямую». */
+function Road() {
+  const t = useTheme();
+  return (
+    <Svg width={30} height={30} viewBox="0 0 48 48" pointerEvents="none">
+      <Path d="M5 24h33m-9-10 10 10-10 10" stroke={t.muted} strokeWidth={4.400} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </Svg>
+  );
+}
+
+/**
+ * Главный выбор вкладки: как идёт всё по умолчанию. От «Все приложения» к двум путям тянутся нити, к выбранному - яркая.
+ * Под каждым путём сказано, что он значит и что потом добавлять в список ниже.
+ */
+function MainWay({phone, vpn, onChange}: {phone: boolean; vpn: boolean; onChange: (vpn: boolean) => void}) {
+  const t = useTheme();
+  const all = phone ? 'Все приложения' : 'Все программы и сайты';
+  const them = phone ? 'приложения' : 'программы и сайты';
+  const way = (on: boolean, icon: ReactNode, title: string, note: string, value: boolean) => (
+    <Pressable
+      testID={`main-way-${value ? 'vpn' : 'direct'}`}
+      accessibilityRole="radio"
+      accessibilityState={{checked: on}}
+      accessibilityLabel={`${title}. ${note}`}
+      onPress={() => onChange(value)}
+      style={({pressed}) => ({flex: 1, gap: 6, padding: 14, borderRadius: t.radius.m, borderWidth: 1, borderColor: on ? t.goldLine : t.border, backgroundColor: on ? t.surface : 'transparent', opacity: pressed ? 0.7 : on ? 1 : 0.62})}>
+      <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}}>
+        {icon}
+        <View style={{width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: on ? t.gold : t.muted, alignItems: 'center', justifyContent: 'center'}}>
+          {on ? <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: t.gold}} /> : null}
+        </View>
+      </View>
+      <Text numberOfLines={1} style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 16, lineHeight: 21}}>{title}</Text>
+      <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 13, lineHeight: 18}}>{note}</Text>
+    </Pressable>
+  );
+  const thread = (to: number, on: boolean) => (
+    <Path d={`M50 0C50 22 ${to} 14 ${to} 36`} stroke={on ? t.gold : t.border} strokeOpacity={on ? 0.85 : 1} strokeWidth={on ? 1.6 : 1.2} vectorEffect="non-scaling-stroke" fill="none" />
+  );
+  return (
+    <View testID="routes-main" style={{gap: 0}}>
+      <Body muted style={{textAlign: 'center', fontSize: 14, lineHeight: 19, marginBottom: 10}}>Сначала решите, как пойдут {them}</Body>
+      <View style={{alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: t.goldLine, backgroundColor: t.surface}}>
+        <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 15}}>{all}</Text>
+      </View>
+      <Svg width="100%" height={36} viewBox="0 0 100 36" preserveAspectRatio="none" pointerEvents="none">
+        {thread(25, vpn)}
+        {thread(75, !vpn)}
+      </Svg>
+      <View style={{flexDirection: 'row', gap: 10}}>
+        {way(vpn, <ToyIcon name="tunnel" size={24} />, 'Через VPN', `Всё идёт через VPN. Ниже добавьте исключения, которым VPN мешает.`, true)}
+        {way(!vpn, <Road />, 'Напрямую', `Всё как без VPN. Ниже добавьте только то, чему VPN нужен.`, false)}
+      </View>
+    </View>
+  );
+}
+
+/** Небольшая кнопка «+ что-то» под списком. */
+function AddBtn({title, onPress, testID}: {title: string; onPress: () => void; testID: string}) {
+  const t = useTheme();
+  return (
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`Добавить: ${title}`} onPress={onPress}
+      style={({pressed}) => ({flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 16, borderRadius: 999, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, opacity: pressed ? 0.7 : 1})}>
+      <Text style={{color: t.signalSoft, ...fontStyle(t, 'sans', '600'), fontSize: 18, lineHeight: 20}}>+</Text>
+      <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 15}}>{title}</Text>
+    </Pressable>
+  );
+}
+
+/** Какие приложения (на компьютере - программы и сайты) идут через VPN. Вкладка «Туннели»; onBack - если открыта как страница. */
+export function RoutesScreen({onBack}: {onBack?: () => void}) {
   const {user} = useAuth();
   const phone = !getNativeVampnDesktop();
-  const title = phone ? 'Приложения' : 'Программы и сайты';
+  const title = onBack ? (phone ? 'Приложения' : 'Программы и сайты') : undefined;
+  const back = onBack ?? (() => undefined);
   const [routes, setRoutes] = useState<Routes | null>(null);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState<'app' | 'site' | null>(null);
@@ -299,7 +372,7 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
     setSaved('');
   };
   const dirty = !!routes.dirty;
-  const leave = () => (saving ? undefined : dirty ? setLeaving(true) : onBack());
+  const leave = () => (saving ? undefined : dirty ? setLeaving(true) : back());
   const about = (r: Rule) => {
     const key = keys.find(k => k.id === r.key);
     const way = r.country ? `Через VPN, ${countryName(r.country)}` : 'Через VPN';
@@ -307,17 +380,14 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
   };
 
   return (
-    <Page title={title} back={leave}>
+    <Page title={title} back={onBack ? leave : undefined}>
       {error ? <Notice kind="error" text={error} /> : null}
 
-      <View>
-        <Label>{phone ? 'Все приложения' : 'Весь интернет'}</Label>
-        <Segmented value={routes.other ? 'vpn' : 'direct'} onChange={v => run('set', {other: v === 'vpn'})} options={WAYS} />
-      </View>
+      <MainWay phone={phone} vpn={routes.other} onChange={vpn => run('set', {other: vpn})} />
 
       <View>
         <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48}}>
-          <Label>Кроме этих</Label>
+          <Label>{routes.other ? 'Исключения: напрямую' : 'Исключения: через VPN'}</Label>
           {free.length > 1 ? (
             <View style={{marginRight: -12}}>
               <TextBtn title={allVpn ? 'Все напрямую' : 'Все через VPN'} onPress={() => run('all', {via: !allVpn})} testID="routes-all" />
@@ -327,10 +397,10 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
         {rules.map(r => (
           <RuleLine key={r.id} rule={r} about={about(r)} onOpen={() => setOpenId(r.id)} onSwitch={on => run('rule', {id: r.id, way: on ? 'vpn' : 'direct'})} />
         ))}
-        {rules.length ? null : <Body muted>Пока пусто. Добавьте то, что должно открываться иначе.</Body>}
-        <View style={{flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 20}}>
-          <PhaseBtn half={!phone} loose side={phone && dirty} title={phone ? 'Добавить приложение' : 'Программа'} onPress={() => setAdding('app')} testID="routes-add-app" />
-          {phone ? null : <PhaseBtn half loose side title="Сайт" onPress={() => setAdding('site')} testID="routes-add-site" />}
+        {rules.length ? <Body muted style={{fontSize: 14, lineHeight: 19, marginTop: 8}}>Переключатель справа включает VPN, нажатие на строку - все настройки.</Body> : <Body muted>{routes.other ? `Пока пусто. Добавьте ${phone ? 'приложение' : 'то'}, которому VPN мешает.` : `Пока пусто. Добавьте ${phone ? 'приложение' : 'то'}, которому нужен VPN.`}</Body>}
+        <View style={{flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 16}}>
+          <AddBtn title={phone ? 'Приложение' : 'Программа'} onPress={() => setAdding('app')} testID="routes-add-app" />
+          {phone ? null : <AddBtn title="Сайт" onPress={() => setAdding('site')} testID="routes-add-site" />}
         </View>
       </View>
 
@@ -350,7 +420,7 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
           onPress={async () => {
             setLeaving(false);
             if (await save()) {
-              onBack();
+              back();
             }
           }}
           testID="leave-save"
@@ -360,7 +430,7 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
           onPress={async () => {
             setLeaving(false);
             await run('reset');
-            onBack();
+            back();
           }}
           testID="leave-drop"
         />

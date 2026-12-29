@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Alert, Pressable, View} from 'react-native';
+import {Alert, Image, Pressable, Text, View} from 'react-native';
 
 import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
 import type {IncomingKey} from '../api';
@@ -8,8 +8,9 @@ import {PhaseBtn} from '../PhaseBtn';
 import {describeError} from '../format';
 import {Icon} from '../icons';
 import {Frame} from '../keys/Frame';
+import batArt from '../sky/batArt';
+import {useSky} from '../sky/Sky';
 import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
-import {phoneRoutes} from '../phoneRoutes';
 import {DEFAULT_PLANS, rub, subscriptionInfo} from '../purchase';
 import type {SubId} from '../tabs';
 import {useTheme} from '../theme';
@@ -80,6 +81,23 @@ function SubscriptionCard({title, note, onPress}: {title: string; note: string; 
   );
 }
 
+/** Кто вошёл: свой крылан в кружке (девочка или мальчик, как выбрано), почта и выход - одной строкой вместо заголовка. */
+function Me({email, onLogout}: {email: string; onLogout: () => void}) {
+  const t = useTheme();
+  const {bat} = useSky();
+  const she = bat === 'she';
+  return (
+    <View testID="account" style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
+      {/* тот же крылан, что живёт на шаре: мордочка крупно; мальчик - серый, как на шаре */}
+      <View accessibilityLabel={she ? 'Девочка' : 'Мальчик'} style={{width: 52, height: 52, borderRadius: 26, overflow: 'hidden', backgroundColor: t.surface, borderWidth: 1, borderColor: t.border}}>
+        <Image source={{uri: batArt.still}} style={{position: 'absolute', width: 130, height: 130, left: -39, top: -28, filter: she ? undefined : 'grayscale(1) brightness(.75)'}} />
+      </View>
+      <Text selectable numberOfLines={1} testID="account-email" style={{flex: 1, color: t.text, fontFamily: t.font.sans, fontSize: 16}}>{email}</Text>
+      <TextBtn title="Выйти" onPress={onLogout} testID="logout" />
+    </View>
+  );
+}
+
 /** Личный кабинет: кто вошёл, подписка и короткий список остального. Всё, что настраивают редко, - внутри своих страниц. */
 export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
   const auth = useAuth();
@@ -96,10 +114,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
 
   return (
     <Page>
-      <View style={{gap: 2}}>
-        <Heading>Настройки</Heading>
-        <Body muted selectable testID="account-email">{user?.email ?? ''}</Body>
-      </View>
+      <Me email={user?.email ?? ''} onLogout={logout} />
 
       <UpdateCard onlyReady />
 
@@ -121,22 +136,18 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
       ) : null}
 
       <View>
-        {desktop ? (
-          <>
-            <Row title="Программы и сайты" onPress={() => onOpen('routes')} testID="open-routes" />
-            <Row title="Ключи других VPN" onPress={() => desktop.openPage('keys')} testID="open-other-keys" />
-          </>
-        ) : phoneRoutes() ? (
-          <Row title="Приложения через VPN" onPress={() => onOpen('routes')} testID="open-routes" />
-        ) : null}
-        <Row title="Статистика" onPress={() => onOpen('stats')} testID="open-stats" />
         <Row title="Оформление и звук" onPress={() => onOpen('look')} testID="open-look" />
         <Row title="Не работает VPN?" onPress={() => onOpen('help')} testID="open-help" />
-        <Row title="Расширенные" onPress={() => onOpen('advanced')} testID="open-advanced" />
+        {guest ? null : <Row title="Свой сервер" onPress={() => onOpen('own')} testID="open-own" />}
+        {desktop ? (
+          <>
+            <Row title="Запуск и обновления" onPress={() => desktop.openPage('settings')} testID="open-program" />
+            <Row title="Ключи других VPN" onPress={() => desktop.openPage('keys')} testID="open-other-keys" />
+          </>
+        ) : null}
       </View>
 
       <View style={{alignItems: 'center'}}>
-        <TextBtn title="Выйти" onPress={logout} testID="logout" />
         <VersionLine />
       </View>
     </Page>
