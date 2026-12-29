@@ -400,12 +400,14 @@ function draw(c, o) {
     fluff(TR.hem.map(put), 1.9, 1.3, 9); fluff(TR.neck.map(put), 2.3, 1.6, 9); if (guy) fluff(TR.front.map(put), 1.1, .9, 7);
     if (guy) { strap(TR.belt.map(function (q) { return put([q[0], q[1] + .9, q[2]]); }), 1.25, [.07, .055, .06]); strap(TR.belt.map(function (q) { return put([q[0], q[1] - .9, q[2]]); }), 1.25, [.07, .055, .06]); ty = TR.belt[7]; var bz = Math.hypot(ty[0], ty[2]) + 4.6, k = [[-3.1, -9], [-3.1, -4], [3.1, -4], [3.1, -9], [-3.1, -9]].map(function (q) { return put([q[0], q[1], bz]); }); for (ty = 0; ty < 4; ty++) paint(tube(k[ty], half(k[ty], k[ty + 1]), k[ty + 1], .95, .95, 0, 6), 3, 0, 0, null, GOLD, .8); }
   }
-  /* лапки: болтаются с отставанием от тельца, брыкаются по очереди (kick), от испуга и удара растопыриваются (splay) */
+  /* лапки: болтаются с отставанием от тельца, брыкаются по очереди (kick), от испуга и удара растопыриваются (splay);
+     висит вниз головой (grip) - лапки замирают вместе, прямо вверх, пальцы крючком обхватывают край кнопки */
+  var grip = clamp(P.flip, 0, 1);
   [-1, 1].forEach(function (m) {
-    var sp = clamp(P.splay + (o.splay || 0), -.2, 1.1), run = Math.sin(o.t * 8.5 + m * 1.57) * P.kick, sway = Math.sin(o.t * 1.7 + m) * .07 * o.alive, LG = mul(B, mul(rotZ(m * (.08 + sp * .8) + o.leg * .8 + sway), rotX(-run * .7 + o.pitch * .5))), hip = go(B, [m * 7.5, -35, 3], O);
+    var sp = clamp(P.splay + (o.splay || 0), -.2, 1.1) * (1 - grip), run = Math.sin(o.t * 8.5 + m * 1.57) * P.kick * (1 - grip), sway = Math.sin(o.t * 1.7 + m) * .07 * o.alive * (1 - grip), LG = mul(B, mul(rotZ(m * (.08 + sp * .8) * (1 - grip * .6) + o.leg * .8 * (1 - grip) + sway), rotX(-run * .7 + o.pitch * .5 * (1 - grip)))), hip = go(B, [m * 7.5, -35, 3], O);
     var heel = go(LG, [m * .5, -11.5, 1], hip); paint(tube(hip, go(LG, [m * 1.1, -6, 2], hip), heel, guy ? 2.6 : 1.9, guy ? 1.25 : .95, 0, 12), 0, .35, 2, null, SKIN, 0, down);
     /* три пальца веером вперёд и один назад; каждый загнут вниз и кончается острым когтем */
-    var FT = mul(LG, mul(rotY(m * .2), rotX(.35 - sp * .9 + run * .5))), fan = .42 + sp * .3;
+    var FT = mul(LG, mul(rotY(m * .2 * (1 - grip)), rotX(.35 - sp * .9 + run * .5 + grip * 1.15))), fan = .42 + sp * .3 - grip * .12;
     [-1, 0, 1, 2].forEach(function (k) {
       var back = k > 1, a = back ? Math.PI : k * fan, l = back ? 1.6 : 3.1 - Math.abs(k) * .3, x = Math.sin(a), z = Math.cos(a), pt = function (r, y) { return go(FT, [x * r, y, z * r], heel); }, tip = pt(l, -1.3);
       paint(tube(heel, pt(l * .6, .5), tip, .85, .62, 0, 5), 3, 0, 0, null, SKIN, .1); paint(tube(tip, pt(l + 1.5, -1.5), pt(l + 1.7, -3.7), .6, .08, 0, 3), 3, 0, 0, null, [.80, .75, .80], .5);
