@@ -4,7 +4,7 @@ import {ActivityIndicator, Platform, Pressable, Text, View} from 'react-native';
 
 import type {VampnFile} from './api';
 import {useAuth} from './auth';
-import {FangBtn} from './FangBtn';
+import {PhaseBtn} from './PhaseBtn';
 import {canPickFiles, saveQrPicture, shareQrPicture, shareWebLink} from './files';
 import {describeError, validEmail} from './format';
 import {Way} from './keys/Way';
@@ -147,7 +147,7 @@ export function ShareKeySheet({name, title, start, onClose, onChanged}: {
       ) : start === 'mail' ? (
         <View style={{gap: 12}}>
           <Field testID="share-email" label="Почта, с которой входят в vampn" value={email} onChangeText={setEmail} keyboardType="email-address" returnKeyType="send" onSubmitEditing={sendEmail} />
-          <FangBtn loose title="Передать" onPress={sendEmail} busy={busy} disabled={busy} testID="share-email-send" />
+          <PhaseBtn loose title="Передать" onPress={sendEmail} busy={busy} disabled={busy} testID="share-email-send" />
         </View>
       ) : made ? (
         <>
@@ -193,7 +193,7 @@ export function ShareKeySheet({name, title, start, onClose, onChanged}: {
       ) : busy ? (
         <View style={{height: 230, justifyContent: 'center'}}><ActivityIndicator color={t.text} /></View>
       ) : (
-        <FangBtn loose title="Повторить" onPress={make} testID="share-retry" />
+        <PhaseBtn loose title="Повторить" onPress={make} testID="share-retry" />
       )}
       {error ? <Notice kind="error" text={error} /> : null}
     </Sheet>

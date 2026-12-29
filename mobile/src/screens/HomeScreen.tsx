@@ -6,7 +6,7 @@ import {useAuth} from '../auth';
 import {Chip} from '../Chip';
 import {ToyIcon} from '../ToyIcon';
 import {CountryPicker} from '../CountryPicker';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 import {isGuest, keyTitle, powerKeys, receivedKeys} from '../keysModel';
 import {tellDevice} from '../keys/model';
 import {parseStatus} from '../serviceStatus';
@@ -212,7 +212,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
 
           {!power.visible && tunnelAvailable() && !isGuest(user) ? (
             <View style={{marginTop: 18}}>
-              <FangBtn title="Получить ключ" onPress={onKeys} testID="home-get-key" />
+              <PhaseBtn title="Получить ключ" onPress={onKeys} testID="home-get-key" />
             </View>
           ) : null}
 

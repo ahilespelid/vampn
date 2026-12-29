@@ -13,7 +13,7 @@ import {useTheme} from '../theme';
 import {tunnelAvailable} from '../tunnel';
 import {askConnect, switchToNewKey} from '../tunnelSession';
 import {NodeBtn, TextBtn} from '../ui';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 
 /**
  * forced - почта подтверждена, а ключа ещё нет: выбор «подписка или ключ друга», приложение откроется,
@@ -290,8 +290,8 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
         <>
           <Hint text="Выберите, как подключиться" />
           <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14, marginTop: 26}}>
-            <FangBtn testID="pick-plans" half title="Подписка" note={`от ${rub(best)} в месяц`} onPress={() => go('plans')} />
-            <FangBtn
+            <PhaseBtn testID="pick-plans" half title="Подписка" note={`от ${rub(best)} в месяц`} onPress={() => go('plans')} />
+            <PhaseBtn
               testID="pick-friend"
               half
               side={!offers.length}
@@ -346,7 +346,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
               onSubmit={redeem}
             />
             <StepError text={error} />
-            {node(<FangBtn testID="access-code-send" title="Открыть доступ" onPress={redeem} disabled={!code.trim()} />)}
+            {node(<PhaseBtn testID="access-code-send" title="Открыть доступ" onPress={redeem} disabled={!code.trim()} />)}
           </>
         )
       ) : null}
@@ -359,7 +359,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
           </Text>
           <TextBtn title={monthsLabel(order.months)} icon="edit" onPress={() => go('plans')} disabled={!!busy} testID="pay-change" />
           <StepError text={error} />
-          {node(<FangBtn testID="pay-open" title="Открыть страницу банка" onPress={() => openBank(order.pay_url)} disabled={!!busy} />)}
+          {node(<PhaseBtn testID="pay-open" title="Открыть страницу банка" onPress={() => openBank(order.pay_url)} disabled={!!busy} />)}
           <TextBtn title="Я оплатил" onPress={() => check(true)} disabled={!!busy} testID="pay-check" />
         </>
       ) : null}
@@ -368,7 +368,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
         <>
           <Ask title={mode === 'forced' ? 'Ключ готов' : paid?.free ? 'Доступ открыт, платить не нужно' : onlyCode ? 'Доступ открыт' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
           {node(
-            <FangBtn
+            <PhaseBtn
               testID="purchase-done"
               title={mode === 'forced' && tunnelAvailable() ? 'Подключиться' : 'Готово'}
               onPress={open}
@@ -382,7 +382,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
           {offers.map(item => (
             <View key={item.id} style={{marginBottom: 16}}>
               <Ask title="Вам передают ключ" note={item.owner_email} />
-              {node(<FangBtn testID={`friend-accept-${item.id}`} title="Принять" onPress={() => accept(item)} busy={busy === 'accept'} disabled={!!busy} />)}
+              {node(<PhaseBtn testID={`friend-accept-${item.id}`} title="Принять" onPress={() => accept(item)} busy={busy === 'accept'} disabled={!!busy} />)}
             </View>
           ))}
           <StepError text={error} />
@@ -407,9 +407,9 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
           <StepError text={friend.error} />
           {node(
             friend.typed.trim() && !friend.wrong ? (
-              <FangBtn testID="share-code-send" title="Принять" onPress={() => friend.redeem(friend.typed)} busy={friend.busy} />
+              <PhaseBtn testID="share-code-send" title="Принять" onPress={() => friend.redeem(friend.typed)} busy={friend.busy} />
             ) : (
-              <FangBtn testID="share-code-paste" title="Вставить ключ" onPress={friend.paste} busy={friend.busy} />
+              <PhaseBtn testID="share-code-paste" title="Вставить ключ" onPress={friend.paste} busy={friend.busy} />
             ),
           )}
         </>
@@ -420,7 +420,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
           <Ask title="Ключ у вас" note="Подписка не нужна" />
           <StepError text={error} />
           {node(
-            <FangBtn
+            <PhaseBtn
               testID="friend-open"
               title={tunnelAvailable() ? 'Подключиться' : 'Готово'}
               onPress={open}

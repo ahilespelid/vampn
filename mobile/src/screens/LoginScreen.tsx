@@ -13,7 +13,7 @@ import {BatPick, useSky} from '../sky/Sky';
 import {Ask, Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
 import {fontStyle, useTheme} from '../theme';
 import {Body, Sheet, TextBtn} from '../ui';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 
 const CODE_LENGTH = 4;
 
@@ -300,8 +300,8 @@ export function LoginScreen() {
       {step === 'start' ? (
         <>
           <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14}}>
-            <FangBtn testID="login-new" half title="Регистрация" onPress={() => beginClean('fresh')} />
-            <FangBtn testID="login-have" half side title="Вход" onPress={() => beginClean('enter')} />
+            <PhaseBtn testID="login-new" half title="Регистрация" onPress={() => beginClean('fresh')} />
+            <PhaseBtn testID="login-have" half side title="Вход" onPress={() => beginClean('enter')} />
           </View>
           <View style={{marginTop: 14}}>
             <TextBtn
@@ -320,12 +320,12 @@ export function LoginScreen() {
           <AccessCodeField value={invite} onChange={type(setInvite)} onSubmit={keepInvite} />
           <StepError text={error} />
           <View style={{marginTop: 26}}>
-            <FangBtn testID="access-code-next" title="Дальше" onPress={keepInvite} disabled={!invite.trim()} />
+            <PhaseBtn testID="access-code-next" title="Дальше" onPress={keepInvite} disabled={!invite.trim()} />
           </View>
         </>
       ) : step === 'who' ? (
         <>
-          <FangBtn testID="login-who-next" title="Дальше" onPress={() => setStep('form')} />
+          <PhaseBtn testID="login-who-next" title="Дальше" onPress={() => setStep('form')} />
         </>
       ) : step === 'form' ? (
         <>
@@ -358,7 +358,7 @@ export function LoginScreen() {
           />
           <StepError text={error} />
           <View style={{marginTop: 26}}>
-            <FangBtn
+            <PhaseBtn
               testID="login-send"
               title={mode === 'enter' ? (busy ? 'Входим' : 'Войти') : busy ? 'Отправляем' : 'Получить код'}
               onPress={send}

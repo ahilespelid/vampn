@@ -4,7 +4,7 @@ import {Alert, Pressable, View} from 'react-native';
 import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
 import type {IncomingKey} from '../api';
 import {useAuth} from '../auth';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 import {describeError} from '../format';
 import {Icon} from '../icons';
 import {Frame} from '../keys/Frame';
@@ -107,7 +107,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
         <View style={{gap: 18}}>
           <SubscriptionCard title={sub.title} note={sub.note} onPress={() => onOpen('subscription')} />
           {/* платить пора - кнопка сразу здесь; оплачено - она внутри страницы */}
-          {sub.pay && sub.due ? <FangBtn loose title={sub.state === 'active' ? 'Продлить' : 'Оплатить'} note={`от ${rub(CHEAPEST)} в месяц`} onPress={() => auth.openPaywall(sub.pay)} testID={`pay-${sub.pay}`} /> : null}
+          {sub.pay && sub.due ? <PhaseBtn loose title={sub.state === 'active' ? 'Продлить' : 'Оплатить'} note={`от ${rub(CHEAPEST)} в месяц`} onPress={() => auth.openPaywall(sub.pay)} testID={`pay-${sub.pay}`} /> : null}
         </View>
       ) : null}
       {guest ? (
@@ -116,7 +116,7 @@ export function SettingsScreen({onOpen}: {onOpen: (sub: SubId) => void}) {
           {pinnedFirst(receivedKeys(user).filter(k => k.status === 'accepted')).map(held => (
             <FriendKey key={held.id} held={held} />
           ))}
-          <FangBtn title="Своя подписка" onPress={() => auth.openPaywall()} testID="guest-subscribe" />
+          <PhaseBtn title="Своя подписка" onPress={() => auth.openPaywall()} testID="guest-subscribe" />
         </View>
       ) : null}
 

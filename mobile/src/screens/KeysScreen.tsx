@@ -5,7 +5,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {ApiError, type IncomingKey, type KeyStats, type MyKey, type MyKeys, type OwnCell} from '../api';
 import {useAuth} from '../auth';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 import {describeError} from '../format';
 import {DeviceList, type Place, TRUNK} from '../keys/DeviceList';
 import {DeviceTile} from '../keys/DeviceTile';
@@ -392,8 +392,8 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
             <Frame>
               <Body style={{textAlign: 'center', fontSize: 17, lineHeight: 24, paddingTop: 10}}>{`${k.owner_email} передаёт вам ключ`}</Body>
               <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14, marginTop: 14}}>
-                <FangBtn loose half title="Принять" onPress={() => accept(k)} busy={busy === `accept-${k.id}`} disabled={!!busy} testID={`accept-${k.id}`} />
-                <FangBtn loose half side title="Отказаться" onPress={() => decline(k)} disabled={!!busy} testID={`decline-${k.id}`} />
+                <PhaseBtn loose half title="Принять" onPress={() => accept(k)} busy={busy === `accept-${k.id}`} disabled={!!busy} testID={`accept-${k.id}`} />
+                <PhaseBtn loose half side title="Отказаться" onPress={() => decline(k)} disabled={!!busy} testID={`decline-${k.id}`} />
               </View>
             </Frame>
           </View>
@@ -438,9 +438,9 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
         <Body muted>Скопируйте ключ у того, кто вам его даёт</Body>
         <Field testID="add-code" label="Ключ" value={ready.typed} onChangeText={ready.type} />
         {ready.typed.trim() && !ready.wrong ? (
-          <FangBtn loose title="Добавить" onPress={() => ready.redeem(ready.typed)} busy={ready.busy} disabled={ready.busy} testID="add-code-send" />
+          <PhaseBtn loose title="Добавить" onPress={() => ready.redeem(ready.typed)} busy={ready.busy} disabled={ready.busy} testID="add-code-send" />
         ) : (
-          <FangBtn loose title="Вставить ключ" onPress={ready.paste} busy={ready.busy} disabled={ready.busy} testID="add-code-paste" />
+          <PhaseBtn loose title="Вставить ключ" onPress={ready.paste} busy={ready.busy} disabled={ready.busy} testID="add-code-paste" />
         )}
         {ready.error ? <Notice kind="error" text={ready.error} /> : null}
       </Sheet>

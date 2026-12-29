@@ -3,7 +3,7 @@ import {ActivityIndicator, Image, Pressable, ScrollView, Text, View} from 'react
 
 import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
 import {useAuth} from '../auth';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 import {Flag, countryName} from '../Flag';
 import {describeError} from '../format';
 import {keyTitle, receivedKeys} from '../keysModel';
@@ -172,7 +172,7 @@ function AddApps({visible, start, known, countries, onClose, onDone}: {visible: 
       </ScrollView>
       <Segmented value={way} onChange={setWay} options={WAYS} />
       {way === 'vpn' ? <CountryChoice list={countries} value={country} onChange={setCountry} /> : null}
-      <FangBtn
+      <PhaseBtn
         loose
         title={picked.size > 1 ? `Добавить ${picked.size}` : 'Добавить'}
         disabled={!picked.size}
@@ -223,7 +223,7 @@ function AddSite({visible, start, countries, onClose, onDone}: {visible: boolean
       {error ? <Notice kind="error" text={error} /> : <Body muted>Можно несколько через запятую.</Body>}
       <Segmented value={way} onChange={setWay} options={WAYS} />
       {way === 'vpn' ? <CountryChoice list={countries} value={country} onChange={setCountry} /> : null}
-      <FangBtn loose title="Добавить" disabled={!text.trim()} onPress={add} testID="site-add" />
+      <PhaseBtn loose title="Добавить" disabled={!text.trim()} onPress={add} testID="site-add" />
     </Sheet>
   );
 }
@@ -329,8 +329,8 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
         ))}
         {rules.length ? null : <Body muted>Пока пусто. Добавьте то, что должно открываться иначе.</Body>}
         <View style={{flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 20}}>
-          <FangBtn half={!phone} loose side={phone && dirty} title={phone ? 'Добавить приложение' : 'Программа'} onPress={() => setAdding('app')} testID="routes-add-app" />
-          {phone ? null : <FangBtn half loose side title="Сайт" onPress={() => setAdding('site')} testID="routes-add-site" />}
+          <PhaseBtn half={!phone} loose side={phone && dirty} title={phone ? 'Добавить приложение' : 'Программа'} onPress={() => setAdding('app')} testID="routes-add-app" />
+          {phone ? null : <PhaseBtn half loose side title="Сайт" onPress={() => setAdding('site')} testID="routes-add-site" />}
         </View>
       </View>
 
@@ -338,13 +338,13 @@ export function RoutesScreen({onBack}: {onBack: () => void}) {
 
       <View style={{gap: 12}}>
         {saved ? <Notice kind="info" text={saved} /> : dirty ? <Notice kind="info" text="Изменения начнут действовать после сохранения. Включённый VPN переподключится сам." /> : null}
-        {phone && !dirty && !saving ? null : <FangBtn loose title={saving ? 'Применяю' : 'Сохранить'} busy={saving} disabled={!dirty} onPress={save} testID="routes-save" />}
+        {phone && !dirty && !saving ? null : <PhaseBtn loose title={saving ? 'Применяю' : 'Сохранить'} busy={saving} disabled={!dirty} onPress={save} testID="routes-save" />}
         {dirty && !saving ? <TextBtn title="Отменить изменения" onPress={() => run('reset')} testID="routes-reset" /> : null}
       </View>
 
       <Sheet visible={leaving} onClose={() => setLeaving(false)} title="Сохранить изменения?">
         <Body muted>Без сохранения всё останется, как было.</Body>
-        <FangBtn
+        <PhaseBtn
           loose
           title="Сохранить"
           onPress={async () => {

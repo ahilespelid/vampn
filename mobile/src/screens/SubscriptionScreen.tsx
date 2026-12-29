@@ -3,7 +3,7 @@ import {Pressable, Text, View} from 'react-native';
 
 import type {Order, Plan} from '../api';
 import {useAuth} from '../auth';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 import {Icon} from '../icons';
 import {Frame, frameBg} from '../keys/Frame';
 import {KEY_LIMIT} from '../keysModel';
@@ -138,7 +138,7 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
           <Notice kind="info" text="Оплата пока не работает. Попробуйте позже" />
         ) : (
           <View style={{gap: 12}}>
-            <FangBtn loose title={`${info.state === 'active' ? 'Продлить' : 'Оплатить'} за ${rub(plan.total)}`} onPress={() => openPaywall(info.pay, plan.months)} testID="subscription-pay" />
+            <PhaseBtn loose title={`${info.state === 'active' ? 'Продлить' : 'Оплатить'} за ${rub(plan.total)}`} onPress={() => openPaywall(info.pay, plan.months)} testID="subscription-pay" />
             <Body muted style={{textAlign: 'center'}}>Сами деньги не списываем: каждый раз платите вы.</Body>
           </View>
         )
