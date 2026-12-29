@@ -14,9 +14,8 @@ function ease(rate, dt) { return 1 - Math.exp(-rate * dt); }
 function way(s, path) { return {x: antics.glide(path, s, 1), y: antics.glide(path, s, 2), z: antics.glide(path, s, 3)}; }
 
 /* части тела на своих пружинах: имя, жёсткость, трение. Каждая догоняет полёт по-своему, поэтому движение живое */
-/* FEET - от середины крылана до края плашки, когда висит вниз головой: свои пальцы уходят за край, а спереди
-   на плашке их рисует само приложение (grip в skyHtml, лапки в BatSpot) */
-var FEET = .42;
+/* FEET - от середины крылана до края плашки, когда висит вниз головой: верх загнутых когтей ровно на краю - держится */
+var FEET = .44;
 /* края экрана, если шар их ещё не сказал; BODY - сколько от середины крылана до бока, до ушей и до когтей: этим он и бьётся */
 var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
 /* полёт в точку-сервер (warp): помахал - развернулся - нырнул - сидит внутри - вылетел - дома */
@@ -162,7 +161,7 @@ function make() {
   function step(t, dt, env) {
     if (!(dt > 0)) return;
     b.sway = Math.min(1, b.sway + dt * .6);
-    var p = home(t), want = 30, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false, glue = 0, port = env.port; b.fx = antics.calm(); b.grip = null; b.gone = false; b.pull = b.open = b.suck = 0; b.behind = false; b.gift = b.load = 0;
+    var p = home(t), want = 30, s = act ? t - act.t0 : 0, k, a, e, u, d, i, spinHome = true, push = {x: 0, y: 0}, stuck = false, glue = 0, port = env.port; b.fx = antics.calm(); b.gone = false; b.pull = b.open = b.suck = 0; b.behind = false; b.gift = b.load = 0;
     /* приложение открыли без заставки: он ещё только вылетает из-за шара - значит, застали спящим */
     if (env.off && mode === 'fly' && act.kind === 'in' && s < 1.2) bed(t, env);
     if (env.live) lazy = 0;
@@ -190,8 +189,6 @@ function make() {
           p = {x: p.x * (1 - e) + tx * e, y: p.y * (1 - e) + ty * e, z: 1}; want = 170;
           /* переворачивается только у самой кнопки, сколько бы он до неё ни летел: на медленном телефоне тело отстаёт от часов */
           act.near = Math.hypot(b.x - tx, b.y - ty) < .3; if (s > 1.35 && act.near && !act.got) { act.got = true; say('perch', {on: act.on}); }
-          /* grip - за что и где держится (x лапок), пока висит на месте: по нему приложение рисует пальцы на плашке */
-          if (act.got && e > .97) b.grip = {on: act.on, x: tx + Math.sin(a) * FEET};
         } else {
           e = soft(s / 1.4) * (1 - soft((s - 6.7) / 1.5)); u = (s - 1.7) / 1; i = Math.floor(u); k = u - i; a = s > 1.7 && i < 4 ? soft(k / .3) * (1 - soft((k - .55) / .35)) : 0;
           tx = Math.min(spot.x + spot.w / 2 + .40, room[1]) + a * .10; ty = spot.y; b.fx.spin = a * .26;
@@ -260,7 +257,6 @@ function make() {
         else {
           e = act.snap ? 1 : soft(s / 1.7); p = {x: p.x * (1 - e) + q3.x * e, y: p.y * (1 - e) + q3.y * e, z: 1}; want = 170; b.fx.spin = a;
           act.near = Math.hypot(b.x - q3.x, b.y - q3.y) < .3; if (act.near && act.at === undefined && s > 1.3) { act.at = s; say('perch', {on: 'perch'}); }
-          if (act.at !== undefined && e > .97 && act.wake < NAP.look) b.grip = {on: 'perch', x: q3.x + Math.sin(a) * FEET};
           act.wake = act.at === undefined ? -1 : s - act.at - (act.len || NAP.next);
           if (act.wake > NAP.go) { act = null; start('sit', t); act.from = {x: b.x, y: b.y}; lazy = 1; }
         }
@@ -393,7 +389,7 @@ function make() {
 
   /* тело ходит навстречу крыльям: крылья вниз - его подбрасывает */
   function bob() { return -Math.cos(b.phase) * b.flap * 8.5; }
-  return {b: b, body: BODY, feet: FEET, reset: reset, bed: bed, start: start, point: point, press: press, drag: drag, release: release, step: step, bob: bob, size: size, hit: hit,
+  return {b: b, body: BODY, reset: reset, bed: bed, start: start, point: point, press: press, drag: drag, release: release, step: step, bob: bob, size: size, hit: hit,
     take: function () { var e = events; events = []; return e; }, mode: function () { return mode; },
     /* его или её только что выбрали: показывается */
     greet: function (name) { greet = name; }, doing: function () { return act && act.kind || ''; }, gag: function () { return gag; }, combo: function () { return combo.n; }};

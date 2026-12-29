@@ -515,7 +515,6 @@ describe('пока VPN выключен, крылан сонный', () => {
     expect([...poses].sort()).toEqual(['doze', 'peek']);
     expect(bat.doing()).toBe('sleep');
     expect(Math.hypot(bat.b.x - start.x, bat.b.y - start.y)).toBeLessThan(0.08);
-    expect((bat.b as unknown as {grip: {on: string} | null}).grip?.on).toBe('perch'); // держится: приложение рисует пальцы на плашке
   });
 
   test.each([true, false])('разбудили нажатием: улетает, живёт по кругу и снова засыпает (мальчик: %s)', guy => {
