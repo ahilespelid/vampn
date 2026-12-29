@@ -77,13 +77,15 @@ class FreeKeyTest extends TestCase
         $in = $this->signUp();
         $name = $this->row()->name;
         $subs = app(Subscriptions::class);
-        $this->travel2('+'.(Subs::TRIAL_DAYS - 2).' days');
+        $this->travel2('+'.(Subs::TRIAL_DAYS - Subs::REMIND_DAYS - 1).' days');
         $this->assertSame([0, 0], $subs->tick(Time::now()));
         $this->travel2('+30 hours');
-        $this->assertSame([1, 0], $subs->tick(Time::now()));   // остались сутки: одно письмо
+        $this->assertSame([1, 0], $subs->tick(Time::now()));   // осталось меньше трёх дней: одно письмо
         $this->assertSame([0, 0], $subs->tick(Time::now()));
-        $this->travel2('+1 day');
-        $this->assertSame([0, 1], $subs->tick(Time::now()));
+        $this->travel2('+'.Subs::REMIND_DAYS.' days');
+        $this->assertSame([0, 1], $subs->tick(Time::now()));   // и второе - когда VPN отключился
+        $this->assertSame(['vampn: бесплатные дни заканчиваются', 'vampn: бесплатные дни закончились'],
+            array_values(array_filter(array_column($this->mailer->texts, 1), fn ($s) => str_contains($s, 'бесплатные дни'))));
         $this->assertSame([0, 'subscription_expired'], [(int) $this->row()->active, $this->row()->revoked_reason]);
         $h = $this->as($this->login(self::MAIL));
         $this->assertSame(['suspended', null], [$h->getJson('/v1/me')->json('accounts.0.subscription.state'), $h->getJson('/v1/me')->json('trial_days')]);

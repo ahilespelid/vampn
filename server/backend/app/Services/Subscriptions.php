@@ -130,7 +130,7 @@ class Subscriptions
         return $g;
     }
 
-    /** Письма за REMIND_DAYS дней до конца срока и отключение ключей с истёкшим сроком; одно письмо на почту. */
+    /** Письма за REMIND_DAYS дней до конца срока (подписки и бесплатных дней) и отключение ключей с истёкшим сроком; одно письмо на почту. */
     public function tick(CarbonImmutable $now, int $maxRevokes = 20): array
     {
         $reminded = 0;
@@ -142,7 +142,7 @@ class Subscriptions
             }
             $reminded++;
         }
-        foreach ($this->store->trialsEnding($now, $now->addDay(), $now, true) as $u) {
+        foreach ($this->store->trialsEnding($now, $now->addDays(Subs::REMIND_DAYS), $now, true) as $u) {
             $this->mailer->sendText($u['email'], 'vampn: бесплатные дни заканчиваются', Subs::trialRemindText($u['trial_until']));
             $this->store->markReminded((int) $u['id'], $now);
             $reminded++;
