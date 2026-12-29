@@ -16,20 +16,20 @@ export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; ti
       hitSlop={{top: 8, bottom: 8, left: 4, right: 4}}
       style={({pressed}) => ({
         flexShrink: title ? 1 : 0,
-        height: 34,
-        minWidth: 34,
+        height: 30,
+        minWidth: 30,
         justifyContent: 'center',
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        paddingLeft: title ? 7 : 2,
-        paddingRight: title ? 9 : 2,
-        borderRadius: 10,
+        gap: 5,
+        paddingLeft: title ? 7 : 5,
+        paddingRight: title ? 9 : 5,
+        borderRadius: 9,
         backgroundColor: t.dark ? '#212128eb' : '#ffffffe6',
         transform: [{scale: pressed ? 0.92 : 1}],
       })}>
       {mark}
-      {title ? <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 13.5, lineHeight: 18}}>{title}</Text> : null}
+      {title ? <Text numberOfLines={1} style={{flexShrink: 1, color: t.text, ...fontStyle(t, 'sans', '400'), fontSize: 12.5, lineHeight: 16}}>{title}</Text> : null}
     </Pressable>
   );
 }

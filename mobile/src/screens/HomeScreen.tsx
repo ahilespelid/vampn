@@ -153,7 +153,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
             <BatSpot name="perchKey">
               <Chip
                 testID="home-key"
-                mark={<ToyIcon name="key" size={22} />}
+                mark={<ToyIcon name="key" size={17} />}
                 title={keyLine}
                 label={several ? `Ключ ${keyLine}. Выбрать другой` : `Ключ ${keyLine}`}
                 onPress={several ? () => setChoosing(true) : undefined}
@@ -166,8 +166,8 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
             {/* кому крылан мешает, отправляет его работать на серверы: он улетает и не показывается, пока не позовут */}
             <Chip
               testID="home-work"
-              mark={<ToyIcon name={sky.working ? 'away' : 'home'} size={sky.working ? 26 : 34} />}
-              label={sky.working ? 'Позвать крылана с работы' : 'Отправить крылана работать на серверы'}
+              mark={<ToyIcon name={sky.working ? 'away' : 'home'} size={20} />}
+              label={sky.working ? 'Позвать крылана с планеты' : 'Отправить крылана на планету'}
               onPress={() => sky.setWorking(!sky.working)}
             />
             {/* в узком окне сжимаются названия, а не значок */}
@@ -175,7 +175,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
               <BatSpot name="perchSound">
                 <Chip
                   testID="home-sound"
-                  mark={<ToyIcon name={soundOn ? 'sound' : 'mute'} />}
+                  mark={<ToyIcon name={soundOn ? 'sound' : 'mute'} size={18} />}
                   label={soundOn ? 'Выключить звук' : 'Включить звук'}
                   onPress={() => sky.setSound(!soundOn)}
                 />

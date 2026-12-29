@@ -1,10 +1,9 @@
 import {useId} from 'react';
 import Svg, {Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop} from 'react-native-svg';
 
-import {BAT} from './night';
 import {useTheme} from './theme';
 
-/** guard - щит с кольцом затмения, как на значке приложения; home - крылан на экране; away - он работает на серверах. */
+/** guard - щит с кольцом затмения, как на значке приложения; home - крылан здесь, нажатие отправит его на планету; away - он на планете, нажатие позовёт обратно. */
 export type ToyName = 'trash' | 'copy' | 'edit' | 'guard' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe' | 'tunnel' | 'qr' | 'mail' | 'done' | 'save' | 'send';
 
 const EVEN = {fillRule: 'evenodd' as const, clipRule: 'evenodd' as const};
@@ -60,7 +59,7 @@ export function ToyIcon({name, size = 26, dull = false}: {name: ToyName; size?: 
         </>
       ) : null}
 
-      {name === 'server' || name === 'away' ? RACKS.map(({y, d}) => (
+      {name === 'server' ? RACKS.map(({y, d}) => (
         <G key={y}>
           <Path d={d + `M35 ${y + 3.7}a3.800 3.800 0 1 0 0 7.600 3.800 3.800 0 0 0 0-7.600z`} {...EVEN} fill={body} />
           <Circle cx={35} cy={y + 7.5} r={2.300} fill={hot} />
@@ -81,7 +80,15 @@ export function ToyIcon({name, size = 26, dull = false}: {name: ToyName; size?: 
         </>
       ) : null}
 
-      {name === 'home' ? <Path d={BAT} transform="translate(1 13) scale(0.192)" fill={body} /> : null}
+      {/* крылан и планета: home - крылан здесь (точка вверху слева), нажатие отправит его по дуге на планету;
+          away - он на планете (точка на ней), дуга ведёт обратно */}
+      {name === 'home' || name === 'away' ? (
+        <>
+          <Circle cx={31} cy={31} r={13} fill={body} />
+          <Path d={name === 'home' ? 'M11 11C19 9 25 12 27.500 18.500' : 'M25.500 17.500C23 12 18 9.500 11 11'} stroke={hot} strokeWidth={3.400} strokeDasharray="3.400 4" {...ROUND} />
+          <Circle cx={name === 'home' ? 8.500 : 31} cy={name === 'home' ? 11.500 : 21.500} r={name === 'home' ? 4.600 : 4} fill={hot} />
+        </>
+      ) : null}
 
       {name === 'tunnel' ? (
         <>
