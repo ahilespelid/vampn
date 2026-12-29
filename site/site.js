@@ -13,10 +13,10 @@ const SITE = {
   docdate: '27 декабря 2026 года',    // дата публикации документов
   windows: 'download/vampn-setup-0.2.18.exe',    // ссылка на установщик для Windows
   macos: 'download/vampn-0.2.18.pkg',      // ссылка на пакет для macOS
-  android: 'download/vampn-2.0.0.apk',    // ссылка на APK
+  android: 'download/vampn-4.0.0.apk',    // ссылка на APK
   windowsVersion: '0.2.18',  // номера версий: меняются вместе с файлами
   macosVersion: '0.2.18',
-  androidVersion: '2.0.0',
+  androidVersion: '4.0.0',
 };
 
 const LABELS = {
