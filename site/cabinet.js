@@ -219,7 +219,7 @@
   }
   /** Вход паролем; суперадмину сервер вместо входа отвечает «нужен код». */
   const login = code => pass(async g => {
-    const r = await api('POST', '/v1/auth/login', {email: g.email, password: g.password, ...(code && {code})});
+    const r = await api('POST', '/v1/auth/login', {email: g.email, password: g.password, trial: 'ask', ...(code && {code})});
     if (r.code_required) {
       g.step = 'code';
       countdown(r.resend_in);
@@ -232,7 +232,7 @@
     g.step = 'code';
     countdown(r.resend_in);
   });
-  const verify = code => pass(async g => enter(await api('POST', '/v1/auth/verify', {email: g.email, code, password: g.password})));
+  const verify = code => pass(async g => enter(await api('POST', '/v1/auth/verify', {email: g.email, code, password: g.password, trial: 'ask'})));
 
   $('gate').addEventListener('submit', e => {
     e.preventDefault();
@@ -282,7 +282,7 @@
   async function refresh() {
     const token = st.token;
     try {
-      const [user, mine, plans, orders] = await Promise.all([api('GET', '/v1/me'), api('GET', '/v1/keys/mine'), api('GET', '/v1/plans'), api('GET', '/v1/orders')]);
+      const [user, mine, plans, orders] = await Promise.all([api('GET', '/v1/me?trial=ask'), api('GET', '/v1/keys/mine'), api('GET', '/v1/plans'), api('GET', '/v1/orders')]);
       if (st.token !== token) {
         return;
       }
@@ -316,11 +316,13 @@
       case 'exempt':
         return {state, title: 'Бесплатный доступ', note: 'Без срока, платить ничего не нужно.'};
       case 'free':
-        return {state, pay, title: 'Бесплатный доступ', note: 'Один ключ для одного устройства. С подпиской ключей будет три.'};
+        return {state, pay, title: 'Бесплатный доступ', note: `${acc.subscription.trial_until ? `До ${day(acc.subscription.trial_until)}. ` : ''}Один ключ для одного устройства. С подпиской ключей будет три.`};
       case 'active':
         return {state, pay, title: until ? `Подписка до ${day(until)}` : 'Подписка оплачена', note: left > 1 ? `Осталось ${left} ${word(left, 'день', 'дня', 'дней')}. Новый срок прибавится к этому.` : until ? 'Заканчивается сегодня.' : ''};
       case 'pending':
-        return {state, pay, title: 'Осталось оплатить', note: 'Ключ появится сразу после оплаты.'};
+        return st.user.trial_days
+          ? {state, pay, title: `${st.user.trial_days} ${word(st.user.trial_days, 'день', 'дня', 'дней')} бесплатно`, note: 'Войдите в приложение с этой же почтой и включите их на главном экране.'}
+          : {state, pay, title: 'Осталось оплатить', note: 'Ключ появится сразу после оплаты.'};
       case 'suspended':
         return {state, pay, title: 'Ключи отключены', note: 'Оплатите подписку, и они снова заработают.'};
       default:

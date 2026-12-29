@@ -31,7 +31,7 @@ class AdminConnectTest extends TestCase
     {
         $lw = Livewire::test(PeoplePage::class);
         $lw->callAction('issue', ['how' => 'mail', 'email' => 'Mama@example.com', 'plan' => 'free'])->assertActionMounted('issued')
-            ->assertMountedActionModalSee(['mama@example.com', 'vpn://TESTLINK', 'Бесплатно'])->assertMountedActionModalSeeHtml('<div class="vp-key"');
+            ->assertMountedActionModalSee(['mama@example.com', 'vpn://TESTLINK', 'Навсегда'])->assertMountedActionModalSeeHtml('<div class="vp-key"');
         $this->assertSame(1, (int) DB::table('users')->where('email', 'mama@example.com')->value('subscription_exempt'));
         $lw = Livewire::test(PeoplePage::class);
         $lw->callAction('issue', ['how' => 'mail', 'email' => 'lena@example.com', 'plan' => 'term', 'months' => 3, 'name' => 'lena', 'cell' => 0])->assertActionMounted('issued');
@@ -78,6 +78,18 @@ class AdminConnectTest extends TestCase
         $this->assertSame([1, 1], [(int) $u[0]->active, (int) $u[0]->subscription_exempt]);
     }
 
+    /** Мама зарегистрировалась сама: одна кнопка в «Людях» - и доступ навсегда; забрать можно в карточке. */
+    public function test_forever_button_gives_and_takes_back(): void
+    {
+        $id = $this->user('mama', 'mama@example.com', ['active' => 0, 'revoked_reason' => 'awaiting_payment']);
+        Livewire::test(PeoplePage::class)->assertSee('Без ключа')->callTableAction('forever', $id)->assertSee('Навсегда');
+        $row = DB::table('users')->where('id', $id)->first();
+        $this->assertSame([1, 1], [(int) $row->active, (int) $row->subscription_exempt]);
+        Livewire::test(PeoplePage::class)->assertTableActionHidden('forever', $id)->callTableAction('endForever', $id);
+        $row = DB::table('users')->where('id', $id)->first();
+        $this->assertSame([0, 0], [(int) $row->active, (int) $row->subscription_exempt]);
+    }
+
     public function test_flow_shows_steps(): void
     {
         $this->user('raven', 'raven@example.com', ['active' => 0, 'revoked_reason' => 'awaiting_payment']);
@@ -93,10 +105,10 @@ class AdminConnectTest extends TestCase
         $this->user('self', 'self@example.com', ['cell' => 1, 'free' => 1]);
         $this->user('off', 'off@example.com', ['active' => 0, 'revoked_reason' => 'subscription_expired']);
         $path = fn (string $n) => People::path(People::find("{$n}@example.com"));
-        $this->assertSame([[1, 'сам, пока не оплатил'], [4, 'сам, оплатил 3 месяца'], [3, 'доступ выдали вы'], [2, 'доступ выдали вы'], [3, 'сам, первый ключ бесплатно'], null, null],
+        $this->assertSame([[1, 'сам, пока без ключа'], [4, 'сам, оплатил 3 месяца'], [3, 'доступ выдали вы'], [2, 'доступ выдали вы'], [3, 'сам, бесплатно'], null, null],
             array_map($path, ['raven', 'novyi', 'made', 'stuck', 'self', 'off', 'boss']));
         $card = fn (string $n) => Livewire::test(ViewUser::class, ['record' => User::where('name', $n)->value('id')]);
-        $card('self')->assertSee('Ещё не подключился')->assertSee('сам, первый ключ бесплатно');
+        $card('self')->assertSee('Ещё не подключился')->assertSee('сам, бесплатно');
         $card('novyi')->assertDontSee('Почта подтверждена');
         // отбор «Ещё не подключились»: доступ есть, а подключений не было ни в key_stats, ни по словам серверов
         $this->vampn->outputs['list'] = sprintf("%-20s 2       10.77.0.9       made@example.com               %s\n", 'made', '2026-12-12 09:00:00');

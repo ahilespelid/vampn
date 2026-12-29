@@ -50,8 +50,8 @@ trait IssuesAccess
                         return new HtmlString('<p class="vp-note">Этот человек уже подключён. Получит ещё один ключ, подписка останется прежней: '.e(mb_strtolower($main).', '.$more).'.</p>');
                     })->hidden($new),
                     Radio::make('plan')->label('На каких условиях')->live()->visible($new)
-                        ->options(['free' => 'Бесплатно', 'term' => 'На срок'])
-                        ->descriptions(['free' => 'Без срока, оплату не попросим', 'term' => 'Подарок или оплата мимо приложения']),
+                        ->options(['free' => 'Навсегда', 'term' => 'На срок'])
+                        ->descriptions(['free' => 'Без оплаты и без срока, до '.Settings::int('open_key_limit').' устройств', 'term' => 'Подарок или оплата мимо приложения']),
                     ToggleButtons::make('months')->label('На сколько')->inline()->required()
                         ->options(array_combine(array_keys(Subs::PLANS), array_map(fn ($m) => People::months($m), array_keys(Subs::PLANS))))
                         ->helperText(fn (Get $get) => $get('how') === 'code' ? 'Срок пойдёт с дня, когда введут код' : 'Срок пойдёт с сегодняшнего дня')

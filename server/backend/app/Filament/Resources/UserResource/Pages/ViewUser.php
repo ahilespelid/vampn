@@ -84,11 +84,12 @@ class ViewUser extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            $this->extendAction()->color('primary'),
+            $this->foreverAction()->color('primary'),
+            $this->extendAction(),
             $this->subscriptionAction()->color('gray'),
             $this->unblockAction(),
             $this->blockAction()->color('gray'),
-            ActionGroup::make([$this->signOutAction(), $this->makeAdminAction(), $this->makeUserAction()])->label('Ещё')->button()->color('gray'),
+            ActionGroup::make([$this->signOutAction(), $this->endForeverAction(), $this->makeAdminAction(), $this->makeUserAction()])->label('Ещё')->button()->color('gray'),
         ];
     }
 }

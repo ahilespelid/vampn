@@ -6,7 +6,7 @@
                 <label class="vp-opt"><input type="checkbox" @checked($this->setting('self_signup') === '1') wire:change="save('self_signup', $event.target.checked ? '1' : '0')">
                     <span><b>Можно зарегистрироваться самому</b><span class="vp-muted vp-small">Если выключить, новый человек появится, только когда вы откроете ему доступ. Кто уже есть, входит как раньше</span></span></label>
                 <label class="vp-opt"><input type="checkbox" @checked($this->setting('free_key') === '1') wire:change="save('free_key', $event.target.checked ? '1' : '0')">
-                    <span><b>Первый ключ бесплатно</b><span class="vp-muted vp-small">Зарегистрировался и сразу пользуется: один ключ, без срока. Если выключить, новые люди сначала платят, а уже выданные ключи работают дальше</span></span></label>
+                    <span><b>{{ \App\Support\Subs::TRIAL_DAYS }} дней бесплатно</b><span class="vp-muted vp-small">Новый человек включает их сам в приложении: один ключ, один раз. Если выключить, новые люди сначала платят, а уже начатые дни идут дальше</span></span></label>
                 @if ($this->setting('self_signup') !== '1')<p class="vp-warn vp-small">Регистрация закрыта: новые люди появляются, только когда вы открываете им доступ.</p>@endif
             </div>
         </div>
@@ -24,6 +24,10 @@
                 <label class="vp-field">Сколько ключей человек выпускает сам
                     <select wire:change="save('key_limit', $event.target.value)">
                         @foreach (range(1, 10) as $n)<option value="{{ $n }}" @selected($this->setting('key_limit') === (string) $n)>{{ $n }}</option>@endforeach
+                    </select></label>
+                <label class="vp-field">Сколько ключей у тех, кому доступ дан навсегда
+                    <select wire:change="save('open_key_limit', $event.target.value)">
+                        @foreach (range(1, 10) as $n)<option value="{{ $n }}" @selected($this->setting('open_key_limit') === (string) $n)>{{ $n }}</option>@endforeach
                     </select></label>
                 <label class="vp-field">Сервер для новых ключей
                     <select wire:change="save('new_key_cell', $event.target.value)">

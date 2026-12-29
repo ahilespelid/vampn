@@ -5,11 +5,13 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Resources\UserResource\Pages\ViewUser;
 use App\Filament\Support\Admin;
+use App\Filament\Support\People;
 use App\Filament\Support\Seen;
 use App\Models\User;
 use App\Services\AdminOps;
 use App\Support\ApiError;
 use App\Support\KeyPool;
+use App\Support\Settings;
 use App\Support\Subs;
 use App\Support\Time;
 use BackedEnum;
@@ -57,7 +59,7 @@ class UserResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Люди и оплата';
     protected static ?int $navigationSort = 1;
 
-    public const STATE = ['admin' => 'суперадмин', 'exempt' => 'без подписки', 'active' => 'оплачено', 'free' => 'бесплатный ключ', 'unpaid' => 'без срока',
+    public const STATE = ['admin' => 'суперадмин', 'exempt' => 'навсегда', 'active' => 'оплачено', 'free' => 'бесплатные дни', 'unpaid' => 'без срока',
         'pending' => 'ждёт оплаты', 'suspended' => 'отключён', 'paused' => 'отозван владельцем'];
 
     public const REASON = ['revoked_in_app' => 'отозван суперадмином', 'revoked_by_owner' => 'отозван владельцем',
@@ -73,7 +75,7 @@ class UserResource extends Resource
     public static function state(User $u): string
     {
         return Subs::accountState(['role' => $u->role, 'subscription_exempt' => $u->subscription_exempt, 'active' => $u->active,
-            'revoked_reason' => $u->revoked_reason, 'paid_until' => $u->paid_until ? Time::parse($u->paid_until) : null, 'free' => $u->free], Time::now());
+            'revoked_reason' => $u->revoked_reason, 'paid_until' => $u->paid_until ? Time::parse($u->paid_until) : null, 'free' => $u->free, 'trial_until' => $u->trial_until ? Time::parse($u->trial_until) : null], Time::now());
     }
 
     public static function stateColor(string $s): string
@@ -89,6 +91,7 @@ class UserResource extends Resource
             'active' => 'оплачено до '.$u->paid_until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y'),
             'suspended' => self::REASON[$u->revoked_reason ?? ''] ?? 'отключён',
             'unpaid' => $u->paid_until ? 'срок кончился '.$u->paid_until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y') : 'без срока',
+            'free' => $u->trial_until ? 'бесплатно до '.Time::parse($u->trial_until)->setTimezone(config('vampn.admin_tz'))->format('d.m.Y') : 'бесплатный ключ без срока',
             default => self::STATE[$s] ?? $s,
         };
     }
@@ -131,8 +134,9 @@ class UserResource extends Resource
                         'exempt' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 1),
                         'active' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)->where('users.paid_until', '>', $now),
                         'free' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)->where('users.free', 1)
+                            ->where(fn ($q) => $q->whereNull('users.trial_until')->orWhere('users.trial_until', '>', $now))
                             ->where(fn ($q) => $q->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', $now)),
-                        'unpaid' => $query->where('users.free', 0)->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)
+                        'unpaid' => $query->where(fn ($q) => $q->where('users.free', 0)->orWhere('users.trial_until', '<=', $now))->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)
                             ->where(fn ($q) => $q->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', $now)),
                         'pending' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 0)->where('users.revoked_reason', 'awaiting_payment'),
                         'suspended' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 0)
@@ -236,7 +240,7 @@ class UserResource extends Resource
             ->modalSubmitActionLabel('Сохранить')
             ->fillForm(fn (User $u) => ['exempt' => (bool) $u->subscription_exempt, 'period' => 'keep', 'months' => 1])
             ->schema([
-                Toggle::make('exempt')->label('Без подписки: пользоваться бесплатно, окно оплаты не показывать')
+                Toggle::make('exempt')->label('Доступ навсегда: без оплаты и без срока')
                     ->disabled(fn (Get $get) => $get('period') === 'cancel'),
                 Radio::make('period')->label('Срок подписки')->live()->options([
                     'keep' => 'не менять',
@@ -268,6 +272,28 @@ class UserResource extends Resource
                 }
                 self::patch($u, 'Подписка '.$u->email, $patch);
             });
+    }
+
+    /** Доступ навсегда: платить не нужно, ключей до open_key_limit. Одна кнопка, почта у человека уже есть. */
+    public static function foreverAction(): Action
+    {
+        $n = fn () => People::plural(Settings::int('open_key_limit'), 'устройство', 'устройства', 'устройств');
+        return Action::make('forever')->label('Дать навсегда')->icon(Heroicon::OutlinedGift)
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! $u->subscription_exempt && ! self::blocked($u))
+            ->requiresConfirmation()->modalIcon(Heroicon::OutlinedGift)->modalHeading('Дать доступ навсегда?')
+            ->modalDescription(fn (User $u) => $u->email.': '.$n().', без оплаты и без срока. Ключ включится сразу, остальные человек создаст сам.')
+            ->modalSubmitActionLabel('Дать навсегда')
+            ->action(fn (User $u) => self::patch($u, 'Доступ навсегда: '.$u->email, ['subscription_exempt' => true]));
+    }
+
+    public static function endForeverAction(): Action
+    {
+        return Action::make('endForever')->label('Забрать доступ навсегда')->icon(Heroicon::OutlinedXCircle)->color('danger')
+            ->visible(fn (User $u) => $u->role !== 'admin' && $u->subscription_exempt && ! self::blocked($u))
+            ->requiresConfirmation()->modalHeading('Забрать доступ навсегда?')
+            ->modalDescription(fn (User $u) => $u->email.': все ключи отключатся, человеку придёт письмо. Войти и оформить подписку он сможет.')
+            ->modalSubmitActionLabel('Забрать')
+            ->action(fn (User $u) => self::patch($u, 'Доступ забран: '.$u->email, ['cancel_subscription' => true]));
     }
 
     /** То же окно подписки, но сразу открыто на «продлить». */

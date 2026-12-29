@@ -14,9 +14,11 @@ final class Subs
     /** месяцев => цена за месяц, рублей */
     public const PLANS = [1 => 250, 3 => 200, 12 => 180];
     public const REMIND_DAYS = 3;
+    /** бесплатные дни: один раз на человека, один ключ */
+    public const TRIAL_DAYS = 14;
     /** admin - суперадмин; exempt - «без подписки»; active - оплачено */
     public const ALLOWED_STATES = ['admin', 'exempt', 'active'];
-    /** ключом можно пользоваться; free - бесплатный ключ при регистрации: он один, новые и передача - с подпиской */
+    /** ключом можно пользоваться; free - бесплатные дни (или прежний ключ за регистрацию, он без срока): ключ один, новые и передача - с подпиской */
     public const WORKING_STATES = [...self::ALLOWED_STATES, 'free'];
     public const NAME_MAX = 15;
 
@@ -75,13 +77,19 @@ final class Subs
             return ($user['revoked_reason'] ?? null) === 'awaiting_payment' ? 'pending' : 'suspended';
         }
         $paid = $user['paid_until'] ?? null;
-        return $paid && $paid > $now ? 'active' : (! empty($user['free']) ? 'free' : 'unpaid');
+        return $paid && $paid > $now ? 'active' : (self::freeNow($user, $now) ? 'free' : 'unpaid');
+    }
+
+    /** Бесплатные дни идут; у прежних бесплатных ключей срока нет. */
+    private static function freeNow(array $user, CarbonImmutable $now): bool
+    {
+        return ! empty($user['free']) && (empty($user['trial_until']) || $user['trial_until'] > $now);
     }
 
     public static function subscriptionView(array $user, CarbonImmutable $now): array
     {
         return ['state' => self::accountState($user, $now), 'paid_until' => Time::iso($user['paid_until'] ?? null),
-            'exempt' => ! empty($user['subscription_exempt'])];
+            'trial_until' => Time::iso($user['trial_until'] ?? null), 'exempt' => ! empty($user['subscription_exempt'])];
     }
 
     /** Красивое уникальное имя вида amber-fox (до 15 символов). $taken(name) - занято ли. */
@@ -156,6 +164,20 @@ final class Subs
             ."Продлить можно в приложении vampn: экран ключей, «продлить подписку». "
             ."После окончания срока %s, а после оплаты заработает снова.\n",
             self::keysWord($names), $paidUntil->format('d.m.Y H:i'), count($names) === 1 ? 'ключ отключится' : 'ключи отключатся');
+    }
+
+    public static function trialRemindText(CarbonImmutable $until): string
+    {
+        return sprintf("Бесплатные дни в vampn закончатся %s (UTC), и VPN отключится.\n\n"
+            ."Чтобы пользоваться дальше, оформите подписку в приложении: «Настройки», «Подписка и оплата». "
+            ."Или вставьте ключ, который вам передал другой человек.\n", $until->format('d.m.Y H:i'));
+    }
+
+    public static function trialEndedText(): string
+    {
+        return "Бесплатные дни в vampn закончились, VPN отключён.\n\n"
+            ."Чтобы пользоваться дальше, оформите подписку в приложении: «Настройки», «Подписка и оплата». "
+            ."Или вставьте ключ, который вам передал другой человек.\n";
     }
 
     /** Подписку снял суперадмин: ключи отключены, вход в приложение остаётся - можно оплатить снова. */

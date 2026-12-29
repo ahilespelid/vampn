@@ -221,9 +221,9 @@ class AdminOps
         foreach (KeyPool::pool($store->keysByEmail($email)) as $k) {
             $state = Subs::accountState($k, $now);
             $kept = $kept || in_array($state, Subs::ALLOWED_STATES, true);
-            $free = $state === 'free' ? $k : $free;
+            $free = $state === 'free' || in_array($k['revoked_reason'], KeyPool::PAY_REASONS, true) ? $k : $free;
         }
-        if (! $kept && $free && trim((string) $name) === '' && ! $cell) {   // бесплатный ключ уже работает: второй не нужен, открываем доступ
+        if (! $kept && $free && trim((string) $name) === '' && ! $cell) {   // ключ уже есть (бесплатные дни или ждёт оплаты): второй не нужен, открываем доступ
             $this->core->subs->open($email, $months, $now);
             $this->core->mailer->sendWelcome($email);
             return ['id' => (int) $free['id'], 'name' => $free['name'], 'placed' => false, 'note' => 'ключ у человека уже есть, доступ открыт', 'kept' => false];

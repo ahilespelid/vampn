@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 class Store
 {
     public const NOTIF_FIELDS = ['email_sent_at', 'push_sent_at', 'delivered_at', 'read_at'];
-    public const USER_SUB_FIELDS = 'subscription_exempt,paid_until,reminded_at,cell,own_cell,free';
+    public const USER_SUB_FIELDS = 'subscription_exempt,paid_until,reminded_at,cell,own_cell,free,trial_until';
     public const ORDER_FIELDS = 'id,user_id,email,months,amount,status,method_id,pay_kind,pay_bank,pay_holder,pay_card,pay_phone,pay_alipay,'
         .'receipt_file,receipt_mime,receipt_at,period_from,period_until,checked_by,checked_at,reject_reason,created_at,payment_id,pay_url';
     public const KEY_FIELDS = 'id,name,email,role,active,revoked_at,revoked_reason,created_at,'.self::USER_SUB_FIELDS;
@@ -130,12 +130,13 @@ class Store
     }
 
     /**
-     * Ключ, который ждал оплаты, становится бесплатным и сразу включён: не ответит сервер VPN - его заведёт синхронизация.
+     * Начались бесплатные дни: ключ, который ждал оплаты, сразу включён (не ответит сервер VPN - его заведёт синхронизация).
      * false - ключ уже включили или он не ждёт.
      */
-    public function claimFree(int $uid): bool
+    public function claimFree(int $uid, CarbonImmutable $until): bool
     {
-        return DB::update("UPDATE users SET free=1,active=1,revoked_at=NULL,revoked_reason=NULL WHERE id=? AND active=0 AND revoked_reason='awaiting_payment'", [$uid]) > 0;
+        return DB::update("UPDATE users SET free=1,trial_until=?,reminded_at=NULL,active=1,revoked_at=NULL,revoked_reason=NULL WHERE id=? AND active=0 AND revoked_reason='awaiting_payment'",
+            [Time::db($until), $uid]) > 0;
     }
 
     /** Подписка одной строки (новый ключ человека получает «без подписки» и срок, как у остальных его ключей). */
@@ -191,10 +192,10 @@ class Store
     {
         // тот же ключ под тем же именем: роль (суперадмин) остаётся у человека, а не сбрасывается в user
         $role = ($old['role'] ?? 'user') === 'admin' ? 'admin' : 'user';
-        return $this->exec('INSERT INTO users (name,email,role,active,in_file,file_email,revoked_at,revoked_reason,subscription_exempt,paid_until,cell,free,created_at) '
-            .'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [$old['name'], $old['email'], $role, (int) $old['active'], (int) ($old['in_file'] ?? 0), $old['file_email'] ?? null,
+        return $this->exec('INSERT INTO users (name,email,role,active,in_file,file_email,revoked_at,revoked_reason,subscription_exempt,paid_until,cell,free,trial_until,created_at) '
+            .'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [$old['name'], $old['email'], $role, (int) $old['active'], (int) ($old['in_file'] ?? 0), $old['file_email'] ?? null,
                 $old['revoked_at'], $old['revoked_reason'], (int) ($old['subscription_exempt'] ?? 0), $old['paid_until'] ?? null,
-                $old['cell'] ?? null, (int) ($old['free'] ?? 0), $now]);
+                $old['cell'] ?? null, (int) ($old['free'] ?? 0), $old['trial_until'] ?? null, $now]);
     }
 
     // ---------- передача ключа ----------
@@ -289,7 +290,14 @@ class Store
     public function subscriptionsExpired(CarbonImmutable $now): array
     {
         return $this->all("SELECT id,name,email,paid_until FROM users WHERE active=1 AND role='user' AND subscription_exempt=0 "
-            .'AND free=0 AND paid_until IS NOT NULL AND paid_until<=? ORDER BY paid_until', [$now]);   // бесплатный ключ остаётся и после подписки
+            .'AND free=0 AND paid_until IS NOT NULL AND paid_until<=? ORDER BY paid_until', [$now]);   // пока идут бесплатные дни, ключ остаётся и после подписки
+    }
+
+    /** Бесплатные дни кончаются с $from по $to, а подписки нет. $fresh - только те, кому об этом ещё не писали. */
+    public function trialsEnding(CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $now, bool $fresh): array
+    {
+        return $this->all("SELECT id,name,email,trial_until FROM users WHERE active=1 AND role='user' AND subscription_exempt=0 "
+            .'AND trial_until>? AND trial_until<=? AND (paid_until IS NULL OR paid_until<=?) '.($fresh ? 'AND reminded_at IS NULL ' : '').'ORDER BY trial_until', [$from, $to, $now]);
     }
 
     // ---------- заказы ----------

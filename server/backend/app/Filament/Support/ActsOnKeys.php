@@ -64,6 +64,16 @@ trait ActsOnKeys
         return $this->onKey(UserResource::subscriptionAction());
     }
 
+    public function foreverAction(): Action
+    {
+        return $this->onKey(UserResource::foreverAction());
+    }
+
+    public function endForeverAction(): Action
+    {
+        return $this->onKey(UserResource::endForeverAction());
+    }
+
     public function blockAction(): Action
     {
         return $this->onKey(UserResource::blockAction());

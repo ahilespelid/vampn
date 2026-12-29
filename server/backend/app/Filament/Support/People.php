@@ -19,7 +19,7 @@ final class People
     public const SOON_DAYS = 14;
     public const ONLINE_MINUTES = 3;
     public const KINDS = ['phone' => 'телефон', 'tablet' => 'планшет', 'laptop' => 'ноутбук'];
-    public const FILTERS = ['all' => 'Все', 'new' => 'Ещё не подключились', 'paid' => 'Платят', 'soon' => 'Скоро кончится', 'wait' => 'Ждут оплаты', 'free' => 'Бесплатно',
+    public const FILTERS = ['all' => 'Все', 'new' => 'Ещё не подключились', 'paid' => 'Платят', 'soon' => 'Скоро кончится', 'wait' => 'Без ключа', 'trial' => 'Бесплатные дни', 'free' => 'Навсегда',
         'open' => 'Без срока', 'off' => 'Отключены', 'blocked' => 'Заблокированы'];
 
     private const ALIVE = 'NOT (%1$s.active = 0 AND COALESCE(%1$s.revoked_reason, \'\') IN (\'deleted\', \'replaced\'))';
@@ -65,7 +65,8 @@ final class People
         return match ($filter) {
             'paid' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now)),
             'soon' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now))->where('users.paid_until', '<=', Time::db($now->addDays(self::SOON_DAYS))),
-            'open' => $q->where('users.active', 1)->where(fn ($w) => $w->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', Time::db($now))),
+            'trial' => $q->where('users.active', 1)->where('users.trial_until', '>', Time::db($now))->where(fn ($w) => $w->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', Time::db($now))),
+            'open' => $q->where('users.active', 1)->where(fn ($w) => $w->whereNull('users.trial_until')->orWhere('users.trial_until', '<=', Time::db($now)))->where(fn ($w) => $w->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', Time::db($now))),
             'wait' => $q->where('users.active', 0)->where('users.revoked_reason', 'awaiting_payment'),
             'off' => $q->where('users.active', 0)->whereRaw("COALESCE(users.revoked_reason, '') <> 'awaiting_payment'"),
             default => $q,
@@ -121,10 +122,10 @@ final class People
             'suspended' => UserResource::blocked($u) ? ['Заблокирован', 'ключи не работают, войти нельзя', 'vp-bad']
                 : ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
             'admin' => ['Суперадмин', 'подписка не нужна', 'vp-muted'],
-            'exempt' => ['Бесплатно', 'без срока', 'vp-muted'],
-            'pending' => ['Ждёт оплаты', 'ключ включится после оплаты', 'vp-muted'],
+            'exempt' => ['Навсегда', 'без оплаты', 'vp-muted'],
+            'pending' => ['Без ключа', 'бесплатные дни ещё не включал', 'vp-muted'],
             'active' => ['До '.self::date($paid), 'осталось '.self::days(self::daysLeft($u)), self::soon($u) ? 'vp-warn' : 'vp-muted'],
-            'free' => ['Бесплатно', 'ключ за регистрацию', 'vp-muted'],
+            'free' => $u->trial_until ? ['Бесплатные дни', 'до '.self::date($u->trial_until), 'vp-muted'] : ['Бесплатно', 'ключ за регистрацию', 'vp-muted'],
             'unpaid' => ['Без срока', $paid ? 'срок кончился '.self::date($paid) : 'ключ работает, срок не задан', 'vp-muted'],
             default => ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
         };
@@ -188,8 +189,8 @@ final class People
         return [$stage, match (true) {
             DB::table('access_codes')->where('used_by', $u->email)->exists() => 'по вашему коду',
             (bool) $order => 'сам, '.($order->status === 'verified' ? 'оплатил ' : 'прислал чек за ').self::months((int) $order->months),
-            $state === 'pending' => 'сам, пока не оплатил',
-            $state === 'free' => 'сам, первый ключ бесплатно',
+            $state === 'pending' => 'сам, пока без ключа',
+            $state === 'free' => 'сам, бесплатно',
             default => 'доступ выдали вы',
         }];
     }

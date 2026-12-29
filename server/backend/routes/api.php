@@ -41,6 +41,7 @@ Route::prefix('v1')->group(function () {
         Route::post('orders', [O::class, 'create']);
         Route::get('orders', [O::class, 'mine']);
         Route::get('orders/{oid}', [O::class, 'show'])->whereNumber('oid');
+        Route::post('trial/start', [Au::class, 'startTrial']);   // бесплатные дни
         Route::post('codes/redeem', [CodesController::class, 'redeem']);   // код доступа вместо оплаты
 
         Route::get('status', [C::class, 'status']);

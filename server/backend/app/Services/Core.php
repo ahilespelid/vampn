@@ -75,17 +75,22 @@ class Core
         // имя, которое человек дал ключу, видно везде, где он ключ выбирает
         $prefs = $this->store->keyPrefs($email);
         $named = fn (array $k) => $k + ['label' => $prefs[$k['name'] ?? '']['label'] ?? null];
-        return ['email' => $email, 'role' => $role, 'accounts' => array_map(fn ($a) => $named($this->publicAccount($a)), $accounts),
+        $waits = $role !== 'admin' && $accounts && ! array_filter($accounts, fn ($a) => $a['active']);
+        return ['email' => $email, 'role' => $role, 'trial_days' => $waits && $this->subs->trialKey($email) ? Subs::TRIAL_DAYS : null,
+            'accounts' => array_map(fn ($a) => $named($this->publicAccount($a)), $accounts),
             // принятых ключей сколько угодно: shared_keys - все, shared_key - первый (старые версии приложения)
             'shared_key' => $held ? $named($this->incomingView($held[0])) : null,
             'shared_keys' => array_map(fn ($sh) => $named($this->incomingView($sh)), $held),
             'offers' => count(array_filter($incoming, fn ($sh) => $sh['status'] === 'offered')), 'lent' => $lent];
     }
 
-    /** Вход: кто ждал оплаты и ещё не платил, получает свой бесплатный ключ (Subscriptions::welcome). */
-    public function loginView(string $email, string $token, CarbonImmutable $expires, array $accounts): array
+    /**
+     * Вход. Новое приложение само предлагает бесплатные дни (присылает trial=ask); прежние версии такой кнопки не знают
+     * и показали бы только оплату, поэтому для них дни начинаются сразу.
+     */
+    public function loginView(string $email, string $token, CarbonImmutable $expires, array $accounts, bool $ask = false): array
     {
-        if ($this->subs->welcome(Security::normalizeEmail($email), $this->now())) {
+        if (! $ask && $this->subs->startTrial(Security::normalizeEmail($email), $this->now())) {
             $accounts = $this->store->loginAccountsByEmail(Security::normalizeEmail($email));
         }
         return ['token' => $token, 'expires_at' => Time::iso($expires), 'user' => $this->userView($email, $accounts)];

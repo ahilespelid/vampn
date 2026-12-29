@@ -101,7 +101,7 @@ class KeysController extends Base
                 'own_cell' => KeyPool::isOwnCell($k) ? (int) $k['own_cell'] : null,
                 'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) : KeyPool::prefsView(null));
         }
-        $limit = $this->onlyFree($p, $keys, $now) ? 1 : KeyPool::limitFor($p->isAdmin());
+        $limit = $this->onlyFree($p, $keys, $now) ? 1 : KeyPool::limitFor($p->isAdmin(), $keys);
         return ['limit' => $limit, 'count' => count(KeyPool::counted($keys)), 'keys' => $out,
             'incoming' => array_map(function ($sh) use ($pref) {
                 $v = $this->core->incomingView($sh);
@@ -150,7 +150,7 @@ class KeysController extends Base
                 throw ApiError::conflict('это ключ вашей ячейки: удалите его и выпустите новый в ячейке');
             }
         } else {
-            $lim = KeyPool::limitFor($p->isAdmin());
+            $lim = KeyPool::limitFor($p->isAdmin(), $keys);
             if ($lim !== null && count(KeyPool::counted($keys)) >= $lim) {
                 throw ApiError::conflict('у вас уже '.KeyPool::count($lim).': выберите, какой из них заменить новым', ['limit' => $lim]);
             }
@@ -168,7 +168,7 @@ class KeysController extends Base
         $key = $this->core->ownKey($p, $name);
         $acc = $this->core->accountFor($p, $key['name']);   // без подписки делиться нельзя
         if ($this->onlyFree($p, $store->keysByEmail($p->email), $this->core->now())) {
-            throw ApiError::paymentRequired('бесплатный ключ - для одного устройства, передавать ключи можно с подпиской', ['name' => $key['name'], 'state' => 'free']);
+            throw ApiError::paymentRequired('бесплатные дни - для одного устройства, передавать ключи можно с подпиской', ['name' => $key['name'], 'state' => 'free']);
         }
         if (! $acc['active']) {
             throw ApiError::conflict('ключ отключён');

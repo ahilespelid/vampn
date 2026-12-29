@@ -94,9 +94,11 @@ class PeoplePage extends Page implements HasTable
                     Action::make('open')->label('Открыть карточку')->icon(Heroicon::OutlinedUser)
                         ->url(fn (User $u) => UserResource::getUrl('view', ['record' => $u])),
                     UserResource::keyAction()->visible(fn (User $u) => $u->active && count(People::keyNames($u)) === 1),
+                    UserResource::foreverAction(),
                     UserResource::subscriptionAction(),
                     UserResource::addKeyAction(),
                     UserResource::signOutAction(),
+                    UserResource::endForeverAction(),
                     UserResource::blockAction(),
                     UserResource::unblockAction(),
                 ])->label('Действия')->icon(Heroicon::Bars3)->iconButton()->color('gray')->dropdownWidth('sm'),

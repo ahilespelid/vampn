@@ -15,6 +15,7 @@ class KeysSharingTest extends TestCase
 
     public function test_new_keys_up_to_three_then_must_choose_which_to_replace(): void
     {
+        \App\Support\Settings::set('open_key_limit', '3');   // тут проверяем сам предел, а не сколько ключей у «навсегда»
         $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1, 'cell' => 1]);
         $h = $this->login('owner@example.com');
         $m = $this->as($h)->getJson('/v1/keys/mine')->assertOk()->json();
@@ -240,6 +241,7 @@ class KeysSharingTest extends TestCase
 
     public function test_delete_own_key_frees_a_place_but_not_the_last_one(): void
     {
+        \App\Support\Settings::set('open_key_limit', '3');   // тут проверяем сам предел, а не сколько ключей у «навсегда»
         $this->user('owner', 'owner@example.com', ['subscription_exempt' => 1, 'cell' => 1]);
         $this->user('friendkey', 'friend@example.com', ['subscription_exempt' => 1]);
         $h = $this->login('owner@example.com');

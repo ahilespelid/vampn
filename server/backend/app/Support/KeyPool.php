@@ -64,10 +64,13 @@ final class KeyPool
         return array_values(array_filter(self::pool($keys), fn ($k) => ! self::isOwnCell($k)));
     }
 
-    /** Сколько ключей человек выпускает сам: KEY_LIMIT, если владелец не поменял в админке; суперадмин - без предела. */
-    public static function limitFor(bool $isAdmin): ?int
+    /**
+     * Сколько ключей человек выпускает сам: KEY_LIMIT, если владелец не поменял в админке; суперадмин - без предела.
+     * Кому доступ дан навсегда («без подписки» на любом из $keys) - open_key_limit.
+     */
+    public static function limitFor(bool $isAdmin, array $keys = []): ?int
     {
-        return $isAdmin ? null : Settings::int('key_limit');
+        return $isAdmin ? null : Settings::int(self::inheritedSubscription($keys)[0] ? 'open_key_limit' : 'key_limit');
     }
 
     /** «1 ключ», «3 ключа», «5 ключей» */
