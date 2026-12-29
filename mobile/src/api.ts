@@ -11,9 +11,9 @@ export const TIMEOUT_MESSAGE = 'Сервер не отвечает';
 export type Role = 'admin' | 'user';
 /** Подписка ключа: admin и exempt не платят никогда, active - оплачено, unpaid - ключ работает, но не оплачен,
  * pending - почта подтверждена, ждём чек, suspended - ключ отключён (чек не подтвердился или срок прошёл). */
-/** free - один бесплатный ключ, который человек получил при регистрации; ещё ключи - с подпиской. */
+/** free - идут бесплатные дни (или прежний ключ за регистрацию, он без срока): один ключ, ещё ключи - с подпиской. */
 export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'free' | 'unpaid' | 'pending' | 'suspended' | 'paused';
-export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean};
+export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean; /** До какого момента идут или шли бесплатные дни. */ trial_until?: string | null};
 /** profile - имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna), так же называется профиль в AmneziaVPN;
  * пока ячейка неизвестна (ключ только что выпущен) - нет, показывается name. */
 export type Account = {name: string; profile?: string | null; /** Имя, которое ключу дал человек. */ label?: string | null; role: Role; subscription?: Subscription};
@@ -70,6 +70,8 @@ export type SessionUser = {
   shared_key?: IncomingKey | null;
   /** Все принятые от других ключи: их сколько угодно (старый сервер не присылает - тогда только shared_key). */
   shared_keys?: IncomingKey[];
+  /** Сколько бесплатных дней человек ещё может включить (startTrial); нет - уже были или не выдаются. */
+  trial_days?: number | null;
   /** Сколько ключей предложили и ещё не приняты. */
   offers?: number;
   /** Мои ключи, которые сейчас у друзей: их не включаю сам. */
@@ -656,12 +658,12 @@ export class ApiClient {
 
   /** Вход по коду. password - новый пароль этой почты («Забыли пароль?»). */
   verify(email: string, code: string, device?: Device, password?: string) {
-    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device, password}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
+    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device, password, trial: 'ask'}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   /** Вход по паролю; code - второй шаг суперадмина. */
   login(email: string, password: string, device?: Device, code?: string) {
-    return this.request<LoginResult | CodeRequired>('POST', '/v1/auth/login', {auth: false, body: {email, password, device, code}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
+    return this.request<LoginResult | CodeRequired>('POST', '/v1/auth/login', {auth: false, body: {email, password, device, code, trial: 'ask'}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   // ---------- подписка ----------
@@ -676,7 +678,7 @@ export class ApiClient {
 
   /** Подтверждение почты при покупке: вход, а для новой почты - учётка с красивым именем, ждущая оплаты. */
   buyVerify(email: string, code: string, device?: Device, password?: string) {
-    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
+    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password, trial: 'ask'}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   /** Счёт на подписку: в ответе страница оплаты банка. */
@@ -710,7 +712,12 @@ export class ApiClient {
 
   me() {
     // expires_at - срок входа: сервер продлевает его, пока приложением пользуются (старый сервер не присылает)
-    return this.request<SessionUser & {expires_at?: string}>('GET', '/v1/me');
+    return this.request<SessionUser & {expires_at?: string}>('GET', '/v1/me?trial=ask');
+  }
+
+  /** Включить бесплатные дни: сервер сразу заводит ключ. trial=ask у входа и /v1/me - «предложу сам, без спроса не включай». */
+  startTrial() {
+    return this.request<{user: SessionUser}>('POST', '/v1/trial/start', {timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   registerDevice(device: {platform: 'android' | 'ios'; name?: string; push_token: string}) {

@@ -65,8 +65,8 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
   const [ordersFailed, setOrdersFailed] = useState(false);
   const [term, setTerm] = useState<number | null>(null);
   const closed = !!methods && !methods.includes('tbank');
-  // бесплатный ключ: пока платить нечем, тарифы не показываем
-  const free = info?.state === 'free';
+  // бесплатные дни идут или ещё впереди: пока платить нечем, тарифы не показываем
+  const free = info?.state === 'free' || !!(info?.state === 'pending' && user?.trial_days);
   const offer = payable && (!free || (!!methods && !closed));
 
   const load = useCallback(() => {

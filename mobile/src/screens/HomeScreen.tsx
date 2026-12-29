@@ -9,6 +9,8 @@ import {CountryPicker} from '../CountryPicker';
 import {PhaseBtn} from '../PhaseBtn';
 import {isGuest, keyTitle, powerKeys, receivedKeys} from '../keysModel';
 import {tellDevice} from '../keys/model';
+import {NoKey} from '../NoKey';
+import {withoutKey} from '../purchase';
 import {parseStatus} from '../serviceStatus';
 import {BatSpot, SkyStage, useSky} from '../sky/Sky';
 import {fontStyle, useTheme} from '../theme';
@@ -39,7 +41,7 @@ function Traffic({down, up}: {down: number; up: number}) {
 }
 
 /** Главный экран: включить и выключить VPN. Остальное появляется, только когда нужно человеку. */
-export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => void}) {
+export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste?: boolean) => void}) {
   const t = useTheme();
   const {api, user, refreshUser} = useAuth();
   const keys = useMemo(() => powerKeys(user), [user]);
@@ -106,6 +108,8 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
 
   useReconnect(load);
 
+  /** Включать нечем: здесь же бесплатные дни, оплата и чужой ключ. */
+  const none = withoutKey(user);
   const known = [...(user?.accounts ?? []), ...receivedKeys(user)];
   const titleOf = (name: string) => keyTitle(known.find(k => k.name === name) ?? {name});
   const soundOn = sky.sound !== false;
@@ -116,7 +120,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
   const title = !power.visible
     ? !tunnelAvailable()
       ? 'VPN недоступен в этой сборке'
-      : 'Ключа пока нет'
+      : none?.title ?? 'Ключа пока нет'
     : power.stalled
     ? 'Нет связи с сервером'
     : TITLE[phase];
@@ -211,8 +215,14 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: () => 
           {power.visible ? <View style={{minHeight: 46}}>{phase === 'on' && power.rx + power.tx > 0 ? <Traffic down={power.rx} up={power.tx} /> : null}</View> : null}
 
           {!power.visible && tunnelAvailable() && !isGuest(user) ? (
-            <View style={{marginTop: 18}}>
-              <PhaseBtn title="Получить ключ" onPress={onKeys} testID="home-get-key" />
+            <View style={{alignSelf: 'stretch', marginTop: 18}}>
+              {user?.offers ? (
+                <PhaseBtn title="Принять ключ" note="вам передали" onPress={() => onKeys()} testID="home-offer" />
+              ) : none ? (
+                <NoKey state={none} onPaste={() => onKeys(true)} />
+              ) : (
+                <PhaseBtn title="Получить ключ" onPress={() => onKeys()} testID="home-get-key" />
+              )}
             </View>
           ) : null}
 

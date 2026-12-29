@@ -2,48 +2,42 @@ import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 
 import {AppState, Linking, Text, TextInput, View} from 'react-native';
 
 import {ApiError, type IncomingKey, type Order, type Plan, type SessionUser} from '../api';
-import {AccessCodeField, heldCode, holdCode, isSharedKey} from '../accessCode';
+import {AccessCodeField, isSharedKey} from '../accessCode';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
-import {DEFAULT_PLANS, monthsLabel, rub, subscriptionInfo} from '../purchase';
+import {DEFAULT_PLANS, monthsLabel, rub, subscriptionInfo, withoutKey} from '../purchase';
 import {usePasteKey} from '../pasteKey';
 import {useSky} from '../sky/Sky';
-import {Ask, Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
+import {Ask, StepError, StepFrame} from '../sky/StepFrame';
 import {useTheme} from '../theme';
 import {tunnelAvailable} from '../tunnel';
 import {askConnect, switchToNewKey} from '../tunnelSession';
 import {NodeBtn, TextBtn} from '../ui';
 import {PhaseBtn} from '../PhaseBtn';
 
-/**
- * forced - почта подтверждена, а ключа ещё нет: выбор «подписка или ключ друга», приложение откроется,
- *          когда ключ появится;
- * renew - вошедший человек продлевает (из настроек или после ответа 402).
- */
-type Mode = 'forced' | 'renew';
-type Step = 'pick' | 'plans' | 'code' | 'pay' | 'done' | 'friend' | 'paste' | 'got';
+/** Окно оплаты поверх приложения: срок, страница банка, «пришли ли деньги». Тут же код доступа, который даёт владелец vampn. */
+type Step = 'plans' | 'code' | 'pay' | 'done' | 'paste' | 'got';
 /** Как часто спрашивать, пришли ли деньги, пока человек платит. */
 const CHECK_MS = 4000;
-const MOON: Record<Step, number> = {pick: 1, plans: 1, code: 1, pay: 0.5, done: 1, friend: 1, paste: 1, got: 1};
+const MOON: Record<Step, number> = {plans: 1, code: 1, pay: 0.5, done: 1, paste: 1, got: 1};
 
-export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; account?: string; /** Срок выбран до открытия окна. */ term?: number; onClose?: () => void}) {
+export function PurchaseScreen({account, term, onClose}: {account?: string; /** Срок выбран до открытия окна. */ term?: number; onClose?: () => void}) {
   const t = useTheme();
   const auth = useAuth();
   const sky = useSky();
   const {api, user, applyUser, refreshUser} = auth;
+  /** Ключа ещё нет: после оплаты сразу подключаемся. */
+  const [first] = useState(() => !!withoutKey(user));
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
-  /** Бесплатный ключ, срок не выбран: пришли ввести код доступа, а не платить. */
-  const [onlyCode] = useState(() => mode === 'renew' && !term && subscriptionInfo(user)?.state === 'free');
-  const [step, setStep] = useState<Step>(heldCode() || onlyCode ? 'code' : mode === 'forced' ? 'pick' : 'plans');
+  /** Бесплатные дни идут или ещё впереди, а срок не выбран: пришли ввести код доступа, а не платить. */
+  const [onlyCode] = useState(() => !term && (subscriptionInfo(user)?.state === 'free' || !!user?.trial_days));
+  const [step, setStep] = useState<Step>(onlyCode ? 'code' : 'plans');
   const [months, setMonths] = useState<number | null>(term ?? null);
   const [order, setOrder] = useState<Order | null>(null);
   const [paid, setPaid] = useState<{user: SessionUser; note: string; free?: boolean} | null>(null);
-  const [code, setCode] = useState(heldCode);
-  const [codeFrom, setCodeFrom] = useState<Step>(mode === 'forced' ? 'pick' : 'plans');
-  const [offers, setOffers] = useState<IncomingKey[]>([]);
-  const [busy, setBusy] = useState<'' | 'order' | 'check' | 'redeem' | 'accept' | 'open'>(term ? 'order' : '');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState<'' | 'order' | 'check' | 'redeem' | 'open'>(term ? 'order' : '');
   const [error, setError] = useState('');
-  const offered = user?.offers ?? 0;
 
   const go = useCallback((next: Step) => {
     setError('');
@@ -67,18 +61,6 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
       })
       .catch(() => undefined);
   }, [api]);
-
-  // ключ, который друг передал на эту почту
-  useEffect(() => {
-    if (mode !== 'forced' || !offered) {
-      setOffers([]);
-      return;
-    }
-    api
-      .myKeys()
-      .then(out => setOffers(out.incoming.filter(k => k.status === 'offered')))
-      .catch(() => undefined);
-  }, [api, mode, offered]);
 
   const received = useCallback((key: IncomingKey) => {
     switchToNewKey(key.name);
@@ -106,7 +88,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
     } catch (e) {
       // оплата ещё не подключена
       const closed = e instanceof ApiError && e.status === 409 && /реквизит/.test(e.message);
-      setError(!closed ? describeError(e) : mode === 'forced' ? 'Оплата пока не работает. Нажмите «Назад», затем «Есть ключ»' : 'Оплата пока не работает. Попробуйте позже');
+      setError(!closed ? describeError(e) : 'Оплата пока не работает. Попробуйте позже');
       setStep('plans');
     } finally {
       setBusy('');
@@ -179,11 +161,6 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
     };
   }, [step]);
 
-  const askCode = () => {
-    setCodeFrom(step);
-    go('code');
-  };
-
   const redeem = async () => {
     if (busy || !code.trim()) {
       return;
@@ -210,32 +187,9 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
     }
   };
 
-  // код ввели ещё до входа: почта подтверждена, открываем доступ сами
-  const redeemNow = useRef(redeem);
-  redeemNow.current = redeem;
-  useEffect(() => {
-    if (heldCode()) {
-      holdCode('');
-      redeemNow.current();
-    }
-  }, []);
-
-  const accept = async (item: IncomingKey) => {
-    setBusy('accept');
-    setError('');
-    try {
-      await api.acceptShare(item.id);
-      received(item);
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      setBusy('');
-    }
-  };
-
   /** Ключ есть: открыть приложение и сразу включить VPN. */
   const open = async () => {
-    if (mode === 'forced') {
+    if (first) {
       askConnect();
     }
     if (paid) {
@@ -248,10 +202,8 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
     setError('');
     try {
       await refreshUser();
-      if (mode !== 'forced') {
-        auth.closePaywall();
-        onClose?.();
-      }
+      auth.closePaywall();
+      onClose?.();
     } catch (e) {
       setError(describeError(e));
       setBusy('');
@@ -260,11 +212,9 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
 
   const best = useMemo(() => Math.min(...plans.map(p => p.per_month)), [plans]);
   const backTo: Partial<Record<Step, Step>> = {
-    ...(mode === 'forced' ? {plans: 'pick'} : {}),
-    ...(onlyCode ? {} : {code: codeFrom}),
+    ...(onlyCode ? {} : {code: 'plans'}),
     pay: 'plans',
-    friend: 'pick',
-    paste: offers.length ? 'friend' : mode === 'forced' ? 'pick' : onlyCode ? 'code' : 'plans',
+    paste: 'code',
   };
   const previous = busy ? undefined : backTo[step];
   const left =
@@ -272,8 +222,6 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
       ? undefined
       : backTo[step]
       ? {title: 'Назад', onPress: () => go(backTo[step] as Step), disabled: !!busy, testID: 'purchase-back'}
-      : mode === 'forced'
-      ? {title: 'Выйти', onPress: () => auth.signOut(), testID: 'purchase-logout'}
       : {title: 'Закрыть', onPress: () => onClose?.(), disabled: !!busy, testID: 'purchase-close'};
 
   const node = (child: ReactNode) => <View style={{marginTop: 26}}>{child}</View>;
@@ -284,27 +232,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
       goal={busy === 'redeem' ? 0.85 : MOON[step]}
       busy={!!busy || friend.busy || step === 'pay'}
       left={left}
-      head={step === 'pick' ? <StepHead title="Регистрация" now={2} /> : undefined}
       back={previous ? () => go(previous) : undefined}>
-      {step === 'pick' ? (
-        <>
-          <Hint text="Выберите, как подключиться" />
-          <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14, marginTop: 26}}>
-            <PhaseBtn testID="pick-plans" half title="Подписка" note={`от ${rub(best)} в месяц`} onPress={() => go('plans')} />
-            <PhaseBtn
-              testID="pick-friend"
-              half
-              side={!offers.length}
-              title="Есть ключ"
-              note={offers.length ? 'вам передали ключ' : 'вставить ссылку'}
-              onPress={() => go(offers.length ? 'friend' : 'paste')}
-            />
-          </View>
-          <StepError text={error} />
-          <TextBtn title="Ввести код доступа" onPress={askCode} testID="pick-code" />
-        </>
-      ) : null}
-
       {step === 'plans' ? (
         <>
           <View style={{flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginHorizontal: -12}}>
@@ -325,7 +253,7 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
             ))}
           </View>
           <StepError text={error} />
-          <TextBtn title="Ввести код доступа" onPress={askCode} disabled={!!busy} testID="plans-code" />
+          <TextBtn title="Ввести код доступа" onPress={() => go('code')} disabled={!!busy} testID="plans-code" />
         </>
       ) : null}
 
@@ -366,27 +294,14 @@ export function PurchaseScreen({mode, account, term, onClose}: {mode: Mode; acco
 
       {step === 'done' ? (
         <>
-          <Ask title={mode === 'forced' ? 'Ключ готов' : paid?.free ? 'Доступ открыт, платить не нужно' : onlyCode ? 'Доступ открыт' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
+          <Ask title={first ? 'Ключ готов' : paid?.free ? 'Доступ открыт, платить не нужно' : onlyCode ? 'Доступ открыт' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
           {node(
             <PhaseBtn
               testID="purchase-done"
-              title={mode === 'forced' && tunnelAvailable() ? 'Подключиться' : 'Готово'}
+              title={first && tunnelAvailable() ? 'Подключиться' : 'Готово'}
               onPress={open}
             />,
           )}
-        </>
-      ) : null}
-
-      {step === 'friend' ? (
-        <>
-          {offers.map(item => (
-            <View key={item.id} style={{marginBottom: 16}}>
-              <Ask title="Вам передают ключ" note={item.owner_email} />
-              {node(<PhaseBtn testID={`friend-accept-${item.id}`} title="Принять" onPress={() => accept(item)} busy={busy === 'accept'} disabled={!!busy} />)}
-            </View>
-          ))}
-          <StepError text={error} />
-          <TextBtn title="Вставить другой ключ" onPress={() => go('paste')} disabled={!!busy} testID="friend-paste" />
         </>
       ) : null}
 

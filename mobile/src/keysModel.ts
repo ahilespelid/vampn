@@ -1,4 +1,4 @@
-import type {IncomingKey, MyKey, MyKeys, SessionUser} from './api';
+import type {Account, IncomingKey, MyKey, MyKeys, SessionUser} from './api';
 import type {Tone} from './format';
 
 /**
@@ -33,6 +33,8 @@ export function pinnedFirst<T extends {pinned?: boolean}>(items: T[]): T[] {
 /** Сколько ключей человек выпускает сам: три (для себя и чтобы делиться); принимать от других - сколько угодно. У суперадмина без ограничения. */
 export const KEY_LIMIT = 3;
 
+const asleep = (a: Account) => a.subscription?.state === 'pending' || a.subscription?.state === 'suspended';
+
 /** Есть ли у человека свой работающий ключ (не ждёт оплаты и не отключён за неоплату). */
 export function hasOwnKey(user: SessionUser | null): boolean {
   if (!user) {
@@ -41,10 +43,7 @@ export function hasOwnKey(user: SessionUser | null): boolean {
   if (user.role === 'admin') {
     return true;
   }
-  return user.accounts.some(a => {
-    const state = a.subscription?.state;
-    return state !== 'pending' && state !== 'suspended';
-  });
+  return user.accounts.some(a => !asleep(a));
 }
 
 /**
@@ -55,13 +54,13 @@ export function isGuest(user: SessionUser | null): boolean {
   return !!user && !hasOwnKey(user) && receivedKeys(user).some(k => k.status === 'accepted');
 }
 
-/** Ключи для большой кнопки VPN: свои, кроме отданных друзьям, и все принятые от других. */
+/** Ключи для большой кнопки VPN: свои рабочие, кроме отданных друзьям, и все принятые от других. */
 export function powerKeys(user: SessionUser | null): {names: string[]; foreign: {id: number; name: string}[]} {
   if (!user) {
     return {names: [], foreign: []};
   }
   const lent = new Set(user.lent ?? []);
-  const own = isGuest(user) ? [] : user.accounts.map(a => a.name).filter(name => !lent.has(name));
+  const own = user.accounts.filter(a => !asleep(a)).map(a => a.name).filter(name => !lent.has(name));
   const foreign = receivedKeys(user)
     .filter(k => k.status === 'accepted' && k.name)
     .map(k => ({id: k.id, name: k.name as string}))

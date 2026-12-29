@@ -15,6 +15,8 @@ import {ForeignKeyPanel, MyKeyPanel, type ShareWay} from '../keys/KeyPanel';
 import {deviceState, foreignState, inPlaces, kindOf} from '../keys/model';
 import {NameSheet, type Naming} from '../keys/NameSheet';
 import {keyTitle, legacyMine, pinnedFirst, powerKeys} from '../keysModel';
+import {NoKey} from '../NoKey';
+import {withoutKey} from '../purchase';
 import {usePasteKey} from '../pasteKey';
 import {ShareKeySheet} from '../ShareKeySheet';
 import {SkyStage, useSky} from '../sky/Sky';
@@ -37,7 +39,7 @@ const TILES = 3;
  * список на одной нити, рамка открывается под строкой. Ключи своего сервера и полученные по коду - в том же ряду.
  * Свободное место - пунктир с плюсом: нажал, сказал для кого, и свет от шара приносит туда новый ключ.
  */
-export function KeysScreen({notes}: {notes: NotificationsState}) {
+export function KeysScreen({notes, paste}: {notes: NotificationsState; /** Открыть сразу с окном «Добавить ключ». */ paste?: boolean}) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const sky = useSky();
@@ -56,7 +58,7 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
   /** Ключ, который только что скопировали: на кнопке галочка. */
   const [copied, setCopied] = useState('');
   /** Добавить готовый ключ: его скопировали и вставляют сюда. */
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(!!paste);
   const [naming, setNaming] = useState<Naming | null>(null);
   /** Ключ, который сейчас выпускается: уже виден на своём месте. */
   const [making, setMaking] = useState<Naming | null>(null);
@@ -144,11 +146,13 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
     }
   };
 
-  const pool = inPlaces(mine?.keys ?? []);
+  /** Ключа ещё нет: вместо плиток - бесплатные дни или оплата. */
+  const none = withoutKey(user);
+  const pool = inPlaces(mine?.keys ?? []).filter(k => !none || k.state !== 'pending');
   const limit = mine?.limit ?? null;
   /** Куда можно выпустить ключ: null - обычный сервер vampn, число - свой. */
-  const targets: (number | null)[] = !mine || legacy ? [] : [...(limit === null || mine.count < limit ? [null] : []), ...cells.filter(c => c.keys < c.keys_max).map(c => c.cell)];
-  const full = !!mine && !legacy && !targets.length;
+  const targets: (number | null)[] = !mine || legacy ? [] : [...(!none && (limit === null || mine.count < limit) ? [null] : []), ...cells.filter(c => c.keys < c.keys_max).map(c => c.cell)];
+  const full = !!mine && !legacy && !none && !targets.length;
   /** Один бесплатный ключ: второй и передача - с подпиской. */
   const free = limit === 1 && pool.some(k => k.state === 'free');
   const v2 = !legacy && !!mine && (!mine.keys.length || mine.keys.some(k => k.pinned !== undefined));
@@ -416,6 +420,12 @@ export function KeysScreen({notes}: {notes: NotificationsState}) {
           </View>
         ) : null}
         {asList ? null : panel}
+        {none && !pool.length && !offers.length && mine ? (
+          <View style={{marginTop: 10, gap: 18}}>
+            <Heading size={21} style={{textAlign: 'center'}}>{none.title}</Heading>
+            <NoKey state={none} loose />
+          </View>
+        ) : null}
 
         <View style={{marginTop: 24}}>
           {full ? <Row title="Новый ключ" value={pool.length > (mine?.count ?? 0) ? 'Все заняты' : `${mine?.count} из ${limit}`} onPress={() => free ? Alert.alert('У вас один бесплатный ключ', 'Ещё ключи появятся вместе с подпиской.') : Alert.alert('Все ключи заняты', 'Удалите ненужный ключ, и место освободится.')} testID="key-full" /> : null}

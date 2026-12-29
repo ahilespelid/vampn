@@ -63,6 +63,9 @@ export function askConnect(): void {
   connectWanted = true;
 }
 
+/** Ждёт ли главный экран включения: приложение открывает его после оплаты. */
+export const connectAsked = (): boolean => connectWanted;
+
 export function takeConnect(): boolean {
   const wanted = connectWanted;
   connectWanted = false;

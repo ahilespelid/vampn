@@ -3,13 +3,6 @@ import {TextInput} from 'react-native';
 import {shareCodeFrom} from './keysModel';
 import {useTheme} from './theme';
 
-/** Код доступа, введённый до входа: ждёт, пока человек подтвердит почту. Только в памяти, на диск не пишется. */
-let held = '';
-export const heldCode = () => held;
-export const holdCode = (code: string) => {
-  held = code;
-};
-
 /** Код дописан: VAMP и восемь знаков, регистр, пробелы и чёрточки не важны (сервер понимает так же). */
 export const codeLooksWhole = (text: string) => /^(VAMP)?[A-Z0-9]{8}$/.test(text.toUpperCase().replace(/[^A-Z0-9]/g, ''));
 

@@ -1944,7 +1944,7 @@ const SUB_ORDER = {
 const pending = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'pending', paid_until: null, exempt: false}}]};
 const paidUser = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'active', paid_until: '2027-03-09T10:00:00Z', exempt: false}}]};
 
-test('покупка с экрана входа: тариф, код на почту, страница банка, деньги пришли - и приложение открывается', async () => {
+test('новый человек: после кода сразу приложение без ключа, оплата внутри, деньги пришли - ключ готов', async () => {
   let paid = false;
   const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   const log = mockServer('user', {
@@ -1974,17 +1974,17 @@ test('покупка с экрана входа: тариф, код на поч�
   });
   await flush();
   await flush();
-  // почта подтверждена, ключа ещё нет: выбор «подписка или ключ друга», а не приложение
-  expect(textOf(renderer.toJSON())).toContain('180 ₽');
-  await act(async () => {
-    byTestId(renderer, 'pick-plans', 'onPress').props.onPress();
-  });
+  // почта подтверждена - приложение открыто, хотя ключа ещё нет; оплата - в «Настройках»
+  expect(log.find(c => c.path === '/v1/buy/verify')?.body).toContain('"trial":"ask"');
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
+  expect(hasTestId(renderer, 'tunnel-power')).toBe(false);
+  await press(renderer, 'tab-settings');
+  await press(renderer, 'pay-amber-fox');
   await act(async () => {
     byTestId(renderer, 'plan-3', 'onPress').props.onPress();
   });
   await flush();
-  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3, kind: 'tbank'}))).toBe(true);
-  expect(hasTestId(renderer, 'tab-settings')).toBe(false);
+  expect(log.some(c => c.path === '/v1/orders' && c.body === JSON.stringify({months: 3, account: 'amber-fox', kind: 'tbank'}))).toBe(true);
   const shown = textOf(renderer.toJSON());
   expect(shown).toContain('600 ₽');
   expect(shown).toContain('Оплатите на странице банка');
@@ -2011,13 +2011,19 @@ test('покупка с экрана входа: тариф, код на поч�
   await act(async () => renderer.unmount());
 });
 
+/** Окно оплаты у человека без ключа: «Настройки», «Оплатить». */
+const openPay = async (renderer: ReactTestRenderer.ReactTestRenderer) => {
+  await press(renderer, 'tab-settings');
+  await press(renderer, 'pay-amber-fox');
+};
+
 const loggedPending = (redeem: unknown, opened: () => boolean) => ({
   'POST /v1/auth/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: pending}},
   'GET /v1/me': () => ({body: opened() ? paidUser : pending}),
   'POST /v1/codes/redeem': redeem,
 });
 
-test('код доступа вместо оплаты: ошибка видна и код остаётся в поле, верный код открывает приложение', async () => {
+test('код доступа вместо оплаты: ошибка видна и код остаётся в поле, верный код включает ключ', async () => {
   let opened = false;
   const log = mockServer('user', loggedPending((body: unknown) => {
     if ((body as {code: string}).code !== 'VAMP-7K2M-9QXD') {
@@ -2028,7 +2034,8 @@ test('код доступа вместо оплаты: ошибка видна �
   }, () => opened) as never);
   const renderer = await mount();
   await signIn(renderer);
-  await press(renderer, 'pick-code');
+  await openPay(renderer);
+  await press(renderer, 'plans-code');
   await typeInto(renderer, 'access-code', 'VAMP-0000-0000');
   await press(renderer, 'access-code-send');
   await flush();
@@ -2071,78 +2078,90 @@ test('вход и регистрация: «Назад» на каждом ша�
   await act(async () => renderer.unmount());
 });
 
-test('код доступа с первого экрана: после подтверждения почты доступ открывается сам', async () => {
-  let opened = false;
-  const log = mockServer('user', {
-    ...loggedPending(() => {
-      opened = true;
-      return {body: {months: 3, note: 'ключ отправлен на почту', user: paidUser}};
-    }, () => opened),
-    'POST /v1/buy/request': {body: {ok: true}},
-  } as never);
+test('первый экран: только регистрация и вход, без кода доступа', async () => {
+  mockServer('user');
   const renderer = await mount();
-  await press(renderer, 'login-invite');
-  await typeInto(renderer, 'access-code', 'VAMP-7K');
-  await press(renderer, 'access-code-next');
-  expect(textOf(renderer.toJSON())).toContain('Проверьте код');
-  await typeInto(renderer, 'access-code', 'vamp 7k2m 9qxd');
-  await press(renderer, 'access-code-next');
-  await press(renderer, 'login-who-next');
-  expect(textOf(renderer.toJSON())).toContain('Подтвердите почту, и доступ откроется');
-  await press(renderer, 'login-prev');
-  await press(renderer, 'login-prev');
-  expect(propOf(renderer, 'access-code', 'value')).toBe('vamp 7k2m 9qxd');
-  await press(renderer, 'access-code-next');
-  await press(renderer, 'login-who-next');
-  await fillLogin(renderer);
-  await typeCode(renderer);
-  await flush();
-  expect(log.filter(c => c.path === '/v1/codes/redeem').map(c => c.body)).toEqual([JSON.stringify({code: 'vamp 7k2m 9qxd'})]);
-  expect(textOf(renderer.toJSON())).toContain('Ключ готов');
+  expect([hasTestId(renderer, 'login-new'), hasTestId(renderer, 'login-have')]).toEqual([true, true]);
+  expect(textOf(renderer.toJSON())).not.toMatch(/код/i);
   await act(async () => renderer.unmount());
 });
 
-test('код доступа с первого экрана: у кого ключ уже есть, тому код продлевает подписку', async () => {
+test('бесплатные дни: человек включает их сам на главном экране, и появляется кнопка VPN', async () => {
+  const fresh = {...pending, trial_days: 14};
+  const until = new Date(Date.now() + 14 * 86400000).toISOString();
+  const onTrial = {...pending, accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'free', paid_until: null, exempt: false, trial_until: until}}]};
+  let started = false;
+  let taken = true;
   const log = mockServer('user', {
-    'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: paidUser}},
-    'GET /v1/me': {body: paidUser},
-    'POST /v1/codes/redeem': {body: {months: 3, note: '', user: paidUser}},
+    'POST /v1/auth/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: fresh}},
+    'GET /v1/me': () => ({body: started ? onTrial : fresh}),
+    'POST /v1/trial/start': () => {
+      if (taken) {
+        taken = false;
+        return {status: 409, body: {error: 'conflict', message: 'бесплатные дни уже были или сейчас не выдаются'}};
+      }
+      started = true;
+      return {body: {user: onTrial}};
+    },
   });
-  const renderer = await mount();
-  await press(renderer, 'login-invite');
-  await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
-  await press(renderer, 'access-code-next');
-  await press(renderer, 'login-who-next');
-  await press(renderer, 'login-to-enter');
-  await fillLogin(renderer);
-  await flush();
-  await flush();
-  expect(log.filter(c => c.path === '/v1/codes/redeem')).toHaveLength(1);
-  expect(textOf(renderer.toJSON())).toContain('Подписка продлена');
-  await press(renderer, 'purchase-done');
-  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
-  await act(async () => renderer.unmount());
+  mockTunnelModule = {
+    prepare: jest.fn(async () => true),
+    connect: jest.fn(async () => undefined),
+    disconnect: jest.fn(async () => undefined),
+    status: jest.fn(async () => JSON.stringify({state: 'down', handshake: 0, rx: 0, tx: 0, error: '', name: ''})),
+    log: jest.fn(async () => ''),
+  };
+  try {
+    const renderer = await mount();
+    await signIn(renderer);
+    await flush();
+    expect(textOf(renderer.toJSON())).toContain('Ключа пока нет');
+    expect(textOf(renderer.toJSON())).toContain('14 дней бесплатно');
+    expect(log.some(c => c.path === '/v1/me?trial=ask')).toBe(true);
+    expect(log.some(c => c.path === '/v1/trial/start')).toBe(false);
+    await press(renderer, 'trial-start');
+    await flush();
+    expect(textOf(renderer.toJSON()).toLowerCase()).toContain('бесплатные дни уже были');
+    await press(renderer, 'trial-start');
+    await flush();
+    await flush();
+    expect(textOf(renderer.toJSON())).toContain('VPN выключен');
+    expect(hasTestId(renderer, 'trial-start')).toBe(false);
+    expect(mockTunnelModule.connect).not.toHaveBeenCalled(); // включает VPN сам человек
+    await press(renderer, 'tab-settings');
+    expect(textOf(renderer.toJSON())).toContain('Осталось 14 дней');
+    await act(async () => renderer.unmount());
+  } finally {
+    mockTunnelModule = null;
+  }
 });
 
-test('код доступа: брошенный на первом экране код потом сам не срабатывает', async () => {
-  const log = mockServer('user', loggedPending({status: 500, body: {}}, () => false) as never);
-  const renderer = await mount();
-  await press(renderer, 'login-invite');
-  await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
-  await press(renderer, 'access-code-next');
-  await press(renderer, 'login-prev');
-  await press(renderer, 'login-prev');
-  await signIn(renderer);
-  expect(hasTestId(renderer, 'pick-plans')).toBe(true);
-  expect(log.some(c => c.path === '/v1/codes/redeem')).toBe(false);
-  await act(async () => renderer.unmount());
+test('бесплатные дни закончились: главный экран предлагает оплатить или вставить ключ', async () => {
+  const ended = {...pending, accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'suspended', paid_until: null, exempt: false, trial_until: '2026-12-01T00:00:00Z'}}]};
+  mockServer('user', {'POST /v1/auth/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: ended}}, 'GET /v1/me': {body: ended}});
+  mockTunnelModule = {status: jest.fn(async () => JSON.stringify({state: 'down'})), disconnect: jest.fn(async () => undefined), log: jest.fn(async () => '')};
+  try {
+    const renderer = await mount();
+    await signIn(renderer);
+    await flush();
+    expect(textOf(renderer.toJSON())).toContain('Бесплатные дни закончились');
+    await press(renderer, 'nokey-paste');
+    await flush();
+    expect(hasTestId(renderer, 'add-code-paste')).toBe(true); // «Ключи» открылись сразу с окном вставки
+    await press(renderer, 'tab-service');
+    await press(renderer, 'nokey-pay');
+    expect(hasTestId(renderer, 'plan-3')).toBe(true);
+    await act(async () => renderer.unmount());
+  } finally {
+    mockTunnelModule = null;
+  }
 });
 
 test('код доступа: с тарифов «Назад» возвращает к тарифам; прежний сервер без кодов объясняет причину', async () => {
   mockServer('user', loggedPending({status: 404, body: {error: 'http_404', message: 'Not Found'}}, () => false) as never);
   const renderer = await mount();
   await signIn(renderer);
-  await press(renderer, 'pick-plans');
+  await openPay(renderer);
   await press(renderer, 'plans-code');
   await typeInto(renderer, 'access-code', 'VAMP-7K2M-9QXD');
   await press(renderer, 'access-code-send');
@@ -2210,9 +2229,7 @@ test('после покупки «Подключиться» открывает 
   try {
     const renderer = await mount();
     await signIn(renderer);
-    await act(async () => {
-      byTestId(renderer, 'pick-plans', 'onPress').props.onPress();
-    });
+    await openPay(renderer);
     await act(async () => {
       byTestId(renderer, 'plan-3', 'onPress').props.onPress();
     });
@@ -2667,7 +2684,7 @@ test('админ: отозвать, вернуть и удалить любой 
 
 const guestHeld = {id: 9, status: 'accepted', name: 'calm-otter', owner_email: 'friend@example.com', active: true, created_at: null, accepted_at: '2026-12-10T10:00:00Z'};
 
-test('ключ друга без подписки: принять на экране оплаты, кабинет только с кнопкой VPN и статистикой, вернуть ключ', async () => {
+test('ключ друга без подписки: принять в «Ключах», кабинет только с кнопкой VPN и статистикой, вернуть ключ', async () => {
   let accepted = false;
   const offered = {...guestHeld, status: 'offered', accepted_at: null};
   const log = mockServer('user', {
@@ -2684,24 +2701,15 @@ test('ключ друга без подписки: принять на экра�
   });
   const renderer = await mount();
   await signIn(renderer);
-  // вошёл по почте: подписки нет, на экране оплаты - ключ, который передал друг
-  expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
-  expect(log.some(c => c.path === '/v1/orders')).toBe(false);
-  expect(textOf(renderer.toJSON())).toContain('вам передали ключ');
-  await act(async () => {
-    byTestId(renderer, 'pick-friend', 'onPress').props.onPress();
-  });
-  expect(textOf(renderer.toJSON())).toContain('friend@example.com');
-  await act(async () => {
-    byTestId(renderer, 'friend-accept-9', 'onPress').props.onPress();
-  });
+  // вошёл по почте: подписки нет, ключ, который передал друг, ждёт в «Ключах»
+  expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
+  await press(renderer, 'tab-keys');
+  await flush();
+  expect(textOf(renderer.toJSON())).toContain('friend@example.com передаёт вам ключ');
+  await press(renderer, 'accept-9');
   await flush();
   await flush();
   expect(log.some(c => c.method === 'POST' && c.path === '/v1/shares/9/accept')).toBe(true);
-  expect(textOf(renderer.toJSON())).toContain('Ключ у вас');
-  await act(async () => {
-    byTestId(renderer, 'friend-open', 'onPress').props.onPress();
-  });
   await flush();
   // кабинет гостя: без ключей и людей, без управления сервером
   expect(hasTestId(renderer, 'purchase-screen')).toBe(false);
@@ -2709,9 +2717,10 @@ test('ключ друга без подписки: принять на экра�
   expect(hasTestId(renderer, 'tab-keys')).toBe(false);
   expect(hasTestId(renderer, 'rotate')).toBe(false);
   expect(textOf(renderer.toJSON())).not.toContain('friend@example.com'); // на главном только кнопка и ключ
+  const before = log.length;
   await openInside(renderer, 'stats');
   expect(log.some(c => c.path === '/v1/stats/keys/calm-otter')).toBe(true);
-  expect(log.some(c => c.path === '/v1/stats/keys')).toBe(false);            // своих ключей у гостя нет
+  expect(log.slice(before).some(c => c.path === '/v1/stats/keys')).toBe(false);            // своих ключей у гостя нет
   expect(hasTestId(renderer, 'stat-key-calm-otter')).toBe(true);
   await press(renderer, 'tab-settings');
   expect(textOf(renderer.toJSON())).toMatch(/владелец\s+friend@example\.com/i);
@@ -2729,7 +2738,7 @@ test('ключ друга без подписки: принять на экра�
   await act(async () => renderer.unmount());
 });
 
-test('«Есть ключ»: в буфере не ключ - ошибка; скопированный ключ вставляется одним нажатием', async () => {
+test('«Вставить ключ» в «Ключах»: в буфере не ключ - ошибка; скопированный ключ вставляется одним нажатием', async () => {
   let accepted = false;
   const log = mockServer('user', {
     'POST /v1/auth/verify': {body: {token: 'tok-1', expires_at: '2099-01-01T00:00:00Z', user: pending}},
@@ -2741,25 +2750,23 @@ test('«Есть ключ»: в буфере не ключ - ошибка; ск�
   });
   const renderer = await mount();
   await signIn(renderer);
-  expect(hasTestId(renderer, 'purchase-screen')).toBe(true);
-  await act(async () => {
-    byTestId(renderer, 'pick-friend', 'onPress').props.onPress();
-  });
+  await press(renderer, 'tab-keys');
   await flush();
+  await press(renderer, 'key-scan');
   expect(renderer.root.findAll(n => n.props.testID === 'camera-kit')).toHaveLength(0); // камеры и картинок больше нет
   const {getString} = jest.requireMock('@react-native-clipboard/clipboard');
-  await press(renderer, 'share-code-paste');
+  await press(renderer, 'add-code-paste');
   await flush();
   expect(textOf(renderer.toJSON())).toContain('Сначала скопируйте ключ');
   getString.mockResolvedValueOnce('https://example.com/promo');
-  await press(renderer, 'share-code-paste');
+  await press(renderer, 'add-code-paste');
   await flush();
   expect(textOf(renderer.toJSON())).toContain('Скопирован не ключ vampn');
   expect(textOf(renderer.toJSON())).not.toContain('example.com');
   expect(log.some(c => c.path === '/v1/shares/redeem')).toBe(false);
   // ключ вставили в «код доступа»: срабатывает так же
-  await press(renderer, 'purchase-back');
-  await press(renderer, 'pick-code');
+  await openPay(renderer);
+  await press(renderer, 'plans-code');
   await typeInto(renderer, 'access-code', ' vampn://share/AbC_def-1234567890xyz ');
   await press(renderer, 'access-code-send');
   await flush();
@@ -2782,7 +2789,7 @@ test('реквизитов на сервере нет: вместо «напиш
   const renderer = await mount();
   await signIn(renderer);
   await flush();
-  await press(renderer, 'pick-plans');
+  await openPay(renderer);
   await press(renderer, 'plan-12');
   await flush();
   const text = textOf(renderer.toJSON());

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Pressable, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
@@ -16,6 +16,7 @@ import {ServerScreen} from './screens/ServerScreen';
 import {SettingsScreen} from './screens/SettingsScreen';
 import {StatsScreen} from './screens/StatsScreen';
 import {SubscriptionScreen} from './screens/SubscriptionScreen';
+import {connectAsked} from './tunnelSession';
 import {UsersScreen} from './screens/UsersScreen';
 import {ServerLogBar} from './ServerLogBar';
 import {TabBar} from './TabBar';
@@ -27,7 +28,7 @@ export function Shell() {
   useIncomingKeys();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const {api, user, link, checkLink} = useAuth();
+  const {api, user, link, checkLink, paywall} = useAuth();
   const tabs = tabsFor(user?.role ?? 'user', isGuest(user));
   const [active, setActive] = useState<TabId>('service');
   /** Экран внутри «Настроек». */
@@ -36,11 +37,21 @@ export function Shell() {
   const notes = useNotifications(api, true);
   const tab = tabs.some(item => item.id === active) ? active : 'service';
 
+  /** «Вставить ключ» на главном: «Ключи» открываются сразу с окном вставки. */
+  const [pasting, setPasting] = useState(false);
+
   const open = (id: TabId, inside: SubId | null = null) => {
     setActive(id);
     setSub(inside);
   };
   const back = () => setSub(null);
+
+  // первая оплата прошла, человек нажал «Подключиться»: VPN включает главный экран
+  useEffect(() => {
+    if (!paywall && connectAsked()) {
+      setActive('service');
+    }
+  }, [paywall]);
 
   // «Повторить»: запрос к серверу; если связь вернулась, экраны сами загрузят данные заново.
   const retry = async () => {
@@ -55,8 +66,11 @@ export function Shell() {
   return (
       <View style={{flex: 1}}>
         <View style={{flex: 1}}>
-          {tab === 'service' ? <HomeScreen onHelp={() => open('settings', 'help')} onKeys={() => open('keys')} /> : null}
-          {tab === 'keys' ? <KeysScreen notes={notes} /> : null}
+          {tab === 'service' ? <HomeScreen onHelp={() => open('settings', 'help')} onKeys={paste => {
+            setPasting(!!paste);
+            open('keys');
+          }} /> : null}
+          {tab === 'keys' ? <KeysScreen notes={notes} paste={pasting} /> : null}
           {tab === 'users' ? <UsersScreen /> : null}
           {tab === 'server' ? <ServerScreen /> : null}
           {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'stats' ? <StatsScreen onBack={back} /> : sub === 'advanced' ? <AdvancedScreen onBack={back} /> : sub === 'routes' ? <RoutesScreen onBack={back} /> : sub === 'look' ? <LookScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
@@ -95,7 +109,10 @@ export function Shell() {
         ) : null}
 
         {/* число - только то, что ждёт ответа: друг предложил ключ */}
-        <TabBar tabs={tabs} active={tab} badges={{keys: user?.offers ?? 0}} onOpen={id => open(id)} />
+        <TabBar tabs={tabs} active={tab} badges={{keys: user?.offers ?? 0}} onOpen={id => {
+          setPasting(false);
+          open(id);
+        }} />
       </View>
   );
 }
