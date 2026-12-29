@@ -78,7 +78,7 @@ function handshakeOnCurrent(plan: FailoverPlan, status: TunnelStatus): boolean {
  * giveup - подряд не ответил ни один сервер: человеку показывается ошибка, новый круг - через RETRY_ALL_MS.
  */
 export function failoverStep(plan: FailoverPlan | null, status: TunnelStatus, now: number): 'stay' | 'next' | 'giveup' {
-  if (!plan || plan.confs.length < 2 || status.name === '' || status.state === 'disconnecting' || status.state === 'down') {
+  if (!plan || plan.confs.length < 1 || status.name === '' || status.state === 'disconnecting' || status.state === 'down') {
     return 'stay';
   }
   if (now - plan.wokeAt < WAKE_MS) {

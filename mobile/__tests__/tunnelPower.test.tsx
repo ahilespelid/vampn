@@ -275,7 +275,7 @@ test('у ключа два сервера: основной молчит 10 с -
   }
 });
 
-test('ни один сервер ключа не отвечает: понятная ошибка, без бесконечного перебора', async () => {
+test('ни один сервер ключа не отвечает: туннель снят, интернет напрямую, «нет связи», через полминуты проба', async () => {
   jest.useFakeTimers();
   try {
     mockModule = makeModule();
@@ -297,8 +297,21 @@ test('ни один сервер ключа не отвечает: понятн�
         jest.advanceTimersByTime(1000);
       });
     }
-    expect(mockModule.connect).toHaveBeenCalledTimes(2);   // основной, запасной - и ждём
-    expect(power.error).toContain('Ни один сервер vampn сейчас не отвечает');
+    expect(mockModule.connect).toHaveBeenCalledTimes(2);   // основной, запасной - и туннель снят
+    expect(mockModule.disconnect).toHaveBeenCalled();
+    expect(power.stalled).toBe(true);
+    expect(power.phase).toBe('starting');
+    expect(power.error).toBe('');
+    for (let i = 0; i < 32; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+    }
+    expect(mockModule.connect.mock.calls.length).toBeGreaterThanOrEqual(3);   // полминуты напрямую - и проба
+    await act(async () => {
+      await power.press();
+    });
+    expect(power.stalled).toBe(false);
   } finally {
     jest.useRealTimers();
   }

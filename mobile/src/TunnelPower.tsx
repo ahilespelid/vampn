@@ -4,7 +4,7 @@ import {ActivityIndicator, Animated, Pressable, StyleSheet, View} from 'react-na
 import {ApiError, type KeyConf} from './api';
 import {useAuth} from './auth';
 import {placeName, placesOf, savePlaces, withKnownCountries} from './countries';
-import {advance, confList, failoverStep, newPlan, restarted, settle, type FailoverPlan} from './failover';
+import {advance, confList, failoverStep, newPlan, restarted, RETRY_ALL_MS, settle, STALE_HANDSHAKE_MS, type FailoverPlan} from './failover';
 import {record} from './diagnostics';
 import {describeError} from './format';
 import {loadKeyCells, onKeyCellChange, pickConfs} from './keyCells';
@@ -41,7 +41,6 @@ export function useTunnelPower(
   /** Список серверов ключа и какой из них сейчас поднят: туннель сам переходит на следующий, если сервер не отвечает. */
   const plan = useRef<FailoverPlan | null>(null);
   const switching = useRef(false);
-  const gaveUp = useRef(false);
   /** Сервер, через который идёт работа, и выбранный человеком (null - «Авто»). */
   const [place, setPlace] = useState<KeyConf | null>(null);
   const pinned = useRef<KeyConf | null>(null);
@@ -69,7 +68,10 @@ export function useTunnelPower(
     };
   }, [status.name]);
 
-  const phase: PowerPhase = powerPhase(status, busy, fetching);
+  // iPhone: не ответил ни один сервер - туннель снят, интернет идёт напрямую, через полминуты пробуем снова (Android делает это сам)
+  const [direct, setDirect] = useState(false);
+  const directAt = useRef(0);
+  const phase: PowerPhase = direct ? 'starting' : powerPhase(status, busy, fetching);
 
   useEffect(() => {
     if (!awake || (phase !== 'starting' && phase !== 'on')) {
@@ -110,8 +112,11 @@ export function useTunnelPower(
   }, [foreignKey, lentKey, names, namesKnown, tunnelLive, busy, status.name, disconnect]);
 
   const keyName = pickTunnelKey(names, last);
-  // VPN в системе включён, а рукопожатия с сервером так и нет
-  const stalled = phase === 'starting' && !!tunnelWarning(status, upSince, now);
+  // VPN в системе включён, а рукопожатия с сервером так и нет; или не отвечает ни один сервер и интернет идёт напрямую;
+  // или рукопожатие было, но давно: сервер пропал посреди работы
+  const stalled =
+    (phase === 'starting' && (!!status.noServer || direct || !!tunnelWarning(status, upSince, now))) ||
+    (phase === 'on' && !!status.handshakeAt && now - status.handshakeAt >= STALE_HANDSHAKE_MS);
 
   // Подключиться ключом name: свой ключ - через «показать ключ», чужой (друга) - через передачу.
   // У ключа выбрана страна - сначала она, а замолчит вся - остальные.
@@ -143,7 +148,6 @@ export function useTunnelPower(
         const confs = picked.confs;
         setFetching(false);
         plan.current = newPlan(name, confs, Date.now());
-        gaveUp.current = false;
         liveKeys.current = [name];
         pinned.current = picked.pinned;
         settled.current = picked.notice;
@@ -189,22 +193,29 @@ export function useTunnelPower(
       }
       return;
     }
-    plan.current = settle(current, status, now);
-    if (plan.current.failed < current.failed) {
-      gaveUp.current = false;
-    }
-    const step = failoverStep(plan.current, status, now);
-    if (step === 'giveup') {
-      if (!gaveUp.current) {
-        gaveUp.current = true;
-        setError('Ни один сервер vampn сейчас не отвечает. Приложение пробует снова каждые полминуты, пока открыто.');
+    if (direct) {
+      if (now - directAt.current < RETRY_ALL_MS) {
+        return;
       }
-      return;
+      setDirect(false);
+    } else {
+      plan.current = settle(current, status, now);
+      const step = failoverStep(plan.current, status, now);
+      if (step === 'giveup') {
+        // все молчат: снимаем туннель, чтобы интернет работал напрямую; экран пишет «Нет связи с сервером VPN»
+        directAt.current = Date.now();
+        setDirect(true);
+        switching.current = true;
+        disconnect().finally(() => {
+          switching.current = false;
+        });
+        return;
+      }
+      if (step !== 'next') {
+        return;
+      }
     }
-    if (step !== 'next') {
-      return;
-    }
-    const next = advance(plan.current, Date.now());
+    const next = advance(plan.current ?? current, Date.now());
     plan.current = next;
     arrive(next.confs[next.index]);
     switching.current = true;
@@ -214,7 +225,7 @@ export function useTunnelPower(
         plan.current = restarted(next, Date.now());
       }
     });
-  }, [now, status, busy, fetching, arrive, connect, setError]);
+  }, [now, status, busy, fetching, arrive, connect, disconnect, direct]);
 
   const press = useCallback(async () => {
     if (phase === 'stopping') {
@@ -223,6 +234,7 @@ export function useTunnelPower(
     if (phase === 'on' || phase === 'starting') {
       attempt.current += 1; // отменяет подключение, если ключ ещё загружается
       plan.current = null;
+      setDirect(false);
       arrive(null);
       setFetching(false);
       await disconnect();
@@ -239,6 +251,7 @@ export function useTunnelPower(
       if (phase === 'on' || phase === 'starting') {
         attempt.current += 1;
         plan.current = null;
+        setDirect(false);
         setFetching(false);
         await disconnect();
       }

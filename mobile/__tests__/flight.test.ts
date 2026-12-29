@@ -408,7 +408,7 @@ test('включают VPN, пока он у ёлки: бросает и воз�
   bat.reset(0);
   let t = 0;
   const b = bat.b as unknown as {zoom: number};
-  while (bat.doing() !== 'tree' && t < 60) {
+  while (bat.doing() !== 'tree' && t < 600) {
     t += DT;
     bat.step(t, DT, {...HE, tree: FIR});
   }

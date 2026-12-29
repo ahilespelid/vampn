@@ -27,8 +27,9 @@ test('список серверов: confs с сервера (без пусты�
   expect(confList({name: 'anna', link: null, conf: null})).toEqual([]);
 });
 
-test('один сервер - переключаться некуда', () => {
-  expect(failoverStep(newPlan('anna', [A], T0), up(null), T0 + 10 * FIRST_HANDSHAKE_MS)).toBe('stay');
+test('один сервер молчит - переключаться некуда: интернет напрямую (giveup), потом проба', () => {
+  expect(failoverStep(newPlan('anna', [A], T0), up(null), T0 + FIRST_HANDSHAKE_MS - 1)).toBe('stay');
+  expect(failoverStep(newPlan('anna', [A], T0), up(null), T0 + FIRST_HANDSHAKE_MS)).toBe('giveup');
   expect(failoverStep(null, up(null), T0)).toBe('stay');
 });
 

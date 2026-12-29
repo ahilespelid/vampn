@@ -1,0 +1,16 @@
+const fs=require('fs');const V='M-8 -28L31 -4L50 58L69 -4L108 -28L66 100H34Z';
+const d=`<defs><radialGradient id="b" cx=".38" cy=".28" r=".85"><stop offset="0" stop-color="#8fe3ff"/><stop offset=".45" stop-color="#2a8dff"/><stop offset="1" stop-color="#0b3fd0"/></radialGradient></defs>`;
+const ball=(cy=50,r=48)=>`<circle cx="50" cy="${cy}" r="${r}" fill="url(#b)"/><circle cx="50" cy="${cy}" r="${r-3}" fill="none" stroke="#c9f4ff" stroke-width="5"/>`;
+const shine=(cy=50,r=48)=>`<path d="M${50-r*.66} ${cy-r*.18}A${r*.7} ${r*.7} 0 0 1 ${50-r*.12} ${cy-r*.68}" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>`;
+const two=f=>f+`<g transform="translate(100 0) scale(-1 1)">${f}</g>`,K='#131a33';
+
+const ear='M56 34L87 5Q99 31 84 58Z';
+const body=two(`<path d="${ear}" fill="#dff6ff" stroke="#dff6ff" stroke-width="7" stroke-linejoin="round"/>`)+'<circle cx="50" cy="58" r="41.500" fill="#dff6ff"/>'
+ +two(`<path d="${ear}" fill="${K}"/><path d="M70 32L84 17Q90 33 82 46Z" fill="#ff7f9c"/>`)
+ +`<circle cx="50" cy="58" r="35.500" fill="url(#b)" stroke="${K}" stroke-width="5"/><path d="${V}" fill="#fff" transform="translate(28 43.600) scale(.44 .40)"/>`;
+const shineS='<path d="M22 53A29 29 0 0 1 28 40" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".85"/>';
+const svg=big=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${d}${body}${big?shineS:''}</svg>`;
+fs.writeFileSync('favicon.svg',svg(0));fs.writeFileSync('favicon-big.svg',svg(1));
+const im=(s,z,r)=>`<img src="${s}" width="${z}" height="${z}" style="border-radius:${r||0}px">`,p=f=>'v4/2'+f+'.png',u='favicon.svg';
+const two2=h=>['','k'].map(k=>`<div class="r ${k}">${h}</div>`).join('');
+fs.writeFileSync('s.html',`<!doctype html><meta charset=utf-8><style>body{margin:0;padding:28px;background:#e9ebef;font:16px Segoe UI;color:#171a21;width:1144px}h2{margin:0 0 16px;font-size:24px}h3{margin:18px 0 8px;font-size:16px}.g{display:grid;grid-template-columns:1fr 1fr;gap:20px}.c{background:#fff;border-radius:20px;padding:24px}.c>img{display:block;margin:0 auto}.w{display:flex;gap:10px}.r{flex:1;display:flex;gap:16px;align-items:center;justify-content:center;height:88px;border-radius:12px;background:#dfe2e8}.k{background:#22252d;color:#eee}.tab{height:40px;gap:8px;font-size:13px}</style><div class=g><div class=c><h2>Значок приложения</h2>${im(p(''),480,106)}<h3>Телефон: 60 и 40 точек, круг для Android</h3><div class=w>${two2(im(p('r'),60,30)+im(p(''),60,13)+im(p(''),40,9))}</div><h3>Компьютер: 48, 32, 24 и 16 точек, без названия</h3><div class=w>${two2(im(p('m'),48,10)+im(p('m'),32,7)+im(p('m'),24,5)+im(p('t'),16,3))}</div><h3>Те же мелкие версии крупно</h3><div class=w style="justify-content:center">${im(p('m'),150,33)}${im(p('t'),150,33)}</div></div><div class=c><h2>Фавикон сайта</h2>${im('favicon-big.svg',480)}<h3>48, 32 и 16 точек</h3><div class=w>${two2(im(u,48)+im(u,32)+im(u,16))}</div><h3>Вкладка браузера</h3><div class=w>${['','k'].map(k=>`<div class="r tab ${k}">${im(u,16)}vampn</div>`).join('')}</div></div></div>`);

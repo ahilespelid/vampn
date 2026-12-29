@@ -17,6 +17,8 @@ export type TunnelStatus = {
   auto?: boolean;
   /** Номер ячейки, через которую сейчас идёт работа; 0 - неизвестно. */
   cell?: number;
+  /** Не отвечает ни один сервер: туннель снят, интернет идёт напрямую, VPN вернётся сам (Android). */
+  noServer?: boolean;
 };
 
 export const TUNNEL_DOWN: TunnelStatus = {state: 'down', handshakeAt: null, rx: 0, tx: 0, error: '', name: ''};
@@ -55,6 +57,7 @@ export function parseTunnelStatus(raw: string): TunnelStatus {
       name: typeof data.name === 'string' ? data.name : '',
       auto: data.auto === true,
       cell: num(data.cell),
+      noServer: data.noServer === true,
     };
   } catch {
     return TUNNEL_DOWN;

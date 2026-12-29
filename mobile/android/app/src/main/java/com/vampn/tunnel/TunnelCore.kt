@@ -51,6 +51,13 @@ object TunnelCore {
   @Volatile private var serverIndex = 0
   /** Номер слежения: сменился - прежнее слежение заканчивается. */
   @Volatile private var watchId = 0
+  /**
+   * Не ответил ни один сервер: туннель снят, интернет идёт напрямую, а VPN включён человеком и вернётся сам, как только
+   * сервер ответит. Пока так (и во время проб), экран пишет «Нет связи с сервером VPN».
+   */
+  @Volatile var noServer = false
+    private set
+  @Volatile private var direct = false
 
   /** Ячейка, через которую идёт туннель; 0 - неизвестно. */
   fun cell(): Int = servers.getOrNull(serverIndex)?.cell ?: 0
@@ -90,6 +97,8 @@ object TunnelCore {
         servers = if (offered.any { it.conf.trim() == source.trim() }) offered else emptyList()
       }
       watchId += 1
+      direct = false
+      noServer = false
       raise(context, name, config, parsed)
       watch(context.applicationContext, watchId)
     }
@@ -110,18 +119,38 @@ object TunnelCore {
 
   /** Следить за сервером, пока туннель включён. Выключил человек или VPN забрало другое приложение - слежение кончается. */
   private fun watch(context: Context, id: Int) {
-    if (servers.size < 2) {
+    if (servers.isEmpty()) {
       return
     }
     val rules = Failover(servers.size)
     val clock = { System.nanoTime() / 1_000_000 }
     rules.started(clock())
+    var directSince = 0L
     Thread({
           var broken = false   // следующий сервер не поднялся: туннеля сейчас нет, но включён он человеком
           while (watchId == id) {
             Thread.sleep(WATCH_MS)
             synchronized(lock) {
               if (watchId != id) {
+                return@synchronized
+              }
+              if (direct) {
+                // интернет идёт напрямую; время от времени пробуем следующий сервер, ответит - VPN снова включён
+                if (!hasNetwork(context) || clock() - directSince < rules.directWait()) {
+                  return@synchronized
+                }
+                serverIndex = (serverIndex + 1) % servers.size
+                try {
+                  raise(context, lastName ?: return@synchronized, AppRoutes.apply(context, servers[serverIndex].conf))
+                  direct = false
+                  broken = false
+                  rules.started(clock(), probe = true)
+                  Log.i(TAG, "probing cell ${cell()}")
+                } catch (e: Exception) {
+                  Log.e(TAG, "probe failed: ${describe(e)}")
+                  directSince = clock()
+                  phase = "connecting"
+                }
                 return@synchronized
               }
               if (!broken && !isUp()) {
@@ -144,11 +173,25 @@ object TunnelCore {
                 } catch (_: Exception) {
                   // статистика появляется не сразу после запуска
                 }
+                if (handshake > 0 && noServer) {
+                  noServer = false
+                  Log.i(TAG, "cell ${cell()} answered, VPN is back")
+                }
                 if (!rules.look(handshake > 0, rx, tx, clock())) {
                   return@synchronized
                 }
               }
-              rules.advanced()
+              if (rules.advanced()) {
+                // промолчали все: туннель снимаем, чтобы интернет работал напрямую
+                backend?.let { stopCurrentLocked(it) }
+                direct = true
+                noServer = true
+                broken = false
+                directSince = clock()
+                phase = "connecting"
+                Log.i(TAG, "no server answers, internet goes direct")
+                return@synchronized
+              }
               val from = cell()
               serverIndex = (serverIndex + 1) % servers.size
               Log.i(TAG, "server of cell $from is silent, switching to cell ${cell()}")
@@ -213,6 +256,8 @@ object TunnelCore {
     synchronized(lock) {
       backend?.let { stopCurrentLocked(it) }
       watchId += 1
+      direct = false
+      noServer = false
       phase = "down"
       lastError = ""
       lastName = null

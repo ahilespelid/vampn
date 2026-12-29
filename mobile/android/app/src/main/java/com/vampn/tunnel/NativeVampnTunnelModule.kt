@@ -170,6 +170,7 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
         result.put("name", tunnel?.name ?: "")
         result.put("auto", true)
         result.put("cell", TunnelCore.cell())
+        result.put("noServer", TunnelCore.noServer)
         promise.resolve(result.toString())
       } catch (error: Exception) {
         promise.reject("TUNNEL_ERROR", TunnelCore.describe(error), error)

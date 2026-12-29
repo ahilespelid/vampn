@@ -37,14 +37,14 @@ test('разбор ответа модуля: нормальный ответ', 
   const status = parseTunnelStatus(
     JSON.stringify({state: 'up', handshake: 1700000000000, rx: 2048, tx: 512, error: '', name: 'vampn'}),
   );
-  expect(status).toEqual({state: 'up', handshakeAt: 1700000000000, rx: 2048, tx: 512, error: '', name: 'vampn', auto: false, cell: 0});
+  expect(status).toEqual({state: 'up', handshakeAt: 1700000000000, rx: 2048, tx: 512, error: '', name: 'vampn', auto: false, cell: 0, noServer: false});
 });
 
 test('разбор ответа модуля: мусор и странные значения не роняют экран', () => {
   expect(parseTunnelStatus('не json')).toEqual(TUNNEL_DOWN);
   expect(parseTunnelStatus('{"state":"летит"}').state).toBe('down');
   const odd = parseTunnelStatus('{"state":"up","handshake":-5,"rx":"много","tx":null,"error":7}');
-  expect(odd).toEqual({state: 'up', handshakeAt: null, rx: 0, tx: 0, error: '', name: '', auto: false, cell: 0});
+  expect(odd).toEqual({state: 'up', handshakeAt: null, rx: 0, tx: 0, error: '', name: '', auto: false, cell: 0, noServer: false});
 });
 
 test('без нативного модуля: недоступно, статус «выключено», команды объясняют причину', async () => {
