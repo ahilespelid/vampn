@@ -2119,7 +2119,7 @@ test('бесплатные дни закончились: главный экр�
     expect(textOf(renderer.toJSON())).toContain('Бесплатные дни закончились');
     await press(renderer, 'nokey-paste');
     await flush();
-    expect(hasTestId(renderer, 'add-code-paste')).toBe(true); // «Ключи» открылись сразу с окном вставки
+    expect(hasTestId(renderer, 'add-code')).toBe(true); // «Ключи» открылись сразу с окном вставки
     await press(renderer, 'tab-service');
     await press(renderer, 'nokey-pay');
     expect(hasTestId(renderer, 'plan-3')).toBe(true);
@@ -2740,17 +2740,15 @@ test('«Вставить ключ» в «Ключах»: в буфере не к
   await flush();
   await press(renderer, 'key-scan');
   expect(renderer.root.findAll(n => n.props.testID === 'camera-kit')).toHaveLength(0); // камеры и картинок больше нет
-  const {getString} = jest.requireMock('@react-native-clipboard/clipboard');
-  await press(renderer, 'add-code-paste');
-  await flush();
-  expect(textOf(renderer.toJSON())).toContain('Сначала скопируйте ключ');
-  getString.mockResolvedValueOnce('https://example.com/promo');
-  await press(renderer, 'add-code-paste');
-  await flush();
-  expect(textOf(renderer.toJSON())).toContain('Скопирован не ключ vampn');
-  expect(textOf(renderer.toJSON())).not.toContain('example.com');
+  // одно поле без кнопки «Вставить ключ»; «Сохранить» - только когда в поле ключ
+  expect(hasTestId(renderer, 'add-code-paste')).toBe(false);
+  expect(hasTestId(renderer, 'add-code-send')).toBe(false);
+  await typeInto(renderer, 'add-code', 'https://example.com/promo');
+  expect(textOf(renderer.toJSON())).toContain('Это не ключ vampn');
+  expect(hasTestId(renderer, 'add-code-send')).toBe(false);
   expect(log.some(c => c.path === '/v1/shares/redeem')).toBe(false);
   await typeInto(renderer, 'add-code', ' vampn://share/AbC_def-1234567890xyz ');
+  expect(textOf(renderer.toJSON())).not.toContain('Это не ключ vampn');
   await press(renderer, 'add-code-send');
   await flush();
   await flush();

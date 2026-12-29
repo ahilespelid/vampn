@@ -120,6 +120,8 @@ dependencies {
     implementation("com.github.mwiede:jsch:2.28.8")
     // Встроенный туннель AmneziaWG: официальная библиотека amneziawg-android (исходники в ../awg-tunnel, Apache-2.0)
     implementation(project(":awg-tunnel"))
+    // QR-код ключа: встроенный сканер Google Play services - своя камера и распознавание в приложение не входят
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

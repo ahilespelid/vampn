@@ -1,4 +1,4 @@
-import {Share} from 'react-native';
+import {Platform, Share} from 'react-native';
 
 import {getNativeVampnFiles} from '../specs/NativeVampnFiles';
 import type {VampnFile} from './api';
@@ -62,4 +62,15 @@ export async function takeIncoming(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Есть ли сканер QR-кода: пока только Android (на iPhone и компьютере кнопки нет). */
+export function canScanQr(): boolean {
+  return Platform.OS === 'android' && getNativeVampnFiles() !== null;
+}
+
+/** Отсканировать QR-код: его текст или null (закрыли). Ошибка - сканера на телефоне нет. */
+export async function scanQr(): Promise<string | null> {
+  const native = getNativeVampnFiles();
+  return native ? native.scanQr() : null;
 }

@@ -21,6 +21,7 @@ export const nativeModules = {
     pickFile: () => call('file.pick'),
     readUri: async () => '',
     takeIncoming: async () => null,
+    scanQr: async () => null,
   },
   NativeVampnDesktop: {
     openPage: page => call('page.open', {page}),

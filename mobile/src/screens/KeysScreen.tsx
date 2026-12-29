@@ -1,13 +1,15 @@
 import Clipboard from '@react-native-clipboard/clipboard';
 import {useCallback, useEffect, useState, type ReactNode} from 'react';
-import {Alert, Animated, RefreshControl, View} from 'react-native';
+import {Alert, Animated, Pressable, RefreshControl, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {ApiError, type IncomingKey, type KeyStats, type MyKey, type MyKeys, type OwnCell} from '../api';
 import {useAuth} from '../auth';
 import {Chip} from '../Chip';
 import {PhaseBtn} from '../PhaseBtn';
+import {canScanQr} from '../files';
 import {describeError, formatBytes} from '../format';
+import {Icon} from '../icons';
 import {volume} from '../keyStats';
 import {DeviceList, type Place, TRUNK} from '../keys/DeviceList';
 import {DeviceTile} from '../keys/DeviceTile';
@@ -461,13 +463,18 @@ export function KeysScreen({paste}: {/** Открыть сразу с окном
       />
 
       <Sheet visible={adding} onClose={() => setAdding(false)} title="Мне прислали ключ">
-        <Body muted>Скопируйте его из сообщения и вставьте сюда</Body>
-        <Field testID="add-code" label="Ключ" value={ready.typed} onChangeText={ready.type} />
-        {ready.typed.trim() && !ready.wrong ? (
-          <PhaseBtn loose title="Добавить" onPress={() => ready.redeem(ready.typed)} busy={ready.busy} disabled={ready.busy} testID="add-code-send" />
-        ) : (
-          <PhaseBtn loose title="Вставить ключ" onPress={ready.paste} busy={ready.busy} disabled={ready.busy} testID="add-code-paste" />
-        )}
+        {/* одно поле: ключ вставляют, как любой текст; камера справа - отсканировать QR-код ключа */}
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+          <View style={{flex: 1}}>
+            <Field testID="add-code" placeholder="Вставьте ключ сюда" value={ready.typed} onChangeText={ready.type} />
+          </View>
+          {canScanQr() ? (
+            <Pressable testID="add-code-scan" onPress={ready.scan} accessibilityRole="button" accessibilityLabel="Отсканировать QR-код ключа" style={{width: 48, height: 48, alignItems: 'center', justifyContent: 'center'}}>
+              <Icon name="camera" size={26} color={t.text} />
+            </Pressable>
+          ) : null}
+        </View>
+        {ready.ready ? <PhaseBtn loose title="Сохранить" onPress={ready.save} busy={ready.busy} disabled={ready.busy} testID="add-code-send" /> : null}
         {ready.error ? <Notice kind="error" text={ready.error} /> : null}
       </Sheet>
     </View>

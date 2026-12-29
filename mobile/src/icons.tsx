@@ -1,6 +1,6 @@
 import Svg, {Circle, Ellipse, Path} from 'react-native-svg';
 
-export type IconName = 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap' | 'power' | 'qr' | 'upload' | 'download' | 'check' | 'copy' | 'edit' | 'close' | 'eye' | 'eyeOff' | 'next' | 'back' | 'sound' | 'mute';
+export type IconName = 'shield' | 'key' | 'bars' | 'users' | 'sliders' | 'globe' | 'refresh' | 'arrow' | 'zap' | 'power' | 'qr' | 'upload' | 'download' | 'check' | 'copy' | 'edit' | 'close' | 'eye' | 'eyeOff' | 'next' | 'back' | 'sound' | 'mute' | 'camera';
 
 type Props = {
   name: IconName;
@@ -64,6 +64,12 @@ export function Icon({name, size = 20, color, knob = 'none'}: Props) {
       {name === 'refresh' ? <Path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5" {...line} /> : null}
       {name === 'arrow' ? <Path d="M5 12h14m-5-5 5 5-5 5" {...line} /> : null}
       {name === 'power' ? <Path d="M12 3v9M6.8 6.8a7.5 7.5 0 1 0 10.4 0" {...line} /> : null}
+      {name === 'camera' ? (
+        <>
+          <Path d="M4 8.500A2.500 2.500 0 0 1 6.500 6h1.800l1.400-2h4.600l1.400 2h1.800A2.500 2.500 0 0 1 20 8.500v9a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 17.500z" {...line} />
+          <Circle cx={12} cy={13} r={3.500} {...line} />
+        </>
+      ) : null}
       {name === 'qr' ? <Path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M9 9h2v2H9zM14 9h1M9 14h1M13 13h2v2h-2z" {...line} /> : null}
       {name === 'upload' ? <Path d="M6.500 3h11A2.500 2.500 0 0 1 20 5.500v13a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 18.500v-13A2.500 2.500 0 0 1 6.500 3zM12 16V8M8.500 11.500 12 8l3.500 3.500" {...line} /> : null}
       {name === 'download' ? <Path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14" {...line} /> : null}

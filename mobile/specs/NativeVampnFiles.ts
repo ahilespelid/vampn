@@ -18,6 +18,11 @@ export interface Spec extends TurboModule {
    * или текст файла .vampn. null - ничего. Забранное второй раз не отдаётся.
    */
   readonly takeIncoming: () => Promise<string | null>;
+  /**
+   * Сканер QR-кода телефона (Android: встроенный сканер Google, приложению камера не нужна): текст кода или null -
+   * закрыли. Ошибка - сканера на телефоне нет. iOS и компьютер: всегда null, кнопки там нет.
+   */
+  readonly scanQr: () => Promise<string | null>;
 }
 
 export function getNativeVampnFiles(): Spec | null {
