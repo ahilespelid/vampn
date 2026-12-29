@@ -14,8 +14,8 @@ function ease(rate, dt) { return 1 - Math.exp(-rate * dt); }
 function way(s, path) { return {x: antics.glide(path, s, 1), y: antics.glide(path, s, 2), z: antics.glide(path, s, 3)}; }
 
 /* части тела на своих пружинах: имя, жёсткость, трение. Каждая догоняет полёт по-своему, поэтому движение живое */
-/* FEET - от середины крылана до когтей, когда висит вниз головой */
-var FEET = .43;
+/* FEET - от середины крылана до края плашки, когда висит вниз головой: верх загнутых когтей ровно на краю - держится */
+var FEET = .44;
 /* края экрана, если шар их ещё не сказал; BODY - сколько от середины крылана до бока, до ушей и до когтей: этим он и бьётся */
 var WALLS = {l: -1.28, r: 1.28, t: -1.3, b: 2.4}, BODY = {x: .46, t: .42, b: .47};
 /* полёт в точку-сервер (warp): помахал - развернулся - нырнул - сидит внутри - вылетел - дома */
@@ -30,7 +30,7 @@ var TREE = {off: .5, there: 2.2, gift: 3, hit: 4.4, round: 5, up: 11.6, sit: 12.
 var POWER = {off: .3, sit: 1.8, leave: 8.6, end: 10.2}, THUMPS = [1.8, 4.6, 5.3, 6];
 /* пока VPN выключен (env.off), он сонный: спит вниз головой на кнопке страны - проснулся (peek, awake) - сидит на кнопке VPN и ждёт нажатия.
    LAZY - чем занят дальше по кругу, около минуты, и снова спать; NAP - сколько спит: при запуске и потом. SIT и HOPS - посадка на кнопку VPN: когда улетает и когда подпрыгивает */
-var LAZY = {he: ['sit', 'warp', 'sit', 'tug', 'warp', 'sleep'], she: ['sit', 'warp', 'sit', 'warp', 'sleep']}, NAP = {first: 1.9, next: 30, peek: .9, look: 2.3, go: 3}, SIT = {sit: 1.8, leave: 16}, HOPS = [1.8, 3.4, 4.1, 11];
+var LAZY = {he: ['sit', 'warp', 'sit', 'tug', 'warp', 'sleep'], she: ['sit', 'warp', 'sit', 'warp', 'sleep']}, NAP = {first: 1e9, next: 1e9, peek: .9, look: 2.3, go: 3, every: 13, eye: 1.4}, SIT = {sit: 1.8, leave: 16}, HOPS = [1.8, 3.4, 4.1, 11];
 var LIMBS = [['ear', 74, 7.4], ['earS', 70, 8], ['leg', 34, 4.8]];
 /* повороты и наклоны: не догоняют цель рывком, а плавно разгоняются и плавно останавливаются (S - скорость каждого) */
 var SMOOTH = ['look', 'yaw', 'roll', 'turn', 'heading', 'climb', 'pitch', 'beat', 'gazeX', 'gazeY', 'headX', 'headY', 'headTilt'];
@@ -61,7 +61,7 @@ function make() {
   function start(kind, t) {
     if (mode !== 'hover' && act && act.kind !== 'orbit') return; /* в покое act - только пауза после прыжка: лететь она не мешает */
     if (mode === 'hold') return;
-    var dur = {'in': 3.8, orbit: rnd(7, 8.6), swoop: 3.4, scare: 1.1, hang: 9, tug: 8.2, warp: WARP.end, tree: TREE.end, power: POWER.end, sit: SIT.leave + 1.6, sleep: 1e9}[kind]; if (!dur) return;
+    var dur = {'in': 3.8, orbit: rnd(7, 8.6), swoop: 3.4, scare: 1.1, hang: rnd(45, 75), tug: 8.2, warp: WARP.end, tree: TREE.end, power: POWER.end, sit: SIT.leave + 1.6, sleep: 1e9}[kind]; if (!dur) return;
     gag = null; mode = 'fly'; act = {kind: kind, t0: t, dur: dur, d: Math.random() < .5 ? 1 : -1, r: rnd(.98, 1.1), lift: rnd(-.4, .4)};
     if (kind === 'in') { b.x = Math.sin(5) * 1.15 * act.d; b.y = -.75; b.z = -1.6; b.vx = b.vy = b.vz = 0; }
     say(kind === 'in' ? 'flyin' : kind === 'scare' ? 'scare' : 'takeoff');
@@ -134,8 +134,9 @@ function make() {
     var s = act ? t - act.t0 : 0, g = gag ? t - gag.t0 : 0, at = mode;
     if (at === 'hold') return b.pet > .3 ? 'bliss' : act.far > .16 ? 'flail' : 'shock';
     if (at === 'toss') return 'flail'; if (at === 'back') return s < .5 ? 'flail' : 'fly'; if (at === 'dodge') return act.how === 'roll' || act.how === 'back' ? 'shock' : 'ole';
-    if (at === 'fly' && act.kind === 'hang') return act.near && s < act.dur - 2.1 ? 'hang' : 'fly';
-    if (at === 'fly' && act.kind === 'sleep') return !act.near || act.wake > NAP.look ? 'fly' : act.wake < 0 ? 'doze' : act.wake < NAP.peek ? 'peek' : 'awake';
+    /* висит вниз головой - закутался в крылья и дремлет, изредка подсматривает одним глазом; будит только нажатие */
+    if (at === 'fly' && act.kind === 'hang') return act.near && s < act.dur - 2.1 ? (s < 2.6 ? 'hang' : s % NAP.every > NAP.every - NAP.eye ? 'peek' : 'doze') : 'fly';
+    if (at === 'fly' && act.kind === 'sleep') return !act.near || act.wake > NAP.look ? 'fly' : act.wake < 0 ? (s % NAP.every > NAP.every - NAP.eye ? 'peek' : 'doze') : act.wake < NAP.peek ? 'peek' : 'awake';
     if (at === 'fly' && act.kind === 'sit') return s < SIT.sit - .2 || s > SIT.leave ? 'fly' : s > HOPS[1] - .6 && s < HOPS[2] + .2 ? 'cheer' : 'sit';
     if (at === 'fly' && act.kind === 'tug') return s > 1.3 && s < 5.85 ? 'tug' : s >= 5.85 && s < 6.7 ? 'flail' : 'fly';
     if (at === 'fly' && act.kind === 'warp') return s < WARP.turn ? 'wave' : s < WARP.out ? 'fly' : s < WARP.out + WARP.flight ? 'fly' : 'cheer';
@@ -183,7 +184,7 @@ function make() {
         var spot = act.kind === 'hang' ? (env.perches || []).filter(function (q) { return q.id === act.on; })[0] : env.word, room = span('x', env), tx, ty;
         if (!spot || env.busy) { mode = 'hover'; act = null; stiff = 24; nextFly = t + rnd(5, 8); }
         else if (act.kind === 'hang') {
-          e = soft(s / 1.5) * (1 - soft((s - act.dur + 1.5) / 1.5)); a = Math.sin((s - 1.6) * 2.3) * .34 * soft((s - 1.5) / 1.2) * soft((act.dur - 1.3 - s) / .9);
+          e = soft(s / 1.5) * (1 - soft((s - act.dur + 1.5) / 1.5)); a = Math.sin((s - 1.6) * 1.3) * .10 * soft((s - 1.5) / 1.2) * soft((act.dur - 1.3 - s) / .9);
           tx = clamp(spot.x, room[0] - .1, room[1] + .1) - Math.sin(a) * FEET; ty = spot.y + Math.cos(a) * FEET * size(); b.fx.spin = a;
           p = {x: p.x * (1 - e) + tx * e, y: p.y * (1 - e) + ty * e, z: 1}; want = 170;
           /* переворачивается только у самой кнопки, сколько бы он до неё ни летел: на медленном телефоне тело отстаёт от часов */
@@ -302,7 +303,7 @@ function make() {
     if (mode === 'hover') { if (over) { p.x += clamp(ptr.x - b.x, -.3, .3) * .22; p.y += clamp(ptr.y - b.y, -.3, .3) * .18; nextFly = Math.max(nextFly, t + 3); } if (env.off) {
         /* сонный: между делами почти не ждёт и лишнего не затевает */
         nextFly = Math.min(nextFly, t + 5); if (t > nextFly) { var day = LAZY[env.guy ? 'he' : 'she'], does = day[lazy++ % day.length]; if (does === 'warp' ? env.servers : does === 'tug' ? env.word : true) start(does, t); }
-      } else if (t > nextFly && !env.lens) { var can = (env.guy ? ['tree', 'hang', 'power', 'warp', 'tug', 'orbit'] : ['tree', 'hang', 'power', 'warp', 'orbit']).filter(function (q) { return q === 'tree' ? env.tree : q === 'power' ? env.power : q === 'hang' ? env.perches && env.perches.length : q === 'warp' ? env.servers : q === 'tug' ? env.word : true; }); start(env.busy ? 'orbit' : can[trick++ % can.length], t); } }
+      } else if (t > nextFly && !env.lens) { var can = (env.guy ? ['hang', 'power', 'tree', 'hang', 'warp', 'power', 'tug'] : ['hang', 'power', 'tree', 'hang', 'warp', 'power']).filter(function (q) { return q === 'tree' ? env.tree : q === 'power' ? env.power : q === 'hang' ? env.perches && env.perches.length : q === 'warp' ? env.servers : q === 'tug' ? env.word : true; }); start(env.busy ? 'orbit' : can[trick++ % can.length], t); } }
 
     var ox = b.vx, oy = b.vy, oz = b.vz;
     if (mode === 'toss') {

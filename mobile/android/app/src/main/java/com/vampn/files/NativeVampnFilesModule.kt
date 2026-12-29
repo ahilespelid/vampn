@@ -12,6 +12,9 @@ import androidx.core.content.FileProvider
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.vampn.ssh.NativeVampnFilesSpec
 import java.io.File
 
@@ -166,6 +169,20 @@ class NativeVampnFilesModule(private val reactContext: ReactApplicationContext) 
           }
         }
         .start()
+  }
+
+  override fun scanQr(promise: Promise) {
+    val activity = reactContext.currentActivity
+    if (activity == null) {
+      promise.reject("scan", "нет окна")
+      return
+    }
+    val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+    GmsBarcodeScanning.getClient(activity, options)
+        .startScan()
+        .addOnSuccessListener { code -> promise.resolve(code.rawValue) }
+        .addOnCanceledListener { promise.resolve(null) }
+        .addOnFailureListener { e -> promise.reject("scan", e.message ?: "сканер недоступен", e) }
   }
 
   override fun takeIncoming(promise: Promise) {

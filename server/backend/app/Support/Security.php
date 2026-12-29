@@ -53,11 +53,11 @@ final class Security
     public const PASSWORD_MIN = 5;
     public const PASSWORD_MAX = 128;
 
-    /** Почему пароль не годится; null - годится. Большие буквы и знаки не нужны, кириллица нельзя. */
+    /** Почему пароль не годится; null - годится. От 5 латинских знаков: буквы, цифры, ! @ и прочие; цифра не обязательна (пароль как почта годится), кириллицы и пробелов нет. */
     public static function weakPassword(string $password): ?string
     {
-        return preg_match('/^(?=.*[a-z])(?=.*\d)[\x20-\x7e]{'.self::PASSWORD_MIN.',}$/iD', $password)
-            ? null : 'Пароль: от '.self::PASSWORD_MIN.' знаков, латинские буквы и цифры';
+        return preg_match('/^[\x21-\x7e]{'.self::PASSWORD_MIN.',}$/D', $password)
+            ? null : 'Пароль: от '.self::PASSWORD_MIN.' знаков: латинские буквы, цифры и знаки вроде ! и @';
     }
 
     /** Пароль набрали в русской раскладке: латинские буквы с тех же клавиш. */

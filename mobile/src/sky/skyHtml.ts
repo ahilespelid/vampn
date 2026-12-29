@@ -108,7 +108,8 @@ function react(e) {
   if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
 }
 /* ёлка стоит только там, где есть кнопка VPN с надписью под ней, - на главном экране */
-var PERCHES = ['perchKey', 'perchSound', 'perch'];
+/* висит только на двух плашках: «Мой телефон» слева и «Другие серверы» справа (решение владельца 29.12.2026) */
+var PERCHES = ['perchKey', 'perch'];
 function button() { var n = null; if (S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return n; }
 function treeAt(w) { var n = festive.on ? button() : null; return tree.spot(n, w, innerHeight - S.floor); }
 var bedAt = null;

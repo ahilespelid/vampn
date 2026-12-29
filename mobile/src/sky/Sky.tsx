@@ -473,7 +473,9 @@ export function BatSpot({name, children}: {name: SpotName; children: ReactNode})
   const turn = (to: number) => pull.interpolate({inputRange: [-2, 2], outputRange: [`${-to * 2}deg`, `${to * 2}deg`]});
   return (
     <View ref={box} collapsable={false} onLayout={() => sky.spot(name, box.current)} style={styles.spot}>
-      <Animated.View style={{transform: hangs ? [{translateY: swing(6)}, {rotate: turn(3)}] : [{translateX: swing(11)}, {rotate: turn(2.4)}]}}>{children}</Animated.View>
+      <Animated.View style={{transform: hangs ? [{translateY: swing(6)}, {rotate: turn(3)}] : [{translateX: swing(11)}, {rotate: turn(2.4)}]}}>
+        {children}
+      </Animated.View>
     </View>
   );
 }

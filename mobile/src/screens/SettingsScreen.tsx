@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Alert, Image, Pressable, Text, View} from 'react-native';
+import {Alert, Pressable, Text, View} from 'react-native';
 
 import {getNativeVampnDesktop} from '../../specs/NativeVampnDesktop';
 import type {IncomingKey} from '../api';
@@ -8,7 +8,7 @@ import {PhaseBtn} from '../PhaseBtn';
 import {describeError} from '../format';
 import {Icon} from '../icons';
 import {Frame} from '../keys/Frame';
-import batArt from '../sky/batArt';
+import {BatFace} from '../BatFace';
 import {useSky} from '../sky/Sky';
 import {isGuest, keyTitle, pinnedFirst, receivedKeys} from '../keysModel';
 import {DEFAULT_PLANS, rub, subscriptionInfo} from '../purchase';
@@ -90,7 +90,7 @@ function Me({email, onLogout}: {email: string; onLogout: () => void}) {
     <View testID="account" style={{flexDirection: 'row', alignItems: 'center', gap: 12}}>
       {/* тот же крылан, что живёт на шаре: мордочка крупно; мальчик - серый, как на шаре */}
       <View accessibilityLabel={she ? 'Девочка' : 'Мальчик'} style={{width: 52, height: 52, borderRadius: 26, overflow: 'hidden', backgroundColor: t.surface, borderWidth: 1, borderColor: t.border}}>
-        <Image source={{uri: batArt.still}} style={{position: 'absolute', width: 130, height: 130, left: -39, top: -28, filter: she ? undefined : 'grayscale(1) brightness(.75)'}} />
+        <BatFace size={50} />
       </View>
       <Text selectable numberOfLines={1} testID="account-email" style={{flex: 1, color: t.text, fontFamily: t.font.sans, fontSize: 16}}>{email}</Text>
       <TextBtn title="Выйти" onPress={onLogout} testID="logout" />

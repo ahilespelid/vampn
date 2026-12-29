@@ -98,6 +98,9 @@ public class RoutesBridgeTests
         var p = new RoutingProfile();
         RoutesBridge.Set(p, new JsonObject { ["other"] = false });
         Assert.False(p.OtherViaVpn);
+        Assert.True(p.KillSwitch);   // у самого правила прежнее значение; у человека его выключает AppState
+        Assert.True(p.LanDirect);
+        RoutesBridge.Set(p, new JsonObject { ["kill"] = true, ["lan"] = false });   // переключателей больше нет: экран их не меняет
         Assert.True(p.KillSwitch);
         Assert.True(p.LanDirect);
     }

@@ -198,4 +198,11 @@ static NSString *VampnSafeName(NSString *name)
   resolve([NSNull null]);
 }
 
+// Сканер QR на iPhone пока не сделан: кнопки камеры на iOS нет (на iPhone код читает обычная камера).
+- (void)scanQr:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  (void)reject;
+  resolve([NSNull null]);
+}
+
 @end

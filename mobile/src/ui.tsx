@@ -322,11 +322,11 @@ export function Field({
   onChangeText,
   testID,
   ...rest
-}: {label: string; value: string; onChangeText: (v: string) => void; testID?: string} & Omit<TextInputProps, 'value' | 'onChangeText'>) {
+}: {label?: string; value: string; onChangeText: (v: string) => void; testID?: string} & Omit<TextInputProps, 'value' | 'onChangeText'>) {
   const t = useTheme();
   return (
     <View style={{gap: 2}}>
-      <Label>{label}</Label>
+      {label ? <Label>{label}</Label> : null}
       <TextInput
         testID={testID}
         value={value}

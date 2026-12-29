@@ -310,7 +310,6 @@ export function RoutesScreen({onBack}: {onBack?: () => void}) {
   const [error, setError] = useState('');
   const [adding, setAdding] = useState<'app' | 'site' | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [more, setMore] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
@@ -404,7 +403,6 @@ export function RoutesScreen({onBack}: {onBack?: () => void}) {
         </View>
       </View>
 
-      {phone ? null : <Row title="Дополнительно" onPress={() => setMore(true)} testID="routes-more" />}
 
       <View style={{gap: 12}}>
         {saved ? <Notice kind="info" text={saved} /> : dirty ? <Notice kind="info" text="Изменения начнут действовать после сохранения. Включённый VPN переподключится сам." /> : null}
@@ -482,10 +480,6 @@ export function RoutesScreen({onBack}: {onBack?: () => void}) {
         ) : null}
       </Sheet>
 
-      <Sheet visible={more} onClose={() => setMore(false)} title="Дополнительно">
-        <Switch title="Только через VPN" note="Если VPN оборвётся, интернет остановится, а не пойдёт в обход" value={routes.kill} onChange={kill => run('set', {kill})} testID="routes-kill" />
-        <Switch title="Домашняя сеть напрямую" note="Чтобы принтер и другие домашние устройства были видны при включённом VPN" value={routes.lan} onChange={lan => run('set', {lan})} testID="routes-lan" />
-      </Sheet>
     </Page>
   );
 }
@@ -507,18 +501,6 @@ function RuleLine({rule, about, onOpen, onSwitch}: {rule: Rule; about: string; o
         </View>
       </Pressable>
       <Toggle testID={`switch-${rule.title}`} label={`${rule.title} через VPN`} value={rule.way === 'vpn'} onValueChange={onSwitch} />
-    </View>
-  );
-}
-
-function Switch({title, note, value, onChange, testID}: {title: string; note: string; value: boolean; onChange: (on: boolean) => void; testID: string}) {
-  return (
-    <View style={{flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 60}}>
-      <View style={{flex: 1}}>
-        <Body style={{fontSize: 16}}>{title}</Body>
-        <Body muted style={{fontSize: 14, lineHeight: 19}}>{note}</Body>
-      </View>
-      <Toggle testID={testID} label={title} value={value} onValueChange={onChange} />
     </View>
   );
 }

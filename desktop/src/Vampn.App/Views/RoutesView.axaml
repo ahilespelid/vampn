@@ -53,12 +53,6 @@
               <ComboBoxItem Content="напрямую" />
             </ComboBox>
           </Grid>
-          <WrapPanel>
-            <CheckBox IsChecked="{Binding KillSwitch}" Margin="0,0,28,8"
-                      Content="Kill switch: ключ не отвечает - не пускать напрямую" />
-            <CheckBox IsChecked="{Binding LanDirect}" Margin="0,0,0,8"
-                      Content="Домашняя сеть (принтер и другие устройства) напрямую" />
-          </WrapPanel>
           <TextBlock Classes="muted small" TextWrapping="Wrap"
                      Text="Порядок: «заблокировать» → сайты → адреса → локальная сеть → программы → всё остальное. Сайт или адрес важнее программы: «youtube.com через ключ Б» работает и в браузере, который сам идёт напрямую." />
         </StackPanel>
