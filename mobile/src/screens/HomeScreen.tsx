@@ -173,14 +173,12 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
             />
             {/* в узком окне сжимаются названия, а не значок */}
             <View style={{flexShrink: 0}}>
-              <BatSpot name="perchSound">
-                <Chip
-                  testID="home-sound"
-                  mark={<ToyIcon name={soundOn ? 'sound' : 'mute'} size={18} />}
-                  label={soundOn ? 'Выключить звук' : 'Включить звук'}
-                  onPress={() => sky.setSound(!soundOn)}
-                />
-              </BatSpot>
+              <Chip
+                testID="home-sound"
+                mark={<ToyIcon name={soundOn ? 'sound' : 'mute'} size={18} />}
+                label={soundOn ? 'Выключить звук' : 'Включить звук'}
+                onPress={() => sky.setSound(!soundOn)}
+              />
             </View>
             {power.visible && power.keyName ? (
               <BatSpot name="perch">

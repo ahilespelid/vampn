@@ -194,8 +194,8 @@ function live(env: object, seconds: number) {
 }
 
 test('мальчик: виснет на верхних кнопках, четыре раза дёргает надпись, чешется и возвращается домой', () => {
-  const he = live(HE, 240);
-  expect([...he.acts]).toEqual(expect.arrayContaining(['hang', 'tug', 'orbit']));
+  const he = live(HE, 900); // висит подолгу (до минуты с лишним), поэтому до надписи доходит не сразу
+  expect([...he.acts]).toEqual(expect.arrayContaining(['hang', 'tug'])); // кругами вокруг шара больше не носится: меньше мельтешит
   expect([...he.poses]).toEqual(expect.arrayContaining(['hang', 'tug', 'scratch', 'flex', 'burp', 'relief', 'neck']));
   expect(he.poses.has('flirt')).toBe(false);
   expect(he.events).toEqual(expect.arrayContaining(['perch', 'slip']));
@@ -205,7 +205,7 @@ test('мальчик: виснет на верхних кнопках, четы�
 });
 
 test('девочка: свои повадки, надпись не дёргает; нет кнопок на экране - никто на них не виснет', () => {
-  const she = live({...HE, guy: false}, 200);
+  const she = live({...HE, guy: false}, 600);
   expect(she.poses.has('flirt')).toBe(true);
   expect(she.poses.has('scratch')).toBe(false);
   expect(she.acts.has('tug')).toBe(false);
@@ -265,7 +265,7 @@ test.each([true, false])('полёт в сервер (мальчик: %s): ма�
     t += DT;
     bat.step(t, DT, env);
   };
-  while (bat.doing() !== 'warp' && t < 120) {
+  while (bat.doing() !== 'warp' && t < 600) {
     step({...NET, guy});
   }
   expect(bat.doing()).toBe('warp');
@@ -365,7 +365,7 @@ test.each([true, false])('полёт к ёлке (мальчик: %s): клад�
     t += DT;
     bat.step(t, DT, env);
   };
-  while (bat.doing() !== 'tree' && t < 60) {
+  while (bat.doing() !== 'tree' && t < 300) {
     step({...HE, guy, tree: FIR});
   }
   const b = bat.b as unknown as {x: number; y: number; zoom: number; behind: boolean; gift: number};
@@ -506,33 +506,35 @@ describe('пока VPN выключен, крылан сонный', () => {
     return {bat, env, run, now: () => t};
   };
 
-  test.each([true, false])('спит вниз головой под кнопкой страны, просыпается и садится на кнопку VPN (мальчик: %s)', guy => {
+  test.each([true, false])('спит вниз головой под «Другими серверами», закутан в крылья, изредка подсматривает одним глазом и сам не просыпается (мальчик: %s)', guy => {
     const {bat, run} = asleep(guy);
     const start = {x: bat.b.x, y: bat.b.y};
     expect(bat.b.pose).toBe('doze');
-    run(1.5);
-    expect(bat.b.pose).toBe('doze');
+    const poses = new Set<string>();
+    run(180, undefined, () => poses.add(bat.b.pose));
+    expect([...poses].sort()).toEqual(['doze', 'peek']);
+    expect(bat.doing()).toBe('sleep');
     expect(Math.hypot(bat.b.x - start.x, bat.b.y - start.y)).toBeLessThan(0.08);
-    const poses: string[] = [];
-    run(6, undefined, () => poses[poses.length - 1] !== bat.b.pose && poses.push(bat.b.pose));
-    expect(poses.slice(0, 5)).toEqual(['doze', 'peek', 'awake', 'fly', 'sit']);
-    expect(bat.doing()).toBe('sit');
-    expect(Math.abs(bat.b.x)).toBeLessThan(0.05);
-    expect(bat.b.y).toBeCloseTo(1.3 - 0.36, 1);
+    expect((bat.b as unknown as {grip: {on: string} | null}).grip?.on).toBe('perch'); // держится: приложение рисует пальцы на плашке
   });
 
-  test.each([true, false])('по кругу: сидит, улетает в сервер дважды, через минуту с лишним снова спит (мальчик: %s)', guy => {
-    const {bat, run} = asleep(guy);
+  test.each([true, false])('разбудили нажатием: улетает, живёт по кругу и снова засыпает (мальчик: %s)', guy => {
+    const {bat, run, now} = asleep(guy);
+    run(5);
+    expect(bat.press(bat.b.x, bat.b.y, now())).toBe(true);
+    bat.release(now() + 0.05);
     const acts: string[] = [];
-    run(125, undefined, () => bat.doing() && acts[acts.length - 1] !== bat.doing() && acts.push(bat.doing()));
-    expect(acts.slice(0, guy ? 7 : 6)).toEqual(guy ? ['sleep', 'sit', 'warp', 'sit', 'tug', 'warp', 'sleep'] : ['sleep', 'sit', 'warp', 'sit', 'warp', 'sleep']);
+    run(150, undefined, () => bat.doing() && acts[acts.length - 1] !== bat.doing() && acts.push(bat.doing()));
+    expect(acts[0]).not.toBe('sleep');
+    expect(acts).toContain('sit');
+    expect(acts[acts.length - 1]).toBe('sleep');
     expect(acts).not.toContain('tree');
   });
 
   test('нажали кнопку: слетает с неё и живёт как обычно', () => {
     const {bat, env, run} = asleep(true);
     run(9);
-    expect(bat.doing()).toBe('sit');
+    expect(bat.doing()).toBe('sleep');
     run(3, {...env, off: false, busy: true});
     expect(bat.doing()).toBe('');
     expect(far(bat.b)).toBeLessThan(0.3);

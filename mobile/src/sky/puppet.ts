@@ -408,6 +408,15 @@ function draw(c, o) {
     var heel = go(LG, [m * .5, -11.5, 1], hip); paint(tube(hip, go(LG, [m * 1.1, -6, 2], hip), heel, guy ? 2.6 : 1.9, guy ? 1.25 : .95, 0, 12), 0, .35, 2, null, SKIN, 0, down);
     /* три пальца веером вперёд и один назад; каждый загнут вниз и кончается острым когтем */
     var FT = mul(LG, mul(rotY(m * .2 * (1 - grip)), rotX(.35 - sp * .9 + run * .5 + grip * 1.15))), fan = .42 + sp * .3 - grip * .12;
+    if (grip > .5) {
+      /* держится: три пальца крючком вверх через край плашки, видны спереди; когти загнуты к нам */
+      [-1, 0, 1].forEach(function (k) {
+        var g = function (side, up, out) { return go(LG, [m * 1.4 + k * side, -up, 1.5 + out], heel); }, tip = g(1.7, 6.2, 1.2);
+        paint(tube(heel, g(1.1, 3.4, .2), tip, 1.25, .9, 0, 6), 3, 0, 0, null, SKIN, .1);
+        paint(tube(tip, g(1.8, 7.6, 2.6), g(1.6, 6.6, 4.2), .8, .12, 0, 4), 3, 0, 0, null, [.85, .80, .85], .5);
+      });
+      return;
+    }
     [-1, 0, 1, 2].forEach(function (k) {
       var back = k > 1, a = back ? Math.PI : k * fan, l = back ? 1.6 : 3.1 - Math.abs(k) * .3, x = Math.sin(a), z = Math.cos(a), pt = function (r, y) { return go(FT, [x * r, y, z * r], heel); }, tip = pt(l, -1.3);
       paint(tube(heel, pt(l * .6, .5), tip, .85, .62, 0, 5), 3, 0, 0, null, SKIN, .1); paint(tube(tip, pt(l + 1.5, -1.5), pt(l + 1.7, -3.7), .6, .08, 0, 3), 3, 0, 0, null, [.80, .75, .80], .5);

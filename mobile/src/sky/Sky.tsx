@@ -12,6 +12,7 @@ import {
   type RefAttributes,
 } from 'react';
 import {Animated, AppState, PanResponder, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle} from 'react-native';
+import Svg, {G, Path} from 'react-native-svg';
 import {WebView, type WebViewMessageEvent} from 'react-native-webview';
 import type {AndroidWebViewProps, IOSWebViewProps} from 'react-native-webview/lib/WebViewTypes';
 
@@ -453,11 +454,18 @@ export function BatSpot({name, children}: {name: SpotName; children: ReactNode})
   const box = useRef<Box>(null);
   const pull = useRef(new Animated.Value(0)).current;
   const hangs = name !== 'word';
+  /** Крылан держится за эту плашку: где его лапки (от середины, px) и крупность рисунка. */
+  const [grip, setGrip] = useState<{dx: number; k: number} | null>(null);
 
   useEffect(() => () => sky.spot(name, null), [sky, name]);
   useEffect(
     () =>
       sky.onBat(what => {
+        if (what.startsWith('bat:grip:')) {
+          const [id, dx, k] = what.slice(9).split(' ');
+          setGrip(id === name ? {dx: Number(dx), k: Number(k)} : null);
+          return;
+        }
         const mine = what.startsWith('bat:perch') ? what.slice(4) : what === 'bat:thump' ? '' : 'word';
         if (mine === name) {
           Animated.sequence([
@@ -473,7 +481,52 @@ export function BatSpot({name, children}: {name: SpotName; children: ReactNode})
   const turn = (to: number) => pull.interpolate({inputRange: [-2, 2], outputRange: [`${-to * 2}deg`, `${to * 2}deg`]});
   return (
     <View ref={box} collapsable={false} onLayout={() => sky.spot(name, box.current)} style={styles.spot}>
-      <Animated.View style={{transform: hangs ? [{translateY: swing(6)}, {rotate: turn(3)}] : [{translateX: swing(11)}, {rotate: turn(2.4)}]}}>{children}</Animated.View>
+      <Animated.View style={{transform: hangs ? [{translateY: swing(6)}, {rotate: turn(3)}] : [{translateX: swing(11)}, {rotate: turn(2.4)}]}}>
+        {children}
+        {grip && hangs ? <Claws dx={grip.dx} k={grip.k} /> : null}
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
+ * Пальцы крылана спереди на нижнем краю плашки: он висит под ней вниз головой и вцепился - с нашей стороны видны
+ * по четыре загнутых пальца с когтями на каждой лапке (большой палец держит плашку сзади, его не видно).
+ */
+function Claws({dx, k}: {dx: number; k: number}) {
+  const u = Math.max(0.8, Math.min(k, 2.5)) * 1.35;
+  const w = 34 * u;
+  const h = 11 * u;
+  return (
+    <View pointerEvents="none" style={{position: 'absolute', bottom: -4 * u, left: '50%', marginLeft: dx - w / 2, width: w, height: h}}>
+      <Svg width={w} height={h} viewBox="0 0 34 11">
+        {[-1, 1].map(side =>
+          [0, 1, 2, 3].map(i => {
+            const x = 17 + side * (6.2 + (i - 1.5) * 2.1);
+            return (
+              <Path
+                key={side * 10 + i}
+                d={`M${x} 11 C${x} 7 ${x} 4.2 ${x + side * 0.5} 3 Q${x + side * 0.9} 1.6 ${x + side * 0.2} 2.4`}
+                stroke="#2a1d36"
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                fill="none"
+              />
+            );
+          }),
+        )}
+        {[-1, 1].map(side =>
+          [0, 1, 2, 3].map(i => {
+            const x = 17 + side * (6.2 + (i - 1.5) * 2.1);
+            return (
+              <G key={side * 10 + i}>
+                <Path d={`M${x} 11 C${x} 7 ${x} 4.2 ${x + side * 0.5} 3`} stroke="#c2acd6" strokeWidth={1.6} strokeLinecap="round" fill="none" />
+                <Path d={`M${x + side * 0.5} 3 Q${x + side * 0.9} 1.6 ${x + side * 0.2} 2.4`} stroke="#f4eef7" strokeWidth={1} strokeLinecap="round" fill="none" />
+              </G>
+            );
+          }),
+        )}
+      </Svg>
     </View>
   );
 }

@@ -108,7 +108,8 @@ function react(e) {
   if (e.name === 'home' && festive.on) sparks.burst('glint', x, y - .2, 6, .6);
 }
 /* ёлка стоит только там, где есть кнопка VPN с надписью под ней, - на главном экране */
-var PERCHES = ['perchKey', 'perchSound', 'perch'];
+/* висит только на двух плашках: «Мой телефон» слева и «Другие серверы» справа (решение владельца 29.12.2026) */
+var PERCHES = ['perchKey', 'perch'];
 function button() { var n = null; if (S.word) S.nodes.forEach(function (q) { if (q.r && !q.tone) n = q; }); return n; }
 function treeAt(w) { var n = festive.on ? button() : null; return tree.spot(n, w, innerHeight - S.floor); }
 var bedAt = null;
@@ -176,6 +177,7 @@ function drawTail(X, Y, R, t) {
 /* again - та же фигурка ещё раз, без нового расчёта */
 function drawBat(X, Y, R, d, t, again) {
   if (!puppet.warm() || nook > .98) return;
+  if (!calm) gripWatch(X, R);
   if (calm ? S.work : bat.gone) return;
   var fx = bat.fx, sc = fl.size(), s = R / 158 * sc, up = fl.bob();
   /* loose - вдали от шара наклон телефона его не сдвигает: у края он стоит ровно на краю. Сплющенный остаётся прижат к стене боком */
@@ -218,6 +220,13 @@ function drawDuo(w, t, dt) {
 }
 /* nook - шар уменьшается и уезжает в правый верхний угол (вкладка «Ключи»), 0…1; крылана там нет */
 var nook = 0;
+/* держится за плашку: где его лапки относительно середины плашки (px) и крупность (px на единицу рисунка) - приложение
+   рисует пальцы спереди на краю плашки, чтобы было видно, что он вцепился. Отпустил - пустое сообщение */
+var gripSent = '';
+function gripWatch(X, R) {
+  var g = bat.grip, q = g && S[g.on], msg = q && q.w && !bat.gone ? 'bat:grip:' + g.on + ' ' + Math.round(X + g.x * R - (q.x + q.w / 2)) + ' ' + (R / 158 * fl.size()).toFixed(2) : gripSent ? 'bat:grip:' : '';
+  if (msg && msg !== gripSent) { gripSent = msg === 'bat:grip:' ? '' : msg; tell(msg); }
+}
 var dust = []; for (i = 0; i < 34; i++) dust.push({x: Math.random(), y: Math.random(), z: rnd(.25, 1.6), o: rnd(0, 6.28)});
 function place(w, h) {
   var top = reg ? reg.y : 0, hh = reg ? reg.h : h * .56;
