@@ -22,6 +22,7 @@ import {NETWORK_MESSAGE, TIMEOUT_MESSAGE} from './api';
 import {useAuth} from './auth';
 import {Icon, type IconName} from './icons';
 import {NightBackdrop} from './night';
+import {PHONE_WIDTH} from './PhoneColumn';
 import {ThreadEnd} from './sky/Sky';
 import {fontStyle, useTheme, type FontWeight} from './theme';
 import type {Tone} from './format';
@@ -577,6 +578,10 @@ export function Sheet({
             borderColor: t.goldLine,
             maxHeight: '88%',
             paddingBottom: insets.bottom + 12,
+            // на планшете окно шириной с приложение, а не на весь экран
+            width: '100%',
+            maxWidth: PHONE_WIDTH,
+            alignSelf: 'center',
           }}>
           <View style={styles.sheetHead}>
             {onBack ? (

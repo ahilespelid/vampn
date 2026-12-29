@@ -6,6 +6,7 @@ import {AuthProvider, useAuth} from './src/auth';
 import {IntroHost} from './src/intro/useIntro';
 import {LoginScreen} from './src/screens/LoginScreen';
 import {PurchaseScreen} from './src/screens/PurchaseScreen';
+import {PhoneColumn} from './src/PhoneColumn';
 import {Shell} from './src/Shell';
 import {SkyHost} from './src/sky/Sky';
 import {resolveTheme, ThemeContext} from './src/theme';
@@ -18,6 +19,7 @@ function Root() {
   return (
     <ThemeContext.Provider value={theme}>
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
+      <PhoneColumn>
       <UpdateProvider api={auth.api}>
         {/* заставка при запуске (крылан и vampn) - поверх всего; заканчивается на шаре, который лежит под ней */}
         <SkyHost>
@@ -34,9 +36,11 @@ function Root() {
                   <ThemeContext.Provider value={theme}>
                     {/* окно поверх приложения: у него свой шар, общий остался под ним */}
                     {auth.paywall ? (
-                      <SkyHost>
-                        <PurchaseScreen account={auth.paywall.account} term={auth.paywall.months} onClose={auth.closePaywall} />
-                      </SkyHost>
+                      <PhoneColumn>
+                        <SkyHost>
+                          <PurchaseScreen account={auth.paywall.account} term={auth.paywall.months} onClose={auth.closePaywall} />
+                        </SkyHost>
+                      </PhoneColumn>
                     ) : null}
                   </ThemeContext.Provider>
                 </Modal>
@@ -47,6 +51,7 @@ function Root() {
           </IntroHost>
         </SkyHost>
       </UpdateProvider>
+      </PhoneColumn>
     </ThemeContext.Provider>
   );
 }
