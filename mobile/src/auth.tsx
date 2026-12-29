@@ -6,6 +6,7 @@ import {defaultAppState, loadAppState, saveAppState, type AppState} from './appS
 import {deviceHeaders} from './deviceId';
 import {clearLog, pushTrace} from './serverLog';
 import {dropTunnel} from './tunnelSession';
+import {forgetTokens} from './keyCache';
 import type {ThemeMode} from './theme';
 
 type AuthValue = {
@@ -102,6 +103,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const clearSession = useCallback(() => {
     // без входа ключ не должен работать: встроенный туннель разрывается и при выходе, и при отзыве сессии сервером
     dropTunnel();
+    forgetTokens().catch(() => undefined);
     setPaywall(null);
     resetLink();
     commit({...stateRef.current, token: null, expiresAt: null, user: null});

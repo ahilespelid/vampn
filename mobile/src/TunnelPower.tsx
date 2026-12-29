@@ -13,6 +13,7 @@ import {tunnelWarning} from './tunnel';
 import {clearNewKey, lastTunnelKey, onNewKey, pendingNewKey, pickTunnelKey, rememberTunnelKey, powerLabel, powerPhase, type PowerPhase} from './tunnelSession';
 import {PowerToy} from './ToyIcon';
 import {useAwake} from './awake';
+import {tokenFor} from './keyCache';
 import {useTunnel} from './useTunnel';
 
 /**
@@ -130,7 +131,8 @@ export function useTunnelPower(
       try {
         const cells = await loadKeyCells();
         const held = foreign.find(f => f.name === name);
-        const token = held ? await api.shareConf(held.id) : await api.keyLink(name);
+        // наш сервер молчит или долго думает - включаемся по запомненным настройкам: серверам VPN он не нужен
+        const token = await tokenFor(name, () => (held ? api.shareConf(held.id) : api.keyLink(name)));
         if (mine !== attempt.current) {
           return;
         }
