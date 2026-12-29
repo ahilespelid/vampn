@@ -11,12 +11,12 @@ const SITE = {
   phone: '+7 (903) 964-72-63',      // телефон
   bank: 'Т-Банк',       // банк, который принимает оплату
   docdate: '27 декабря 2026 года',    // дата публикации документов
-  windows: 'download/vampn-setup-0.2.20.exe',    // ссылка на установщик для Windows
-  macos: 'download/vampn-0.2.20.pkg',      // ссылка на пакет для macOS
-  android: 'download/vampn-5.0.0.apk',    // ссылка на APK
-  windowsVersion: '0.2.20',  // номера версий: меняются вместе с файлами
-  macosVersion: '0.2.20',
-  androidVersion: '5.0.0',
+  windows: 'download/vampn-setup-0.2.21.exe',    // ссылка на установщик для Windows
+  macos: 'download/vampn-0.2.21.pkg',      // ссылка на пакет для macOS
+  android: 'download/vampn-7.0.0.apk',    // ссылка на APK
+  windowsVersion: '0.2.21',  // номера версий: меняются вместе с файлами
+  macosVersion: '0.2.21',
+  androidVersion: '7.0.0',
 };
 
 const LABELS = {
