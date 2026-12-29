@@ -73,8 +73,27 @@ def dispatch(repo, sha, version, platform, output, command=worker_command):
         subprocess.run(['git', '-C', repo, 'archive', '--format=zip', sha, *source_paths(repo, sha, platform)],
                        stdout=source, check=True, timeout=120)
         source.seek(0)
-        subprocess.run(command(repo, platform, version),
-                       stdin=source, stdout=result, check=True, timeout=7200)
+        with tempfile.TemporaryFile(dir=output.parent) as errors:
+            try:
+                subprocess.run(
+                    command(repo, platform, version),
+                    stderr=errors,
+                    stdin=source,
+                    stdout=result,
+                    check=True,
+                    timeout=7200,
+                )
+            except subprocess.SubprocessError:
+                folder = repo.parent / "releases" / version
+                errors.seek(max(0, errors.tell() - 262144))
+                with tempfile.NamedTemporaryFile(dir=folder, delete=False) as log:
+                    log.write(errors.read(262144))
+                Path(log.name).replace(folder / (platform + ".worker-error.log"))
+                raise
+            finally:
+                errors.seek(0)
+                while chunk := errors.read(65536):
+                    sys.stderr.write(chunk.decode(errors="replace"))
         result.seek(0)
         unpack(result, output, platform)
         if platform == 'android':
@@ -187,7 +206,7 @@ def scan(remote, state, build, preview=False, workers=None, request=None, approv
                         deliver(request, version, sha, output, signing_root=state.parent)
                         sent.write_text(sha + '\n')
                         delay.unlink(missing_ok=True)
-                    except (OSError, ValueError, http.client.HTTPException) as error:
+                    except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
                         if backoff:
                             wait = (300, 900, 3600, 21600)[min(count, 3)]
                             tmp = delay.with_suffix('.delay.tmp')
