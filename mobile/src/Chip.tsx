@@ -13,18 +13,18 @@ export function Chip({mark, title, label, onPress, testID}: {mark: ReactNode; ti
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={{top: 5, bottom: 5, left: 3, right: 3}}
+      hitSlop={{top: 8, bottom: 8, left: 4, right: 4}}
       style={({pressed}) => ({
         flexShrink: title ? 1 : 0,
-        height: 38,
-        minWidth: 38,
+        height: 34,
+        minWidth: 34,
         justifyContent: 'center',
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        paddingLeft: title ? 9 : 3,
-        paddingRight: title ? 11 : 3,
-        borderRadius: 15,
+        paddingLeft: title ? 7 : 2,
+        paddingRight: title ? 9 : 2,
+        borderRadius: 10,
         backgroundColor: t.dark ? '#212128eb' : '#ffffffe6',
         transform: [{scale: pressed ? 0.92 : 1}],
       })}>
