@@ -17,8 +17,8 @@ const all = (id: string) => view.root.findAll(n => n.props.testID === id && !!(n
 const press = (id: string) => act(async () => all(id)[0].props.onPress());
 const shows = (text: string) => view.root.findAll(n => n.props.children === text).length > 0;
 const sent = () => mockTunnel.setAppRoutes.mock.calls.map(c => JSON.parse(c[0]));
-const everything = (label: string) =>
-  act(async () => view.root.findAll(n => n.props.accessibilityRole === 'tab' && n.props.onPress && n.findAll(x => x.props.children === label).length > 0)[0].props.onPress());
+/** Главный выбор вкладки: всё через VPN или всё напрямую. */
+const everything = (label: 'Через VPN' | 'Напрямую') => press(label === 'Через VPN' ? 'main-way-vpn' : 'main-way-direct');
 
 const open = async (stored: object) => {
   mockTunnel.appRoutes.mockResolvedValue(JSON.stringify(stored));

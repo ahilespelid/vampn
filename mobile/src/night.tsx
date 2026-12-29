@@ -9,11 +9,11 @@ export const BAT =
   'M110 52C96 40 84 26 70 20C52 18 26 26 6 40C18 44 26 52 30 64C38 58 46 60 50 70C58 62 66 64 72 76C84 66 96 66 106 74L120 96L134 74C144 66 156 66 168 76C174 64 182 62 190 70C194 60 202 58 210 64C214 52 222 44 234 40C214 26 188 18 170 20C156 26 144 40 130 52L134 32L136 10L124 26H116L104 10L106 32Z';
 
 /** Крылан vampn; ширина задаётся, высота по пропорции знака (240 × 106). */
-export function BatMark({width = 44}: {width?: number}) {
+export function BatMark({width = 44, color}: {width?: number; /** Цвет силуэта; без него - красный знака. */ color?: string}) {
   const t = useTheme();
   return (
     <Svg width={width} height={Math.round((width * 106) / 240)} viewBox="0 0 240 106" pointerEvents="none">
-      <Path d={BAT} fill={t.signal} />
+      <Path d={BAT} fill={color ?? t.signal} />
       <Circle cx={114} cy={34} r={3.6} fill={t.dark ? '#ffe08a' : '#ffffff'} />
       <Circle cx={126} cy={34} r={3.6} fill={t.dark ? '#ffe08a' : '#ffffff'} />
     </Svg>

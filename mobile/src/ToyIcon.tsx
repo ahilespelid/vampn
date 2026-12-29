@@ -5,7 +5,7 @@ import {BAT} from './night';
 import {useTheme} from './theme';
 
 /** guard - щит с кольцом затмения, как на значке приложения; home - крылан на экране; away - он работает на серверах. */
-export type ToyName = 'trash' | 'copy' | 'edit' | 'guard' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe' | 'qr' | 'mail' | 'done' | 'save' | 'send';
+export type ToyName = 'trash' | 'copy' | 'edit' | 'guard' | 'users' | 'server' | 'sliders' | 'key' | 'sound' | 'mute' | 'home' | 'away' | 'globe' | 'tunnel' | 'qr' | 'mail' | 'done' | 'save' | 'send';
 
 const EVEN = {fillRule: 'evenodd' as const, clipRule: 'evenodd' as const};
 const ROUND = {strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none'};
@@ -82,6 +82,13 @@ export function ToyIcon({name, size = 26, dull = false}: {name: ToyName; size?: 
       ) : null}
 
       {name === 'home' ? <Path d={BAT} transform="translate(1 13) scale(0.192)" fill={body} /> : null}
+
+      {name === 'tunnel' ? (
+        <>
+          <Path d="M3.500 42V24.500a20.500 20.500 0 0 1 41 0V42h-8.600V25.500a11.900 11.900 0 0 0-23.800 0V42z" fill={body} />
+          <Path d="M17.500 42v-9.500a6.500 6.500 0 0 1 13 0V42z" fill={hot} />
+        </>
+      ) : null}
 
       {name === 'globe' ? (
         <>

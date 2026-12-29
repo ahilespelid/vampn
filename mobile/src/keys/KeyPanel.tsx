@@ -99,12 +99,14 @@ function KeyLine({text, action, onPress, busy, disabled, testID}: {text: string;
 }
 
 /** Мой ключ: передать (QR-код, скопировать, почта) или удалить. Больше здесь ничего нет. */
-export function MyKeyPanel({bare, item, trial, busy, copied, notice, onName, onShare, onRecall, onPay, onDelete, onRestore}: {
+export function MyKeyPanel({bare, item, trial, used, busy, copied, notice, onName, onShare, onRecall, onPay, onDelete, onRestore}: {
   /** В списке имя и карандаш уже стоят в строке. */
   bare?: boolean;
   item: MyKey;
   /** Сколько осталось пробной версии; пусто - ключ не пробный. */
   trial?: string;
+  /** Сколько прошло через ключ за месяц («За месяц 1,2 ГБ»); пусто - не показываем. */
+  used?: string;
   busy: string;
   /** Ключ только что скопирован. */
   copied: boolean;
@@ -135,6 +137,7 @@ export function MyKeyPanel({bare, item, trial, busy, copied, notice, onName, onS
         {trash}
       </> : trash}>{place ? <Where text={place} /> : null}</Top>}
       {notice}
+      {used ? <Where text={used} /> : null}
       {ways ? (
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
           <Way style={WAY} icon="qr" title="QR-код" label={`QR-код ключа ${title}`} onPress={() => onShare(item, 'qr')} disabled={off} testID={`qr-${name}`} />

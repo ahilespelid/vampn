@@ -245,7 +245,7 @@ async function openServer(renderer: ReactTestRenderer.ReactTestRenderer) {
   await flush();
 }
 
-/** Экран внутри «Настроек»: help, stats, advanced. */
+/** Экран внутри «Настроек»: help, look, own. */
 async function openInside(renderer: ReactTestRenderer.ReactTestRenderer, sub: string) {
   await press(renderer, 'tab-settings');
   await press(renderer, `open-${sub}`);
@@ -473,10 +473,14 @@ test('обычный пользователь: после кода вкладк�
   await openInside(renderer, 'help');
   expect(hasTestId(renderer, 'vpn-test')).toBe(true);
   await press(renderer, 'page-back');
-  await press(renderer, 'open-advanced');
+  // статистики и «Расширенных» у людей нет: трафик - в «Ключах», адрес vampn и журнал - у суперадмина во вкладке «Сервер»
+  expect(hasTestId(renderer, 'open-stats')).toBe(false);
+  expect(hasTestId(renderer, 'open-advanced')).toBe(false);
+  expect(hasTestId(renderer, 'api-url')).toBe(false);
+  await press(renderer, 'open-own');
   await flush();
   expect(textOf(renderer.toJSON())).not.toContain('watcher: ok');   // адреса и состояние серверов - только суперадмину
-  expect(hasTestId(renderer, 'api-url')).toBe(true);
+  expect(textOf(renderer.toJSON())).toContain('Свой сервер');
   // списка пользователей обычный пользователь не запрашивает
   expect(log.some(call => call.path.startsWith('/v1/admin'))).toBe(false);
   // защищённые запросы идут с токеном, вход без него
@@ -638,11 +642,13 @@ test('главная без ключа: сразу видно, где его п�
   }
 });
 
-test('статистика: МБ по ключу в списке, карточка ключа с IP, датами и событиями', async () => {
-  const log = mockServer('user');
+test('статистика (у суперадмина во вкладке «Сервер»): МБ по ключу в списке, карточка ключа с IP, датами и событиями', async () => {
+  const log = mockServer('admin');
   const renderer = await mount();
   await signIn(renderer);
-  await openInside(renderer, 'stats');
+  await openServer(renderer);
+  await press(renderer, 'open-stats');
+  await flush();
   expect(log.some(call => call.path === '/v1/stats/keys')).toBe(true);
   let tree = textOf(renderer.toJSON());
   expect(tree).toContain('griga');
@@ -673,7 +679,7 @@ test('статистика: МБ по ключу в списке, карточк
 });
 
 test('статистика пустая: говорит, что делать', async () => {
-  mockServer('user');
+  mockServer('admin');
   const empty = {...statsKey, connections: 0, up_total: 0, down_total: 0, last_seen_at: null, first_seen_at: null, last_client_ip: null, last_server: null};
   const fetchMock = (globalThis as unknown as {fetch: jest.Mock}).fetch;
   const original = fetchMock.getMockImplementation()!;
@@ -686,7 +692,9 @@ test('статистика пустая: говорит, что делать', a
   });
   const renderer = await mount();
   await signIn(renderer);
-  await openInside(renderer, 'stats');
+  await openServer(renderer);
+  await press(renderer, 'open-stats');
+  await flush();
   const tree = textOf(renderer.toJSON());
   expect(tree).toContain('Пока пусто. Включите VPN');
   expect(tree).toContain('Ещё не подключался');
@@ -900,10 +908,10 @@ test('нет сети: плашка с «повторить», сессия ос
 
   expect(hasTestId(renderer, 'offline-bar')).toBe(false);
   expect(again.some(c => c.path === '/v1/status')).toBe(true);
-  await openInside(renderer, 'stats');
+  await openInside(renderer, 'look');
   await flush();
   expect(textOf(renderer.toJSON())).not.toContain('Нет связи');
-  expect(textOf(renderer.toJSON())).toContain('Статистика');
+  expect(textOf(renderer.toJSON())).toContain('Оформление и звук');
   await act(async () => renderer.unmount());
 });
 
@@ -2697,12 +2705,9 @@ test('ключ друга без подписки: принять в «Ключ�
   expect(hasTestId(renderer, 'tab-keys')).toBe(false);
   expect(hasTestId(renderer, 'rotate')).toBe(false);
   expect(textOf(renderer.toJSON())).not.toContain('friend@example.com'); // на главном только кнопка и ключ
-  const before = log.length;
-  await openInside(renderer, 'stats');
-  expect(log.some(c => c.path === '/v1/stats/keys/calm-otter')).toBe(true);
-  expect(log.slice(before).some(c => c.path === '/v1/stats/keys')).toBe(false);            // своих ключей у гостя нет
-  expect(hasTestId(renderer, 'stat-key-calm-otter')).toBe(true);
   await press(renderer, 'tab-settings');
+  // у гостя нет своего сервера: ключ только от друга
+  expect(hasTestId(renderer, 'open-own')).toBe(false);
   expect(textOf(renderer.toJSON())).toMatch(/владелец\s+friend@example\.com/i);
   expect(hasTestId(renderer, 'guest-subscribe')).toBe(true);
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -2821,7 +2826,8 @@ test('ключи: новый ключ сразу с именем и видом �
     expect(tree).toContain(text);
   }
   expect(hasTestId(renderer, 'delete-griga')).toBe(true); // урна сразу в окошке
-  expect(tree).not.toMatch(/2,00 ГБ|Samsung|7 ноября|Создан/); // сведения не нужны: ключ создают, передают, удаляют
+  expect(tree).not.toMatch(/Samsung|7 ноября|Создан/); // сведения не нужны: ключ создают, передают, удаляют
+  expect(tree).toContain('За месяц 2,00 ГБ'); // а сколько прошло за месяц - видно (отдельной «Статистики» у людей нет)
   await press(renderer, 'key-new');
   await act(async () => byTestId(renderer, 'label-text', 'onChangeText').props.onChangeText('Мама'));
   await press(renderer, 'kind-tablet');

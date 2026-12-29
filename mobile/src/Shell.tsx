@@ -6,15 +6,16 @@ import {useAuth} from './auth';
 import {isGuest} from './keysModel';
 import {useIncomingKeys} from './useIncomingKeys';
 import {OfflineBar} from './OfflineBar';
-import {AdvancedScreen} from './screens/AdvancedScreen';
+import {OwnServerScreen} from './screens/OwnServerScreen';
 import {HelpScreen} from './screens/HelpScreen';
 import {HomeScreen} from './screens/HomeScreen';
 import {KeysScreen} from './screens/KeysScreen';
 import {LookScreen} from './screens/LookScreen';
+import {getNativeVampnDesktop} from '../specs/NativeVampnDesktop';
+import {phoneRoutes} from './phoneRoutes';
 import {RoutesScreen} from './screens/RoutesScreen';
 import {ServerScreen} from './screens/ServerScreen';
 import {SettingsScreen} from './screens/SettingsScreen';
-import {StatsScreen} from './screens/StatsScreen';
 import {SubscriptionScreen} from './screens/SubscriptionScreen';
 import {connectAsked} from './tunnelSession';
 import {UsersScreen} from './screens/UsersScreen';
@@ -29,7 +30,7 @@ export function Shell() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const {api, user, link, checkLink, paywall} = useAuth();
-  const tabs = tabsFor(user?.role ?? 'user', isGuest(user));
+  const tabs = tabsFor(user?.role ?? 'user', isGuest(user), !!getNativeVampnDesktop() || phoneRoutes());
   const [active, setActive] = useState<TabId>('service');
   /** Экран внутри «Настроек». */
   const [sub, setSub] = useState<SubId | null>(null);
@@ -71,9 +72,10 @@ export function Shell() {
             open('keys');
           }} /> : null}
           {tab === 'keys' ? <KeysScreen paste={pasting} /> : null}
+          {tab === 'routes' ? <RoutesScreen /> : null}
           {tab === 'users' ? <UsersScreen /> : null}
           {tab === 'server' ? <ServerScreen /> : null}
-          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'stats' ? <StatsScreen onBack={back} /> : sub === 'advanced' ? <AdvancedScreen onBack={back} /> : sub === 'routes' ? <RoutesScreen onBack={back} /> : sub === 'look' ? <LookScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
+          {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'own' ? <OwnServerScreen onBack={back} /> : sub === 'look' ? <LookScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}
         </View>
 
         {link !== 'ok' ? <OfflineBar link={link} busy={checking} onRetry={retry} /> : null}
