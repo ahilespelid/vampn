@@ -39,7 +39,7 @@ function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 var hubs = globe.nodes, ANDROID = /Android/.test(navigator.userAgent);
 
 /* состояние, которым управляет приложение */
-var S = {goal: .26, rest: false, busy: false, flow: 0, live: false, idle: false, lens: false, paused: false, floor: 0, duo: false, work: false, bat: 'he', perchKey: null, perchSound: null, perch: null, word: null, x: .5, y: 0, h: 0, nodes: []};
+var S = {goal: .26, rest: false, busy: false, flow: 0, live: false, idle: false, lens: false, corner: false, paused: false, floor: 0, duo: false, work: false, bat: 'he', perchKey: null, perchSound: null, perch: null, word: null, x: .5, y: 0, h: 0, nodes: []};
 /* пока сверху заставка, крылан ждёт в одной позе (sway 0): её последний кадр совпадает с этим */
 /* clock - свои часы страницы: пока она спит или телефон запнулся, они стоят, поэтому крылан продолжает с того же места, а не перескакивает. stir - заставка уходит, пора просыпаться; begun - крылан уже прилетел */
 var clock = 0, stir = false, begun = false, sharp = ANDROID ? 2 : 2.5, late = 0, stall = 0, warmAt = 0;
@@ -125,6 +125,8 @@ function around() {
 }
 function pilot(t, dt) {
   var env = around(); if (!S.rest) bedAt = null;
+  /* шар в углу: крылана нет, а вернётся он сразу на своё место */
+  if (nook && !S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); fl.bed(t, env); fl.take(); sparks.step(dt); flare *= Math.exp(-dt * 1.5); return; }
   if (S.rest) { port = -1; P = null; glow = suck = 0; tail = []; nova = -99; fl.reset(t); sparks.clear(); flare = 0; spin = -t * .12; spinV = 0; tilt.x = tilt.y = tilt.vx = tilt.vy = 0;
     /* под заставкой он уже спит на своём месте: заставка узнаёт где и приводит своего крылана ровно туда */
     var G0 = place(innerWidth, innerHeight), at = fl.bed(t, env) ? Math.round(G0.X + bat.x * G0.R) + ' ' + Math.round(G0.Y + bat.y * G0.R) : ''; if (at !== bedAt) { bedAt = at; tell('sky:bed ' + at); } return; }
@@ -173,13 +175,13 @@ function drawTail(X, Y, R, t) {
 }
 /* again - та же фигурка ещё раз, без нового расчёта */
 function drawBat(X, Y, R, d, t, again) {
-  if (!puppet.warm()) return;
+  if (!puppet.warm() || nook > .98) return;
   if (calm ? S.work : bat.gone) return;
   var fx = bat.fx, sc = fl.size(), s = R / 158 * sc, up = fl.bob();
   /* loose - вдали от шара наклон телефона его не сдвигает: у края он стоит ровно на краю. Сплющенный остаётся прижат к стене боком */
   /* о стену плющит только стена: своё сжатие (pinch) на это время уходит, иначе вышел бы блин */
   var loose = clamp(1.7 - Math.hypot(bat.x, bat.y) * 1.7, 0, 1), wx = bat.wx, wy = bat.wy, px = bat.x + bat.sideX * fl.body.x * sc * wx, py = bat.y + bat.sideY * (bat.sideY > 0 ? fl.body.b : fl.body.t) * sc * wy, pinch = 1 - clamp(Math.max(wx, wy) * 3, 0, 1), sx = 1 + (Math.min(fx.sx, 1.4) - 1) * pinch, sy = 1 + (Math.max(fx.sy, .46) - 1) * pinch;
-  cx.save(); cx.translate(X + px * R + tilt.x * 13 * sc * loose, Y + py * R + (tilt.y * 10 * sc + up * s) * loose); if (bat.pull > .01) { cx.rotate(bat.pullA); cx.scale(1 + bat.pull * 1.1, 1 - bat.pull * .5); cx.rotate(-bat.pullA); } cx.scale((1 - wx) * (1 + Math.max(0, wy) * .55), (1 - wy) * (1 + Math.max(0, wx) * .55)); cx.rotate(bat.roll * .5 + bat.spin + fx.spin); cx.scale(s * sx, s * sy * (1 - .2 * clamp(Math.abs(bat.vz) * .5, 0, 1)));
+  cx.save(); cx.globalAlpha *= 1 - nook; cx.translate(X + px * R + tilt.x * 13 * sc * loose, Y + py * R + (tilt.y * 10 * sc + up * s) * loose); if (bat.pull > .01) { cx.rotate(bat.pullA); cx.scale(1 + bat.pull * 1.1, 1 - bat.pull * .5); cx.rotate(-bat.pullA); } cx.scale((1 - wx) * (1 + Math.max(0, wy) * .55), (1 - wy) * (1 + Math.max(0, wx) * .55)); cx.rotate(bat.roll * .5 + bat.spin + fx.spin); cx.scale(s * sx, s * sy * (1 - .2 * clamp(Math.abs(bat.vz) * .5, 0, 1)));
   if (again) puppet.again(cx); else puppet.draw(cx, {
     t: t, alive: calm ? 0 : bat.sway, pose: bat.pose, turn: bat.heading, pitch: bat.pitch, climb: bat.climb, flap: bat.flap, phase: bat.phase, ear: bat.ear, earS: bat.earS, leg: bat.leg, splay: Math.max(bat.slam, Math.abs(wx), Math.abs(wy)), tilt: bat.headTilt,
     gx: bat.gazeX, gy: clamp(bat.gazeY + tilt.y * .3, -1, 1), shut: bat.blink, happy: fx.happy, big: fx.eye, sad: clamp(hurt * 1.4, 0, 1), dizzy: fx.dizzy, tongue: fx.tongue,
@@ -214,10 +216,13 @@ function drawDuo(w, t, dt) {
   });
   cx.restore(); puppet.be(S.bat);
 }
+/* nook - шар уменьшается и уезжает в правый верхний угол (вкладка «Ключи»), 0…1; крылана там нет */
+var nook = 0;
 var dust = []; for (i = 0; i < 34; i++) dust.push({x: Math.random(), y: Math.random(), z: rnd(.25, 1.6), o: rnd(0, 6.28)});
 function place(w, h) {
   var top = reg ? reg.y : 0, hh = reg ? reg.h : h * .56;
-  return {R: Math.max(20, Math.min(w * .35, hh * .36)), X: w / 2, Y: top + hh * .53};
+  var G = {R: Math.max(20, Math.min(w * .35, hh * .36)), X: w / 2, Y: top + hh * .53}, r = 38; if (!nook) return G;
+  return {R: G.R + (r - G.R) * nook, X: G.X + (w - 30 - r - G.X) * nook, Y: G.Y + (top + hh - 12 - r - G.Y) * nook};
 }
 /* нить от шара к кнопке: мягкая дуга, по ней изредка проходит свет */
 function bezier(n, G) {
@@ -282,6 +287,7 @@ function draw(ms) {
   /* пока крылан не готов, шар уже на экране, а он прилетит, когда сможет лететь без остановок */
   if (!covered && !puppet.warm() && !S.rest) fl.reset(t); else if (!begun && !S.rest) { begun = true; if (!calm) fl.start('in', t); }
   if (S.h) { if (!reg || calm || covered) reg = {y: S.y, h: S.h}; else { var f = 1 - Math.exp(-dt * 8); reg.y += (S.y - reg.y) * f; reg.h += (S.h - reg.h) * f; } }
+  nook += ((S.corner ? 1 : 0) - nook) * (calm || covered ? 1 : 1 - Math.exp(-dt * 8)); if (Math.abs(nook - (S.corner ? 1 : 0)) < .004) nook = S.corner ? 1 : 0;
   if (!calm) {
     var ds = Math.min(dt, .05);
     if (ms - tilt.at > 2600) { tilt.gx = Math.sin(t * .43) * .55 + Math.sin(t * .19) * .25; tilt.gy = Math.sin(t * .31 + 1) * .5; }
@@ -363,7 +369,7 @@ window.vampnSky = function (o) {
   if (o.charge && !o.to) asked = now(); var mine = now() - asked < 60;
   if (mine && o.live && !S.live && S.busy) sound.play('on'); else if (mine && o.live === false && S.live && o.busy && o.flow < 0) sound.play('off');
   if (o.bat && o.bat !== S.bat) { puppet.be(o.bat); if (S.duo && !calm) { var ch = pair[o.bat], G0 = place(innerWidth, innerHeight), dy = (ch.y - G0.Y) / G0.R; ch.mood = 'cheer'; ch.end = now() + 2.2; sparks.burst('star', 0, dy, 12, 1.9); sparks.burst('glint', 0, dy, 12, 1.6); } else if (seenBat && !calm && !S.rest && !bat.gone) { fl.greet(o.bat === 'he' ? 'flex' : 'flirt'); sparks.burst('star', bat.x, bat.y, 9, 1.4); sparks.burst('glint', bat.x, bat.y, 12, 1.2); flare = 1; } } if (o.bat) seenBat = true;
-  if (o.stir) { stir = true; puppet.warm(true); } if (o.rest !== undefined) stir = false; ['rest', 'goal', 'busy', 'flow', 'live', 'idle', 'lens', 'paused', 'floor', 'duo', 'work', 'bat', 'perchKey', 'perchSound', 'perch', 'word', 'y', 'h'].forEach(function (k) { if (o[k] !== undefined) S[k] = o[k]; });
+  if (o.stir) { stir = true; puppet.warm(true); } if (o.rest !== undefined) stir = false; ['rest', 'goal', 'busy', 'flow', 'live', 'idle', 'lens', 'corner', 'paused', 'floor', 'duo', 'work', 'bat', 'perchKey', 'perchSound', 'perch', 'word', 'y', 'h'].forEach(function (k) { if (o[k] !== undefined) S[k] = o[k]; });
   /* приложение свернули и открыли снова: он опять на своём месте - спит, а при включённом VPN - посреди шара */
   if (o.dawn && !calm) { port = -1; P = null; glow = suck = 0; tail = []; sparks.clear(); fl.reset(now()); fl.bed(now(), around()); }
   if (o.nodes) { if (o.nodes.length !== S.nodes.length) nodeSig = []; S.nodes = o.nodes; }
@@ -379,12 +385,12 @@ window.vampnSky = function (o) {
   if (o.touch !== undefined) touch = o.touch;
   if (o.aim) aim(o.aim[0], o.aim[1]);
   var at2 = o.pointer || o.press || o.tap, q = at2 && local(at2[0], at2[1]);
-  if (o.pointer && !calm) fl.drag(q[0], q[1], now());
+  if (o.pointer && !calm && !S.corner) fl.drag(q[0], q[1], now());
   if (o.drag !== undefined && fl.mode() !== 'hold') { dragging = true; spin += o.drag * .007; spinV = o.drag * .35; }
   if (o.drop) { tell('bat:free'); dragging = false; fl.release(now()); }
   /* нажали: попали в крылана - он в руке, мимо - по шару идёт волна, молча */
   if (o.press || o.tap) {
-    var m = q[0] * q[0] + q[1] * q[1], held = !calm && !S.rest && !S.lens && fl.press(q[0], q[1], now());
+    var m = q[0] * q[0] + q[1] * q[1], held = !calm && !S.rest && !S.lens && !S.corner && fl.press(q[0], q[1], now());
     if (held && o.press) tell('bat:held');
     if (!held && m < 1.02) { wave([q[0], q[1], Math.sqrt(Math.max(0, 1 - m))], 1); if (!calm) { sparks.ring(q[0], q[1], .2, pal.sig); sparks.burst(festive.on ? 'flake' : 'glint', q[0], q[1], 6, .8); sparks.gust(q[0], q[1], .5); bat.scared = Math.max(bat.scared, .32); } }
     if (o.tap) fl.release(now());

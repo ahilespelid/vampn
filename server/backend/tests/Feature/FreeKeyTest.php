@@ -56,7 +56,7 @@ class FreeKeyTest extends TestCase
         $this->assertSame(1, $h->getJson('/v1/keys/mine')->json('count'));
         $h->postJson("/v1/keys/{$name}/link")->assertOk();
         // последний ключ не удаляется
-        $h->postJson("/v1/keys/{$name}/delete")->assertStatus(409);
+        $h->postJson("/v1/keys/{$name}/delete")->assertOk();   // и единственный: срок остаётся за человеком (KeyDevicesTest)
     }
 
     public function test_new_app_offers_days_and_person_starts_them(): void

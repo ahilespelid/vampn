@@ -7,9 +7,9 @@ import {Chip} from '../Chip';
 import {ToyIcon} from '../ToyIcon';
 import {CountryPicker} from '../CountryPicker';
 import {PhaseBtn} from '../PhaseBtn';
-import {isGuest, keyTitle, powerKeys, receivedKeys} from '../keysModel';
+import {elsewhere, isGuest, keyTitle, powerKeys, receivedKeys} from '../keysModel';
 import {tellDevice} from '../keys/model';
-import {NoKey} from '../NoKey';
+import {KeyForHere, NoKey} from '../NoKey';
 import {withoutKey} from '../purchase';
 import {parseStatus} from '../serviceStatus';
 import {BatSpot, SkyStage, useSky} from '../sky/Sky';
@@ -110,6 +110,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
 
   /** Включать нечем: здесь же бесплатные дни, оплата и чужой ключ. */
   const none = withoutKey(user);
+  const away = elsewhere(user);
   const known = [...(user?.accounts ?? []), ...receivedKeys(user)];
   const titleOf = (name: string) => keyTitle(known.find(k => k.name === name) ?? {name});
   const soundOn = sky.sound !== false;
@@ -120,7 +121,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
   const title = !power.visible
     ? !tunnelAvailable()
       ? 'VPN недоступен в этой сборке'
-      : none?.title ?? 'Ключа пока нет'
+      : (none ?? away)?.title ?? 'Ключа пока нет'
     : power.stalled
     ? 'Нет связи с сервером'
     : TITLE[phase];
@@ -220,6 +221,8 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
                 <PhaseBtn title="Принять ключ" note="вам передали" onPress={() => onKeys()} testID="home-offer" />
               ) : none ? (
                 <NoKey state={none} onPaste={() => onKeys(true)} />
+              ) : away ? (
+                <KeyForHere create={away.create} onKeys={() => onKeys()} onPaste={() => onKeys(true)} />
               ) : (
                 <PhaseBtn title="Получить ключ" onPress={() => onKeys()} testID="home-get-key" />
               )}

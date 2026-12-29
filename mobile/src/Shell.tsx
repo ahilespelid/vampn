@@ -70,7 +70,7 @@ export function Shell() {
             setPasting(!!paste);
             open('keys');
           }} /> : null}
-          {tab === 'keys' ? <KeysScreen notes={notes} paste={pasting} /> : null}
+          {tab === 'keys' ? <KeysScreen paste={pasting} /> : null}
           {tab === 'users' ? <UsersScreen /> : null}
           {tab === 'server' ? <ServerScreen /> : null}
           {tab !== 'settings' ? null : sub === 'help' ? <HelpScreen onBack={back} /> : sub === 'stats' ? <StatsScreen onBack={back} /> : sub === 'advanced' ? <AdvancedScreen onBack={back} /> : sub === 'routes' ? <RoutesScreen onBack={back} /> : sub === 'look' ? <LookScreen onBack={back} /> : sub === 'subscription' ? <SubscriptionScreen onBack={back} /> : <SettingsScreen onOpen={setSub} />}

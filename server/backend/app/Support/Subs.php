@@ -64,8 +64,8 @@ final class Subs
         if (empty($user['active']) && ($user['revoked_reason'] ?? null) === KeyPool::OWNER_REVOKED) {
             return 'paused';   // владелец сам отозвал ключ: про подписку тут нечего сказать
         }
-        if (empty($user['active']) && ($user['revoked_reason'] ?? null) === KeyPool::BLOCKED) {
-            return 'suspended';   // заблокирован: «без подписки» уже ничего не открывает
+        if ((empty($user['active']) && ($user['revoked_reason'] ?? null) === KeyPool::BLOCKED) || KeyPool::paused($user)) {
+            return 'suspended';   // заблокирован или на паузе: «без подписки» уже ничего не открывает
         }
         if (($user['role'] ?? null) === 'admin') {
             return 'admin';
@@ -73,10 +73,13 @@ final class Subs
         if (! empty($user['subscription_exempt'])) {
             return 'exempt';
         }
+        $paid = $user['paid_until'] ?? null;
+        if (KeyPool::removed($user)) {   // ключа нет, но что оплачено или дано бесплатно, то осталось
+            return $paid && $paid > $now ? 'active' : (self::freeNow($user, $now) ? 'free' : 'suspended');
+        }
         if (empty($user['active'])) {
             return ($user['revoked_reason'] ?? null) === 'awaiting_payment' ? 'pending' : 'suspended';
         }
-        $paid = $user['paid_until'] ?? null;
         return $paid && $paid > $now ? 'active' : (self::freeNow($user, $now) ? 'free' : 'unpaid');
     }
 
@@ -89,7 +92,7 @@ final class Subs
     public static function subscriptionView(array $user, CarbonImmutable $now): array
     {
         return ['state' => self::accountState($user, $now), 'paid_until' => Time::iso($user['paid_until'] ?? null),
-            'trial_until' => Time::iso($user['trial_until'] ?? null), 'exempt' => ! empty($user['subscription_exempt'])];
+            'trial_until' => Time::iso($user['trial_until'] ?? null), 'exempt' => ! empty($user['subscription_exempt']), 'on_pause' => KeyPool::paused($user)];
     }
 
     /** Красивое уникальное имя вида amber-fox (до 15 символов). $taken(name) - занято ли. */

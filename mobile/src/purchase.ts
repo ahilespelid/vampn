@@ -67,6 +67,15 @@ export function daysLabel(n: number): string {
   return `${n} ${word}`;
 }
 
+/** Сколько осталось пробной версии; бесплатных дней у ключа нет или они кончились - пусто. */
+export function trialLeft(sub: Subscription | undefined, now: number = Date.now()): string {
+  if (sub?.state !== 'free' || !sub.trial_until) {
+    return '';
+  }
+  const left = Math.ceil((new Date(sub.trial_until).getTime() - now) / 86400000);
+  return left > 1 ? `осталось ${daysLabel(left)}` : left === 1 ? 'последний день' : '';
+}
+
 export type SubscriptionInfo = {
   state: Subscription['state'];
   title: string;
@@ -113,6 +122,9 @@ export function subscriptionInfo(user: SessionUser | null, now: number = Date.no
       }
       return {state: 'pending', title: 'Осталось оплатить', note: 'Ключ появится сразу после оплаты', pay, due: true};
     case 'suspended':
+      if (sub.on_pause) {
+        return {state: 'suspended', title: 'Доступ на паузе', note: 'Срок не идёт, оставшиеся дни сохранятся', due: false};
+      }
       if (trial && !until) {
         return {state: 'suspended', title: 'Бесплатные дни закончились', note: 'Оплатите подписку, и ключ снова заработает', pay, due: true};
       }
@@ -135,10 +147,10 @@ export function planNote(plan: Plan, plans: Plan[]): string | undefined {
 /** Нужна ли кнопка «оплатить / продлить» для этого ключа. */
 export function canPay(account: Account): boolean {
   const state = account.subscription?.state;
-  return !!state && state !== 'admin' && state !== 'exempt';
+  return !!state && !account.subscription?.on_pause && state !== 'admin' && state !== 'exempt';
 }
 
-export type WithoutKey = {title: string; /** Сколько бесплатных дней можно включить. */ trial?: number; /** Ключ, на который выставить счёт. */ pay?: string};
+export type WithoutKey = {title: string; /** Сколько бесплатных дней можно включить. */ trial?: number; /** Ключ, на который выставить счёт. */ pay?: string; /** Поддержка поставила доступ на паузу: платить не нужно. */ paused?: boolean};
 
 /**
  * Включать VPN нечем: человек только зарегистрировался или его срок закончился, и чужого ключа тоже нет.
@@ -151,6 +163,9 @@ export function withoutKey(user: SessionUser | null): WithoutKey | null {
   const pay = user.accounts.find(canPay)?.name;
   if (user.trial_days) {
     return {title: 'Ключа пока нет', trial: user.trial_days, pay};
+  }
+  if (user.accounts.some(a => a.subscription?.on_pause)) {
+    return {title: 'Доступ на паузе', paused: true};
   }
   const ended = user.accounts.filter(a => a.subscription?.state === 'suspended');
   const paid = ended.some(a => a.subscription?.paid_until);

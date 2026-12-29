@@ -232,7 +232,8 @@ function loginView() {
       <div style="margin-top:16px">${`<button class="cab-btn main wide" type="submit"${st.busy ? ' disabled' : ''}>${st.busy ? '…' : code ? 'Войти' : 'Получить код'}</button>`}</div>
       ${code ? `<p class="cab-note" style="margin-top:12px"><button type="button" class="cab-link" data-act="back">другая почта</button></p>` : ''}
     </form>${message()}
-    ${st.pendingCode ? '<p class="cab-note" style="margin-top:14px">Вам передали ключ vampn: войдите, и он сразу станет вашим.</p>' : ''}
+    ${st.pendingCode ? '<p class="cab-note" style="margin-top:14px">Вам передали ключ vampn: войдите, и он сразу станет вашим.</p>'
+    + '<a class="cab-btn wide" style="margin-top:12px" href="https://vampn.ru" target="_blank" rel="noopener">Скачать vampn</a>' : ''}
   </div></section>`;
 }
 
@@ -327,7 +328,7 @@ function modalView(fresh) {
         <div style="margin-top:14px"><button class="cab-btn main wide" type="submit"${st.busy ? ' disabled' : ''}>${st.busy ? '…' : 'Передать ключ'}</button></div></form>`;
     } else if (md.result) {
       inner = `<p class="cab-mono" style="overflow-wrap:anywhere;user-select:all">${esc(md.result.qr)}</p>
-        <p class="cab-note">На другом устройстве откройте в vampn «Ключи», «Вставить ключ». Когда ключ вставят, у вас он перестанет работать.</p>
+        <p class="cab-note">На другом устройстве откройте в vampn «Ключи», «Мне прислали». Когда ключ вставят, у вас он перестанет работать.</p>
         <div class="cab-timer" data-timer></div><div class="cab-acts">${btn('copy', 'Скопировать ещё раз', {name: md.result.qr, kind: 'main'})}</div>`;
     } else {
       inner = '<p class="cab-note">Отправьте скопированный ключ как удобно. Он подойдёт один раз, в течение 7 дней.</p><div class="cab-acts">'

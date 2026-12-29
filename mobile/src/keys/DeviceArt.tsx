@@ -10,7 +10,7 @@ import type {DeviceKind, DeviceLook} from './model';
 const MIDDLE: Record<DeviceKind, number> = {phone: 32, tablet: 32, laptop: 20};
 
 /** Устройство, висящее на нити: силуэт с экраном. Золотой экран - на связи, пунктир - отключено или место свободно. */
-export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; look: DeviceLook; chosen?: boolean; size?: number}) {
+export function DeviceArt({kind, look, gift, chosen, size = 72}: {kind: DeviceKind; look: DeviceLook; gift?: boolean; chosen?: boolean; size?: number}) {
   const t = useTheme();
   const id = `dev${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const on = look === 'on';
@@ -63,7 +63,8 @@ export function DeviceArt({kind, look, chosen, size = 72}: {kind: DeviceKind; lo
       <View style={{position: 'absolute', left: 0, right: 0, top: ((MIDDLE[kind] - 14) * size) / 72, height: (28 * size) / 72, alignItems: 'center', justifyContent: 'center'}}>
         {look === 'busy' ? <ActivityIndicator size="small" color={t.signalSoft} /> : null}
         {look === 'lent' ? <Icon name="users" size={18} color={t.text} /> : null}
-        {look === 'free' ? <Text style={{color: t.signalSoft, ...fontStyle(t, 'sans', '400'), fontSize: 26, lineHeight: 28}}>+</Text> : null}
+        {look === 'free' && gift ? <Icon name="download" size={18} color={t.signalSoft} /> : null}
+        {look === 'free' && !gift ? <Text style={{color: t.signalSoft, ...fontStyle(t, 'sans', '400'), fontSize: 26, lineHeight: 28}}>+</Text> : null}
       </View>
     </View>
   );

@@ -50,24 +50,22 @@ final class Security
         return null;
     }
 
-    public const PASSWORD_MIN = 8;
+    public const PASSWORD_MIN = 5;
     public const PASSWORD_MAX = 128;
 
-    /** Почему пароль не годится; null - годится. */
-    public static function weakPassword(string $password, string $email): ?string
+    /** Почему пароль не годится; null - годится. Большие буквы и знаки не нужны, кириллица нельзя. */
+    public static function weakPassword(string $password): ?string
     {
-        if (mb_strlen($password) < self::PASSWORD_MIN) {
-            return 'Пароль короче '.self::PASSWORD_MIN.' знаков';
-        }
-        $p = mb_strtolower($password);
-        $rows = ['01234567890123456789', 'qwertyuiop', 'asdfghjkl', 'йцукенгшщзхъ', 'abcdefghijklmnopqrstuvwxyz'];
-        $easy = count(array_unique(mb_str_split($p))) < 3
-            || in_array($p, [$email, strstr($email, '@', true)], true)
-            || preg_match('/^(password|passw0rd|qwerty|qwe123|пароль|vampn|admin)[\d!.]*$/u', $p) === 1;
-        foreach ($rows as $row) {
-            $easy = $easy || str_contains($row, $p) || str_contains(strrev($row), $p);
-        }
-        return $easy ? 'Такой пароль легко угадать' : null;
+        return preg_match('/^(?=.*[a-z])(?=.*\d)[\x20-\x7e]{'.self::PASSWORD_MIN.',}$/iD', $password)
+            ? null : 'Пароль: от '.self::PASSWORD_MIN.' знаков, латинские буквы и цифры';
+    }
+
+    /** Пароль набрали в русской раскладке: латинские буквы с тех же клавиш. */
+    public static function latinKeys(string $password): string
+    {
+        $ru = mb_str_split('йцукенгшщзхъфывапролджэячсмитьбюёіїєЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁІЇЄ');
+        $en = str_split('qwertyuiop[]asdfghjkl;\'zxcvbnm,.`s]\'QWERTYUIOP{}ASDFGHJKL:"ZXCVBNM<>~S}"');
+        return strtr($password, array_combine($ru, $en));
     }
 
     /** Перед bcrypt - HMAC: bcrypt видит только первые 72 байта, а пароль бывает длиннее. */

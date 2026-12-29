@@ -239,9 +239,10 @@ public sealed partial class AppController : ObservableObject
             var mine = await Api.MyKeysAsync();
             Mine = mine;
             var lent = new HashSet<string>(User.Lent ?? new List<string>());
+            bool Here(string? place, string id) => AccountKeys.Wanted(place, UiBridge.Prefix + id == State.Routing.MainKeyId && State.Keys.Any(k => k.Id == State.Routing.MainKeyId));
             var fresh = new List<VpnKey>();
             var problems = new List<string>();
-            foreach (var k in mine.Keys.Where(k => k.InPool && k.Active && !lent.Contains(k.Name)).OrderByDescending(k => k.Pinned == true))
+            foreach (var k in mine.Keys.Where(k => k.InPool && k.Active && !lent.Contains(k.Name) && Here(k.Place, k.Name)).OrderByDescending(k => k.Pinned == true))
             {
                 try
                 {
@@ -257,7 +258,7 @@ public sealed partial class AppController : ObservableObject
                     problems.Add($"{k.Title}: {e.Message}");
                 }
             }
-            var received = (mine.Incoming ?? User.Received.ToList()).Where(s => s.Status == "accepted" && s.Active).OrderByDescending(s => s.Pinned == true);
+            var received = (mine.Incoming ?? User.Received.ToList()).Where(s => s.Status == "accepted" && s.Active && Here(s.Place, "share-" + s.Id)).OrderByDescending(s => s.Pinned == true);
             foreach (var shared in received)
             {
                 try
@@ -282,7 +283,7 @@ public sealed partial class AppController : ObservableObject
                 return AppState.Store(k);
             }).ToList();
             State.Keys.InsertRange(0, stored);
-            if (State.Routing.MainKeyId is null && fresh.Count > 0)
+            if (fresh.Count > 0 && State.Keys.All(k => k.Id != State.Routing.MainKeyId))
             {
                 State.Routing.MainKeyId = fresh[0].Id;
             }

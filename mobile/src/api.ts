@@ -13,10 +13,15 @@ export type Role = 'admin' | 'user';
  * pending - почта подтверждена, ждём чек, suspended - ключ отключён (чек не подтвердился или срок прошёл). */
 /** free - идут бесплатные дни (или прежний ключ за регистрацию, он без срока): один ключ, ещё ключи - с подпиской. */
 export type SubscriptionState = 'admin' | 'exempt' | 'active' | 'free' | 'unpaid' | 'pending' | 'suspended' | 'paused';
-export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean; /** До какого момента идут или шли бесплатные дни. */ trial_until?: string | null};
+export type Subscription = {state: SubscriptionState; paid_until: string | null; exempt: boolean; /** До какого момента идут или шли бесплатные дни. */ trial_until?: string | null; /** Поддержка поставила доступ на паузу: ключи выключены, срок не идёт. */ on_pause?: boolean};
 /** profile - имя ключа, как его видит человек: «ячейка-пользователь» (vampn1-anna), так же называется профиль в AmneziaVPN;
  * пока ячейка неизвестна (ключ только что выпущен) - нет, показывается name. */
-export type Account = {name: string; profile?: string | null; /** Имя, которое ключу дал человек. */ label?: string | null; role: Role; subscription?: Subscription};
+export type Account = {name: string; profile?: string | null; /** Имя, которое ключу дал человек. */ label?: string | null; role: Role; subscription?: Subscription} & KeyPlace & {/** Ключ удалили, а подписка или бесплатные дни остались: его можно создать снова. */ removed?: boolean};
+/**
+ * Один ключ - одно устройство. here - ключ на этом устройстве, other - на другом, free - ещё нигде, sent - отправлен другому человеку,
+ * но не вставлен; старый сервер не присылает. place_name - устройство, на котором ключ стоит.
+ */
+export type KeyPlace = {place?: 'here' | 'other' | 'free' | 'sent' | null; place_name?: string | null};
 export type Plan = {months: number; per_month: number; total: number};
 export type OrderStatus = 'created' | 'receipt_uploaded' | 'verified' | 'rejected' | 'cancelled';
 /** Чем платят: только страница Т-Банка (карта, СБП, QR). Пусто - банк не подключён. */
@@ -61,7 +66,9 @@ export type IncomingKey = {
   /** Вид устройства, который выбрал я, и модель, на которой vampn включал этот ключ. */
   kind?: string | null;
   device?: string | null;
-};
+  /** Вписал свой же ключ на этом устройстве. */
+  own?: boolean;
+} & KeyPlace;
 export type SessionUser = {
   email: string;
   role: Role;
@@ -72,6 +79,8 @@ export type SessionUser = {
   shared_keys?: IncomingKey[];
   /** Сколько бесплатных дней человек ещё может включить (startTrial); нет - уже были или не выдаются. */
   trial_days?: number | null;
+  /** Можно создать ещё один ключ, ничего не удаляя и не доплачивая. */
+  can_create?: boolean;
   /** Сколько ключей предложили и ещё не приняты. */
   offers?: number;
   /** Мои ключи, которые сейчас у друзей: их не включаю сам. */
@@ -98,6 +107,8 @@ export type MyKey = {
   active: boolean;
   in_pool: boolean;
   state: SubscriptionState;
+  /** Доступ на паузе: ключ включит только поддержка. */
+  on_pause?: boolean;
   created_at: string | null;
   revoked_at: string | null;
   revoked_reason: string | null;
@@ -111,7 +122,7 @@ export type MyKey = {
   device_at?: string | null;
   /** Ключ своей ячейки человека (её номер): в счёт трёх не идёт. Старый сервер не присылает. */
   own_cell?: number | null;
-};
+} & KeyPlace;
 /** Своя ячейка человека: его сервер в системе vampn (до 30 своих ключей, в общий пул - после суток без обрывов). */
 export type OwnCell = {
   cell: number;
@@ -482,6 +493,8 @@ type Options = {
   onLink?: (state: LinkState) => void;
   /** Журнал обмена: вызывается в начале и в конце запросов, помеченных командой. */
   onTrace?: (event: TraceEvent) => void;
+  /** Заголовки, которыми приложение называет своё устройство. */
+  device?: () => Promise<Record<string, string>>;
   fetchImpl?: typeof fetch;
   xhrFactory?: () => XMLHttpRequest;
 };
@@ -525,6 +538,7 @@ export class ApiClient {
   private onPaymentRequired?: (account: string) => void;
   private onLink?: (state: LinkState) => void;
   private onTrace?: (event: TraceEvent) => void;
+  private device?: () => Promise<Record<string, string>>;
   private fetchImpl?: typeof fetch;
   private xhrFactory?: () => XMLHttpRequest;
 
@@ -535,6 +549,7 @@ export class ApiClient {
     this.onPaymentRequired = options.onPaymentRequired;
     this.onLink = options.onLink;
     this.onTrace = options.onTrace;
+    this.device = options.device;
     this.fetchImpl = options.fetchImpl;
     this.xhrFactory = options.xhrFactory;
   }
@@ -552,6 +567,10 @@ export class ApiClient {
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
+    }
+
+    if (this.device) {
+      Object.assign(headers, await this.device());
     }
 
     const started = Date.now();
@@ -658,12 +677,12 @@ export class ApiClient {
 
   /** Вход по коду. password - новый пароль этой почты («Забыли пароль?»). */
   verify(email: string, code: string, device?: Device, password?: string) {
-    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device, password, trial: 'ask'}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
+    return this.request<LoginResult>('POST', '/v1/auth/verify', {auth: false, body: {email, code, device, password}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   /** Вход по паролю; code - второй шаг суперадмина. */
   login(email: string, password: string, device?: Device, code?: string) {
-    return this.request<LoginResult | CodeRequired>('POST', '/v1/auth/login', {auth: false, body: {email, password, device, code, trial: 'ask'}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
+    return this.request<LoginResult | CodeRequired>('POST', '/v1/auth/login', {auth: false, body: {email, password, device, code}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   // ---------- подписка ----------
@@ -678,7 +697,7 @@ export class ApiClient {
 
   /** Подтверждение почты при покупке: вход, а для новой почты - учётка с красивым именем, ждущая оплаты. */
   buyVerify(email: string, code: string, device?: Device, password?: string) {
-    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password, trial: 'ask'}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
+    return this.request<LoginResult>('POST', '/v1/buy/verify', {auth: false, body: {email, code, device, password}, timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }
 
   /** Счёт на подписку: в ответе страница оплаты банка. */
@@ -690,11 +709,6 @@ export class ApiClient {
   /** Пришли ли деньги. Если пришли, сервер сразу включает ключ - это может занять до трёх минут. */
   order(id: number) {
     return this.request<OrderResult>('GET', `/v1/orders/${id}`, {timeoutMs: 240000});
-  }
-
-  /** Код доступа вместо оплаты. Сервер сразу включает ключ - это может занять до трёх минут. months null - бесплатно, без срока. */
-  redeemCode(code: string) {
-    return this.request<{months: number | null; note: string; user: SessionUser}>('POST', '/v1/codes/redeem', {body: {code}, timeoutMs: 240000});
   }
 
   myOrders() {
@@ -712,10 +726,10 @@ export class ApiClient {
 
   me() {
     // expires_at - срок входа: сервер продлевает его, пока приложением пользуются (старый сервер не присылает)
-    return this.request<SessionUser & {expires_at?: string}>('GET', '/v1/me?trial=ask');
+    return this.request<SessionUser & {expires_at?: string}>('GET', '/v1/me');
   }
 
-  /** Включить бесплатные дни: сервер сразу заводит ключ. trial=ask у входа и /v1/me - «предложу сам, без спроса не включай». */
+  /** Включить бесплатные дни: сервер сразу заводит ключ. Обычно не нужно: при входе в приложение они включаются сами. */
   startTrial() {
     return this.request<{user: SessionUser}>('POST', '/v1/trial/start', {timeoutMs: FIRST_KEY_TIMEOUT_MS});
   }

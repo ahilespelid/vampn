@@ -1,6 +1,6 @@
 import type {MyKey, SessionUser} from '../src/api';
 import {dayLabel, formatTime, groupByDay} from '../src/format';
-import {hasOwnKey, isGuest, keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, powerKeys, receivedKeys, retiredLabel, shareCodeFrom, usableByOwner} from '../src/keysModel';
+import {hasOwnKey, isGuest, keyBadge, keySubtitle, keyTitle, legacyMine, pinnedFirst, powerKeys, receivedKeys, shareCodeFrom, usableByOwner} from '../src/keysModel';
 import {withoutKey} from '../src/purchase';
 import {tabsFor} from '../src/tabs';
 
@@ -79,8 +79,6 @@ test('плашки ключей и что можно делать самому',
   expect(usableByOwner(key())).toBe(true);
   expect(usableByOwner(key({share: {id: 1, status: 'accepted', via: 'qr', to_email: null, created_at: null, accepted_at: null, expires_at: null}}))).toBe(false);
   expect(usableByOwner(key({in_pool: false}))).toBe(false);
-  expect(retiredLabel(key({revoked_reason: 'replaced'}))).toBe('заменён новым');
-  expect(retiredLabel(key({revoked_reason: 'deleted'}))).toBe('удалён');
   expect(keyBadge(key({in_pool: false, active: false, revoked_reason: 'deleted'})).text).toBe('удалён');
   const file = {id: 1, status: 'offered' as const, via: 'file' as const, to_email: null, created_at: null, accepted_at: null};
   expect(keyBadge(key({share: {...file, expires_at: '2026-12-15T12:00:00Z'}}), now).text).toBe('ждёт, пока вставят');

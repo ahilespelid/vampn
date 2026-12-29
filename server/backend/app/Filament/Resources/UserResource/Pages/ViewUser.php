@@ -58,6 +58,7 @@ class ViewUser extends ViewRecord
         $now = Time::db(Time::now());
         $in = DB::table('sessions as s')->join('users as u', 'u.id', '=', 's.user_id')->where('u.email', $email)->whereNull('s.revoked_at')->where('s.expires_at', '>', $now);
         return [
+            ...($person->role === 'admin' ? [] : [['Ключей', People::keysUsed($person).' из '.People::keyLimit($person)]]),
             ['С нами с', $person->joined_at ? People::date($person->joined_at) : 'не записано'],
             ['Был в сети', People::seen(People::seenAt($person))[0]],
             ['Входов в приложение', (string) $in->count()],
@@ -86,10 +87,12 @@ class ViewUser extends ViewRecord
         return [
             $this->foreverAction()->color('primary'),
             $this->extendAction(),
-            $this->subscriptionAction()->color('gray'),
+            $this->limitAction()->icon(null),
+            $this->resumeAction()->icon(null),
+            $this->pauseAction()->icon(null),
             $this->unblockAction(),
             $this->blockAction()->color('gray'),
-            ActionGroup::make([$this->signOutAction(), $this->endForeverAction(), $this->makeAdminAction(), $this->makeUserAction()])->label('Ещё')->button()->color('gray'),
+            ActionGroup::make([$this->subscriptionAction(), $this->signOutAction(), $this->endForeverAction(), $this->makeAdminAction(), $this->makeUserAction()])->label('Ещё')->button()->color('gray'),
         ];
     }
 }

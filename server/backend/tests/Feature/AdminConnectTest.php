@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\CodesPage;
 use App\Filament\Pages\ConnectPage;
 use App\Filament\Pages\PeoplePage;
 use App\Filament\Resources\UserResource\Pages\ViewUser;
@@ -13,12 +12,11 @@ use App\Support\ApiError;
 use App\Support\JobPending;
 use App\Support\Settings;
 use App\Support\Time;
-use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
 
-/** Подключение людей: выпуск доступа на почту и кодом, отмена кода, шаги человека, настройки. */
+/** Подключение людей: выпуск доступа на почту, шаги человека, настройки. */
 class AdminConnectTest extends TestCase
 {
     protected function setUp(): void
@@ -30,32 +28,19 @@ class AdminConnectTest extends TestCase
     public function test_issue_by_email_free_and_for_term(): void
     {
         $lw = Livewire::test(PeoplePage::class);
-        $lw->callAction('issue', ['how' => 'mail', 'email' => 'Mama@example.com', 'plan' => 'free'])->assertActionMounted('issued')
+        $lw->callAction('issue', ['email' => 'Mama@example.com', 'plan' => 'free'])->assertActionMounted('issued')
             ->assertMountedActionModalSee(['mama@example.com', 'vpn://TESTLINK', 'Навсегда'])->assertMountedActionModalSeeHtml('<div class="vp-key"');
         $this->assertSame(1, (int) DB::table('users')->where('email', 'mama@example.com')->value('subscription_exempt'));
         $lw = Livewire::test(PeoplePage::class);
-        $lw->callAction('issue', ['how' => 'mail', 'email' => 'lena@example.com', 'plan' => 'term', 'months' => 3, 'name' => 'lena', 'cell' => 0])->assertActionMounted('issued');
+        $lw->callAction('issue', ['email' => 'lena@example.com', 'plan' => 'term', 'months' => 3, 'name' => 'lena', 'cell' => 0])->assertActionMounted('issued');
         $this->assertSame('2027-03-12 10:00:00', DB::table('users')->where('name', 'lena')->value('paid_until'));
-        Livewire::test(PeoplePage::class)->callAction('issue', ['how' => 'mail', 'email' => 'не почта', 'plan' => 'free'])->assertHasActionErrors(['email']);
-    }
-
-    public function test_issue_code_use_and_cancel(): void
-    {
-        $lw = Livewire::test(CodesPage::class);
-        $lw->callAction('issue', ['how' => 'code', 'note' => 'Лёша с работы', 'plan' => 'term', 'months' => 12])->assertActionMounted('codeReady');
-        $c = DB::table('access_codes')->first();
-        $this->assertSame(['Лёша с работы', 12, 'boss@example.com'], [$c->note, (int) $c->months, $c->created_by]);
-        $lw->assertMountedActionModalSee([$c->code, 'Лёша с работы']);
-        Livewire::test(CodesPage::class)->assertSee($c->code)
-            ->callAction(TestAction::make('dropCode')->arguments(['id' => $c->id]))->assertDontSee($c->code);
-        $this->assertNotNull(DB::table('access_codes')->value('cancelled_at'));
-        Livewire::test(CodesPage::class)->callAction(TestAction::make('dropCode')->arguments(['id' => $c->id]))->assertNotified('Код не отменён');
+        Livewire::test(PeoplePage::class)->callAction('issue', ['email' => 'не почта', 'plan' => 'free'])->assertHasActionErrors(['email']);
     }
 
     public function test_vampn_failure_is_not_success(): void
     {
         $this->vampn->fail = ['add'];
-        Livewire::test(PeoplePage::class)->callAction('issue', ['how' => 'mail', 'email' => 'oops@example.com', 'plan' => 'free'])
+        Livewire::test(PeoplePage::class)->callAction('issue', ['email' => 'oops@example.com', 'plan' => 'free'])
             ->assertNotified('Доступ не выпущен')->assertActionMounted('issue');
         $this->assertSame(0, DB::table('users')->where('email', 'oops@example.com')->count());
     }
@@ -72,7 +57,7 @@ class AdminConnectTest extends TestCase
         };
         $this->app->instance(\App\Services\Vampn::class, $slow);
         $this->app->forgetInstance(AdminOps::class);
-        Livewire::test(PeoplePage::class)->callAction('issue', ['how' => 'mail', 'email' => 'slow@example.com', 'plan' => 'free'])->assertNotified('Ключ выпускается');
+        Livewire::test(PeoplePage::class)->callAction('issue', ['email' => 'slow@example.com', 'plan' => 'free'])->assertNotified('Ключ выпускается');
         $u = DB::table('users')->where('email', 'slow@example.com')->get();
         $this->assertCount(1, $u);
         $this->assertSame([1, 1], [(int) $u[0]->active, (int) $u[0]->subscription_exempt]);
@@ -82,7 +67,7 @@ class AdminConnectTest extends TestCase
     public function test_forever_button_gives_and_takes_back(): void
     {
         $id = $this->user('mama', 'mama@example.com', ['active' => 0, 'revoked_reason' => 'awaiting_payment']);
-        Livewire::test(PeoplePage::class)->assertSee('Без ключа')->callTableAction('forever', $id)->assertSee('Навсегда');
+        Livewire::test(PeoplePage::class)->assertSee('Без ключа')->callTableAction('forever', $id, ['limit' => 5])->assertSee('Навсегда');
         $row = DB::table('users')->where('id', $id)->first();
         $this->assertSame([1, 1], [(int) $row->active, (int) $row->subscription_exempt]);
         Livewire::test(PeoplePage::class)->assertTableActionHidden('forever', $id)->callTableAction('endForever', $id);

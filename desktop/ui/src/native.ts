@@ -10,6 +10,7 @@ export const nativeModules = {
     disconnect: () => call('tunnel.disconnect'),
     status: async () => JSON.stringify(await call('tunnel.status')),
     log: () => call('tunnel.log'),
+    deviceId: () => call('device.id'),
     trackStart: async () => false,
     trackStop: async () => undefined,
     trackSnapshot: async () => JSON.stringify({supported: false, on: false, flows: []}),

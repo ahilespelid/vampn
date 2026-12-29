@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
 /** Включение и отключение ключа за оплату и ежедневный обход сроков (tick из subscriptions.py). */
 class Subscriptions
 {
-    public function __construct(private Store $store, private Vampn $vampn, private Mailer $mailer) {}
+    public function __construct(private Store $store, private Vampn $vampn, private Mailer $mailer, private KeyDevices $devices) {}
 
     /** Отключить ключ за неоплату, оставив вход в приложение (vampn del сразу; не вышло - отключит синхронизация). */
     public function suspend(string $name, int $userId, string $reason, CarbonImmutable $now): void
@@ -73,17 +73,15 @@ class Subscriptions
             $this->store->addEvent($first, 'subscription_changed', null, 'до '.$until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y H:i'), 'app');
         }
         $note = '';
-        foreach ($keys as $k) {
-            if (! $k['active'] && in_array($k['revoked_reason'], KeyPool::PAY_REASONS, true)) {
-                $note = $this->activate($this->store->getUserById((int) $k['id']), $now);
-            }
+        foreach (KeyPool::toTurnOn($keys) as $k) {
+            $note = $this->activate($this->store->getUserById((int) $k['id']), $now);
         }
         return $note;
     }
 
     /**
      * Ключ, на который человек может включить бесплатные дни (настройка free_key), или null. Дни даются один раз и только тому,
-     * кто ещё ни разу не платил и ждёт оплаты; чек на проверке ведёт обычным путём.
+     * кто ещё ни разу не платил и ждёт оплаты; чек на проверке ведёт обычным путём. На устройстве, где они уже были, - тоже нет.
      */
     public function trialKey(string $email): ?array
     {
@@ -99,7 +97,7 @@ class Subscriptions
                 return null;
             }
         }
-        if (! $keys || Settings::get('free_key') !== '1' || $this->store->listOrders(array_column($keys, 'id'), 'receipt_uploaded', 1)) {
+        if (! $keys || Settings::get('free_key') !== '1' || $this->devices->trialSpent($email) || $this->store->listOrders(array_column($keys, 'id'), 'receipt_uploaded', 1)) {
             return null;
         }
         return end($keys);
@@ -112,6 +110,10 @@ class Subscriptions
         $until = $now->addDays(Subs::TRIAL_DAYS);
         if (! $first || ! $this->store->claimFree((int) $first['id'], $until)) {
             return false;
+        }
+        if (KeyDevices::from()) {   // ключ сразу принадлежит устройству, на котором человек зарегистрировался
+            $this->devices->take($first);
+            $this->devices->spendTrial(KeyDevices::from(), $email);
         }
         $this->store->addEvent((int) $first['id'], 'subscription_changed', null, 'бесплатно до '.$until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y H:i'), 'app');
         $this->activate($first, $now);   // $first прочитан до включения: vampn add ещё не было

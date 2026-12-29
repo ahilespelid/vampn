@@ -1,25 +1,23 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {AppState, Linking, Text, TextInput, View} from 'react-native';
+import {AppState, Linking, Text, View} from 'react-native';
 
-import {ApiError, type IncomingKey, type Order, type Plan, type SessionUser} from '../api';
-import {AccessCodeField, isSharedKey} from '../accessCode';
+import {ApiError, type Order, type Plan, type SessionUser} from '../api';
 import {useAuth} from '../auth';
 import {describeError} from '../format';
-import {DEFAULT_PLANS, monthsLabel, rub, subscriptionInfo, withoutKey} from '../purchase';
-import {usePasteKey} from '../pasteKey';
+import {DEFAULT_PLANS, monthsLabel, rub, withoutKey} from '../purchase';
 import {useSky} from '../sky/Sky';
 import {Ask, StepError, StepFrame} from '../sky/StepFrame';
 import {useTheme} from '../theme';
 import {tunnelAvailable} from '../tunnel';
-import {askConnect, switchToNewKey} from '../tunnelSession';
+import {askConnect} from '../tunnelSession';
 import {NodeBtn, TextBtn} from '../ui';
 import {PhaseBtn} from '../PhaseBtn';
 
-/** Окно оплаты поверх приложения: срок, страница банка, «пришли ли деньги». Тут же код доступа, который даёт владелец vampn. */
-type Step = 'plans' | 'code' | 'pay' | 'done' | 'paste' | 'got';
+/** Окно оплаты поверх приложения: срок, страница банка, «пришли ли деньги». */
+type Step = 'plans' | 'pay' | 'done';
 /** Как часто спрашивать, пришли ли деньги, пока человек платит. */
 const CHECK_MS = 4000;
-const MOON: Record<Step, number> = {plans: 1, code: 1, pay: 0.5, done: 1, paste: 1, got: 1};
+const MOON: Record<Step, number> = {plans: 1, pay: 0.5, done: 1};
 
 export function PurchaseScreen({account, term, onClose}: {account?: string; /** Срок выбран до открытия окна. */ term?: number; onClose?: () => void}) {
   const t = useTheme();
@@ -29,14 +27,11 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
   /** Ключа ещё нет: после оплаты сразу подключаемся. */
   const [first] = useState(() => !!withoutKey(user));
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
-  /** Бесплатные дни идут или ещё впереди, а срок не выбран: пришли ввести код доступа, а не платить. */
-  const [onlyCode] = useState(() => !term && (subscriptionInfo(user)?.state === 'free' || !!user?.trial_days));
-  const [step, setStep] = useState<Step>(onlyCode ? 'code' : 'plans');
+  const [step, setStep] = useState<Step>('plans');
   const [months, setMonths] = useState<number | null>(term ?? null);
   const [order, setOrder] = useState<Order | null>(null);
-  const [paid, setPaid] = useState<{user: SessionUser; note: string; free?: boolean} | null>(null);
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState<'' | 'order' | 'check' | 'redeem' | 'open'>(term ? 'order' : '');
+  const [paid, setPaid] = useState<{user: SessionUser; note: string} | null>(null);
+  const [busy, setBusy] = useState<'' | 'order' | 'check' | 'open'>(term ? 'order' : '');
   const [error, setError] = useState('');
 
   const go = useCallback((next: Step) => {
@@ -61,13 +56,6 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
       })
       .catch(() => undefined);
   }, [api]);
-
-  const received = useCallback((key: IncomingKey) => {
-    switchToNewKey(key.name);
-    sky.act({flash: true, fly: 'swoop'});
-    go('got');
-  }, [go, sky]);
-  const friend = usePasteKey(step === 'paste', received);
 
   /** Страница оплаты банка в браузере. Не открылась - кнопка остаётся на экране. */
   const openBank = (url?: string | null) => {
@@ -161,32 +149,6 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
     };
   }, [step]);
 
-  const redeem = async () => {
-    if (busy || !code.trim()) {
-      return;
-    }
-    if (isSharedKey(code)) {
-      friend.type(code);
-      go('paste');
-      friend.redeem(code);
-      return;
-    }
-    setBusy('redeem');
-    setError('');
-    try {
-      const result = await api.redeemCode(code.trim());
-      setPaid({user: result.user, note: result.note, free: result.months === null});
-      sky.act({flash: true, fly: 'swoop'});
-      setStep('done');
-    } catch (e) {
-      // сервер без кодов доступа отвечает «нет такого адреса», а не «нет такого кода»
-      const old = e instanceof ApiError && e.status === 404 && e.code !== 'not_found';
-      setError(old ? 'Коды доступа пока не работают. Если вам прислали ссылку vampn://, вставьте её сюда' : describeError(e));
-    } finally {
-      setBusy('');
-    }
-  };
-
   /** Ключ есть: открыть приложение и сразу включить VPN. */
   const open = async () => {
     if (first) {
@@ -212,13 +174,11 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
 
   const best = useMemo(() => Math.min(...plans.map(p => p.per_month)), [plans]);
   const backTo: Partial<Record<Step, Step>> = {
-    ...(onlyCode ? {} : {code: 'plans'}),
     pay: 'plans',
-    paste: 'code',
   };
   const previous = busy ? undefined : backTo[step];
   const left =
-    busy === 'redeem' || step === 'done' || step === 'got'
+    step === 'done'
       ? undefined
       : backTo[step]
       ? {title: 'Назад', onPress: () => go(backTo[step] as Step), disabled: !!busy, testID: 'purchase-back'}
@@ -229,8 +189,8 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
   return (
     <StepFrame
       testID="purchase-screen"
-      goal={busy === 'redeem' ? 0.85 : MOON[step]}
-      busy={!!busy || friend.busy || step === 'pay'}
+      goal={MOON[step]}
+      busy={!!busy || step === 'pay'}
       left={left}
       back={previous ? () => go(previous) : undefined}>
       {step === 'plans' ? (
@@ -253,30 +213,7 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
             ))}
           </View>
           <StepError text={error} />
-          <TextBtn title="Ввести код доступа" onPress={() => go('code')} disabled={!!busy} testID="plans-code" />
         </>
-      ) : null}
-
-      {step === 'code' ? (
-        busy === 'redeem' ? (
-          <View style={{paddingBottom: 60}}>
-            <Ask title="Открываем доступ" note="Это может занять до трёх минут" />
-          </View>
-        ) : (
-          <>
-            <Ask title="Введите код доступа" note="Его даёт тот, кто вас пригласил" />
-            <AccessCodeField
-              value={code}
-              onChange={v => {
-                setCode(v);
-                setError('');
-              }}
-              onSubmit={redeem}
-            />
-            <StepError text={error} />
-            {node(<PhaseBtn testID="access-code-send" title="Открыть доступ" onPress={redeem} disabled={!code.trim()} />)}
-          </>
-        )
       ) : null}
 
       {step === 'pay' && order ? (
@@ -294,7 +231,7 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
 
       {step === 'done' ? (
         <>
-          <Ask title={first ? 'Ключ готов' : paid?.free ? 'Доступ открыт, платить не нужно' : onlyCode ? 'Доступ открыт' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
+          <Ask title={first ? 'Ключ готов' : 'Подписка продлена'} note={paid?.note ? paid.note.charAt(0).toUpperCase() + paid.note.slice(1) : undefined} />
           {node(
             <PhaseBtn
               testID="purchase-done"
@@ -305,45 +242,6 @@ export function PurchaseScreen({account, term, onClose}: {account?: string; /** 
         </>
       ) : null}
 
-      {step === 'paste' ? (
-        <>
-          <Ask title={friend.busy ? 'Принимаем ключ' : 'Вставьте ключ'} note="Это ссылка vampn://, которую вам прислали" />
-          <TextInput
-            testID="share-code"
-            accessibilityLabel="Ключ"
-            value={friend.typed}
-            onChangeText={friend.type}
-            placeholder="vampn://share/…"
-            placeholderTextColor={t.dark ? '#85838d' : '#85858f'}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={{color: t.text, fontFamily: t.font.sans, fontSize: 19, height: 58, padding: 0, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.goldLine}}
-          />
-          <StepError text={friend.error} />
-          {node(
-            friend.typed.trim() && !friend.wrong ? (
-              <PhaseBtn testID="share-code-send" title="Принять" onPress={() => friend.redeem(friend.typed)} busy={friend.busy} />
-            ) : (
-              <PhaseBtn testID="share-code-paste" title="Вставить ключ" onPress={friend.paste} busy={friend.busy} />
-            ),
-          )}
-        </>
-      ) : null}
-
-      {step === 'got' ? (
-        <>
-          <Ask title="Ключ у вас" note="Подписка не нужна" />
-          <StepError text={error} />
-          {node(
-            <PhaseBtn
-              testID="friend-open"
-              title={tunnelAvailable() ? 'Подключиться' : 'Готово'}
-              onPress={open}
-              busy={busy === 'open'}
-            />,
-          )}
-        </>
-      ) : null}
     </StepFrame>
   );
 }

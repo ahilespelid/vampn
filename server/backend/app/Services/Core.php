@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Support\ApiError;
 use App\Support\KeyNames;
 use App\Support\KeyPool;
+use App\Support\PersonSettings;
 use App\Support\Security;
 use App\Support\Subs;
 use App\Support\Time;
@@ -22,11 +23,22 @@ class Core
         public Mailer $mailer,
         public Push $push,
         public Subscriptions $subs,
+        public KeyDevices $devices,
     ) {}
 
     public function now(): CarbonImmutable
     {
         return Time::now();
+    }
+
+    public const ON_PAUSE = 'доступ на паузе: оставшиеся дни сохранятся, ключи включит поддержка';
+
+    /** На паузе человек не создаёт и не включает ключи сам. */
+    public function notPaused(string $email): void
+    {
+        if (PersonSettings::pausedAt($email)) {
+            throw ApiError::conflict(self::ON_PAUSE);
+        }
     }
 
     /** Учётка, ключом которой можно управлять: своя (по почте) или любая для админа; свой ключ без подписки - 402. */
@@ -37,6 +49,12 @@ class Core
         }
         foreach ($p->accounts as $a) {
             if ($a['name'] === $name) {
+                if (KeyPool::removed($a)) {
+                    throw ApiError::conflict('ключ удалён: создайте новый на вкладке «Ключи»');
+                }
+                if (KeyPool::paused($a)) {
+                    throw ApiError::conflict(self::ON_PAUSE);
+                }
                 $state = Subs::accountState($a, $this->now());
                 if (! in_array($state, Subs::WORKING_STATES, true) && ! $p->isAdmin()) {
                     throw ApiError::paymentRequired('нужна подписка', ['name' => $a['name'], 'state' => $state]);
@@ -75,18 +93,30 @@ class Core
         // имя, которое человек дал ключу, видно везде, где он ключ выбирает
         $prefs = $this->store->keyPrefs($email);
         $named = fn (array $k) => $k + ['label' => $prefs[$k['name'] ?? '']['label'] ?? null];
+        $views = array_values(array_filter($accounts, fn ($a) => ! KeyPool::removed($a))) ?: array_slice($accounts, 0, 1);   // ключей нет - остаётся запись о подписке
         $waits = $role !== 'admin' && $accounts && ! array_filter($accounts, fn ($a) => $a['active']);
         return ['email' => $email, 'role' => $role, 'trial_days' => $waits && $this->subs->trialKey($email) ? Subs::TRIAL_DAYS : null,
-            'accounts' => array_map(fn ($a) => $named($this->publicAccount($a)), $accounts),
+            'can_create' => $accounts && KeyPool::canCreate($role === 'admin', $this->store->keysByEmail($email), $now),
+            'accounts' => array_map(fn ($a) => $named($this->publicAccount($a)) + $this->placeOf($a, $now), $views),
             // принятых ключей сколько угодно: shared_keys - все, shared_key - первый (старые версии приложения)
             'shared_key' => $held ? $named($this->incomingView($held[0])) : null,
             'shared_keys' => array_map(fn ($sh) => $named($this->incomingView($sh)), $held),
             'offers' => count(array_filter($incoming, fn ($sh) => $sh['status'] === 'offered')), 'lent' => $lent];
     }
 
+    /** Где ключ: here, other, free или sent - код отдан другому, но ещё не вставлен; removed - ключа нет, его надо создать. */
+    public function placeOf(array $key, CarbonImmutable $now): array
+    {
+        if (KeyPool::removed($key)) {
+            return ['place' => null, 'place_name' => null, 'removed' => true];
+        }
+        $v = $this->devices->view((int) $key['id']);
+        return $v['place'] === 'free' && $this->liveShare((int) $key['id'], $now) ? ['place' => 'sent'] + $v : $v;
+    }
+
     /**
-     * Вход. Новое приложение само предлагает бесплатные дни (присылает trial=ask); прежние версии такой кнопки не знают
-     * и показали бы только оплату, поэтому для них дни начинаются сразу.
+     * Вход. В приложении бесплатные дни начинаются сразу; кабинет на сайте присылает trial=ask: там они ждут,
+     * пока человек войдёт в приложение.
      */
     public function loginView(string $email, string $token, CarbonImmutable $expires, array $accounts, bool $ask = false): array
     {
@@ -114,7 +144,8 @@ class Core
         $key = $this->store->getUserById((int) $sh['key_user_id']);
         return ['id' => (int) $sh['id'], 'status' => $sh['status'], 'via' => $sh['via'], 'name' => $key['name'] ?? null, 'profile' => KeyPool::profile($key),
             'owner_email' => $sh['owner_email'], 'active' => (bool) ($key && $key['active']),
-            'created_at' => Time::iso($sh['created_at']), 'accepted_at' => Time::iso($sh['accepted_at'])];
+            'created_at' => Time::iso($sh['created_at']), 'accepted_at' => Time::iso($sh['accepted_at'])]
+            + ($sh['status'] === 'accepted' ? $this->devices->view((int) $sh['key_user_id']) : []);
     }
 
     /** Живая передача ключа: просроченный QR закрывается здесь же. */
@@ -143,7 +174,7 @@ class Core
             throw ApiError::badRequest('плохое имя');
         }
         foreach ($this->store->keysByEmail($p->email) as $k) {
-            if ($k['name'] === $name && KeyPool::inPool($k)) {
+            if ($k['name'] === $name && KeyPool::inPool($k) && ! KeyPool::removed($k)) {
                 return $k;
             }
         }
@@ -168,6 +199,7 @@ class Core
     public function reissueKey(array $acc, string $issuedBy): array
     {
         $this->vampn->runOk('reissue', $acc['name']);
+        $this->devices->release((int) $acc['id']);   // прежние настройки больше нигде не работают
         $now = $this->now();
         // vampn сам заводит ключ и уведомление в базе: второе не создаём
         $recent = $this->store->recentKeyNotification((int) $acc['id'], $now->subMinutes(2));
@@ -196,6 +228,7 @@ class Core
                 $this->reissueKey($key, $issuedBy);
             } catch (ApiError $e) {
                 Log::warning("SHARE #{$sh['id']}: перевыпуск {$name} не прошёл: {$e->getMessage()}");
+                $this->devices->release((int) $key['id']);
             }
         }
         $toFriend = ['recalled' => 'Владелец забрал ключ VPN «%s»', 'revoked' => 'Ключ VPN «%s» отозван владельцем',
@@ -246,6 +279,13 @@ class Core
         }
 
         $keys = $store->keysByEmail($email);
+        foreach ($keys as $k) {
+            if (KeyPool::removed($k)) {   // единственный ключ удаляли: он же, с новыми ключами шифрования и прежним сроком
+                $note = $this->subs->activate($store->getUserById((int) $k['id']), $now);
+                Log::warning("KEY NEW {$k['name']} for {$email}: снова после удаления");
+                return ['name' => $k['name'], 'note' => $note, 'replaced' => null];
+            }
+        }
         [$exempt, $paid] = KeyPool::inheritedSubscription($keys);
         $base = KeyNames::base($keys) ?? Subs::prettyName($taken);
         $pool = array_column(KeyPool::pool($keys), 'name');
@@ -284,8 +324,8 @@ class Core
     }
 
     /**
-     * Человек сам отключает или удаляет свой ключ: последний работающий нельзя (без него не войти в vampn),
-     * и последний работающий ключ суперадмина - тоже.
+     * Человек сам отключает свой ключ: последний работающий нельзя (без него не войти в vampn),
+     * и последний работающий ключ суперадмина - тоже. Удалить последний можно: вход остаётся (KeyPool::REMOVED).
      */
     public function guardOwnKeyOff(Principal $p, array $key, string $what): void
     {
@@ -299,6 +339,23 @@ class Core
         if (($key['role'] ?? null) === 'admin' && $this->store->activeAdminCount() <= 1) {
             throw ApiError::conflict("это последний ключ суперадмина: {$what} его нельзя");
         }
+    }
+
+    /** Без этого ключа человеку не войти: других действующих или ждущих оплаты нет. */
+    public function lastKey(Principal $p, array $key): bool
+    {
+        return ! array_filter($this->store->loginAccountsByEmail($p->email), fn ($a) => (int) $a['id'] !== (int) $key['id']);
+    }
+
+    /** Удалить единственный ключ: он перестаёт работать везде, а вход и срок остаются за человеком. */
+    public function removeLast(array $key, CarbonImmutable $now): void
+    {
+        $sh = $this->liveShare((int) $key['id'], $now);
+        if ($sh) {
+            $this->finishShare($sh, 'revoked', 'system');
+        }
+        $this->subs->suspend($key['name'], (int) $key['id'], KeyPool::REMOVED, $now);
+        $this->devices->release((int) $key['id']);
     }
 
     /** Отозвать ключ насовсем (остаётся в истории): передача закрывается, строка уходит из users.conf. */
@@ -315,6 +372,7 @@ class Core
         }
         $this->store->revokeUser($key['name'], $reason, $now);
         $this->store->addEvent((int) $key['id'], 'revoked', null, $reason, 'app');
+        $this->devices->release((int) $key['id']);
     }
 
     /** Друг принял ключ. Принятых ключей у человека может быть сколько угодно. */
@@ -324,6 +382,14 @@ class Core
             throw ApiError::conflict('ключ уже забрал другой человек или передачу отменили');
         }
         $key = $this->store->getUserById((int) $sh['key_user_id']);
+        if ($key && $this->devices->used((int) $key['id'])) {   // ключ уже стоял у хозяина: там он перестаёт работать
+            try {
+                $this->reissueKey($key, $p->email);
+            } catch (ApiError $e) {
+                Log::warning("SHARE #{$sh['id']}: перевыпуск {$key['name']} не прошёл: {$e->getMessage()}");
+                $this->devices->release((int) $key['id']);
+            }
+        }
         $this->notifyPerson($sh['owner_email'], sprintf('Ключ VPN «%s» принят: %s', $key['name'] ?? '?', $p->email));
         Log::warning("SHARE #{$sh['id']} accepted by {$p->email}");
         return $this->incomingView($this->store->getShare((int) $sh['id']));

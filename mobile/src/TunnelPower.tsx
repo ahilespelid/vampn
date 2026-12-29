@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, Pressable, StyleSheet, View} from 'react-native';
 
-import type {KeyConf} from './api';
+import {ApiError, type KeyConf} from './api';
 import {useAuth} from './auth';
 import {placeName, placesOf, savePlaces, withKnownCountries} from './countries';
 import {advance, confList, failoverStep, newPlan, restarted, settle, type FailoverPlan} from './failover';
@@ -27,7 +27,7 @@ export function useTunnelPower(
   foreign: {id: number; name: string}[] = [],
   lent: string[] = [],
 ) {
-  const {api} = useAuth();
+  const {api, refreshUser} = useAuth();
   const tunnel = useTunnel();
   const {available, status, busy, error, setError, connect, disconnect, upSince} = tunnel;
   /** Предупреждение без ошибки: VPN включён, но не совсем так, как выбрано (выбранной ячейки у ключа сейчас нет). */
@@ -86,21 +86,22 @@ export function useTunnelPower(
     }
   }, [noKeys, tunnelLive, busy, disconnect]);
 
-  // Ключ ушёл к другу или чужой ключ забрали: туннель на нём не остаётся (одновременно ключ работает только у одного).
-  const seenForeign = useRef<Set<string>>(new Set());
+  // Ключ удалили, отдали или забрали: туннель на нём не остаётся (одновременно ключ работает только у одного).
+  const seen = useRef<Set<string>>(new Set());
   const foreignKey = foreign.map(f => f.name).join(',');
   const lentKey = lent.join(',');
   useEffect(() => {
     for (const n of foreignKey.split(',')) {
       if (n) {
-        seenForeign.current.add(n);
+        seen.current.add(n);
       }
     }
+    names.forEach(n => seen.current.add(n));
     const current = status.name;
     if (!namesKnown || !tunnelLive || busy !== '' || !current || names.includes(current)) {
       return;
     }
-    if (lentKey.split(',').includes(current) || seenForeign.current.has(current)) {
+    if (lentKey.split(',').includes(current) || seen.current.has(current)) {
       disconnect();
     }
   }, [foreignKey, lentKey, names, namesKnown, tunnelLive, busy, status.name, disconnect]);
@@ -153,13 +154,16 @@ export function useTunnelPower(
         if (mine === attempt.current) {
           setError(describeError(e));
         }
+        if (e instanceof ApiError && e.code === 'key_busy') {
+          refreshUser().catch(() => undefined);   // ключ заняло другое устройство: здесь предложим создать новый
+        }
       } finally {
         if (mine === attempt.current) {
           setFetching(false);
         }
       }
     },
-    [api, arrive, connect, foreign, setError],
+    [api, arrive, connect, foreign, refreshUser, setError],
   );
 
   // Сервер не отвечает (нет рукопожатия 10 с после подключения или отправляем, а ответа нет 14 с) - тот же ключ на следующем сервере.

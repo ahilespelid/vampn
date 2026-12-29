@@ -1,11 +1,21 @@
-import type {Account, IncomingKey, MyKey, MyKeys, SessionUser} from './api';
+import type {Account, IncomingKey, KeyPlace, MyKey, MyKeys, SessionUser} from './api';
 import type {Tone} from './format';
+
+type Trialish = {state?: string; subscription?: {state: string}};
+
+/** Ключ пробной версии: зовётся одинаково у всех, переименовать и передать его нельзя. */
+export function isTrial(key: Trialish | null | undefined): boolean {
+  return key?.state === 'free' || key?.subscription?.state === 'free';
+}
 
 /**
  * Как называть ключ в приложении: своя подпись, если есть; иначе «ячейка-пользователь» (vampn1-anna), как профиль
  * в AmneziaVPN; пока ячейки нет - имя.
  */
-export function keyTitle(key: {name: string | null; profile?: string | null; label?: string | null} | null | undefined): string {
+export function keyTitle(key: ({name: string | null; profile?: string | null; label?: string | null} & Trialish) | null | undefined): string {
+  if (isTrial(key)) {
+    return 'Бесплатный';
+  }
   return key?.label || key?.profile || key?.name || '—';
 }
 
@@ -54,18 +64,44 @@ export function isGuest(user: SessionUser | null): boolean {
   return !!user && !hasOwnKey(user) && receivedKeys(user).some(k => k.status === 'accepted');
 }
 
-/** Ключи для большой кнопки VPN: свои рабочие, кроме отданных друзьям, и все принятые от других. */
+/** Ключом можно включить VPN на этом устройстве: он уже здесь или ещё нигде не стоит (старый сервер места не присылает). */
+const fits = (key: KeyPlace) => key.place !== 'other' && key.place !== 'sent';
+
+/** Ключи для большой кнопки VPN: свои рабочие, кроме отданных друзьям, и все принятые от других. Ключ этого устройства - первым. */
 export function powerKeys(user: SessionUser | null): {names: string[]; foreign: {id: number; name: string}[]} {
   if (!user) {
     return {names: [], foreign: []};
   }
   const lent = new Set(user.lent ?? []);
-  const own = user.accounts.filter(a => !asleep(a)).map(a => a.name).filter(name => !lent.has(name));
+  const own = user.accounts
+    .filter(a => !asleep(a) && !a.removed && fits(a) && !lent.has(a.name))
+    .sort((a, b) => Number(b.place === 'here') - Number(a.place === 'here'))
+    .map(a => a.name);
   const foreign = receivedKeys(user)
-    .filter(k => k.status === 'accepted' && k.name)
+    .filter(k => k.status === 'accepted' && k.name && fits(k))
     .map(k => ({id: k.id, name: k.name as string}))
     .filter(f => !own.includes(f.name));
   return {names: [...own, ...foreign.map(f => f.name)], foreign};
+}
+
+/**
+ * Подписка или бесплатные дни есть, а включать на этом устройстве нечем: ключ стоит на другом или его удалили.
+ * create - новый ключ можно создать прямо здесь. null - ключ есть, дело в оплате или сервер старый.
+ */
+export function elsewhere(user: SessionUser | null): {title: string; create: boolean} | null {
+  if (!user || user.can_create === undefined || !hasOwnKey(user) || powerKeys(user).names.length) {
+    return null;
+  }
+  const busy = [...user.accounts, ...receivedKeys(user)].some(k => k.place === 'other');
+  return {title: busy ? 'Ключ уже на другом устройстве' : 'Ключа пока нет', create: user.can_create};
+}
+
+/** Где стоит ключ, словами; нигде или неизвестно - пусто. */
+export function placeLabel(key: KeyPlace): string {
+  if (key.place === 'here') {
+    return 'На этом устройстве';
+  }
+  return key.place === 'other' ? (key.place_name ? `На «${key.place_name}»` : 'На другом устройстве') : '';
 }
 
 export type KeyBadge = {text: string; tone: Tone};
@@ -108,22 +144,6 @@ export function isPaused(key: MyKey): boolean {
 /** Можно ли пользоваться ключом самому (показать, на почту, подключить): он мой, работает и не у друга. */
 export function usableByOwner(key: MyKey): boolean {
   return key.in_pool && key.active && key.share?.status !== 'accepted';
-}
-
-/** Почему ключ в истории: коды из базы людям не показываем. */
-export function retiredLabel(key: MyKey): string {
-  switch (key.revoked_reason) {
-    case 'replaced':
-      return 'заменён новым';
-    case 'deleted':
-      return 'удалён';
-    case 'revoked_in_app':
-      return 'отозван администратором';
-    case 'removed_from_file':
-      return 'убран из списка пользователей';
-    default:
-      return 'отозван';
-  }
 }
 
 /**

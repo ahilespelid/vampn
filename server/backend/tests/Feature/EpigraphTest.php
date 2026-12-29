@@ -30,8 +30,7 @@ class EpigraphTest extends TestCase
         $this->get('/share/bad')->assertNotFound();
         $j = $this->getJson('/.well-known/assetlinks.json')->assertOk()->json();
         $this->assertSame('com.vampn', $j[0]['target']['package_name']);
-        $this->assertCount(1, $j[0]['target']['sha256_cert_fingerprints']);
-        $this->assertSame(95, strlen($j[0]['target']['sha256_cert_fingerprints'][0]));
+        $this->assertSame([95, 95], array_map('strlen', $j[0]['target']['sha256_cert_fingerprints']));   // старая подпись и новая, с 4.0.0
     }
 
     public function test_normalize_keeps_stanzas_and_trims(): void

@@ -5,6 +5,7 @@ namespace App\Filament\Support;
 use App\Filament\Resources\UserResource;
 use App\Models\User;
 use App\Support\KeyPool;
+use App\Support\PersonSettings;
 use App\Support\Subs;
 use App\Support\Time;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,7 +21,7 @@ final class People
     public const ONLINE_MINUTES = 3;
     public const KINDS = ['phone' => 'телефон', 'tablet' => 'планшет', 'laptop' => 'ноутбук'];
     public const FILTERS = ['all' => 'Все', 'new' => 'Ещё не подключились', 'paid' => 'Платят', 'soon' => 'Скоро кончится', 'wait' => 'Без ключа', 'trial' => 'Бесплатные дни', 'free' => 'Навсегда',
-        'open' => 'Без срока', 'off' => 'Отключены', 'blocked' => 'Заблокированы'];
+        'open' => 'Без срока', 'off' => 'Отключены', 'paused' => 'На паузе', 'blocked' => 'Заблокированы'];
 
     private const ALIVE = 'NOT (%1$s.active = 0 AND COALESCE(%1$s.revoked_reason, \'\') IN (\'deleted\', \'replaced\'))';
 
@@ -33,7 +34,7 @@ final class People
     public static function query(): Builder
     {
         $one = DB::table('users as o')->whereRaw(self::alive('o'))
-            ->selectRaw("o.id, ROW_NUMBER() OVER (PARTITION BY COALESCE(o.email, o.name) ORDER BY o.role = 'admin' DESC, o.active DESC, o.id) as n");
+            ->selectRaw("o.id, ROW_NUMBER() OVER (PARTITION BY COALESCE(o.email, o.name) ORDER BY o.role = 'admin' DESC, o.active DESC, COALESCE(o.revoked_reason, '') = 'paused_by_admin' DESC, o.id) as n");
         $keys = fn () => DB::table('users as k')->whereColumn('k.email', 'users.email')->whereRaw(self::alive('k'));
         return User::query()->joinSub($one, 'one', fn ($j) => $j->on('one.id', '=', 'users.id')->where('one.n', 1))->select('users.*')
             ->selectSub($keys()->leftJoin('key_prefs as p', fn ($j) => $j->on('p.email', '=', 'k.email')->on('p.key_name', '=', 'k.name'))
@@ -57,11 +58,14 @@ final class People
         if ($filter === 'blocked') {
             return $q->where('users.active', 0)->where('users.revoked_reason', KeyPool::BLOCKED);
         }
+        if ($filter === 'paused') {
+            return $q->where('users.active', 0)->where('users.revoked_reason', KeyPool::PAUSED);
+        }
         if ($filter === 'new') {   // доступ открыт, а ни один ключ ни разу не подключался
             return $q->where('users.active', 1)->where('users.role', '<>', 'admin')
                 ->whereNotIn('users.email', self::seenTable()->havingRaw('MAX('.self::SEEN_SQL.') > ?', [self::NEVER])->select('k.email'));
         }
-        $q->whereRaw("NOT (users.active = 0 AND COALESCE(users.revoked_reason, '') = 'blocked')")->where('users.role', '<>', 'admin')->where('users.subscription_exempt', $filter === 'free' ? 1 : 0);
+        $q->whereRaw("NOT (users.active = 0 AND COALESCE(users.revoked_reason, '') IN ('blocked', 'paused_by_admin'))")->where('users.role', '<>', 'admin')->where('users.subscription_exempt', $filter === 'free' ? 1 : 0);
         return match ($filter) {
             'paid' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now)),
             'soon' => $q->where('users.active', 1)->where('users.paid_until', '>', Time::db($now))->where('users.paid_until', '<=', Time::db($now->addDays(self::SOON_DAYS))),
@@ -120,7 +124,7 @@ final class People
         $paid = $u->paid_until ? Time::parse($u->paid_until) : null;
         return match (UserResource::state($u)) {
             'suspended' => UserResource::blocked($u) ? ['Заблокирован', 'ключи не работают, войти нельзя', 'vp-bad']
-                : ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
+                : (UserResource::paused($u) ? ['На паузе', self::pausedLeft($u), 'vp-warn'] : ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted']),
             'admin' => ['Суперадмин', 'подписка не нужна', 'vp-muted'],
             'exempt' => ['Навсегда', 'без оплаты', 'vp-muted'],
             'pending' => ['Без ключа', 'бесплатные дни ещё не включал', 'vp-muted'],
@@ -129,6 +133,31 @@ final class People
             'unpaid' => ['Без срока', $paid ? 'срок кончился '.self::date($paid) : 'ключ работает, срок не задан', 'vp-muted'],
             default => ['Отключён', UserResource::REASON[$u->revoked_reason ?? ''] ?? 'причина не записана', 'vp-muted'],
         };
+    }
+
+    /** Сколько дней останется, когда паузу снимут. */
+    private static function pausedLeft(User $u): string
+    {
+        $from = PersonSettings::pausedAt((string) $u->email);
+        $until = $u->paid_until ?? $u->trial_until;
+        $left = $from && $until ? (int) ceil($from->diffInDays(Time::parse($until), false)) : 0;
+        return $u->subscription_exempt ? 'доступ навсегда' : ($left > 0 ? 'сохранено '.self::days($left) : 'ключи выключены');
+    }
+
+    /** Ключи человека, как их считает приложение. @return list<array> */
+    private static function ownKeys(User $u): array
+    {
+        return app(\App\Services\Store::class)->keysByEmail((string) $u->email);
+    }
+
+    public static function keysUsed(User $u): int
+    {
+        return count(KeyPool::counted(self::ownKeys($u)));
+    }
+
+    public static function keyLimit(User $u): int
+    {
+        return (int) KeyPool::limitFor(false, self::ownKeys($u));
     }
 
     public static function daysLeft(User $u): int
@@ -187,7 +216,6 @@ final class People
         };
         $order = DB::table('orders')->where('email', $u->email)->whereIn('status', ['receipt_uploaded', 'verified'])->orderByDesc('id')->first();
         return [$stage, match (true) {
-            DB::table('access_codes')->where('used_by', $u->email)->exists() => 'по вашему коду',
             (bool) $order => 'сам, '.($order->status === 'verified' ? 'оплатил ' : 'прислал чек за ').self::months((int) $order->months),
             $state === 'pending' => 'сам, пока без ключа',
             $state === 'free' => 'сам, бесплатно',

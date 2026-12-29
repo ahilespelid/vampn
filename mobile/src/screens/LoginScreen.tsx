@@ -1,11 +1,11 @@
 import {useEffect, useRef, useState, type RefObject} from 'react';
-import {Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
+import {Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
 
 import {ApiError, DEFAULT_API_URL} from '../api';
 import {useAuth} from '../auth';
 import {DiagnosticsButton} from '../DiagnosticsButton';
 import {record} from '../diagnostics';
-import {cleanCode, describeError, passwordProblem, validEmail} from '../format';
+import {cleanCode, describeError, latinKeys, passwordProblem, validEmail} from '../format';
 import {Icon} from '../icons';
 import {ServerUrlEditor} from '../ServerUrlEditor';
 import {BatPick, useSky} from '../sky/Sky';
@@ -74,6 +74,7 @@ function PasswordField({value, onChange, onSubmit, placeholder, fresh, field}: {
         secureTextEntry={!shown}
         autoCapitalize="none"
         autoCorrect={false}
+        keyboardType={Platform.OS === 'ios' ? 'ascii-capable' : 'default'}
         maxLength={128}
         textContentType={fresh ? 'newPassword' : 'password'}
         autoComplete={fresh ? 'new-password' : 'current-password'}
@@ -157,7 +158,7 @@ export function LoginScreen() {
       setError('Проверьте адрес, например name@mail.ru');
       return;
     }
-    const weak = mode === 'enter' ? (password ? '' : 'Введите пароль') : passwordProblem(password, email);
+    const weak = mode === 'enter' ? (password ? '' : 'Введите пароль') : passwordProblem(password);
     if (weak) {
       setError(weak);
       return;
@@ -313,7 +314,7 @@ export function LoginScreen() {
             key={mode}
             field={passwordField}
             value={password}
-            onChange={type(setPassword)}
+            onChange={type(v => setPassword(mode === 'enter' ? v : latinKeys(v)))}
             onSubmit={send}
             placeholder={PASSWORD_HINT[mode]}
             fresh={mode !== 'enter'}

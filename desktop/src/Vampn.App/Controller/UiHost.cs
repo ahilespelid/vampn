@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Vampn.App.Platform;
 using Vampn.App.State;
 using Vampn.App.Views;
+using Vampn.Core.Platform;
 using Vampn.Core.Routing;
 using Vampn.Core.Ui;
 
@@ -155,6 +156,8 @@ public sealed class UiHost
             case "update.now":
                 await _c.UpdateNowAsync();
                 return null;
+            case "device.id":
+                return DeviceId.Value ?? "";
             case "version":
                 return Vampn.Core.Update.AppVersion.Display(typeof(App).Assembly.GetName().Version);
             case "routes.get":

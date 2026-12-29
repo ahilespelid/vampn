@@ -28,7 +28,7 @@
     <section>
         <div class="vp-headline">
             <h2 class="vp-h2">Ключи</h2>
-            @unless (UserResource::blocked($person))
+            @unless (UserResource::blocked($person) || UserResource::paused($person))
                 {{ ($this->issueAction)(['email' => $person->email])->color('gray') }}
             @endunless
         </div>
@@ -43,7 +43,7 @@
                     @if ($k->active)
                     {{ ($this->keyAction)(['id' => $k->id]) }}
                     {{ ($this->revokeAction)(['id' => $k->id])->label('Отключить')->icon(null)->color('gray')->button() }}
-                    @elseif (! UserResource::blocked($k))
+                    @elseif (! UserResource::blocked($k) && ! UserResource::paused($k))
                     {{ ($this->restoreAction)(['id' => $k->id])->label('Включить')->icon(null)->color('gray')->button() }}
                     @endif
                     @unless (UserResource::blocked($k))

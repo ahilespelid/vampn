@@ -39,6 +39,8 @@ export interface Spec extends TurboModule {
   readonly appList: () => Promise<string>;
   /** Значок приложения: PNG в base64. */
   readonly appIcon: (pkg: string) => Promise<string>;
+  /** Метка устройства: SHA-256 его номера, 64 знака. Переустановка приложения её не меняет; пусто - система номер не отдала. */
+  readonly deviceId: () => Promise<string>;
 }
 
 export function getNativeVampnTunnel(): Spec | null {

@@ -94,10 +94,14 @@ class PeoplePage extends Page implements HasTable
                     Action::make('open')->label('Открыть карточку')->icon(Heroicon::OutlinedUser)
                         ->url(fn (User $u) => UserResource::getUrl('view', ['record' => $u])),
                     UserResource::keyAction()->visible(fn (User $u) => $u->active && count(People::keyNames($u)) === 1),
+                    UserResource::resumeAction(),
                     UserResource::foreverAction(),
-                    UserResource::subscriptionAction(),
+                    UserResource::extendAction()->icon(Heroicon::OutlinedCalendarDays)->grouped(),
+                    UserResource::limitAction(),
                     UserResource::addKeyAction(),
+                    UserResource::subscriptionAction()->icon(Heroicon::OutlinedPencilSquare),
                     UserResource::signOutAction(),
+                    UserResource::pauseAction(),
                     UserResource::endForeverAction(),
                     UserResource::blockAction(),
                     UserResource::unblockAction(),
@@ -129,7 +133,6 @@ class PeoplePage extends Page implements HasTable
         return [
             $this->issueAction(),
             ActionGroup::make([
-                Action::make('codes')->label('Коды доступа')->icon(Heroicon::OutlinedTicket)->url(CodesPage::getUrl()),
                 Action::make('connect')->label('Настройка подключения')->icon(Heroicon::OutlinedCog6Tooth)->url(ConnectPage::getUrl()),
                 Action::make('many')->label('Несколько ключей сразу')->icon(Heroicon::OutlinedQueueList)->url(UserResource::getUrl('index')),
                 ...UserResource::mailActions()->getActions(),

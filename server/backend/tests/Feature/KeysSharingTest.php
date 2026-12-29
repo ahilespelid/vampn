@@ -246,7 +246,8 @@ class KeysSharingTest extends TestCase
         $this->user('friendkey', 'friend@example.com', ['subscription_exempt' => 1]);
         $h = $this->login('owner@example.com');
         $hf = $this->login('friend@example.com');
-        $this->as($h)->postJson('/v1/keys/owner/delete')->assertStatus(409);   // последний свой ключ
+        $this->as($h)->postJson('/v1/keys/owner/delete')->assertOk();   // последний ключ удалить можно, следующий новый - он же
+        $this->assertSame('owner', $this->as($h)->postJson('/v1/keys/new', [])->assertOk()->json('name'));
         $this->as($h)->postJson('/v1/keys/new', [])->assertOk();
         $this->travel2('+1 minute');
         $this->as($h)->postJson('/v1/keys/new', [])->assertOk();

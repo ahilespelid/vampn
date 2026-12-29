@@ -1,4 +1,4 @@
-import {canPay, DEFAULT_PLANS, monthsLabel, planNote, rub, subscriptionInfo, subscriptionLabel, withoutKey} from '../src/purchase';
+import {canPay, DEFAULT_PLANS, monthsLabel, planNote, rub, subscriptionInfo, subscriptionLabel, trialLeft, withoutKey} from '../src/purchase';
 
 const acc = (state: string, paid: string | null = null) =>
   ({name: 'k', role: 'user', subscription: {state, paid_until: paid, exempt: state === 'exempt'}}) as never;
@@ -72,4 +72,13 @@ describe('бесплатный ключ при регистрации', () => {
   it('подписка называется бесплатной и ничего не требует', () => {
     expect(subscriptionInfo(user)).toMatchObject({state: 'free', title: 'Бесплатный доступ', due: false, pay: 'amber-fox'});
   });
+});
+
+test('пробная версия: сколько осталось', () => {
+  const now = new Date('2026-12-29T09:00:00Z').getTime();
+  const left = (trial_until: string | null, state = 'free') => trialLeft({state, paid_until: null, exempt: false, trial_until} as never, now);
+  expect(left('2027-01-12T09:00:00Z')).toBe('осталось 14 дней');
+  expect(left('2026-12-31T08:00:00Z')).toBe('осталось 2 дня');
+  expect(left('2026-12-29T20:00:00Z')).toBe('последний день');
+  expect([left('2026-12-28T09:00:00Z'), left(null), left('2027-01-12T09:00:00Z', 'active'), trialLeft(undefined, now)]).toEqual(['', '', '', '']);
 });

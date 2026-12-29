@@ -106,13 +106,13 @@ class AdminPanelTest extends TestCase
             $this->assertStringContainsString($t, $nav[0]);
         }
         $this->assertMatchesRegularExpression('~aria-current="page"\s*>Аренда и деньги~u', $nav[0]);
-        foreach (['/admin', '/admin/connect', '/admin/connect?tab=settings', '/admin/codes', '/admin/people', '/admin/orders?show=all', '/admin/epigraph'] as $u) {
+        foreach (['/admin', '/admin/connect', '/admin/connect?tab=settings', '/admin/people', '/admin/orders?show=all', '/admin/epigraph'] as $u) {
             $this->get($u)->assertOk();
         }
-        foreach (['/admin/connect', '/admin/codes', '/admin/users'] as $u) {
+        foreach (['/admin/connect', '/admin/users'] as $u) {
             $this->get($u)->assertSee('Назад: Люди');
         }
-        $this->get('/admin/people')->assertSee('Коды доступа')->assertSee('Настройка подключения')->assertDontSee('Назад: Люди');
+        $this->get('/admin/people')->assertDontSee('Коды доступа')->assertSee('Настройка подключения')->assertDontSee('Назад: Люди');
     }
 
     public function test_overview_shows_what_needs_attention_and_money(): void

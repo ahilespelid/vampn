@@ -7,7 +7,7 @@ import {fontStyle, useTheme} from '../theme';
 import {DeviceArt} from './DeviceArt';
 import type {DeviceKind, DeviceLook} from './model';
 
-export type Place = {id: string; kind: DeviceKind; look: DeviceLook; title: string; text?: string; onPress: () => void; onName?: () => void; disabled?: boolean; testID?: string};
+export type Place = {id: string; kind: DeviceKind; look: DeviceLook; title: string; text?: string; /** Плашка для ключа, который прислали: вместо плюса стрелка вниз. */ gift?: boolean; onPress: () => void; onName?: () => void; disabled?: boolean; testID?: string};
 
 /** Имя нити от шара к списку: заряд нового ключа и огонёк выбора приходят по ней. */
 export const TRUNK = 'trunk';
@@ -73,7 +73,7 @@ export function DeviceList({places, open, children}: {places: Place[]; open: str
               accessibilityState={{expanded: p.look === 'free' ? undefined : chosen, disabled: !!p.disabled}}
               onPress={p.disabled ? undefined : p.onPress}
               style={({pressed}) => ({minHeight: ROW, paddingLeft: 30, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.6 : 1})}>
-              <DeviceArt kind={p.kind} look={p.look} chosen={chosen} size={40} />
+              <DeviceArt kind={p.kind} look={p.look} gift={p.gift} chosen={chosen} size={40} />
               <View style={{flex: 1, paddingRight: chosen && p.onName ? 36 : 0}}>
                 <Text numberOfLines={chosen ? 2 : 1} style={{color: t.text, ...fontStyle(t, 'sans', chosen ? '600' : '400'), fontSize: 17, lineHeight: 22}}>
                   {p.title}

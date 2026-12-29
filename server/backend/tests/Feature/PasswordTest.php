@@ -11,7 +11,7 @@ use Tests\TestCase;
 class PasswordTest extends TestCase
 {
     private const MAIL = 'griga@example.com';
-    private const PASS = 'zима-2026-ok';
+    private const PASS = 'zima-2026-ok';
 
     private function signIn(string $password, string $email = self::MAIL, array $more = [], string $ip = '198.51.100.1'): TestResponse
     {
@@ -55,11 +55,11 @@ class PasswordTest extends TestCase
         $this->user('griga', self::MAIL);
         $old = $this->setPassword(self::PASS);
         $this->travel2('+1 hour');
-        $new = $this->setPassword('другой-пароль-7');
+        $new = $this->setPassword('drugoy7');
         $this->as($old)->getJson('/v1/me')->assertStatus(401);
         $this->as($new)->getJson('/v1/me')->assertOk();
         $this->signIn(self::PASS)->assertStatus(401);
-        $this->signIn('другой-пароль-7')->assertOk();
+        $this->signIn('drugoy7')->assertOk();
     }
 
     public function test_first_password_keeps_sessions_of_people_who_logged_in_by_code(): void
@@ -83,11 +83,22 @@ class PasswordTest extends TestCase
         $this->user('griga', self::MAIL);
         $this->postJson('/v1/auth/request', ['email' => self::MAIL])->assertOk();
         $code = $this->mailer->codes[0][1];
-        foreach (['коротко', '12345678', '87654321', 'aaaaaaaa', 'Password1', self::MAIL] as $bad) {
+        foreach (['ab12', '12345678', 'abcdefgh', 'пароль123', 'zима2026', "ab123\n"] as $bad) {
             $r = $this->postJson('/v1/auth/verify', ['email' => self::MAIL, 'code' => $code, 'password' => $bad])->assertStatus(422);
             $this->assertSame('weak_password', $r->json('error'), $bad);
         }
         $this->postJson('/v1/auth/verify', ['email' => self::MAIL, 'code' => $code, 'password' => self::PASS])->assertOk();
+    }
+
+    public function test_simple_password_and_forgotten_layout(): void
+    {
+        $this->user('griga', self::MAIL);
+        $this->setPassword('qwe12');
+        $this->signIn('йцу12')->assertOk();   // те же клавиши в русской раскладке
+        $this->signIn('йцу13')->assertStatus(401);
+        // прежний пароль с кириллицей продолжает работать
+        DB::table('login_passwords')->update(['hash' => \App\Support\Security::hashPassword('зима-2026')]);
+        $this->signIn('зима-2026')->assertOk();
     }
 
     public function test_wrong_code_does_not_set_password(): void

@@ -2,7 +2,7 @@ import type {ReactNode} from 'react';
 import {ActivityIndicator, Pressable, Text, View} from 'react-native';
 
 import type {IncomingKey, MyKey} from '../api';
-import {isPaused, keyTitle, usableByOwner} from '../keysModel';
+import {isPaused, keyTitle, placeLabel, usableByOwner} from '../keysModel';
 import {fontStyle, useTheme} from '../theme';
 import {ToyIcon} from '../ToyIcon';
 import {Fact, Frame} from './Frame';
@@ -33,6 +33,23 @@ function Trash({label, onPress, busy, disabled, testID}: {label: string; onPress
       style={({pressed}) => ({width: 36, height: 36, alignItems: 'center', justifyContent: 'center', opacity: pressed || (disabled && !busy) ? 0.5 : 1})}>
       {busy ? <ActivityIndicator size="small" color={t.text} /> : <ToyIcon name="trash" size={24} />}
     </Pressable>
+  );
+}
+
+/** На каком устройстве стоит ключ. */
+function Where({text}: {text: string}) {
+  const t = useTheme();
+  return <Text numberOfLines={1} style={{color: t.muted, fontFamily: t.font.sans, fontSize: 14, lineHeight: 20}}>{text}</Text>;
+}
+
+/** Плашка бесплатного ключа: мелко, что это пробная версия и сколько ей осталось. */
+function Trial({left}: {left: string}) {
+  const t = useTheme();
+  return (
+    <View testID="key-trial" accessible style={{borderRadius: 6, backgroundColor: t.surfaceAlt, paddingHorizontal: 6, paddingVertical: 2, alignItems: 'center'}}>
+      <Text style={{color: t.text, ...fontStyle(t, 'sans', '600'), fontSize: 10, lineHeight: 13}}>Пробная версия</Text>
+      <Text style={{color: t.muted, fontFamily: t.font.sans, fontSize: 10, lineHeight: 13}}>{left}</Text>
+    </View>
   );
 }
 
@@ -82,10 +99,12 @@ function KeyLine({text, action, onPress, busy, disabled, testID}: {text: string;
 }
 
 /** Мой ключ: передать (QR-код, скопировать, почта) или удалить. Больше здесь ничего нет. */
-export function MyKeyPanel({bare, item, busy, copied, notice, onName, onShare, onRecall, onPay, onDelete, onRestore}: {
+export function MyKeyPanel({bare, item, trial, busy, copied, notice, onName, onShare, onRecall, onPay, onDelete, onRestore}: {
   /** В списке имя и карандаш уже стоят в строке. */
   bare?: boolean;
   item: MyKey;
+  /** Сколько осталось пробной версии; пусто - ключ не пробный. */
+  trial?: string;
   busy: string;
   /** Ключ только что скопирован. */
   copied: boolean;
@@ -102,14 +121,19 @@ export function MyKeyPanel({bare, item, busy, copied, notice, onName, onShare, o
   const share = liveShare(item);
   const lent = share?.status === 'accepted';
   const paused = isPaused(item);
-  const payable = !paused && (item.state === 'pending' || item.state === 'suspended');
-  const ways = usableByOwner(item) && !lent && !!onShare;
+  const payable = !paused && !item.on_pause && (item.state === 'pending' || item.state === 'suspended');
+  // ключ, который уже стоит на устройстве, другому не вписать: для другого нужен новый
+  const place = lent ? '' : placeLabel(item);
+  const ways = usableByOwner(item) && !lent && !place && !!onShare;
   const off = !!busy;
   const trash = onDelete ? <Trash label={`Удалить ключ ${title}`} onPress={() => onDelete(item)} busy={busy === `delete-${name}`} disabled={off} testID={`delete-${name}`} /> : null;
 
   return (
     <Frame testID={`panel-${name}`}>
-      {bare && ways ? null : <Top title={bare ? null : title} onName={onName ? () => onName(item) : undefined} nameID={`label-${name}`} tool={trash} />}
+      {bare && ways ? null : <Top title={bare ? null : title} onName={onName ? () => onName(item) : undefined} nameID={`label-${name}`} tool={trial ? <>
+        <Trial left={trial} />
+        {trash}
+      </> : trash}>{place ? <Where text={place} /> : null}</Top>}
       {notice}
       {ways ? (
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
@@ -144,6 +168,7 @@ export function ForeignKeyPanel({bare, item, busy, notice, onName, onReturn}: {
         nameID={`label-in-${item.id}`}
         tool={<Trash label={`Вернуть ключ ${title} владельцу`} onPress={() => onReturn(item)} busy={busy === `return-${item.id}`} disabled={!!busy} testID={`return-${item.id}`} />}>
         <Fact k="От" v={item.owner_email} />
+        {placeLabel(item) ? <Where text={placeLabel(item)} /> : null}
       </Top>
       {notice}
     </Frame>

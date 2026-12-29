@@ -21,7 +21,7 @@ final class Tabs
     {
         return [
             'Обзор' => [[Pages\Dashboard::class, 'Обзор', []]],
-            'Люди' => [[Pages\PeoplePage::class, 'Люди', []], [Resources\UserResource::class, null, []], [Pages\CodesPage::class, null, []], [Pages\ConnectPage::class, null, []]],
+            'Люди' => [[Pages\PeoplePage::class, 'Люди', []], [Resources\UserResource::class, null, []], [Pages\ConnectPage::class, null, []]],
             'Оплаты' => [[Resources\OrderResource::class, 'Оплаты', []]],
             'Серверы' => [
                 [Pages\CellsPage::class, 'Наши серверы', []],

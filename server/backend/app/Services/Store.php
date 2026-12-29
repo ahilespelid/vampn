@@ -69,12 +69,12 @@ class Store
         return $this->all('SELECT id,name,email,role,active FROM users WHERE email=? AND active=1 ORDER BY id', [$email]);
     }
 
-    /** Учётки, с которыми можно войти: активные и те, у кого ключ отключён только из-за оплаты. */
+    /** Учётки, с которыми можно войти: активные и те, у кого ключ отключён только из-за оплаты или удалён самим человеком. */
     public function loginAccountsByEmail(string $email): array
     {
         return $this->all('SELECT id,name,email,role,active,revoked_reason,'.self::USER_SUB_FIELDS.' FROM users '
-            .'WHERE email=? AND (active=1 OR revoked_reason IN ('.self::in(count(KeyPool::PAY_REASONS)).')) ORDER BY id',
-            [$email, ...KeyPool::PAY_REASONS]);
+            .'WHERE email=? AND (active=1 OR revoked_reason IN ('.self::in(count(KeyPool::PAY_REASONS) + 2).')) ORDER BY id',
+            [$email, ...KeyPool::PAY_REASONS, KeyPool::REMOVED, KeyPool::PAUSED]);
     }
 
     /** Заблокирован ли человек админом (AdminOps::blockPerson). */

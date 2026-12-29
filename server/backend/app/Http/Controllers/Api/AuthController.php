@@ -20,7 +20,7 @@ class AuthController extends Base
         'device.platform' => 'nullable|in:android,ios',
         'device.name' => 'nullable|string|max:128',
         'device.push_token' => 'nullable|string|max:512',
-        'trial' => 'nullable|string|max:8',   // ask - приложение само предложит бесплатные дни
+        'trial' => 'nullable|string|max:8',   // ask - кабинет на сайте: бесплатные дни пока не начинать
     ];
 
     private const PASSWORD = 'string|max:'.Security::PASSWORD_MAX;
@@ -111,7 +111,7 @@ class AuthController extends Base
     public function me(Request $r)
     {
         $p = $this->p($r);
-        // вошёл раньше и так и не оплатил; новое приложение (trial=ask) предложит бесплатные дни само
+        // вошёл раньше и так и не оплатил; бесплатные дни начинаются в приложении, а не в кабинете на сайте (trial=ask)
         $accounts = $r->query('trial') !== 'ask' && $this->core->subs->startTrial($p->email, $this->core->now()) ? $this->core->store->loginAccountsByEmail($p->email) : $p->accounts;
         return $this->core->userView($p->email, $accounts) + ['expires_at' => Time::iso($p->expiresAt)];
     }

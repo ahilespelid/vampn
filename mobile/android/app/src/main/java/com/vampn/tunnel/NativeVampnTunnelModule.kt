@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
+import android.provider.Settings
 import android.system.OsConstants
 import android.util.Log
 import com.facebook.react.bridge.ActivityEventListener
@@ -18,6 +19,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
@@ -93,6 +95,12 @@ class NativeVampnTunnelModule(private val reactContext: ReactApplicationContext)
   override fun appList(promise: Promise) = answer(promise) { AppRoutes.installed(reactContext) }
 
   override fun appIcon(pkg: String, promise: Promise) = answer(promise) { AppRoutes.icon(reactContext, pkg) }
+
+  /** Номер телефона для этого приложения (он свой у каждой подписи), наружу - только хеш. */
+  override fun deviceId(promise: Promise) = answer(promise) {
+    val id = Settings.Secure.getString(reactContext.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+    if (id.isEmpty()) "" else MessageDigest.getInstance("SHA-256").digest("vampn-device:$id".toByteArray()).joinToString("") { "%02x".format(it) }
+  }
 
   /** Сохранить правила; включённый VPN сразу переподключается с ними тем же ключом и сервером. */
   override fun setAppRoutes(json: String, promise: Promise) = answer(promise) {

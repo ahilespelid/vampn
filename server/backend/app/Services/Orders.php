@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Support\ApiError;
 use App\Support\KeyPool;
+use App\Support\PersonSettings;
 use App\Support\Subs;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -100,8 +101,10 @@ class Orders
         if ($o['status'] !== 'verified' || ! $o['period_until'] || $o['period_until'] <= $now) {
             return $note;
         }
-        $off = array_filter(KeyPool::pool($this->store->keysByEmail($o['email'])),
-            fn ($k) => ! $k['active'] && in_array($k['revoked_reason'], KeyPool::PAY_REASONS, true));
+        if (PersonSettings::pausedAt($o['email'])) {
+            return $note;   // на паузу поставили уже после этой оплаты
+        }
+        $off = KeyPool::toTurnOn($this->store->keysByEmail($o['email']));
         if (! $off) {
             return '';   // продлил вовремя: ключи и так работают
         }
@@ -155,11 +158,12 @@ class Orders
         $store = $this->store;
         $oid = (int) $o['id'];
         $user = $store->getUserById((int) $o['user_id']);
+        PersonSettings::endPause($user['email'], $now);   // заплатил - значит, пользуется: пауза кончилась, её дни вернулись
         // подписка одна на человека: срок считается от самого дальнего оплаченного у его работающих ключей
         $keys = KeyPool::pool($store->keysByEmail($user['email']));
         $paid = null;
         foreach ($keys as $k) {
-            if ($k['active'] && $k['paid_until'] && ($paid === null || $k['paid_until'] > $paid)) {
+            if (($k['active'] || KeyPool::paused($k)) && $k['paid_until'] && ($paid === null || $k['paid_until'] > $paid)) {
                 $paid = $k['paid_until'];
             }
         }

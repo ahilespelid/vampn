@@ -169,7 +169,7 @@
         <p>${g.reset ? 'Придумайте пароль, а почту подтвердим кодом. Он подойдёт и в приложении.' : 'Почта и пароль те же, что в приложении vampn.'}</p>
         <form data-form="${g.reset ? 'reset' : 'enter'}">
           <label class="field">Почта<span class="box"><input type="email" name="email" autocomplete="username" required value="${esc(g.email)}" data-first></span></label>
-          <label class="field">${g.reset ? 'Новый пароль, от 8 знаков' : 'Пароль'}<span class="box"><input type="password" name="password" autocomplete="${g.reset ? 'new-password' : 'current-password'}" required maxlength="128"${g.reset ? ' minlength="8"' : ''} value="${esc(g.password)}"><button type="button" class="peek" data-do="peek">Показать</button></span></label>
+          <label class="field">${g.reset ? 'Новый пароль: от 5 знаков, латинские буквы и цифры' : 'Пароль'}<span class="box"><input type="password" name="password" autocomplete="${g.reset ? 'new-password' : 'current-password'}" required maxlength="128"${g.reset ? ' minlength="5"' : ''} value="${esc(g.password)}"><button type="button" class="peek" data-do="peek">Показать</button></span></label>
           ${oops}<button class="btn"${off}>${g.reset ? 'Получить код' : 'Войти'}</button></form>
         <div class="more"><button type="button" class="${g.denied ? 'btn ghost' : 'plain'}" data-do="${g.reset ? 'back' : 'reset'}">${g.reset ? 'Назад ко входу' : g.denied ? 'Задать пароль' : 'Забыли пароль или ещё не задали?'}</button></div>
         ${g.reset || g.denied ? '' : '<p style="font-size:15px">Нет аккаунта? <a href="#">Скачайте vampn</a> и зарегистрируйтесь в приложении.</p>'}`;
@@ -234,6 +234,8 @@
   });
   const verify = code => pass(async g => enter(await api('POST', '/v1/auth/verify', {email: g.email, code, password: g.password, trial: 'ask'})));
 
+  const RU_KEYS = 'йцукенгшщзхъфывапролджэячсмитьбюёіїєЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁІЇЄ';
+  const EN_KEYS = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`s]'QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~S}\"";
   $('gate').addEventListener('submit', e => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target));
@@ -251,6 +253,8 @@
       if (e.target.value.length === 4) {
         e.target.form.requestSubmit();
       }
+    } else if (e.target.name === 'password' && st.gate.reset) {   // русская раскладка: ставим латинские буквы с тех же клавиш
+      e.target.value = [...e.target.value].map(c => EN_KEYS[RU_KEYS.indexOf(c)] ?? c).join('');
     }
   });
   $('gate').addEventListener('click', e => {
@@ -321,7 +325,7 @@
         return {state, pay, title: until ? `Подписка до ${day(until)}` : 'Подписка оплачена', note: left > 1 ? `Осталось ${left} ${word(left, 'день', 'дня', 'дней')}. Новый срок прибавится к этому.` : until ? 'Заканчивается сегодня.' : ''};
       case 'pending':
         return st.user.trial_days
-          ? {state, pay, title: `${st.user.trial_days} ${word(st.user.trial_days, 'день', 'дня', 'дней')} бесплатно`, note: 'Войдите в приложение с этой же почтой и включите их на главном экране.'}
+          ? {state, pay, title: `${st.user.trial_days} ${word(st.user.trial_days, 'день', 'дня', 'дней')} бесплатно`, note: 'Войдите в приложение с этой же почтой: дни начнутся сами.'}
           : {state, pay, title: 'Осталось оплатить', note: 'Ключ появится сразу после оплаты.'};
       case 'suspended':
         return {state, pay, title: 'Ключи отключены', note: 'Оплатите подписку, и они снова заработают.'};
@@ -544,7 +548,7 @@
       const copied = await navigator.clipboard.writeText(r.qr).then(() => true, () => false);
       // Safari не даёт копировать после ожидания ответа: тогда копируем по второму нажатию
       onYes = () => (copied ? Promise.resolve() : navigator.clipboard.writeText(r.qr).then(() => toast('Ключ скопирован.'))).then(() => $('ask').close(), () => toast('Выделите ключ и скопируйте его сами.'));
-      $('ask').innerHTML = `<form><h2>${copied ? 'Ключ скопирован' : 'Скопируйте ключ'}</h2><p class="secret">${esc(r.qr)}</p><p>На другом устройстве откройте в vampn «Ключи» и нажмите «Вставить ключ».</p><div class="row"><button class="btn">${copied ? 'Готово' : 'Скопировать'}</button><button type="button" class="plain" data-do="close">Закрыть</button></div></form>`;
+      $('ask').innerHTML = `<form><h2>${copied ? 'Ключ скопирован' : 'Скопируйте ключ'}</h2><p class="secret">${esc(r.qr)}</p><p>На другом устройстве откройте в vampn «Ключи» и нажмите «Мне прислали».</p><div class="row"><button class="btn">${copied ? 'Готово' : 'Скопировать'}</button><button type="button" class="plain" data-do="close">Закрыть</button></div></form>`;
     }));
   }
 

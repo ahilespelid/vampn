@@ -89,7 +89,7 @@ class AuthService
         bool $issueSession = true, ?string $password = null): array
     {
         $email = Security::normalizeEmail($emailRaw);
-        if ($password !== null && ($why = Security::weakPassword($password, $email)) !== null) {
+        if ($password !== null && ($why = Security::weakPassword($password)) !== null) {
             throw ApiError::weakPassword($why);   // до проверки кода: из-за пароля код не тратится
         }
         $this->checkLocks(['email:'.$email, 'ip:'.$ip]);
@@ -134,7 +134,9 @@ class AuthService
         $this->checkLocks(array_keys($limits));
         $hash = $this->store->passwordHash($email);
         $accounts = $hash !== null ? $this->store->loginAccountsByEmail($email) : [];
-        $match = Security::checkPassword($password, $hash ?? (self::$noHash ??= Security::hashPassword(Security::newToken())));
+        $hashed = $hash ?? (self::$noHash ??= Security::hashPassword(Security::newToken()));
+        $latin = Security::latinKeys($password);   // забыли переключить раскладку; прежние пароли с кириллицей подходят как есть
+        $match = Security::checkPassword($password, $hashed) || ($latin !== $password && Security::checkPassword($latin, $hashed));
         if (! $match || ! $accounts) {
             $now = Time::now();
             foreach ($limits as $scope => $limit) {
