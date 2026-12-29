@@ -40,7 +40,8 @@ public sealed class AppState
     public string? Email { get; set; }
     public string? SessionSecret { get; set; }
     public List<StoredKey> Keys { get; set; } = new();
-    public RoutingProfile Routing { get; set; } = new();
+    /// <summary>Без блокировки: все серверы молчат - интернет напрямую (см. Migrate).</summary>
+    public RoutingProfile Routing { get; set; } = new() { KillSwitch = false };
     public string Theme { get; set; } = "auto";
     /// <summary>Свой DNS для прямых соединений (IP-адрес). Пусто - DNS той сети, в которой сейчас компьютер.</summary>
     public string DirectDns { get; set; } = "";
@@ -152,9 +153,11 @@ public static class StateStore
         {
             state.DirectDns = "";
         }
-        // Решение владельца 29.12.2026: выбора нет, оба правила работают у всех всегда - VPN оборвался, интернет мимо VPN не идёт;
-        // домашняя сеть (роутер, принтер) напрямую. Переключателей больше нет, поэтому выключенные раньше включаются здесь.
-        state.Routing.KillSwitch = true;
+        // Решение владельца 29.12.2026, переключателей больше нет, у всех одинаково:
+        // - если не отвечает ни один сервер ключа, интернет идёт напрямую, как без VPN (блокировки нет); служба каждые 5 с
+        //   пробует серверы и сама возвращает VPN, на главном в это время «Нет связи с сервером VPN»;
+        // - домашняя сеть (роутер, принтер) всегда напрямую.
+        state.Routing.KillSwitch = false;
         state.Routing.LanDirect = true;
         state.StateRev = CurrentRev;
         return state;

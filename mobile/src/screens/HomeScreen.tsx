@@ -128,7 +128,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
       ? 'VPN недоступен в этой сборке'
       : (none ?? away)?.title ?? 'Ключа пока нет'
     : power.stalled
-    ? 'Нет связи с сервером'
+    ? 'Нет связи с сервером VPN'
     : TITLE[phase];
   const trouble = power.visible && (!!power.error || power.stalled || (serverDown && phase !== 'on'));
 
