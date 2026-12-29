@@ -9,6 +9,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
+from transfer import android_abis
+
 CERT = 'fc70cae5f2b230fa3b7308d277e4fa91b655f2c744b1bd1ddeb034180c8864a2'
 BUNDLETOOL = 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29'
 COPIES = {'vampn.apk': 'vampn-rustore.apk', 'vampn.aab': 'vampn-google.aab'}
@@ -96,13 +98,19 @@ def inspect(root, folder, version, unsigned=False):
             if unsigned and any(n.upper().startswith('META-INF/') and
                                 n.upper().endswith(('.RSA', '.DSA', '.EC', '.SF')) for n in z.namelist()):
                 raise ValueError('unexpected input signature')
-        paths = ['assets/index.android.bundle'] + [
-            'lib/' + abi + '/libwg-go.so' for abi in ('arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64')]
-        for path in paths:
-            if path not in az.namelist() or 'base/'+path not in bz.namelist():
-                raise ValueError('missing Android payload')
-            if not az.getinfo(path).file_size or az.read(path) != bz.read('base/'+path):
-                raise ValueError('different APK and AAB payloads')
+        check_payloads(az, bz)
+
+
+def check_payloads(az, bz):
+    abis = android_abis(az)
+    if abis != android_abis(bz, "base/"):
+        raise ValueError("different APK and AAB architectures")
+    paths = ["assets/index.android.bundle"] + [f"lib/{abi}/libwg-go.so" for abi in abis]
+    for path in paths:
+        if path not in az.namelist() or "base/" + path not in bz.namelist():
+            raise ValueError("missing Android payload")
+        if not az.getinfo(path).file_size or az.read(path) != bz.read("base/" + path):
+            raise ValueError("different APK and AAB payloads")
 
 
 def sign(root, folder, version):

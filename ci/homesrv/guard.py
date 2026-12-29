@@ -6,7 +6,7 @@ import zipfile
 import zlib
 
 from ios_share import validate_ipa
-from transfer import outputs
+from transfer import android_abis, outputs
 
 
 def pe(stream, setup=False):
@@ -83,10 +83,7 @@ def validate_outputs(folder, platform, version, local_mac=True):
                         raise ValueError('duplicate or oversized archive')
                     if platform == 'android':
                         prefix = 'base/' if name.endswith('.aab') else ''
-                        for abi in ('arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'):
-                            with archive.open(prefix + 'lib/' + abi + '/libwg-go.so') as lib:
-                                if lib.read(4) != b'\x7fELF':
-                                    raise ValueError('invalid tunnel library')
+                        android_abis(archive, prefix)
                         manifest = 'base/manifest/AndroidManifest.xml' if prefix else 'AndroidManifest.xml'
                         if not archive.getinfo(manifest).file_size:
                             raise ValueError('empty Android manifest')

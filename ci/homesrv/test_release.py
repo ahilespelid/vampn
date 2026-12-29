@@ -3,6 +3,57 @@ from transfer import OUTPUTS
 
 
 class AndroidRelease(unittest.TestCase):
+    def test_compressed_arm_release_and_incomplete_tunnels(self):
+        import io
+        import zipfile
+        from worker import verify_tunnel
+
+        arm = ["armeabi-v7a", "arm64-v8a"]
+
+        def apk(abis, broken=None):
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as z:
+                for abi in abis:
+                    z.writestr(f"lib/{abi}/libapp.so", b"app")
+                    if abi != broken:
+                        z.writestr(f"lib/{abi}/libwg-go.so", b"\x7fELF")
+            return stream
+
+        verify_tunnel(apk(arm), "android")
+        for package in (
+            apk(arm, arm[0]),
+            apk(arm + ["x86"]),
+            apk(arm + ["x86", "x86_64"], "x86"),
+        ):
+            with self.assertRaises(ValueError):
+                verify_tunnel(package, "android")
+
+    def test_tunnel_payloads_match_across_formats(self):
+        import io
+        import zipfile
+        import android_release as ar
+
+        self.assertTrue(hasattr(ar, "check_payloads"))
+
+        def package(prefix, abis, data=b"\x7fELF"):
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w") as z:
+                z.writestr(prefix + "assets/index.android.bundle", b"js")
+                for abi in abis:
+                    z.writestr(f"{prefix}lib/{abi}/libwg-go.so", data)
+            return zipfile.ZipFile(stream)
+
+        arm = ["armeabi-v7a", "arm64-v8a"]
+        full = arm + ["x86", "x86_64"]
+        for abis in (arm, full):
+            ar.check_payloads(package("", abis), package("base/", abis))
+        for bundle in (
+            package("base/", full),
+            package("base/", arm, b"\x7fELFchanged"),
+        ):
+            with self.assertRaises(ValueError):
+                ar.check_payloads(package("", arm), bundle)
+
     def test_legacy_relay_cannot_publish_android(self):
         from storage import deliver
         from pathlib import Path

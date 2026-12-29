@@ -11,6 +11,27 @@ OUTPUTS = {
 }
 
 
+def android_abis(archive, prefix=""):
+    """Support phone and universal builds; every shipped ABI needs a tunnel."""
+    lib = prefix + "lib/"
+    abis = {
+        name[len(lib) :].split("/")[0]
+        for name in archive.namelist()
+        if name.startswith(lib) and name.endswith(".so")
+    }
+    arm = {"armeabi-v7a", "arm64-v8a"}
+    if abis not in (arm, arm | {"x86", "x86_64"}):
+        raise ValueError("unexpected Android ABIs: " + ",".join(sorted(abis)))
+    for abi in abis:
+        path = f"{lib}{abi}/libwg-go.so"
+        if path not in archive.namelist():
+            raise ValueError("missing " + path)
+        with archive.open(path) as file:
+            if file.read(4) != b"\x7fELF":
+                raise ValueError("invalid " + path)
+    return abis
+
+
 def outputs(platform, universal=False):
     if platform == 'macos' and universal:
         return OUTPUTS[platform] | {'vampn.pkg'}

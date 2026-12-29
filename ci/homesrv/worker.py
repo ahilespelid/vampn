@@ -10,7 +10,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-from transfer import OUTPUTS, outputs, unpack
+from transfer import OUTPUTS, android_abis, outputs, unpack
 
 CORE = '16724484cfa00d9b2c14d8280dc055564e2e12ba'
 CORE_TAG = 'v1.260910.0'
@@ -41,10 +41,7 @@ def android_version(gradle, version):
 def verify_tunnel(file, platform):
     with zipfile.ZipFile(file) as package:
         if platform == 'android':
-            for abi in ('armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'):
-                name = f'lib/{abi}/libwg-go.so'
-                if name not in package.namelist() or not package.read(name).startswith(b'\x7fELF'):
-                    raise ValueError('missing or invalid ' + name)
+            android_abis(package)
         else:
             name = 'Payload/vampn.app/PlugIns/VampnTunnel.appex/VampnTunnel'
             binary = package.read(name) if name in package.namelist() else b''
