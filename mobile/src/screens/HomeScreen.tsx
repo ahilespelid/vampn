@@ -3,6 +3,7 @@ import {RefreshControl, ScrollView, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 import {useAuth} from '../auth';
+import {BatFace} from '../BatFace';
 import {Chip} from '../Chip';
 import {ToyIcon} from '../ToyIcon';
 import {CountryPicker} from '../CountryPicker';
@@ -166,7 +167,7 @@ export function HomeScreen({onHelp, onKeys}: {onHelp: () => void; onKeys: (paste
             {/* кому крылан мешает, отправляет его работать на серверы: он улетает и не показывается, пока не позовут */}
             <Chip
               testID="home-work"
-              mark={<ToyIcon name={sky.working ? 'away' : 'home'} size={20} />}
+              mark={<BatFace size={22} faded={sky.working} />}
               label={sky.working ? 'Позвать крылана с планеты' : 'Отправить крылана на планету'}
               onPress={() => sky.setWorking(!sky.working)}
             />
