@@ -3,6 +3,7 @@ import {Platform} from 'react-native';
 
 import {ApiClient, normalizeBaseUrl, type LinkState, type LoginResult, type SessionUser} from './api';
 import {defaultAppState, loadAppState, saveAppState, type AppState} from './appStore';
+import {deviceHeaders} from './deviceId';
 import {clearLog, pushTrace} from './serverLog';
 import {dropTunnel} from './tunnelSession';
 import type {ThemeMode} from './theme';
@@ -67,7 +68,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const [ready, setReady] = useState(false);
   const [link, setLink] = useState<LinkState>('ok');
   const [reconnects, setReconnects] = useState(0);
-  const [paywall, setPaywall] = useState<{account: string; months?: number} | null>(null);
+  const [paywall, setPaywall] = useState<AuthValue['paywall']>(null);
   const linkRef = useRef<LinkState>('ok');
   const stateRef = useRef<AppState>(defaultAppState);
 
@@ -115,6 +116,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         onPaymentRequired: (account: string) => setPaywall({account}),
         onLink: handleLink,
         onTrace: pushTrace,
+        device: deviceHeaders,
       }),
     [state.apiUrl, clearSession, handleLink],
   );
@@ -150,6 +152,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         getToken: () => stateRef.current.token,
         onUnauthorized: clearSession,
         onLink: handleLink,
+        device: deviceHeaders,
       });
       try {
         const {expires_at, ...me} = await client.me();

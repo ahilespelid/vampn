@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Vampn.App.Platform;
 using Vampn.App.State;
 using Vampn.App.Views;
+using Vampn.Core.Platform;
 using Vampn.Core.Routing;
 using Vampn.Core.Ui;
 
@@ -137,6 +138,8 @@ public sealed class UiHost
             case "file.save":
                 var name = Path.GetFileName(Text("name"));
                 return await Dialogs.SaveTextFileAsync("Сохранить ключ", name, Path.GetExtension(name).TrimStart('.'), Text("content"));
+            case "image.save":
+                return await Dialogs.SaveFileAsync("Скачать QR-код", Path.GetFileName(Text("name")), "png", Convert.FromBase64String(Text("content")));
             case "file.pick":
                 return await PickAsync() is { } file ? new FileInfo(file).Length > MaxFile ? throw new InvalidDataException("Это не файл ключа") : await File.ReadAllTextAsync(file) : null;
             case "qr.pick":
@@ -153,6 +156,8 @@ public sealed class UiHost
             case "update.now":
                 await _c.UpdateNowAsync();
                 return null;
+            case "device.id":
+                return DeviceId.Value ?? "";
             case "version":
                 return Vampn.Core.Update.AppVersion.Display(typeof(App).Assembly.GetName().Version);
             case "routes.get":

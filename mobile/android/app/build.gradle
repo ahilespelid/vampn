@@ -95,6 +95,12 @@ android {
             keyPassword 'android'
         }
     }
+    packagingOptions {
+        jniLibs {
+            // код внутри APK сжат: скачать и передать в разы быстрее, при установке телефон его распаковывает
+            useLegacyPackaging = true
+        }
+    }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug

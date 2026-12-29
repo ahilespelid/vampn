@@ -1,6 +1,8 @@
 #import "NativeVampnTunnel.h"
 
+#import <CommonCrypto/CommonDigest.h>
 #import <NetworkExtension/NetworkExtension.h>
+#import <UIKit/UIKit.h>
 
 #include <atomic>
 #include <memory>
@@ -261,6 +263,25 @@ static NSString *JsonString(NSDictionary *object)
 - (void)appIcon:(NSString *)pkg resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   reject(@"ROUTES", @"На iPhone выбрать приложения для VPN нельзя.", nil);
+}
+
+- (void)deviceId:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSString *vendor = UIDevice.currentDevice.identifierForVendor.UUIDString;
+    if (vendor.length == 0) {
+      resolve(@"");
+      return;
+    }
+    NSData *data = [[@"vampn-device:" stringByAppendingString:vendor] dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, hash);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
+      [hex appendFormat:@"%02x", hash[i]];
+    }
+    resolve(hex);
+  });
 }
 
 - (void)log:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject

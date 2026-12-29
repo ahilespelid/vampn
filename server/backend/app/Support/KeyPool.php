@@ -25,15 +25,22 @@ final class KeyPool
     public const PAY_REASONS = ['awaiting_payment', 'payment_rejected', 'subscription_expired'];
     /** владелец сам отозвал свой ключ: не работает, но остаётся его ключом (место из трёх занято), вернуть может он сам */
     public const OWNER_REVOKED = 'revoked_by_owner';
+    /**
+     * Человек удалил свой единственный ключ: ключа нет и место свободно, но вход, подписка и остаток бесплатных дней остаются.
+     * «Новый ключ» включает эту же строку снова, с новыми ключами шифрования.
+     */
+    public const REMOVED = 'removed_by_owner';
     /** админ заблокировал человека: все ключи отключены, войти и зарегистрироваться этой почтой нельзя, пока не разблокируют */
     public const BLOCKED = 'blocked';
+    /** админ поставил доступ на паузу: ключ не работает, дни не идут (PersonSettings::pausedAt), вход остаётся; включит админ или оплата */
+    public const PAUSED = 'paused_by_admin';
     /** ключ ушёл насовсем: удалён (место свободно) или заменён новым (строка истории имя.ММДД) - не возвращается */
     public const GONE_REASONS = ['deleted', 'replaced'];
 
     /** Причины, при которых неработающий ключ всё ещё ключ человека (в его списке и в счёте трёх). */
     public static function poolReasons(): array
     {
-        return [...self::PAY_REASONS, self::OWNER_REVOKED];
+        return [...self::PAY_REASONS, self::OWNER_REVOKED, self::REMOVED, self::PAUSED];
     }
 
     public static function inPool(?array $user): bool
@@ -61,13 +68,66 @@ final class KeyPool
     /** Ключи человека в счёте трёх: без своих ключей его своих ячеек. */
     public static function counted(array $keys): array
     {
-        return array_values(array_filter(self::pool($keys), fn ($k) => ! self::isOwnCell($k)));
+        return array_values(array_filter(self::pool($keys), fn ($k) => ! self::isOwnCell($k) && ! self::removed($k)));
     }
 
-    /** Сколько ключей человек выпускает сам: KEY_LIMIT, если владелец не поменял в админке; суперадмин - без предела. */
-    public static function limitFor(bool $isAdmin): ?int
+    public static function removed(?array $user): bool
     {
-        return $isAdmin ? null : Settings::int('key_limit');
+        return (bool) $user && empty($user['active']) && ($user['revoked_reason'] ?? null) === self::REMOVED;
+    }
+
+    public static function paused(?array $user): bool
+    {
+        return (bool) $user && empty($user['active']) && ($user['revoked_reason'] ?? null) === self::PAUSED;
+    }
+
+    /** Что включить после оплаты: ключи, которые её ждали или стояли на паузе; ключей у человека нет совсем - удалённый. */
+    public static function toTurnOn(array $keys): array
+    {
+        $pool = self::pool($keys);
+        $wait = array_filter($pool, fn ($k) => empty($k['active']) && in_array($k['revoked_reason'], [...self::PAY_REASONS, self::PAUSED], true));
+        $rest = array_filter($pool, fn ($k) => ! self::removed($k));
+        return array_values($wait ?: ($rest ? [] : array_slice($pool, 0, 1)));
+    }
+
+    /**
+     * Сколько ключей человек выпускает сам: KEY_LIMIT, если владелец не поменял в админке; суперадмин - без предела.
+     * Своё число человеку админ задаёт в карточке (PersonSettings). Кому доступ дан навсегда («без подписки» на любом из $keys) - open_key_limit.
+     */
+    public static function limitFor(bool $isAdmin, array $keys = []): ?int
+    {
+        if ($isAdmin) {
+            return null;
+        }
+        $email = (string) ($keys[0]['email'] ?? '');
+        return ($email !== '' ? PersonSettings::keyLimit($email) : null) ?? self::usualLimit($keys);
+    }
+
+    /** Сколько ключей у всех на таких же условиях. */
+    public static function usualLimit(array $keys): int
+    {
+        return Settings::int(self::inheritedSubscription($keys)[0] ? 'open_key_limit' : 'key_limit');
+    }
+
+    /** Подписки нет, есть только бесплатный ключ при регистрации. */
+    public static function onlyFree(array $keys, CarbonImmutable $now): bool
+    {
+        $states = array_map(fn ($k) => Subs::accountState($k, $now), self::pool($keys));
+        return in_array('free', $states, true) && ! array_intersect($states, Subs::ALLOWED_STATES);
+    }
+
+    /** Может ли человек сейчас создать себе ещё один ключ, ничего не удаляя и не доплачивая. */
+    public static function canCreate(bool $isAdmin, array $keys, CarbonImmutable $now): bool
+    {
+        if ($isAdmin) {
+            return true;
+        }
+        if (array_filter($keys, fn ($k) => self::paused($k))) {
+            return false;
+        }
+        $states = array_map(fn ($k) => Subs::accountState($k, $now), self::pool($keys));
+        $limit = array_intersect($states, Subs::ALLOWED_STATES) ? self::limitFor(false, $keys) : (self::onlyFree($keys, $now) ? 1 : 0);
+        return count(self::counted($keys)) < $limit;
     }
 
     /** «1 ключ», «3 ключа», «5 ключей» */

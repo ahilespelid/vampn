@@ -33,7 +33,7 @@ export type Cue = 'tap' | 'tick' | 'done';
 type Mark = {tag?: string; tone?: ThreadTone; /** Большая кнопка VPN: стекло на её месте рисует сам шар. */ power?: boolean};
 type Point = Mark & {x: number; y: number; /** Радиус круглой кнопки. */ r?: number};
 /** То, что держится, пока не сменят: насколько полна луна, занята ли, где стоит шар и куда идут нити. */
-type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; idle?: boolean; lens?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
+type Pose = {goal?: number; busy?: boolean; flow?: -1 | 0 | 1; live?: boolean; idle?: boolean; lens?: boolean; /** Шар маленький, в правом верхнем углу, без крылана. */ corner?: boolean; y?: number; h?: number; nodes?: Point[]; /** Высота нижнего меню: на нём у крылана пол. */ floor?: number};
 /** Общее для всего приложения: duo - экран выбора персонажа, на месте шара они оба; quiet - приложение свёрнуто, sound - настройка звука. */
 /** За что крылан хватается на экране: perchKey, perchSound, perch - ключ, громкость и страна наверху (висит на них вниз головой), word - надпись под кнопкой VPN (дёргает). */
 type SpotName = 'perchKey' | 'perchSound' | 'perch' | 'word';
@@ -388,7 +388,7 @@ export function SkyHost({children}: {children: ReactNode}) {
  * goal - насколько полна луна (0…1), busy - идёт работа (дышит, сигналы чаще), lens - шар притушен под камерой.
  * flow - куда идёт работа: 1 - шар раскручивается и точки загораются снизу вверх, -1 - наоборот; live - VPN включён.
  */
-export function SkyStage({goal, busy = false, flow = 0, live = false, idle = false, lens = false, style, children}: {
+export function SkyStage({goal, busy = false, flow = 0, live = false, idle = false, lens = false, corner = false, style, children}: {
   goal: number;
   busy?: boolean;
   flow?: -1 | 0 | 1;
@@ -396,6 +396,8 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, idle = fal
   /** VPN выключен: вокруг шара тихий красный круг. */
   idle?: boolean;
   lens?: boolean;
+  /** Маленький шар в правом верхнем углу, крылана на экране нет. */
+  corner?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
 }) {
@@ -403,7 +405,7 @@ export function SkyStage({goal, busy = false, flow = 0, live = false, idle = fal
   const box = useRef<Box>(null);
 
   useEffect(() => sky.hold(), [sky]);
-  useEffect(() => sky.pose({goal, busy, flow, live, idle, lens}), [sky, goal, busy, flow, live, idle, lens]);
+  useEffect(() => sky.pose({goal, busy, flow, live, idle, lens, corner}), [sky, goal, busy, flow, live, idle, lens, corner]);
 
   const place = () => {
     if (box.current) {

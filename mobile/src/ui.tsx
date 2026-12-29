@@ -553,18 +553,21 @@ export function Page({
 export function Sheet({
   visible,
   onClose,
+  onBack,
   title,
   children,
 }: {
   visible: boolean;
   onClose: () => void;
+  /** Окно из двух шагов: стрелка назад перед заголовком; кнопка «назад» телефона делает то же. */
+  onBack?: () => void;
   title: string;
   children: ReactNode;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onBack ?? onClose}>
       <KeyboardAvoidingView behavior="padding" style={{flex: 1}}>
         <Pressable style={{flex: 1, backgroundColor: t.backdrop}} onPress={onClose} />
         <View
@@ -576,7 +579,12 @@ export function Sheet({
             paddingBottom: insets.bottom + 12,
           }}>
           <View style={styles.sheetHead}>
-            <Heading size={23} style={{flexShrink: 1}}>{title}</Heading>
+            {onBack ? (
+              <Pressable onPress={onBack} testID="sheet-back" accessibilityRole="button" accessibilityLabel="назад" style={{width: 48, height: 48, marginLeft: -16, alignItems: 'center', justifyContent: 'center'}}>
+                <Icon name="back" size={22} color={t.text} />
+              </Pressable>
+            ) : null}
+            <Heading size={23} style={{flexShrink: 1, flexGrow: 1}}>{title}</Heading>
             <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="закрыть" style={{width: 48, height: 48, marginRight: -12, alignItems: 'center', justifyContent: 'center'}}>
               <Icon name="close" size={22} color={t.muted} />
             </Pressable>

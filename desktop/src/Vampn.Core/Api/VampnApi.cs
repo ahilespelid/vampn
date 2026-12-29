@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Vampn.Core.Keys;
+using Vampn.Core.Platform;
 
 namespace Vampn.Core.Api;
 
@@ -39,7 +40,8 @@ public sealed record IncomingKey(
     [property: JsonPropertyName("active")] bool Active,
     [property: JsonPropertyName("pinned")] bool? Pinned = null,
     [property: JsonPropertyName("label")] string? Label = null,
-    [property: JsonPropertyName("via")] string? Via = null);
+    [property: JsonPropertyName("via")] string? Via = null,
+    [property: JsonPropertyName("place")] string? Place = null);
 
 public sealed record LoginResult(
     [property: JsonPropertyName("token")] string Token,
@@ -74,7 +76,9 @@ public sealed record MyKey(
     [property: JsonPropertyName("label")] string? Label = null,
     [property: JsonPropertyName("revoked_reason")] string? RevokedReason = null,
     // ключ своей ячейки человека (номер ячейки): в счёт трёх не идёт
-    [property: JsonPropertyName("own_cell")] int? OwnCell = null)
+    [property: JsonPropertyName("own_cell")] int? OwnCell = null,
+    // где ключ: here - на этом компьютере, other - на другом устройстве, free - ещё нигде (старый сервер не присылает)
+    [property: JsonPropertyName("place")] string? Place = null)
 {
     /// <summary>Как называть ключ: своя подпись, иначе «ячейка-пользователь», иначе имя.</summary>
     public string Title => Label ?? Profile ?? Name;
@@ -143,6 +147,11 @@ public sealed partial class VampnApi
         _http.Timeout = Timeout.InfiniteTimeSpan;   // срок у каждого запроса свой: команды админа на сервере идут до 10 минут
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("vampn-desktop/" + typeof(VampnApi).Assembly.GetName().Version);
+        if (DeviceId.Value is { } device)
+        {
+            _http.DefaultRequestHeaders.Add(DeviceId.Header, device);
+            _http.DefaultRequestHeaders.Add(DeviceId.NameHeader, DeviceId.Name);
+        }
     }
 
     public string BaseUrl { get; }
@@ -347,6 +356,12 @@ public sealed partial class VampnApi
 /// <summary>Ключ аккаунта vampn -> ключ приложения: каждая живая ячейка - сервер, основная первой.</summary>
 public static class AccountKeys
 {
+    /// <summary>
+    /// Брать ли настройки ключа на этот компьютер: взять - значит занять его. Берём свой (here) и тот, которым здесь уже
+    /// пользовались (main, стоял до правила «один ключ - одно устройство»); свободный займёт кнопка VPN.
+    /// </summary>
+    public static bool Wanted(string? place, bool main) => place is null or "here" || (place == "free" && main);
+
     /// <summary>Подпись ячейки для человека: «ячейка 3 · vampn_3»; без имени (старый сервер) - «ячейка 3».</summary>
     public static string CellLabel(int cell, string? name) => name is { Length: > 0 } ? $"ячейка {cell} · {name}" : $"ячейка {cell}";
 

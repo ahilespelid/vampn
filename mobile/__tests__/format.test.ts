@@ -3,9 +3,11 @@ import {
   cleanCode,
   describeError,
   formatDate,
+  latinKeys,
   lockMessage,
   notificationStatus,
   parseDay,
+  passwordProblem,
   pasteUntil,
   validEmail,
   validName,
@@ -104,4 +106,11 @@ test('срок передачи: дата словами, в последний 
   const now = new Date(2026, 11, 26, 12, 0).getTime();
   expect(pasteUntil(new Date(2027, 0, 2, 21, 53).toISOString(), now)).toBe('Вставьте до 2 января, потом работает без срока');
   expect(pasteUntil(new Date(2026, 11, 26, 21, 5).toISOString(), now)).toBe('Вставьте до 21:05, потом работает без срока');
+});
+
+test('пароль: пять знаков, латинские буквы и цифры; русская раскладка сама становится латинской', () => {
+  expect(['qwe12', 'QWERTY1', 'a-1 b.'].map(passwordProblem)).toEqual(['', '', '']);
+  expect(['ab12', '12345678', 'abcdefgh', 'пароль123', ''].every(p => passwordProblem(p).includes('от 5 знаков'))).toBe(true);
+  expect(latinKeys('йцукен12')).toBe('qwerty12');
+  expect(latinKeys('Ghbdtn!7 ЖэЁ')).toBe('Ghbdtn!7 :\'~');
 });

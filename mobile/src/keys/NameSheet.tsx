@@ -1,6 +1,6 @@
 import {Pressable, Text, View} from 'react-native';
 
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 import {useTheme} from '../theme';
 import {Field, Label, Segmented, Sheet} from '../ui';
 import {DeviceArt} from './DeviceArt';
@@ -88,7 +88,7 @@ export function NameSheet({value, onChange, onClose, onSave, busy, targets = []}
             </View>
           ) : null}
           <View style={{marginTop: 8}}>
-            <FangBtn loose title={fresh ? 'Создать' : 'Сохранить'} onPress={onSave} busy={busy} disabled={busy} testID="label-save" />
+            <PhaseBtn loose title={fresh ? 'Создать' : 'Сохранить'} onPress={onSave} busy={busy} disabled={busy} testID="label-save" />
           </View>
         </>
       ) : null}

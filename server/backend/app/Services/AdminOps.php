@@ -8,6 +8,8 @@ use App\Support\EmergencyParse;
 use App\Support\JobPending;
 use App\Support\KeyNames;
 use App\Support\KeyPool;
+use App\Support\Settings;
+use App\Support\PersonSettings;
 use App\Support\Security;
 use App\Support\Subs;
 use App\Support\Time;
@@ -200,11 +202,11 @@ class AdminOps
 
     /**
      * Выпустить доступ по почте: человеку уходит письмо, где взять приложение и как войти (без ключа), доступ бесплатно ($months = null) или на срок.
-     * У кого доступ уже открыт, тот получает ещё один ключ, а подписка остаётся прежней.
+     * У кого доступ уже открыт, тот получает ещё один ключ, а подписка остаётся прежней. $limit - сколько всего ключей можно новому человеку.
      *
      * @return array{id: int, note: string, placed: bool, name: string, kept: bool}
      */
-    public function issueAccess(string $email, ?int $months, ?string $name, int $cell, string $by): array
+    public function issueAccess(string $email, ?int $months, ?string $name, int $cell, string $by, ?int $limit = null): array
     {
         $store = $this->core->store;
         $email = Security::normalizeEmail($email);
@@ -221,12 +223,18 @@ class AdminOps
         foreach (KeyPool::pool($store->keysByEmail($email)) as $k) {
             $state = Subs::accountState($k, $now);
             $kept = $kept || in_array($state, Subs::ALLOWED_STATES, true);
-            $free = $state === 'free' ? $k : $free;
+            $free = $state === 'free' || in_array($k['revoked_reason'], KeyPool::PAY_REASONS, true) ? $k : $free;
         }
-        if (! $kept && $free && trim((string) $name) === '' && ! $cell) {   // бесплатный ключ уже работает: второй не нужен, открываем доступ
+        if (! $kept && $free && trim((string) $name) === '' && ! $cell) {   // ключ уже есть (бесплатные дни или ждёт оплаты): второй не нужен, открываем доступ
+            if ($limit !== null) {
+                $this->saveLimit($email, $limit, Settings::int($months === null ? 'open_key_limit' : 'key_limit'));
+            }
             $this->core->subs->open($email, $months, $now);
             $this->core->mailer->sendWelcome($email);
             return ['id' => (int) $free['id'], 'name' => $free['name'], 'placed' => false, 'note' => 'ключ у человека уже есть, доступ открыт', 'kept' => false];
+        }
+        if (! $kept && $limit !== null) {
+            $this->saveLimit($email, $limit, Settings::int($months === null ? 'open_key_limit' : 'key_limit'));
         }
         $name = trim((string) $name) ?: ($this->suggestName($email) ?? Subs::prettyName(fn ($n) => $store->nameTaken($n)));
         try {
@@ -299,6 +307,9 @@ class AdminOps
             if ($email !== $u['email']) {
                 $this->notBlocked($email);
                 $store->setEmail($name, $email);
+                if (! array_filter($store->keysByEmail((string) $u['email']), fn ($k) => ! KeyPool::gone($k))) {
+                    PersonSettings::move((string) $u['email'], $email);
+                }
                 $store->addEvent((int) $u['id'], 'email_changed', $u['email'], $email, 'app');
                 $notes[] = 'почта изменена';
                 $u['email'] = $email;
@@ -438,6 +449,9 @@ class AdminOps
         if ($this->core->store->blocked((string) $email)) {
             throw ApiError::conflict('человек заблокирован: сначала разблокируйте его');
         }
+        if (PersonSettings::pausedAt((string) $email)) {
+            throw ApiError::conflict('доступ на паузе: сначала снимите с паузы');
+        }
     }
 
     /**
@@ -510,6 +524,78 @@ class AdminOps
         }
         Log::warning("PERSON UNBLOCKED {$email} by {$by}");
         return ['ok' => true, 'notes' => $notes];
+    }
+
+    /** Сколько ключей человек может создать сам; то же число, что у всех на его условиях, - личного не остаётся. */
+    public function setKeyLimit(string $email, int $limit, string $by): array
+    {
+        $store = $this->core->store;
+        $email = Security::normalizeEmail($email);
+        $keys = array_values(array_filter($store->keysByEmail($email), fn ($k) => ! KeyPool::gone($k)));
+        if (! $keys) {
+            throw ApiError::notFound('нет такого человека');
+        }
+        $was = KeyPool::limitFor(false, $keys);
+        $this->saveLimit($email, $limit, KeyPool::usualLimit($keys));
+        if ($was !== $limit) {
+            $store->addEvent((int) $keys[0]['id'], 'key_limit', (string) $was, (string) $limit, 'app');
+            Log::warning("KEY LIMIT {$email} {$was} -> {$limit} by {$by}");
+        }
+        $have = count(KeyPool::counted($keys));
+        return ['ok' => true, 'notes' => $have > $limit
+            ? ['сейчас у человека '.KeyPool::count($have).': они работают, но новый он создаст, только когда станет меньше '.$limit]
+            : ['можно создать до '.$limit.', занято '.$have]];
+    }
+
+    private function saveLimit(string $email, int $limit, int $usual): void
+    {
+        if ($limit < 1 || $limit > PersonSettings::KEYS_MAX) {
+            throw ApiError::badRequest('число ключей: от 1 до '.PersonSettings::KEYS_MAX);
+        }
+        PersonSettings::setKeyLimit($email, $limit === $usual ? null : $limit);
+    }
+
+    /** Поставить на паузу: ключи выключаются, дни не идут, войти в приложение можно. */
+    public function pausePerson(string $email, string $by): array
+    {
+        $store = $this->core->store;
+        $email = Security::normalizeEmail($email);
+        $this->notBlocked($email);
+        $now = $this->core->now();
+        $keys = array_values(array_filter($store->keysByEmail($email), fn ($k) => $k['active']));
+        if (in_array('admin', array_column($keys, 'role'), true)) {
+            throw ApiError::conflict('суперадмина поставить на паузу нельзя: сначала снимите с него права');
+        }
+        if (! $keys) {
+            throw ApiError::conflict('у человека нет работающих ключей: ставить на паузу нечего');
+        }
+        PersonSettings::pause($email, $now);
+        foreach ($keys as $k) {
+            $this->core->subs->suspend($k['name'], (int) $k['id'], KeyPool::PAUSED, $now);
+        }
+        Log::warning("PERSON PAUSED {$email} by {$by}");
+        return ['ok' => true, 'notes' => ['выключено: '.KeyPool::count(count($keys)).', дни не идут']];
+    }
+
+    /** Снять с паузы: оставшиеся дни на месте, ключи, работавшие до неё, снова включены. */
+    public function resumePerson(string $email, string $by): array
+    {
+        $store = $this->core->store;
+        $email = Security::normalizeEmail($email);
+        if ($store->blocked($email)) {
+            throw ApiError::conflict('человек заблокирован: сначала разблокируйте его');
+        }
+        $now = $this->core->now();
+        $was = PersonSettings::endPause($email, $now);
+        $keys = array_values(array_filter($store->keysByEmail($email), fn ($k) => KeyPool::paused($k)));
+        if (! $was && ! $keys) {
+            throw ApiError::conflict('доступ не на паузе');
+        }
+        foreach ($keys as $k) {
+            $this->core->subs->activate($k, $now);
+        }
+        Log::warning("PERSON RESUMED {$email} by {$by}");
+        return ['ok' => true, 'notes' => ['включено: '.KeyPool::count(count($keys)).', оставшиеся дни сохранились']];
     }
 
     /** Закрыть все входы человека в приложение: ключи работают, но войти нужно заново. */

@@ -13,7 +13,7 @@ use Livewire\Livewire;
 
 use function Filament\Support\original_request;
 
-/** Меню админки: шесть разделов. Страницы одного раздела видны вкладками под заголовком, адреса у них прежние. */
+/** Меню админки: пять разделов. Страницы одного раздела видны вкладками под заголовком, адреса у них прежние. */
 final class Tabs
 {
     /** раздел => список [страница или ресурс, подпись вкладки (null - вкладки нет, открывается с другой страницы), что добавить к адресу] */
@@ -21,8 +21,7 @@ final class Tabs
     {
         return [
             'Обзор' => [[Pages\Dashboard::class, 'Обзор', []]],
-            'Подключение и ключи' => [[Pages\ConnectPage::class, 'Подключение', []]],
-            'Люди' => [[Pages\PeoplePage::class, 'Люди', []], [Resources\UserResource::class, null, []]],
+            'Люди' => [[Pages\PeoplePage::class, 'Люди', []], [Resources\UserResource::class, null, []], [Pages\ConnectPage::class, null, []]],
             'Оплаты' => [[Resources\OrderResource::class, 'Оплаты', []]],
             'Серверы' => [
                 [Pages\CellsPage::class, 'Наши серверы', []],
@@ -71,15 +70,13 @@ final class Tabs
         return '';
     }
 
-    /** «Назад» над карточкой: к списку, из которого она открыта. */
+    /** «Назад» над карточкой: к списку, из которого она открыта. Страницы без вкладки (коды, настройка) ведут в свой раздел. */
     public static function back(array $scopes): string
     {
-        if (! is_subclass_of($scopes[0] ?? '', ViewRecord::class) && ($scopes[0] ?? '') !== Resources\UserResource\Pages\ListUsers::class) {
-            return '';
-        }
+        $card = is_subclass_of($scopes[0] ?? '', ViewRecord::class);
         foreach (self::sections() as $name => $tabs) {
             foreach ($tabs as $t) {
-                if (in_array($t[0], $scopes, true)) {
+                if (($card || $t[1] === null) && in_array($t[0], $scopes, true)) {
                     // карточка человека относится к «Людям», остальные - к своей вкладке
                     $to = $name === 'Люди' ? $tabs[0] : $t;
                     return '<div><a class="vp-back" href="'.e(self::url($to)).'">Назад: '.e($to[1]).'</a></div>';

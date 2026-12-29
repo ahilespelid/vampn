@@ -17,6 +17,8 @@ class Dashboard extends BaseDashboard
     use ActsOnKeys;
     use IssuesAccess;
 
+    public const FRESH_DAYS = 7;
+
     protected static ?string $title = 'Обзор';
 
     protected string $view = 'filament.dashboard';
@@ -39,7 +41,7 @@ class Dashboard extends BaseDashboard
     /** Завели учётку на этой неделе, но не оплатили. */
     public function waiting(): Collection
     {
-        return People::filter(People::query(), 'wait')->having('joined_at', '>=', Time::db(Time::now()->subDays(ConnectPage::FRESH_DAYS)))
+        return People::filter(People::query(), 'wait')->having('joined_at', '>=', Time::db(Time::now()->subDays(self::FRESH_DAYS)))
             ->orderByDesc('users.id')->limit(20)->get();
     }
 

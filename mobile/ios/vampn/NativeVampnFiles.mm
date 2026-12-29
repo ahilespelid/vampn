@@ -66,7 +66,6 @@ static NSString *VampnSafeName(NSString *name)
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject
 {
-  (void)mime;
   (void)title;
   UIViewController *top = RCTPresentedViewController();
   if (top == nil) {
@@ -79,7 +78,10 @@ static NSString *VampnSafeName(NSString *name)
   [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
   NSURL *file = [dir URLByAppendingPathComponent:VampnSafeName(name)];
   NSError *error = nil;
-  if (![content writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:&error]) {
+  // картинка приходит в base64, остальное - текстом
+  NSData *data = [mime hasPrefix:@"image/"] ? [[NSData alloc] initWithBase64EncodedString:content options:0]
+                                           : [content dataUsingEncoding:NSUTF8StringEncoding];
+  if (data == nil || ![data writeToURL:file options:NSDataWritingAtomic error:&error]) {
     reject(@"FILES_ERROR", error.localizedDescription ?: @"файл не записался", error);
     return;
   }
@@ -88,6 +90,33 @@ static NSString *VampnSafeName(NSString *name)
   sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(top.view.bounds), CGRectGetMidY(top.view.bounds), 1, 1);
   [top presentViewController:sheet animated:YES completion:nil];
   resolve(@YES);
+}
+
+// картинка - в «Фото»: разрешение iPhone спрашивает сам (NSPhotoLibraryAddUsageDescription)
+- (void)saveImage:(NSString *)name content:(NSString *)content resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  (void)name;
+  NSData *data = [[NSData alloc] initWithBase64EncodedString:content options:0];
+  UIImage *image = data == nil ? nil : [UIImage imageWithData:data];
+  if (image == nil) {
+    reject(@"FILES_ERROR", @"картинка не сохранилась", nil);
+    return;
+  }
+  void (^done)(NSError *) = ^(NSError *error) {
+    if (error == nil) {
+      resolve(@YES);
+    } else {
+      reject(@"FILES_ERROR", error.localizedDescription ?: @"картинка не сохранилась", error);
+    }
+  };
+  UIImageWriteToSavedPhotosAlbum(image, self, @selector(image:didFinishSavingWithError:contextInfo:), (__bridge_retained void *)[done copy]);
+}
+
+- (void)image:(UIImage *)image didFinishSavingWithError:(NSError *)error contextInfo:(void *)contextInfo
+{
+  (void)image;
+  void (^done)(NSError *) = (__bridge_transfer void (^)(NSError *))contextInfo;
+  done(error);
 }
 
 - (void)pickFile:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject

@@ -48,11 +48,6 @@
 		FA2050000000000000000000 /* IBMPlexMono-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1050000000000000000000 /* IBMPlexMono-SemiBold.ttf */; };
 		FA2060000000000000000000 /* IBMPlexMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */; };
 		FA2070000000000000000000 /* Doto-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1070000000000000000000 /* Doto-Bold.ttf */; };
-		FA2080000000000000000000 /* DotGothic16-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1080000000000000000000 /* DotGothic16-Regular.ttf */; };
-		FA2090000000000000000000 /* CormorantGaramond-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA1090000000000000000000 /* CormorantGaramond-Medium.ttf */; };
-		FA20A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA10A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf */; };
-		FA20B0000000000000000000 /* CormorantGaramond-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA10B0000000000000000000 /* CormorantGaramond-SemiBold.ttf */; };
-		FA20C0000000000000000000 /* CormorantGaramond-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA10C0000000000000000000 /* CormorantGaramond-Bold.ttf */; };
 		FA4CEBE4A8781E148F658846 /* TunnelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849B330755E01D6AF10017CD /* TunnelConfiguration.swift */; };
 		FE749A29E6D159F9698E1CB2 /* x25519.c in Sources */ = {isa = PBXBuildFile; fileRef = CA0EE34EC47923DE4F5AB8CC /* x25519.c */; };
 /* End PBXBuildFile section */
@@ -144,11 +139,6 @@
 		FA1050000000000000000000 /* IBMPlexMono-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexMono-SemiBold.ttf"; path = "vampn/Fonts/IBMPlexMono-SemiBold.ttf"; sourceTree = "<group>"; };
 		FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "IBMPlexMono-Bold.ttf"; path = "vampn/Fonts/IBMPlexMono-Bold.ttf"; sourceTree = "<group>"; };
 		FA1070000000000000000000 /* Doto-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Doto-Bold.ttf"; path = "vampn/Fonts/Doto-Bold.ttf"; sourceTree = "<group>"; };
-		FA1080000000000000000000 /* DotGothic16-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "DotGothic16-Regular.ttf"; path = "vampn/Fonts/DotGothic16-Regular.ttf"; sourceTree = "<group>"; };
-		FA1090000000000000000000 /* CormorantGaramond-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-Medium.ttf"; path = "vampn/Fonts/CormorantGaramond-Medium.ttf"; sourceTree = "<group>"; };
-		FA10A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-MediumItalic.ttf"; path = "vampn/Fonts/CormorantGaramond-MediumItalic.ttf"; sourceTree = "<group>"; };
-		FA10B0000000000000000000 /* CormorantGaramond-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-SemiBold.ttf"; path = "vampn/Fonts/CormorantGaramond-SemiBold.ttf"; sourceTree = "<group>"; };
-		FA10C0000000000000000000 /* CormorantGaramond-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "CormorantGaramond-Bold.ttf"; path = "vampn/Fonts/CormorantGaramond-Bold.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -359,11 +349,6 @@
 				FA1050000000000000000000 /* IBMPlexMono-SemiBold.ttf */,
 				FA1060000000000000000000 /* IBMPlexMono-Bold.ttf */,
 				FA1070000000000000000000 /* Doto-Bold.ttf */,
-				FA1080000000000000000000 /* DotGothic16-Regular.ttf */,
-				FA1090000000000000000000 /* CormorantGaramond-Medium.ttf */,
-				FA10A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf */,
-				FA10B0000000000000000000 /* CormorantGaramond-SemiBold.ttf */,
-				FA10C0000000000000000000 /* CormorantGaramond-Bold.ttf */,
 			);
 			name = Fonts;
 			sourceTree = "<group>";
@@ -467,11 +452,6 @@
 				FA2050000000000000000000 /* IBMPlexMono-SemiBold.ttf in Resources */,
 				FA2060000000000000000000 /* IBMPlexMono-Bold.ttf in Resources */,
 				FA2070000000000000000000 /* Doto-Bold.ttf in Resources */,
-				FA2080000000000000000000 /* DotGothic16-Regular.ttf in Resources */,
-				FA2090000000000000000000 /* CormorantGaramond-Medium.ttf in Resources */,
-				FA20A0000000000000000000 /* CormorantGaramond-MediumItalic.ttf in Resources */,
-				FA20B0000000000000000000 /* CormorantGaramond-SemiBold.ttf in Resources */,
-				FA20C0000000000000000000 /* CormorantGaramond-Bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

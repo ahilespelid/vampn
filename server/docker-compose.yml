@@ -42,7 +42,7 @@ services:
         APP_GID: 61000
     container_name: vampn
     restart: unless-stopped
-    mem_limit: 768m
+    mem_limit: 2g
     env_file: ./backend/.env
     depends_on:
       vampn_percona:

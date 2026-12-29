@@ -2,7 +2,7 @@ import {Platform} from 'react-native';
 
 import type {ApiClient, IncomingKey, KeyStats, MyKey} from '../api';
 import {dayLabel, formatAgo} from '../format';
-import {isPaused, keyTitle, pinnedFirst} from '../keysModel';
+import {isPaused, pinnedFirst} from '../keysModel';
 
 /** Ключ работает на одном устройстве, поэтому на экране он и показан устройством. */
 export type DeviceKind = 'phone' | 'tablet' | 'laptop';
@@ -54,6 +54,9 @@ export function deviceState(key: MyKey, stats: KeyStats | undefined, now: number
   }
   if (key.state === 'pending') {
     return {look: 'off', text: 'Ждёт оплаты'};
+  }
+  if (key.on_pause) {
+    return {look: 'off', text: 'На паузе'};
   }
   if (!key.active || key.state === 'suspended') {
     return {look: 'off', text: 'Не работает'};
@@ -108,25 +111,4 @@ export async function tellDevice(api: ApiClient, name: string): Promise<void> {
   } catch {
     told.delete(name);
   }
-}
-
-export type HistoryItem = {id: string; at: string | null; title: string; note: string; count: number};
-
-/** История одним списком: свежее сверху, одинаковое за один день - одной строкой со счётчиком. */
-export function mergeHistory(items: Omit<HistoryItem, 'count'>[]): HistoryItem[] {
-  const out: HistoryItem[] = [];
-  const time = (i: {at: string | null}) => (i.at ? new Date(i.at).getTime() : 0);
-  for (const item of [...items].sort((a, b) => time(b) - time(a))) {
-    const same = out.find(o => o.title === item.title && o.note === item.note && !!o.at && !!item.at && dayLabel(o.at) === dayLabel(item.at));
-    if (same) {
-      same.count += 1;
-    } else {
-      out.push({...item, count: 1});
-    }
-  }
-  return out;
-}
-
-export function titleByName(name: string, keys: {name: string | null; profile?: string | null; label?: string | null}[]): string {
-  return keyTitle(keys.find(k => k.name === name) ?? {name});
 }

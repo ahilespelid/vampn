@@ -95,20 +95,24 @@ class AdminPanelTest extends TestCase
             ->call('startOver')->assertSet('codeSent', false)->assertSet('data.email', 'mistake@example.com')->assertDontSee('Другая почта или новый код');
     }
 
-    public function test_menu_has_six_sections_and_tabs(): void
+    public function test_menu_has_five_sections_and_tabs(): void
     {
         $this->actingAs(User::find($this->user('boss', 'boss@example.com', ['role' => 'admin'])));
         $html = $this->get('/admin/hosting')->assertOk()->getContent();
         preg_match_all('~class="fi-sidebar-item-label"\s*>\s*(.*?)\s*</span>~su', $html, $m);
-        $this->assertSame(['Обзор', 'Подключение и ключи', 'Люди', 'Оплаты', 'Серверы', 'Журнал'], array_map('html_entity_decode', $m[1]));
+        $this->assertSame(['Обзор', 'Люди', 'Оплаты', 'Серверы', 'Журнал'], array_map('html_entity_decode', $m[1]));
         preg_match('~<nav class="vp-tabs".*?</nav>~s', $html, $nav);
         foreach (['Наши серверы', 'Серверы людей', 'Аренда и деньги'] as $t) {
             $this->assertStringContainsString($t, $nav[0]);
         }
         $this->assertMatchesRegularExpression('~aria-current="page"\s*>Аренда и деньги~u', $nav[0]);
-        foreach (['/admin', '/admin/connect', '/admin/connect?tab=codes', '/admin/connect?tab=settings', '/admin/people', '/admin/orders?show=all', '/admin/epigraph'] as $u) {
+        foreach (['/admin', '/admin/connect', '/admin/connect?tab=settings', '/admin/people', '/admin/orders?show=all', '/admin/epigraph'] as $u) {
             $this->get($u)->assertOk();
         }
+        foreach (['/admin/connect', '/admin/users'] as $u) {
+            $this->get($u)->assertSee('Назад: Люди');
+        }
+        $this->get('/admin/people')->assertDontSee('Коды доступа')->assertSee('Настройка подключения')->assertDontSee('Назад: Люди');
     }
 
     public function test_overview_shows_what_needs_attention_and_money(): void

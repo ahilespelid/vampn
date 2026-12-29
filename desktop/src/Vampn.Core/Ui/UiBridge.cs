@@ -17,7 +17,7 @@ public static partial class UiBridge
     public const string CellsKey = "@vampn/key-cells";
     public const string TunnelKey = "@vampn/tunnel-key";
 
-    private const string Prefix = "acc:";
+    public const string Prefix = "acc:";
     private const string SharePrefix = "acc:share-";
 
     /// <summary>

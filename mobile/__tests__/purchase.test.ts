@@ -1,4 +1,4 @@
-import {canPay, DEFAULT_PLANS, monthsLabel, mustPayFirst, planNote, rub, subscriptionInfo, subscriptionLabel} from '../src/purchase';
+import {canPay, DEFAULT_PLANS, monthsLabel, planNote, rub, subscriptionInfo, subscriptionLabel, trialLeft, withoutKey} from '../src/purchase';
 
 const acc = (state: string, paid: string | null = null) =>
   ({name: 'k', role: 'user', subscription: {state, paid_until: paid, exempt: state === 'exempt'}}) as never;
@@ -19,14 +19,18 @@ test('состояние подписки ключа и кнопка оплат�
   expect(canPay(acc('active', '2027-01-01T00:00:00Z'))).toBe(true);
 });
 
-test('приложение закрыто оплатой только для нового покупателя, у которого все ключи ждут чека', () => {
-  expect(mustPayFirst(null)).toBe(false);
-  expect(mustPayFirst({email: 'a', role: 'user', accounts: [acc('pending')]})).toBe(true);
-  expect(mustPayFirst({email: 'a', role: 'user', accounts: [acc('pending'), acc('active', '2027-01-01T00:00:00Z')]})).toBe(false);
-  expect(mustPayFirst({email: 'a', role: 'user', accounts: [acc('suspended')]})).toBe(false);
-  expect(mustPayFirst({email: 'a', role: 'user', accounts: []})).toBe(false);
+test('без ключа: только пока нет ни своего рабочего, ни чужого; что предложить', () => {
+  const user = (accounts: never[], more = {}) => ({email: 'a', role: 'user' as const, accounts, ...more});
+  const over = {name: 'k', role: 'user', subscription: {state: 'suspended', paid_until: null, exempt: false, trial_until: '2026-12-01T00:00:00Z'}} as never;
+  expect(withoutKey(null)).toBeNull();
+  expect(withoutKey(user([]))).toBeNull();
+  expect(withoutKey(user([acc('pending'), acc('active', '2027-01-01T00:00:00Z')]))).toBeNull();
+  expect(withoutKey(user([acc('free')]))).toBeNull();
+  expect(withoutKey(user([acc('pending')], {trial_days: 14}))).toEqual({title: 'Ключа пока нет', trial: 14, pay: 'k'});
+  expect(withoutKey(user([acc('pending')]))).toEqual({title: 'Ключа пока нет', pay: 'k'});
+  expect(withoutKey(user([over]))).toEqual({title: 'Бесплатные дни закончились', pay: 'k'});
+  expect(withoutKey(user([acc('suspended', '2026-12-01T00:00:00Z')]))).toEqual({title: 'Подписка закончилась', pay: 'k'});
 });
-
 
 describe('подписка человека словами', () => {
   const now = new Date('2026-12-27T09:00:00Z').getTime();
@@ -57,11 +61,24 @@ describe('подписка человека словами', () => {
 describe('бесплатный ключ при регистрации', () => {
   const user = {email: 'new@example.com', role: 'user', accounts: [{name: 'amber-fox', role: 'user', subscription: {state: 'free', paid_until: null, exempt: false}}]} as never;
 
-  it('приложение открывается сразу, без экрана оплаты', () => {
-    expect(mustPayFirst(user)).toBe(false);
+  it('бесплатные дни: до какого числа, сколько осталось, под конец - оплатить', () => {
+    const now = Date.parse('2026-12-27T09:00:00Z');
+    const trial = (until: string, state = 'free') => subscriptionInfo({email: 'a', role: 'user', accounts: [{name: 'k', role: 'user', subscription: {state, paid_until: null, exempt: false, trial_until: until}}]} as never, now);
+    expect(trial('2027-01-10T09:00:00Z')).toMatchObject({title: 'Бесплатно до 10 января 2027', note: 'Осталось 14 дней, один ключ', due: false});
+    expect(trial('2026-12-29T09:00:00Z')).toMatchObject({note: 'Осталось 2 дня, один ключ', due: true});
+    expect(trial('2026-12-20T09:00:00Z', 'suspended')).toMatchObject({title: 'Бесплатные дни закончились', due: true});
   });
 
   it('подписка называется бесплатной и ничего не требует', () => {
     expect(subscriptionInfo(user)).toMatchObject({state: 'free', title: 'Бесплатный доступ', due: false, pay: 'amber-fox'});
   });
+});
+
+test('пробная версия: сколько осталось', () => {
+  const now = new Date('2026-12-29T09:00:00Z').getTime();
+  const left = (trial_until: string | null, state = 'free') => trialLeft({state, paid_until: null, exempt: false, trial_until} as never, now);
+  expect(left('2027-01-12T09:00:00Z')).toBe('осталось 14 дней');
+  expect(left('2026-12-31T08:00:00Z')).toBe('осталось 2 дня');
+  expect(left('2026-12-29T20:00:00Z')).toBe('последний день');
+  expect([left('2026-12-28T09:00:00Z'), left(null), left('2027-01-12T09:00:00Z', 'active'), trialLeft(undefined, now)]).toEqual(['', '', '', '']);
 });

@@ -18,7 +18,7 @@ class User extends Model implements AuthenticatableContract, FilamentUser, HasNa
     protected $table = 'users';
     protected $guarded = ['*'];
     protected $casts = [
-        'active' => 'boolean', 'in_file' => 'boolean', 'subscription_exempt' => 'boolean', 'cell' => 'integer',
+        'active' => 'boolean', 'free' => 'boolean', 'trial_until' => 'immutable_datetime', 'in_file' => 'boolean', 'subscription_exempt' => 'boolean', 'cell' => 'integer',
         'revoked_at' => 'datetime', 'paid_until' => 'datetime', 'reminded_at' => 'datetime',
     ];
 

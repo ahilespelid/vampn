@@ -93,6 +93,7 @@ class OwnCellTest extends TestCase
 
     public function test_own_key_goes_to_own_cell_and_not_into_three(): void
     {
+        \App\Support\Settings::set('open_key_limit', '3');   // тут проверяем сам предел, а не сколько ключей у «навсегда»
         $this->user('ivan2', 'ivan@example.com', ['cell' => 2, 'subscription_exempt' => 1]);
         $this->user('ivan3', 'ivan@example.com', ['cell' => 2, 'subscription_exempt' => 1]);
         $this->as($this->hu)->postJson('/v1/keys/new')->assertStatus(409);   // три обычных уже есть

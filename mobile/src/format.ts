@@ -89,23 +89,17 @@ export function groupByDay<T>(items: T[], at: (item: T) => string | null | undef
   return groups;
 }
 
-const EASY_ROWS = ['01234567890123456789', 'qwertyuiop', 'asdfghjkl', 'йцукенгшщзхъ', 'abcdefghijklmnopqrstuvwxyz'];
+const RU_KEYS = 'йцукенгшщзхъфывапролджэячсмитьбюёіїєЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁІЇЄ';
+const EN_KEYS = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`s]'QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~S}\"";
 
-/** Почему новый пароль не годится, или пустая строка. Те же правила, что на сервере (Security::weakPassword): он проверяет ещё раз. */
-export function passwordProblem(password: string, email: string): string {
-  if ([...password].length < 8) {
-    return 'Пароль короче 8 знаков';
-  }
-  const p = password.toLowerCase();
-  const mail = email.trim().toLowerCase();
-  const back = [...p].reverse().join('');
-  const easy =
-    new Set(p).size < 3 ||
-    p === mail ||
-    p === mail.split('@')[0] ||
-    /^(password|passw0rd|qwerty|qwe123|пароль|vampn|admin)[\d!.]*$/.test(p) ||
-    EASY_ROWS.some(row => row.includes(p) || row.includes(back));
-  return easy ? 'Такой пароль легко угадать' : '';
+/** Пароль набрали в русской раскладке: ставим латинские буквы с тех же клавиш. */
+export function latinKeys(value: string): string {
+  return [...value].map(c => EN_KEYS[RU_KEYS.indexOf(c)] ?? c).join('');
+}
+
+/** Почему новый пароль не годится, или пустая строка. То же правило, что на сервере (Security::weakPassword): он проверяет ещё раз. */
+export function passwordProblem(password: string): string {
+  return /^(?=.*[a-z])(?=.*\d)[\x20-\x7e]{5,}$/i.test(password) ? '' : 'Пароль: от 5 знаков, латинские буквы и цифры';
 }
 
 export function lockMessage(seconds?: number): string {
@@ -135,6 +129,9 @@ export function describeError(error: unknown): string {
     }
     if (error.code === 'forbidden') {
       return 'Недостаточно прав.';
+    }
+    if (error.code === 'key_busy') {
+      return 'Ключ уже на другом устройстве';
     }
     if (error.code === 'command_failed') {
       return 'Команда на сервере не выполнилась.';

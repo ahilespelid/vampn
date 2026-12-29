@@ -47,11 +47,6 @@
 		<string>IBMPlexMono-SemiBold.ttf</string>
 		<string>IBMPlexMono-Bold.ttf</string>
 		<string>Doto-Bold.ttf</string>
-		<string>DotGothic16-Regular.ttf</string>
-		<string>CormorantGaramond-Medium.ttf</string>
-		<string>CormorantGaramond-MediumItalic.ttf</string>
-		<string>CormorantGaramond-SemiBold.ttf</string>
-		<string>CormorantGaramond-Bold.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
@@ -89,7 +84,7 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>Чтобы отсканировать QR-код ключа, которым делится друг.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Чтобы сохранить QR-код ключа в «Фото».</string>
 </dict>
 </plist>

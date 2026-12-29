@@ -147,13 +147,13 @@ namespace Vampn.Setup
         }
 
         /// <summary>Золотая рамка у того, что выбрано клавишей Tab.</summary>
-        public static Style Focus()
+        public static Style Focus(double radius = 4)
         {
             var ring = new FrameworkElementFactory(typeof(System.Windows.Shapes.Rectangle));
             ring.SetValue(System.Windows.Shapes.Shape.StrokeProperty, Gold);
             ring.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 2.0);
-            ring.SetValue(System.Windows.Shapes.Rectangle.RadiusXProperty, 4.0);
-            ring.SetValue(System.Windows.Shapes.Rectangle.RadiusYProperty, 4.0);
+            ring.SetValue(System.Windows.Shapes.Rectangle.RadiusXProperty, radius);
+            ring.SetValue(System.Windows.Shapes.Rectangle.RadiusYProperty, radius);
             ring.SetValue(FrameworkElement.MarginProperty, new Thickness(-3));
             var style = new Style();
             style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate { VisualTree = ring }));
@@ -161,24 +161,31 @@ namespace Vampn.Setup
         }
     }
 
-    /// <summary>Кнопка с «укусом», та же, что в приложении (mobile/src/FangBtn.tsx).</summary>
-    internal sealed class FangButton : Button
+    /// <summary>Кнопка «Фаза», та же, что в приложении (mobile/src/PhaseBtn.tsx): слева серп света, при нажатии свет заливает её целиком.</summary>
+    internal sealed class PhaseButton : Button
     {
-        private const double Bite = 16;
+        private const double Crescent = 15;
         private readonly string _title;
-        private readonly Brush _fill;
+        private readonly Brush _body = Shade("#2a2a32", "#19191e");
+        private readonly Pen _line = new Pen(Look.Ink("#995a5a67"), 1);
 
-        public FangButton(string title)
+        public PhaseButton(string title)
         {
             _title = title;
             Width = 206;
-            Height = 63;
+            Height = 50;
             Template = new ControlTemplate(typeof(Button));
-            FocusVisualStyle = Look.Focus();
+            FocusVisualStyle = Look.Focus(28);
             Cursor = Cursors.Hand;
             AutomationProperties.SetName(this, title);
-            _fill = new LinearGradientBrush((Color)ColorConverter.ConvertFromString("#e8395a"), (Color)ColorConverter.ConvertFromString("#c41f41"), 90);
-            _fill.Freeze();
+            _line.Freeze();
+        }
+
+        private static Brush Shade(string top, string bottom)
+        {
+            var b = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(top), (Color)ColorConverter.ConvertFromString(bottom), 90);
+            b.Freeze();
+            return b;
         }
 
         protected override void OnIsPressedChanged(DependencyPropertyChangedEventArgs e)
@@ -189,32 +196,42 @@ namespace Vampn.Setup
 
         protected override void OnRender(DrawingContext dc)
         {
-            dc.DrawGeometry(_fill, null, Shape(ActualWidth, ActualHeight, IsPressed ? 13 : 8));
+            double w = ActualWidth, h = ActualHeight, r = h / 2;
+            if (IsPressed)
+            {
+                dc.DrawRoundedRectangle(Look.Ink("#d42a4b"), null, new Rect(0, 0, w, h), r, r);
+            }
+            else
+            {
+                dc.DrawRoundedRectangle(_body, _line, new Rect(.5, .5, w - 1, h - 1), r - .5, r - .5);
+                dc.DrawGeometry(Light(r), null, Cap(r, h));
+            }
             var words = Look.Words(this, _title, Look.Sans, 18, FontWeights.SemiBold, Brushes.White);
-            dc.DrawText(words, new Point((ActualWidth - words.Width) / 2, (ActualHeight - Bite - words.Height) / 2));
+            dc.DrawText(words, new Point((w - words.Width) / 2, (h - words.Height) / 2));
         }
 
-        private static Geometry Shape(double w, double h, double half)
+        /// <summary>Центр света сдвинут вправо от скругления: полоса сама сходит на нет сверху и снизу.</summary>
+        private static Brush Light(double r)
         {
-            double b = h - Bite - 1, r = 3, m = w / 2, y = b + Bite * .55;
+            double reach = r + Crescent;
+            var b = new RadialGradientBrush { MappingMode = BrushMappingMode.Absolute, Center = new Point(reach, r), GradientOrigin = new Point(reach, r), RadiusX = reach, RadiusY = reach };
+            b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00e0284a"), r / reach));
+            b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#66e0284a"), (r + Crescent * .45) / reach));
+            b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#f2ff5f7a"), (r + Crescent * .72) / reach));
+            b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#ff5f7a"), 1));
+            b.Freeze();
+            return b;
+        }
+
+        private static Geometry Cap(double r, double h)
+        {
             var g = new StreamGeometry();
             using (var c = g.Open())
             {
-                c.BeginFigure(new Point(1 + r, 1), true, true);
-                c.LineTo(new Point(w - 1 - r, 1), false, false);
-                c.QuadraticBezierTo(new Point(w - 1, 1), new Point(w - 1, 1 + r), false, false);
-                c.LineTo(new Point(w - 1, b - r), false, false);
-                c.QuadraticBezierTo(new Point(w - 1, b), new Point(w - 1 - r, b), false, false);
-                c.LineTo(new Point(m + 18 + half, b), false, false);
-                c.QuadraticBezierTo(new Point(m + 18 + half * .62, y), new Point(m + 15, b + Bite), false, false);
-                c.QuadraticBezierTo(new Point(m + 17 - half * .35, y), new Point(m + 18 - half, b), false, false);
-                c.LineTo(new Point(m - 18 + half, b), false, false);
-                c.QuadraticBezierTo(new Point(m - 17 + half * .35, y), new Point(m - 15, b + Bite), false, false);
-                c.QuadraticBezierTo(new Point(m - 18 - half * .62, y), new Point(m - 18 - half, b), false, false);
-                c.LineTo(new Point(1 + r, b), false, false);
-                c.QuadraticBezierTo(new Point(1, b), new Point(1, b - r), false, false);
-                c.LineTo(new Point(1, 1 + r), false, false);
-                c.QuadraticBezierTo(new Point(1, 1), new Point(1 + r, 1), false, false);
+                c.BeginFigure(new Point(r + Crescent, 0), true, true);
+                c.LineTo(new Point(r, 0), false, false);
+                c.ArcTo(new Point(r, h), new Size(r, r), 0, false, SweepDirection.Counterclockwise, false, false);
+                c.LineTo(new Point(r + Crescent, h), false, false);
             }
             g.Freeze();
             return g;
@@ -339,7 +356,7 @@ namespace Vampn.Setup
         private readonly TextBlock _percent;
         private readonly Switch _autostart = new Switch("Включать вместе с Windows", true), _icon = new Switch("Значок на рабочем столе", false);
         private readonly TextBlock _folder;
-        private FangButton _go, _open, _again, _setOk;
+        private PhaseButton _go, _open, _again, _setOk;
         private WordButton _tune;
         private readonly DispatcherTimer _tick;
         private double _shown, _want;
@@ -382,32 +399,32 @@ namespace Vampn.Setup
             _root.Children.Add(_sky);
             Put(_root, new NameMark { Width = W, Height = 40, IsHitTestVisible = false }, 0, 18);
 
-            _go = new FangButton(_update ? "Обновить" : "Установить") { IsDefault = true };
+            _go = new PhaseButton(_update ? "Обновить" : "Установить") { IsDefault = true };
             _go.Click += delegate { Start(); };
             Put(Pane("start"), _go, (W - 206) / 2, Low);
             _tune = new WordButton("Настроить", Look.Muted, 110, 44, "Настроить");
             _tune.Click += delegate { Tune(true); };
             if (!_update)
             {
-                Put(Pane("start"), _tune, (W - 110) / 2, Low + 63 + 14);
+                Put(Pane("start"), _tune, (W - 110) / 2, Low + 50 + 14);
             }
 
             _percent = Line("0%", 44, 50, FontWeights.SemiBold, Look.Text);
             Put(Pane("work"), _percent, 0, Low);
             Put(Pane("work"), Line(_update ? "Обновляем" : "Устанавливаем", 15, 21, FontWeights.Normal, Look.Muted), 0, Low + 56);
 
-            _open = new FangButton("Открыть vampn") { IsDefault = true };
+            _open = new PhaseButton("Открыть vampn") { IsDefault = true };
             _open.Click += delegate { Result = Program.OpenApp; Close(); };
             Put(Pane("done"), _open, (W - 206) / 2, Low);
-            Put(Pane("done"), Line(_update ? "Обновлено" : "Готово", 25, 31, FontWeights.SemiBold, Look.Text), 0, Low + 63 + 16);
+            Put(Pane("done"), Line(_update ? "Обновлено" : "Готово", 25, 31, FontWeights.SemiBold, Look.Text), 0, Low + 50 + 16);
 
-            _again = new FangButton("Повторить") { IsDefault = true };
+            _again = new PhaseButton("Повторить") { IsDefault = true };
             _again.Click += delegate { Start(); };
             Put(Pane("fail"), _again, (W - 206) / 2, Low);
-            Put(Pane("fail"), Line("Не установилось", 25, 31, FontWeights.SemiBold, Look.Text), 0, Low + 63 + 12);
+            Put(Pane("fail"), Line("Не установилось", 25, 31, FontWeights.SemiBold, Look.Text), 0, Low + 50 + 12);
             var help = Line("Закройте vampn, если он открыт, и попробуйте ещё раз.", 15, 21, FontWeights.Normal, Look.Muted);
             help.Width = 320;
-            Put(Pane("fail"), help, (W - 320) / 2, Low + 63 + 12 + 31 + 6);
+            Put(Pane("fail"), help, (W - 320) / 2, Low + 50 + 12 + 31 + 6);
 
             if (o.Version != "")
             {
@@ -476,7 +493,7 @@ namespace Vampn.Setup
             change.Click += delegate { PickFolder(); };
             place.Children.Add(change);
             rows.Children.Add(place);
-            _setOk = new FangButton("Готово") { Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+            _setOk = new PhaseButton("Готово") { Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
             _setOk.Click += delegate { Tune(false); };
             rows.Children.Add(_setOk);
             KeyboardNavigation.SetTabNavigation(_set, KeyboardNavigationMode.Cycle);

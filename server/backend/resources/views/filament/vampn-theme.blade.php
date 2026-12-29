@@ -135,13 +135,8 @@
   .vp-keyrow:first-of-type { margin-top: 10px; }
 
   /* подключение */
-  .vp-ways { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
   .vp-way { background: var(--vp-wine); border-radius: 16px; padding: 22px 24px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
-  .vp-way > :last-child { margin-top: auto; }
-  .vp-flow { list-style: none; margin: 0; padding: 0; }
-  .vp-flow > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr) 150px; gap: 22px; align-items: center; padding: 16px 0; border-top: 1px solid var(--vp-line); }
-  .vp-flow a { font-weight: 600; overflow-wrap: anywhere; } .vp-flow a:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .vp-path { display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
+  .vp-path { width: 100%; max-width: 900px; display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
   .vp-path li { position: relative; padding: 20px 8px 0 0; font-size: 13.5px; color: var(--vp-muted); }
   .vp-path li::before { content: ''; position: absolute; top: 6px; left: 0; right: 0; height: 2px; background: var(--vp-line); }
   .vp-path li:last-child::before { display: none; }
@@ -224,8 +219,7 @@
     .vp-person-head { display: block; padding: 0 4px 8px; } .vp-person-head span { display: none; }
     .vp-keyrow { grid-template-columns: 1fr; gap: 6px; } .vp-keyrow .vp-acts { justify-content: flex-start; }
     .vp-todo li { grid-template-columns: 34px minmax(0, 1fr); } .vp-todo .vp-acts { grid-column: 2; justify-content: flex-start; }
-    .vp-ways, .vp-set, .vp-flow > li, .vp-key-grid { grid-template-columns: 1fr; gap: 14px; }
-    .vp-flow .vp-acts { justify-content: flex-start; }
+    .vp-set, .vp-key-grid { grid-template-columns: 1fr; gap: 14px; }
     section.vp-now { flex-direction: column; align-items: flex-start; padding: 18px; }
     .vp-srv { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 14px 0; } .vp-srv > :nth-child(-n+3) { grid-column: 1; } .vp-srv > :last-child { grid-column: 2; grid-row: 1 / span 3; }
   }

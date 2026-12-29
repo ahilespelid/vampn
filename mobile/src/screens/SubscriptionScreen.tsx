@@ -3,13 +3,13 @@ import {Pressable, Text, View} from 'react-native';
 
 import type {Order, Plan} from '../api';
 import {useAuth} from '../auth';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 import {Icon} from '../icons';
 import {Frame, frameBg} from '../keys/Frame';
 import {KEY_LIMIT} from '../keysModel';
 import {DEFAULT_PLANS, formatDay, monthsLabel, ORDER_STATUS, planNote, rub, subscriptionInfo} from '../purchase';
 import {fontStyle, useTheme} from '../theme';
-import {Body, Heading, Label, Notice, Page, Row} from '../ui';
+import {Body, Heading, Label, Notice, Page} from '../ui';
 
 const INCLUDED = ['VPN-серверы vampn, страну выбираете сами', `До ${KEY_LIMIT} ключей: себе и близким`, 'Работает на телефоне и компьютере'];
 
@@ -65,8 +65,8 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
   const [ordersFailed, setOrdersFailed] = useState(false);
   const [term, setTerm] = useState<number | null>(null);
   const closed = !!methods && !methods.includes('tbank');
-  // бесплатный ключ: пока платить нечем, тарифы не показываем
-  const free = info?.state === 'free';
+  // бесплатные дни идут или ещё впереди: пока платить нечем, тарифы не показываем
+  const free = info?.state === 'free' || !!(info?.state === 'pending' && user?.trial_days);
   const offer = payable && (!free || (!!methods && !closed));
 
   const load = useCallback(() => {
@@ -138,13 +138,11 @@ export function SubscriptionScreen({onBack}: {onBack: () => void}) {
           <Notice kind="info" text="Оплата пока не работает. Попробуйте позже" />
         ) : (
           <View style={{gap: 12}}>
-            <FangBtn loose title={`${info.state === 'active' ? 'Продлить' : 'Оплатить'} за ${rub(plan.total)}`} onPress={() => openPaywall(info.pay, plan.months)} testID="subscription-pay" />
+            <PhaseBtn loose title={`${info.state === 'active' ? 'Продлить' : 'Оплатить'} за ${rub(plan.total)}`} onPress={() => openPaywall(info.pay, plan.months)} testID="subscription-pay" />
             <Body muted style={{textAlign: 'center'}}>Сами деньги не списываем: каждый раз платите вы.</Body>
           </View>
         )
       ) : null}
-
-      {free ? <Row title="Ввести код доступа" onPress={() => openPaywall(info?.pay)} testID="subscription-code" /> : null}
 
       {offer && info?.state !== 'active' ? (
         <View style={{gap: 12}}>

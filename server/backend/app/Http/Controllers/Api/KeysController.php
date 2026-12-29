@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Services\AdminOps;
 use App\Services\Countries;
+use App\Services\KeyDevices;
 use App\Services\Vampn;
 use App\Services\Principal;
 use App\Support\ApiError;
@@ -36,6 +37,9 @@ class KeysController extends Base
         $p = $this->p($r);
         $acc = $this->core->accountFor($p, $name);
         $this->core->notWithFriend($acc);
+        if (strcasecmp((string) $acc['email'], $p->email) === 0) {   // суперадмин, глядя на чужой ключ, его не занимает
+            $this->core->devices->take($acc);
+        }
         $v = $this->core->vampn->with(['by' => $p->email]);
         $link = VampnArgs::extractLink($v->runOk('link', $acc['name']));
         try {   // .conf нужен приложению для QR; если его нет, остаётся одна ссылка
@@ -93,15 +97,18 @@ class KeysController extends Base
         $pref = fn (?string $n) => KeyPool::prefsView($prefs[$n ?? ''] ?? null);
         $out = [];
         foreach ($keys as $k) {
+            if (KeyPool::removed($k)) {
+                continue;
+            }
             $sh = KeyPool::inPool($k) ? $this->core->liveShare((int) $k['id'], $now) : null;
             $out[] = ['name' => $k['name'], 'profile' => KeyPool::profile($k), 'active' => (bool) $k['active'], 'in_pool' => KeyPool::inPool($k),
-                'state' => Subs::accountState($k, $now), 'created_at' => Time::iso($k['created_at']),
+                'state' => Subs::accountState($k, $now), 'on_pause' => KeyPool::paused($k), 'created_at' => Time::iso($k['created_at']),
                 'revoked_at' => ! $k['active'] ? Time::iso($k['revoked_at']) : null,
                 'revoked_reason' => ! $k['active'] ? $k['revoked_reason'] : null,
                 'own_cell' => KeyPool::isOwnCell($k) ? (int) $k['own_cell'] : null,
-                'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) : KeyPool::prefsView(null));
+                'share' => $sh ? $this->core->shareView($sh) : null] + (KeyPool::inPool($k) ? $pref($k['name']) + $this->core->placeOf($k, $now) : KeyPool::prefsView(null));
         }
-        $limit = $this->onlyFree($p, $keys, $now) ? 1 : KeyPool::limitFor($p->isAdmin());
+        $limit = $this->onlyFree($p, $keys, $now) ? 1 : KeyPool::limitFor($p->isAdmin(), $keys);
         return ['limit' => $limit, 'count' => count(KeyPool::counted($keys)), 'keys' => $out,
             'incoming' => array_map(function ($sh) use ($pref) {
                 $v = $this->core->incomingView($sh);
@@ -109,11 +116,9 @@ class KeysController extends Base
             }, $this->core->liveIncoming($p->email))];
     }
 
-    /** Подписки нет, есть только бесплатный ключ при регистрации. */
     private function onlyFree(Principal $p, array $keys, CarbonImmutable $now): bool
     {
-        $states = array_map(fn ($k) => Subs::accountState($k, $now), KeyPool::pool($keys));
-        return ! $p->isAdmin() && in_array('free', $states, true) && ! array_intersect($states, Subs::ALLOWED_STATES);
+        return ! $p->isAdmin() && KeyPool::onlyFree($keys, $now);
     }
 
     /** Новый ключ: пока ключей меньше трёх - добавляется (имя-2, имя-3); replace - новый ключ под тем же именем, старый - в историю. */
@@ -121,6 +126,7 @@ class KeysController extends Base
     {
         $b = $this->body($r, ['replace' => 'nullable|string|max:32']);
         $p = $this->p($r);
+        $this->core->notPaused($p->email);
         $now = $this->core->now();
         $store = $this->core->store;
         $keys = $store->keysByEmail($p->email);
@@ -129,8 +135,8 @@ class KeysController extends Base
         foreach ($live as $k) {
             $ok = $ok || in_array(Subs::accountState($k, $now), Subs::ALLOWED_STATES, true);
         }
-        // заменить бесплатный ключ новым можно, второй - только с подпиской
-        $ok = $ok || (! empty($b['replace']) && $this->onlyFree($p, $keys, $now));
+        // заменить бесплатный ключ новым или создать его снова после удаления можно, второй - только с подпиской
+        $ok = $ok || ((! empty($b['replace']) || ! KeyPool::counted($keys)) && $this->onlyFree($p, $keys, $now));
         if (! $p->isAdmin() && ! $ok) {
             throw ApiError::paymentRequired('нужна подписка', ['name' => $live[0]['name'] ?? null,
                 'state' => $live ? Subs::accountState($live[0], $now) : 'pending']);
@@ -150,7 +156,7 @@ class KeysController extends Base
                 throw ApiError::conflict('это ключ вашей ячейки: удалите его и выпустите новый в ячейке');
             }
         } else {
-            $lim = KeyPool::limitFor($p->isAdmin());
+            $lim = KeyPool::limitFor($p->isAdmin(), $keys);
             if ($lim !== null && count(KeyPool::counted($keys)) >= $lim) {
                 throw ApiError::conflict('у вас уже '.KeyPool::count($lim).': выберите, какой из них заменить новым', ['limit' => $lim]);
             }
@@ -168,7 +174,7 @@ class KeysController extends Base
         $key = $this->core->ownKey($p, $name);
         $acc = $this->core->accountFor($p, $key['name']);   // без подписки делиться нельзя
         if ($this->onlyFree($p, $store->keysByEmail($p->email), $this->core->now())) {
-            throw ApiError::paymentRequired('бесплатный ключ - для одного устройства, передавать ключи можно с подпиской', ['name' => $key['name'], 'state' => 'free']);
+            throw ApiError::paymentRequired('бесплатные дни - для одного устройства, передавать ключи можно с подпиской', ['name' => $key['name'], 'state' => 'free']);
         }
         if (! $acc['active']) {
             throw ApiError::conflict('ключ отключён');
@@ -260,12 +266,18 @@ class KeysController extends Base
             $store->endShare((int) $sh['id'], 'expired', $now);
             throw ApiError::conflict('код устарел: попросите новый');
         }
-        if ($sh['owner_email'] === Security::normalizeEmail($p->email)) {
+        $mine = $sh['owner_email'] === Security::normalizeEmail($p->email);
+        if ($mine && ! KeyDevices::from()) {
             throw ApiError::conflict('это ваш ключ');
         }
         $key = $store->getUserById((int) $sh['key_user_id']);
         if (! $key || ! $key['active']) {
             throw ApiError::conflict('ключ отключён у владельца');
+        }
+        if ($mine) {   // вписал свой ключ на втором устройстве: ключ теперь здесь, передавать больше нечего
+            $this->core->devices->take($key);
+            $store->endShare((int) $sh['id'], 'cancelled', $now);
+            return ['own' => true] + $this->core->incomingView($store->getShare((int) $sh['id'])) + $this->core->placeOf($key, $now);
         }
         return $this->core->acceptShare($sh, $p);
     }
@@ -314,6 +326,7 @@ class KeysController extends Base
         if (! $key || ! $key['active']) {
             throw ApiError::conflict('ключ сейчас отключён у владельца');
         }
+        $this->core->devices->take(['free' => 0] + $key);
         $v = $this->core->vampn->with(['by' => $p->email]);
         $conf = trim($v->runOk('keyconf', $key['name']));
         if ($conf === '') {
@@ -329,7 +342,7 @@ class KeysController extends Base
 
     /**
      * Удалить свой ключ насовсем (и отданный другу - у друга он тоже перестаёт работать): место из трёх освобождается,
-     * ключ остаётся в истории. Последний свой работающий ключ не удаляется. Чужие ключи (принятые) - только вернуть владельцу.
+     * ключ остаётся в истории. Последний свой ключ тоже: вход, подписка и остаток бесплатных дней остаются. Чужие ключи (принятые) - только вернуть владельцу.
      */
     public function destroy(Request $r, string $name)
     {
@@ -337,8 +350,14 @@ class KeysController extends Base
         $now = $this->core->now();
         $store = $this->core->store;
         $key = $this->core->ownKey($p, $name);
-        $this->core->guardOwnKeyOff($p, $key, 'удалить');
-        $this->core->retireKey($key, 'deleted', $now);
+        if (($key['role'] ?? null) === 'admin' && ! empty($key['active']) && $store->activeAdminCount() <= 1) {
+            throw ApiError::conflict('это последний ключ суперадмина: удалить его нельзя');
+        }
+        if ($this->core->lastKey($p, $key)) {
+            $this->core->removeLast($key, $now);
+        } else {
+            $this->core->retireKey($key, 'deleted', $now);
+        }
         $store->dropKeyPrefs($key['name']);
         Log::warning("KEY DELETED {$key['name']} by {$p->email}");
         return ['ok' => true, 'name' => $key['name'], 'user' => $this->core->userView($p->email, $store->loginAccountsByEmail($p->email))];
@@ -375,6 +394,7 @@ class KeysController extends Base
     {
         $p = $this->p($r);
         $now = $this->core->now();
+        $this->core->notPaused($p->email);
         $key = $this->core->ownKey($p, $name);
         if (! empty($key['active']) || ($key['revoked_reason'] ?? null) !== KeyPool::OWNER_REVOKED) {
             throw ApiError::conflict('этот ключ вернуть нельзя: его отозвали не вы');

@@ -5,11 +5,14 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Resources\UserResource\Pages\ViewUser;
 use App\Filament\Support\Admin;
+use App\Filament\Support\People;
 use App\Filament\Support\Seen;
 use App\Models\User;
 use App\Services\AdminOps;
 use App\Support\ApiError;
 use App\Support\KeyPool;
+use App\Support\PersonSettings;
+use App\Support\Settings;
 use App\Support\Subs;
 use App\Support\Time;
 use BackedEnum;
@@ -27,6 +30,7 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
@@ -57,12 +61,12 @@ class UserResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = 'Люди и оплата';
     protected static ?int $navigationSort = 1;
 
-    public const STATE = ['admin' => 'суперадмин', 'exempt' => 'без подписки', 'active' => 'оплачено', 'free' => 'бесплатный ключ', 'unpaid' => 'без срока',
+    public const STATE = ['admin' => 'суперадмин', 'exempt' => 'навсегда', 'active' => 'оплачено', 'free' => 'бесплатные дни', 'unpaid' => 'без срока',
         'pending' => 'ждёт оплаты', 'suspended' => 'отключён', 'paused' => 'отозван владельцем'];
 
     public const REASON = ['revoked_in_app' => 'отозван суперадмином', 'revoked_by_owner' => 'отозван владельцем',
         'subscription_expired' => 'подписка кончилась или снята', 'payment_rejected' => 'оплата не подтвердилась',
-        'awaiting_payment' => 'ждёт оплаты', 'blocked' => 'человек заблокирован', 'deleted' => 'удалён', 'replaced' => 'заменён новым',
+        'awaiting_payment' => 'ждёт оплаты', 'blocked' => 'человек заблокирован', 'paused_by_admin' => 'доступ на паузе', 'deleted' => 'удалён', 'removed_by_owner' => 'удалён владельцем', 'replaced' => 'заменён новым',
         'removed_from_file' => 'убран из users.conf', 'revoked_in_db' => 'отключён в базе'];
 
     public static function canCreate(): bool
@@ -73,7 +77,7 @@ class UserResource extends Resource
     public static function state(User $u): string
     {
         return Subs::accountState(['role' => $u->role, 'subscription_exempt' => $u->subscription_exempt, 'active' => $u->active,
-            'revoked_reason' => $u->revoked_reason, 'paid_until' => $u->paid_until ? Time::parse($u->paid_until) : null, 'free' => $u->free], Time::now());
+            'revoked_reason' => $u->revoked_reason, 'paid_until' => $u->paid_until ? Time::parse($u->paid_until) : null, 'free' => $u->free, 'trial_until' => $u->trial_until ? Time::parse($u->trial_until) : null], Time::now());
     }
 
     public static function stateColor(string $s): string
@@ -89,6 +93,7 @@ class UserResource extends Resource
             'active' => 'оплачено до '.$u->paid_until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y'),
             'suspended' => self::REASON[$u->revoked_reason ?? ''] ?? 'отключён',
             'unpaid' => $u->paid_until ? 'срок кончился '.$u->paid_until->setTimezone(config('vampn.admin_tz'))->format('d.m.Y') : 'без срока',
+            'free' => $u->trial_until ? 'бесплатно до '.Time::parse($u->trial_until)->setTimezone(config('vampn.admin_tz'))->format('d.m.Y') : 'бесплатный ключ без срока',
             default => self::STATE[$s] ?? $s,
         };
     }
@@ -131,8 +136,9 @@ class UserResource extends Resource
                         'exempt' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 1),
                         'active' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)->where('users.paid_until', '>', $now),
                         'free' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)->where('users.free', 1)
+                            ->where(fn ($q) => $q->whereNull('users.trial_until')->orWhere('users.trial_until', '>', $now))
                             ->where(fn ($q) => $q->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', $now)),
-                        'unpaid' => $query->where('users.free', 0)->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)
+                        'unpaid' => $query->where(fn ($q) => $q->where('users.free', 0)->orWhere('users.trial_until', '<=', $now))->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 1)
                             ->where(fn ($q) => $q->whereNull('users.paid_until')->orWhere('users.paid_until', '<=', $now)),
                         'pending' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 0)->where('users.revoked_reason', 'awaiting_payment'),
                         'suspended' => $query->where('users.role', '<>', 'admin')->where('users.subscription_exempt', 0)->where('users.active', 0)
@@ -229,14 +235,14 @@ class UserResource extends Resource
 
     public static function subscriptionAction(): Action
     {
-        return Action::make('subscription')->label('Подписка')->icon(Heroicon::OutlinedCalendarDays)
-            ->visible(fn (User $u) => $u->role !== 'admin' && ! self::blocked($u))
+        return Action::make('subscription')->label('Изменить подписку')->icon(Heroicon::OutlinedCalendarDays)
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! self::blocked($u) && ! self::paused($u))
             ->modalHeading(fn (User $u) => 'Подписка: '.$u->email)
             ->modalDescription(fn (User $u) => 'Сейчас: '.self::subscriptionText($u).'. Подписка - про человека: действует на все его ключи.')
             ->modalSubmitActionLabel('Сохранить')
             ->fillForm(fn (User $u) => ['exempt' => (bool) $u->subscription_exempt, 'period' => 'keep', 'months' => 1])
             ->schema([
-                Toggle::make('exempt')->label('Без подписки: пользоваться бесплатно, окно оплаты не показывать')
+                Toggle::make('exempt')->label('Доступ навсегда: без оплаты и без срока')
                     ->disabled(fn (Get $get) => $get('period') === 'cancel'),
                 Radio::make('period')->label('Срок подписки')->live()->options([
                     'keep' => 'не менять',
@@ -270,12 +276,91 @@ class UserResource extends Resource
             });
     }
 
-    /** То же окно подписки, но сразу открыто на «продлить». */
+    /** Поле «Сколько ключей»: столько человек создаст сам. */
+    public static function limitField(): TextInput
+    {
+        return TextInput::make('limit')->label('Сколько ключей')->numeric()->integer()->minValue(1)->maxValue(PersonSettings::KEYS_MAX)->required()
+            ->helperText('Один ключ - одно устройство');
+    }
+
+    /** Доступ навсегда: платить не нужно, ключей - сколько задал владелец. */
+    public static function foreverAction(): Action
+    {
+        return Action::make('forever')->label('Дать навсегда')->icon(Heroicon::OutlinedGift)
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! $u->subscription_exempt && ! self::blocked($u) && ! self::paused($u))
+            ->modalWidth('md')->modalHeading('Дать доступ навсегда')
+            ->modalDescription(fn (User $u) => $u->email.': без оплаты и без срока')
+            ->modalSubmitActionLabel('Дать навсегда')
+            ->fillForm(fn (User $u) => ['limit' => PersonSettings::keyLimit((string) $u->email) ?? Settings::int('open_key_limit')])
+            ->schema([self::limitField()])
+            ->action(fn (User $u, array $data) => Admin::run('Доступ навсегда: '.$u->email, function (AdminOps $ops, string $by) use ($u, $data) {
+                $r = $ops->patchUser($u->name, ['subscription_exempt' => true], $by);
+                $ops->setKeyLimit($u->email, (int) $data['limit'], $by);
+                return $r;
+            }));
+    }
+
+    /** Сколько ключей человек может создать сам. */
+    public static function limitAction(): Action
+    {
+        return Action::make('limit')->label('Число ключей')->icon(Heroicon::OutlinedKey)->color('gray')
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! self::blocked($u))
+            ->modalWidth('md')->modalHeading('Число ключей')
+            ->modalDescription(fn (User $u) => $u->email)
+            ->modalSubmitActionLabel('Сохранить')
+            ->fillForm(fn (User $u) => ['limit' => People::keyLimit($u)])
+            ->schema([self::limitField()])
+            ->action(fn (User $u, array $data) => Admin::run('Число ключей: '.$u->email, fn (AdminOps $ops, string $by) => $ops->setKeyLimit($u->email, (int) $data['limit'], $by)));
+    }
+
+    public static function paused(User $u): bool
+    {
+        return ! $u->active && ($u->revoked_reason === KeyPool::PAUSED || PersonSettings::pausedAt((string) $u->email) !== null);
+    }
+
+    public static function pauseAction(): Action
+    {
+        return Action::make('pause')->label('Поставить на паузу')->icon(Heroicon::OutlinedPause)->color('gray')
+            ->visible(fn (User $u) => $u->role !== 'admin' && $u->active)
+            ->requiresConfirmation()->modalIcon(Heroicon::OutlinedPause)->modalHeading('Поставить на паузу?')
+            ->modalDescription(fn (User $u) => $u->email.': ключи выключатся, оставшиеся дни сохранятся')
+            ->modalSubmitActionLabel('Поставить на паузу')
+            ->action(fn (User $u) => Admin::run('Пауза: '.$u->email, fn (AdminOps $ops, string $by) => $ops->pausePerson($u->email, $by)));
+    }
+
+    public static function resumeAction(): Action
+    {
+        return Action::make('resume')->label('Снять с паузы')->icon(Heroicon::OutlinedPlay)->color('primary')
+            ->visible(fn (User $u) => ! self::blocked($u) && self::paused($u))
+            ->requiresConfirmation()->modalIcon(Heroicon::OutlinedPlay)->modalHeading('Снять с паузы?')
+            ->modalDescription(fn (User $u) => $u->email.': ключи снова заработают, дни пойдут дальше')
+            ->modalSubmitActionLabel('Снять с паузы')
+            ->action(fn (User $u) => Admin::run('Снято с паузы: '.$u->email, fn (AdminOps $ops, string $by) => $ops->resumePerson($u->email, $by)));
+    }
+
+    public static function endForeverAction(): Action
+    {
+        return Action::make('endForever')->label('Забрать доступ навсегда')->icon(Heroicon::OutlinedXCircle)->color('danger')
+            ->visible(fn (User $u) => $u->role !== 'admin' && $u->subscription_exempt && ! self::blocked($u) && ! self::paused($u))
+            ->requiresConfirmation()->modalHeading('Забрать доступ навсегда?')
+            ->modalDescription(fn (User $u) => $u->email.': все ключи отключатся, человеку придёт письмо. Войти и оформить подписку он сможет.')
+            ->modalSubmitActionLabel('Забрать')
+            ->action(fn (User $u) => self::patch($u, 'Доступ забран: '.$u->email, ['cancel_subscription' => true]));
+    }
+
+    /** Подарить время без оплаты: месяц и больше, от конца оплаченного или от сегодня. */
     public static function extendAction(): Action
     {
-        return self::subscriptionAction()->name('extend')->label('Продлить')->icon(null)->color('gray')->button()
-            ->visible(fn (User $u) => $u->role !== 'admin' && ! $u->subscription_exempt && ! self::blocked($u))
-            ->fillForm(fn (User $u) => ['exempt' => (bool) $u->subscription_exempt, 'period' => 'extend', 'months' => 1]);
+        return Action::make('extend')->label('Подарить месяц')->color('gray')->button()
+            ->visible(fn (User $u) => $u->role !== 'admin' && ! $u->subscription_exempt && ! self::blocked($u) && ! self::paused($u))
+            ->modalWidth('md')->modalHeading('Подарить подписку')
+            ->modalDescription(fn (User $u) => $u->email.'. Сейчас: '.self::subscriptionText($u))
+            ->modalSubmitActionLabel('Подарить')
+            ->fillForm(['months' => 1])
+            ->schema([ToggleButtons::make('months')->label('На сколько')->inline()->required()
+                ->options(array_combine([1, 2, 3, 6, 12], array_map(fn ($m) => People::months($m), [1, 2, 3, 6, 12])))
+                ->helperText('Добавится к оплаченному сроку, а если его нет, пойдёт с сегодняшнего дня')])
+            ->action(fn (User $u, array $data) => self::patch($u, 'Подписка '.$u->email, ['extend_months' => (int) $data['months']]));
     }
 
     public static function blocked(User $u): bool
@@ -319,7 +404,7 @@ class UserResource extends Resource
     public static function addKeyAction(): Action
     {
         return Action::make('addKey')->label('Выдать ещё ключ')->icon(Heroicon::OutlinedPlusCircle)
-            ->hidden(fn (User $u) => self::blocked($u))
+            ->hidden(fn (User $u) => self::blocked($u) || self::paused($u))
             ->modalHeading(fn (User $u) => 'Новый ключ для '.$u->email)
             ->modalDescription('Ключ появится у человека в приложении. Подписка у нового ключа - как у остальных ключей человека.')
             ->modalSubmitActionLabel('Выдать ключ')
@@ -391,7 +476,7 @@ class UserResource extends Resource
     public static function restoreAction(): Action
     {
         return Action::make('restore')->label('Включить ключ')->icon(Heroicon::OutlinedPower)->color('success')
-            ->visible(fn (User $u) => ! $u->active && ! self::blocked($u) && ! KeyPool::gone($u->toArray()))
+            ->visible(fn (User $u) => ! $u->active && ! self::blocked($u) && ! self::paused($u) && ! KeyPool::gone($u->toArray()))
             ->requiresConfirmation()->modalHeading(fn (User $u) => 'Включить ключ '.$u->name.'?')
             ->modalDescription(fn (User $u) => "Ключ снова заработает с новыми ключами шифрования и придёт на {$u->email}.")
             ->modalSubmitActionLabel('Включить')
@@ -516,7 +601,7 @@ class UserResource extends Resource
         return ActionGroup::make([
             Action::make('mailTest')->label('Проверить почту')->icon(Heroicon::OutlinedEnvelopeOpen)
                 ->requiresConfirmation()->modalHeading('Тестовое письмо')
-                ->modalDescription(fn () => 'Письмо уйдёт только вам: '.Admin::by().'. Не пришло - ключи тоже не дойдут. Не чаще раза в минуту.')
+                ->modalDescription(fn () => 'Письмо уйдёт только вам: '.Admin::by().'. Не пришло - коды для входа тоже не дойдут. Не чаще раза в минуту.')
                 ->modalSubmitActionLabel('Отправить')
                 ->action(fn () => Admin::run('Тестовое письмо отправлено на '.Admin::by(), fn (AdminOps $ops, string $by) => $ops->mailTest($by))),
             Action::make('mailAlert')->label('Проверить тревогу')->icon(Heroicon::OutlinedBellAlert)
@@ -541,7 +626,7 @@ class UserResource extends Resource
 
     public const EVENT = ['created' => 'заведён', 'email_changed' => 'почта', 'revoked' => 'отозван', 'restored' => 'возвращён',
         'role_changed' => 'роль', 'conflict' => 'конфликт', 'paid' => 'оплата', 'exempt_changed' => 'без подписки',
-        'replaced' => 'заменён', 'subscription_changed' => 'срок подписки'];
+        'replaced' => 'заменён', 'subscription_changed' => 'срок подписки', 'key_limit' => 'сколько ключей можно'];
 
     /** «, было, стало» человеческими словами: причины отключения, да/нет, роли. */
     private static function eventValues(object $e): string

@@ -14,10 +14,21 @@
             <div><dt>{{ $what }}</dt><dd>{{ $value }}</dd></div>
         @endforeach
     </dl>
+    @if (($path = People::path($person)) && $path[0] < count(People::STAGES))
+        <section class="vp-way">
+            <h2 class="vp-h2">Ещё не подключился</h2>
+            <p class="vp-muted vp-small">{{ $path[1] }}</p>
+            <ol class="vp-path">
+                @foreach (People::STAGES as $i => $t)
+                    <li class="{{ $i < $path[0] ? 'vp-done' : ($i === $path[0] ? 'vp-now' : '') }}">{{ $t }}</li>
+                @endforeach
+            </ol>
+        </section>
+    @endif
     <section>
         <div class="vp-headline">
             <h2 class="vp-h2">Ключи</h2>
-            @unless (UserResource::blocked($person))
+            @unless (UserResource::blocked($person) || UserResource::paused($person))
                 {{ ($this->issueAction)(['email' => $person->email])->color('gray') }}
             @endunless
         </div>
@@ -32,7 +43,7 @@
                     @if ($k->active)
                     {{ ($this->keyAction)(['id' => $k->id]) }}
                     {{ ($this->revokeAction)(['id' => $k->id])->label('Отключить')->icon(null)->color('gray')->button() }}
-                    @elseif (! UserResource::blocked($k))
+                    @elseif (! UserResource::blocked($k) && ! UserResource::paused($k))
                     {{ ($this->restoreAction)(['id' => $k->id])->label('Включить')->icon(null)->color('gray')->button() }}
                     @endif
                     @unless (UserResource::blocked($k))

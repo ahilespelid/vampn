@@ -143,7 +143,7 @@ export function StatsScreen({onBack}: {onBack: () => void}) {
 
   // имя, которое ключу дал человек: в статистике сервер его не присылает
   const named = [...(user?.accounts ?? []), ...receivedKeys(user)];
-  const titleOf = (k: KeyStats) => keyTitle({...k, label: named.find(n => n.name === k.name)?.label});
+  const titleOf = (k: KeyStats) => keyTitle({...k, ...named.find(n => n.name === k.name)});
   const peakOf = (list: KeyStats[]) => Math.max(...list.map(k => volume(k, period)), 1);
   const rows = (list: KeyStats[]) => (
     <Frame>

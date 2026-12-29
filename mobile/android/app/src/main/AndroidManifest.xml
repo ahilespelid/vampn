@@ -1,11 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- камера: отсканировать QR-код ключа, который показывает друг -->
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- туннель смотрит, через какую сеть идёт связь (TunnelCore, NativeVampnTunnelModule); раньше разрешение приходило из библиотеки камеры -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- «тестировать VPN»: название приложения по UID соединения в туннеле (список приложений с трафиком) -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- автообновление: приложение ставит новую версию само (Android 12+ - без вопросов, это обновление самого себя) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />

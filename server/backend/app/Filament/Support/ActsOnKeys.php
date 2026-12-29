@@ -64,6 +64,16 @@ trait ActsOnKeys
         return $this->onKey(UserResource::subscriptionAction());
     }
 
+    public function foreverAction(): Action
+    {
+        return $this->onKey(UserResource::foreverAction());
+    }
+
+    public function endForeverAction(): Action
+    {
+        return $this->onKey(UserResource::endForeverAction());
+    }
+
     public function blockAction(): Action
     {
         return $this->onKey(UserResource::blockAction());
@@ -79,7 +89,21 @@ trait ActsOnKeys
         return $this->onKey(UserResource::signOutAction());
     }
 
-    /** То же окно подписки, но сразу открыто на «продлить». */
+    public function limitAction(): Action
+    {
+        return $this->onKey(UserResource::limitAction());
+    }
+
+    public function pauseAction(): Action
+    {
+        return $this->onKey(UserResource::pauseAction());
+    }
+
+    public function resumeAction(): Action
+    {
+        return $this->onKey(UserResource::resumeAction());
+    }
+
     public function extendAction(): Action
     {
         return $this->onKey(UserResource::extendAction());

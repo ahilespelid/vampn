@@ -1,19 +1,18 @@
 import {useEffect, useRef, useState, type RefObject} from 'react';
-import {Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
+import {Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance} from 'react-native';
 
-import {AccessCodeField, codeLooksWhole, heldCode, holdCode, isSharedKey} from '../accessCode';
 import {ApiError, DEFAULT_API_URL} from '../api';
 import {useAuth} from '../auth';
 import {DiagnosticsButton} from '../DiagnosticsButton';
 import {record} from '../diagnostics';
-import {cleanCode, describeError, passwordProblem, validEmail} from '../format';
+import {cleanCode, describeError, latinKeys, passwordProblem, validEmail} from '../format';
 import {Icon} from '../icons';
 import {ServerUrlEditor} from '../ServerUrlEditor';
 import {BatPick, useSky} from '../sky/Sky';
 import {Ask, Hint, StepError, StepFrame, StepHead} from '../sky/StepFrame';
 import {fontStyle, useTheme} from '../theme';
 import {Body, Sheet, TextBtn} from '../ui';
-import {FangBtn} from '../FangBtn';
+import {PhaseBtn} from '../PhaseBtn';
 
 const CODE_LENGTH = 4;
 
@@ -75,6 +74,7 @@ function PasswordField({value, onChange, onSubmit, placeholder, fresh, field}: {
         secureTextEntry={!shown}
         autoCapitalize="none"
         autoCorrect={false}
+        keyboardType={Platform.OS === 'ios' ? 'ascii-capable' : 'default'}
         maxLength={128}
         textContentType={fresh ? 'newPassword' : 'password'}
         autoComplete={fresh ? 'new-password' : 'current-password'}
@@ -109,8 +109,7 @@ export function LoginScreen() {
   const t = useTheme();
   const auth = useAuth();
   const sky = useSky();
-  const [step, setStep] = useState<'start' | 'invite' | 'who' | 'form' | 'code'>('start');
-  const [invite, setInvite] = useState(heldCode);
+  const [step, setStep] = useState<'start' | 'who' | 'form' | 'code'>('start');
   const [mode, setMode] = useState<'fresh' | 'enter' | 'reset'>('fresh');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -159,7 +158,7 @@ export function LoginScreen() {
       setError('Проверьте адрес, например name@mail.ru');
       return;
     }
-    const weak = mode === 'enter' ? (password ? '' : 'Введите пароль') : passwordProblem(password, email);
+    const weak = mode === 'enter' ? (password ? '' : 'Введите пароль') : passwordProblem(password);
     if (weak) {
       setError(weak);
       return;
@@ -241,26 +240,9 @@ export function LoginScreen() {
       begin('enter');
       return;
     }
-    setStep(step === 'code' ? 'form' : step === 'form' && mode === 'fresh' ? 'who' : step === 'who' && heldCode() ? 'invite' : 'start');
+    setStep(step === 'code' ? 'form' : step === 'form' && mode === 'fresh' ? 'who' : 'start');
     setCode('');
     setError('');
-  };
-
-  /** С первого экрана без кода доступа: введённый раньше и брошенный код не должен сработать сам. */
-  const beginClean = (next: typeof mode) => {
-    holdCode('');
-    setInvite('');
-    begin(next);
-  };
-
-  /** Код доступа проверит сервер, когда почта подтверждена; здесь - только что он дописан. */
-  const keepInvite = () => {
-    if (!codeLooksWhole(invite) && !isSharedKey(invite)) {
-      setError('Проверьте код: он выглядит как VAMP-7K2M-9QXD');
-      return;
-    }
-    holdCode(invite.trim());
-    begin('fresh');
   };
 
   const type = (set: (v: string) => void) => (value: string) => {
@@ -285,7 +267,7 @@ export function LoginScreen() {
         <View style={{paddingTop: 44, paddingHorizontal: 20}}>
           <Ask title="Выберите Крылана" />
         </View>
-      ) : step === 'invite' ? undefined : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
+      ) : <StepHead title={TITLE[mode]} now={mode !== 'fresh' ? undefined : step === 'form' ? 0 : 1} />}
       right={
         // обычному человеку адрес сервера ни к чему; кнопка видна только тому, кто уже перешёл на свой сервер, чтобы было как вернуться
         auth.apiUrl === DEFAULT_API_URL ? undefined : <Pressable
@@ -300,36 +282,17 @@ export function LoginScreen() {
       {step === 'start' ? (
         <>
           <View style={{flexDirection: 'row', justifyContent: 'center', gap: 14}}>
-            <FangBtn testID="login-new" half title="Регистрация" onPress={() => beginClean('fresh')} />
-            <FangBtn testID="login-have" half side title="Вход" onPress={() => beginClean('enter')} />
-          </View>
-          <View style={{marginTop: 14}}>
-            <TextBtn
-              testID="login-invite"
-              title="У меня есть код доступа"
-              onPress={() => {
-                setError('');
-                setStep('invite');
-              }}
-            />
-          </View>
-        </>
-      ) : step === 'invite' ? (
-        <>
-          <Ask title="Введите код доступа" note="Его даёт тот, кто вас пригласил" />
-          <AccessCodeField value={invite} onChange={type(setInvite)} onSubmit={keepInvite} />
-          <StepError text={error} />
-          <View style={{marginTop: 26}}>
-            <FangBtn testID="access-code-next" title="Дальше" onPress={keepInvite} disabled={!invite.trim()} />
+            <PhaseBtn testID="login-new" half title="Регистрация" onPress={() => begin('fresh')} />
+            <PhaseBtn testID="login-have" half side title="Вход" onPress={() => begin('enter')} />
           </View>
         </>
       ) : step === 'who' ? (
         <>
-          <FangBtn testID="login-who-next" title="Дальше" onPress={() => setStep('form')} />
+          <PhaseBtn testID="login-who-next" title="Дальше" onPress={() => setStep('form')} />
         </>
       ) : step === 'form' ? (
         <>
-          {mode === 'enter' ? null : <Hint text={mode === 'fresh' && heldCode() ? 'Подтвердите почту, и доступ откроется' : 'Введите почту, пришлём на неё код'} />}
+          {mode === 'enter' ? null : <Hint text="Введите почту, пришлём на неё код" />}
           <TextInput
             testID="login-email"
             accessibilityLabel="Почта"
@@ -351,14 +314,14 @@ export function LoginScreen() {
             key={mode}
             field={passwordField}
             value={password}
-            onChange={type(setPassword)}
+            onChange={type(v => setPassword(mode === 'enter' ? v : latinKeys(v)))}
             onSubmit={send}
             placeholder={PASSWORD_HINT[mode]}
             fresh={mode !== 'enter'}
           />
           <StepError text={error} />
           <View style={{marginTop: 26}}>
-            <FangBtn
+            <PhaseBtn
               testID="login-send"
               title={mode === 'enter' ? (busy ? 'Входим' : 'Войти') : busy ? 'Отправляем' : 'Получить код'}
               onPress={send}
@@ -378,7 +341,7 @@ export function LoginScreen() {
         </>
       ) : (
         <>
-          <Hint text={busy && mode === 'fresh' && code.length === CODE_LENGTH ? 'Готовим ваш ключ' : 'Введите код из письма'} />
+          <Hint text={busy && mode === 'fresh' && code.length === CODE_LENGTH ? 'Открываем приложение' : 'Введите код из письма'} />
           <TextBtn title={email.trim()} icon="edit" onPress={back} disabled={busy} testID="login-back" />
           <CodeField value={code} onChange={typeCode} disabled={busy} />
           <StepError text={error} />

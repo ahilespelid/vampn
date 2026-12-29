@@ -2,6 +2,7 @@ import {Share} from 'react-native';
 
 import {getNativeVampnFiles} from '../specs/NativeVampnFiles';
 import type {VampnFile} from './api';
+import {qrPng} from './qrPng';
 
 /** Ссылка на ключ: с vampn на Android откроет приложение, без него - кабинет на сайте. */
 export function shareWebLink(file: Pick<VampnFile, 'server' | 'code'>): string {
@@ -12,7 +13,7 @@ export function shareWebLink(file: Pick<VampnFile, 'server' | 'code'>): string {
 /** Текст сообщения с ключом (для мессенджера, если файлом не вышло). */
 export function shareMessage(file: Pick<VampnFile, 'server' | 'code' | 'expires_at'>): string {
   const until = file.expires_at ? new Date(file.expires_at).toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'}) : '';
-  return `Ключ VPN vampn для вас: ${shareWebLink(file)}\nОткройте ссылку или в приложении vampn нажмите «Ключи», «Вставить ключ» и вставьте ${file.code}${until ? `, она действует до ${until}` : ''}.`;
+  return `Ключ VPN vampn для вас: ${shareWebLink(file)}\nОткройте ссылку или в приложении vampn нажмите «Ключи», «Мне прислали» и вставьте ${file.code}${until ? `, она действует до ${until}` : ''}.`;
 }
 
 /**
@@ -26,6 +27,18 @@ export async function shareVampnFile(file: VampnFile, filename: string): Promise
   }
   await Share.share({message: shareMessage(file)});
   return true;
+}
+
+const pictureName = (title: string) => `vampn-${title.replace(/[\\/:*?"<>|\s]+/g, '-')}.png`;
+
+/** Скачать картинку с QR-кодом: в телефоне - в «Фото», на компьютере - куда скажет человек. false - передумали. */
+export async function saveQrPicture(rows: boolean[][], title: string): Promise<boolean> {
+  return (await getNativeVampnFiles()?.saveImage(pictureName(title), qrPng(rows))) ?? false;
+}
+
+/** Отправить картинку с QR-кодом через меню «Поделиться» (телефон). */
+export async function shareQrPicture(rows: boolean[][], title: string): Promise<boolean> {
+  return (await getNativeVampnFiles()?.shareFile(pictureName(title), qrPng(rows), 'image/png', 'QR-код ключа')) ?? false;
 }
 
 /** Выбрать файл .vampn: его текст или null (отменили, или нет нативного модуля). */

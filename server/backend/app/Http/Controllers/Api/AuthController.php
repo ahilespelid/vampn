@@ -20,6 +20,7 @@ class AuthController extends Base
         'device.platform' => 'nullable|in:android,ios',
         'device.name' => 'nullable|string|max:128',
         'device.push_token' => 'nullable|string|max:512',
+        'trial' => 'nullable|string|max:8',   // ask - кабинет на сайте: бесплатные дни пока не начинать
     ];
 
     private const PASSWORD = 'string|max:'.Security::PASSWORD_MAX;
@@ -53,7 +54,7 @@ class AuthController extends Base
     {
         $b = $this->body($r, self::CODE + self::DEVICE);
         [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b), password: $b['password']);
-        return $this->core->loginView($b['email'], $token, $expires, $accounts);
+        return $this->core->loginView($b['email'], $token, $expires, $accounts, $b['trial'] === 'ask');
     }
 
     /** Почта и пароль. Суперадмину вместо входа приходит code_required: тот же запрос нужно повторить с кодом из письма. */
@@ -64,7 +65,7 @@ class AuthController extends Base
         if (is_int($in)) {
             return ['code_required' => true, 'resend_in' => $in];
         }
-        return $this->core->loginView($b['email'], ...$in);
+        return $this->core->loginView($b['email'], $in[0], $in[1], $in[2], $b['trial'] === 'ask');
     }
 
     public function plans()
@@ -98,7 +99,7 @@ class AuthController extends Base
         };
         [$token, $expires, $accounts] = $this->auth->verifyCode($b['email'], $b['code'], $this->clientIp($r), $this->device($b),
             $this->signupOpen() ? $create : null, password: $b['password']);
-        return $this->core->loginView($b['email'], $token, $expires, $accounts);
+        return $this->core->loginView($b['email'], $token, $expires, $accounts, $b['trial'] === 'ask');
     }
 
     public function logout(Request $r)
@@ -110,9 +111,19 @@ class AuthController extends Base
     public function me(Request $r)
     {
         $p = $this->p($r);
-        // вошёл раньше и так и не оплатил: бесплатный ключ получает и он
-        $accounts = $this->core->subs->welcome($p->email, $this->core->now()) ? $this->core->store->loginAccountsByEmail($p->email) : $p->accounts;
+        // вошёл раньше и так и не оплатил; бесплатные дни начинаются в приложении, а не в кабинете на сайте (trial=ask)
+        $accounts = $r->query('trial') !== 'ask' && $this->core->subs->startTrial($p->email, $this->core->now()) ? $this->core->store->loginAccountsByEmail($p->email) : $p->accounts;
         return $this->core->userView($p->email, $accounts) + ['expires_at' => Time::iso($p->expiresAt)];
+    }
+
+    /** «N дней бесплатно»: человек включает их сам. */
+    public function startTrial(Request $r)
+    {
+        $p = $this->p($r);
+        if (! $this->core->subs->startTrial($p->email, $this->core->now())) {
+            throw ApiError::conflict('бесплатные дни уже были или сейчас не выдаются');
+        }
+        return ['user' => $this->core->userView($p->email, $this->core->store->loginAccountsByEmail($p->email))];
     }
 
     public function devices(Request $r)
