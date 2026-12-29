@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -29,6 +30,8 @@ public sealed class ShellWindow : Window
     private readonly Uri _page = OperatingSystem.IsMacOS() ? new Uri("https://app.vampn.local/") : new Uri(PagePath);
     private readonly DispatcherTimer _limit = new() { Interval = TimeSpan.FromSeconds(20) };
     private bool _shown;
+    /// <summary>Mac: программу спрятали целиком (Cmd+H, «Скрыть»), окно при этом считается видимым.</summary>
+    private bool _appHidden;
     private bool _broken;
 
     private static string PagePath => Path.Combine(AppContext.BaseDirectory, "Ui", "index.html");
@@ -113,6 +116,25 @@ public sealed class ShellWindow : Window
             Dialogs.Owner = this;
             _web.TakeKeyboard();
         };
+        if (Application.Current?.TryGetFeature<IActivatableLifetime>() is { } life)
+        {
+            life.Activated += (_, e) =>
+            {
+                if (e.Kind == ActivationKind.Background && _appHidden)
+                {
+                    _appHidden = false;
+                    TellVisible();
+                }
+            };
+            life.Deactivated += (_, e) =>
+            {
+                if (e.Kind == ActivationKind.Background)
+                {
+                    _appHidden = true;
+                    TellVisible();
+                }
+            };
+        }
         PropertyChanged += (_, e) =>
         {
             if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
@@ -168,7 +190,7 @@ public sealed class ShellWindow : Window
     /// <summary>Сказать странице, видно ли окно: спрятанное ничего не рисует и не опрашивает.</summary>
     private bool TellVisible()
     {
-        var on = IsVisible && WindowState != WindowState.Minimized;
+        var on = IsVisible && WindowState != WindowState.Minimized && !_appHidden;
         _ = RunAsync($"window.vampnHost&&window.vampnHost.visible({(on ? "true" : "false")})");
         return on;
     }

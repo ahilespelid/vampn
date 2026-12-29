@@ -42,7 +42,7 @@ var hubs = globe.nodes, ANDROID = /Android/.test(navigator.userAgent);
 var S = {goal: .26, rest: false, busy: false, flow: 0, live: false, idle: false, lens: false, corner: false, paused: false, floor: 0, duo: false, work: false, bat: 'he', perchKey: null, perchSound: null, perch: null, word: null, x: .5, y: 0, h: 0, nodes: []};
 /* пока сверху заставка, крылан ждёт в одной позе (sway 0): её последний кадр совпадает с этим */
 /* clock - свои часы страницы: пока она спит или телефон запнулся, они стоят, поэтому крылан продолжает с того же места, а не перескакивает. stir - заставка уходит, пора просыпаться; begun - крылан уже прилетел */
-var clock = 0, stir = false, begun = false, sharp = ANDROID ? 2 : 2.5, late = 0, stall = 0, warmAt = 0;
+var clock = 0, stir = false, begun = false, sharp = ANDROID ? (puppet.weak ? 1.5 : 2) : 2.5, late = 0, stall = 0, warmAt = 0;
 var phase = 0, flash = 0, hurt = 0, dim = 1, reg = null, last = 0, waves = [], sigs = [], nextSig = 1.5;
 var tilt = {x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, at: -9e9}, zero = null, spin = 0, spinV = 0, dragging = false;
 /* fl - мозг крылана (flight.ts), bat - где он и что с ним; flare - огоньки ёлки вспыхивают от нажатия; asked - когда человек нажал кнопку VPN */

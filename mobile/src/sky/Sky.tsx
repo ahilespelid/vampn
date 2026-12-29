@@ -23,6 +23,8 @@ import {loadSound, saveSound} from './soundPrefs';
 type Box = ComponentRef<typeof View>;
 type WebHandle = {injectJavaScript: (js: string) => void};
 const Web = WebView as unknown as ForwardRefExoticComponent<IOSWebViewProps & AndroidWebViewProps & RefAttributes<WebHandle>>;
+/** Свёрнутое дольше этого приложение выгружает небо: при возврате оно грузится заново за пару секунд. */
+export const UNLOAD_MS = 60000;
 
 /** Полёт крылана: облёт шара, пролёт прямо на человека, испуг при ошибке. */
 export type Flight = 'orbit' | 'swoop' | 'scare';
@@ -119,6 +121,9 @@ export function SkyHost({children}: {children: ReactNode}) {
   const [working, setAtWork] = useState(false);
   const [glass, setGlass] = useState(false);
   const left = useRef(false);
+  /** Приложение свёрнуто дольше минуты: страницы неба нет вовсе, память свободна (решение владельца 29.12.2026). */
+  const [unloaded, setUnloaded] = useState(false);
+  const unloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const send = useCallback((o: object) => {
     if (ready.current) {
@@ -245,6 +250,20 @@ export function SkyHost({children}: {children: ReactNode}) {
   useEffect(() => {
     const sub = AppState.addEventListener('change', app => {
       pose({quiet: app !== 'active', paused: app !== 'active' || holders.current === 0});
+      if (app !== 'active' && !unloadTimer.current) {
+        unloadTimer.current = setTimeout(() => {
+          ready.current = false;
+          held.current = false;
+          setGlass(false);
+          setUnloaded(true);
+        }, UNLOAD_MS);
+      } else if (app === 'active') {
+        if (unloadTimer.current) {
+          clearTimeout(unloadTimer.current);
+          unloadTimer.current = null;
+        }
+        setUnloaded(false);   // вернулись позже минуты - небо грузится заново, без заставки
+      }
       if (app === 'background') {
         left.current = true;
       } else if (app === 'active' && left.current) {
@@ -257,7 +276,12 @@ export function SkyHost({children}: {children: ReactNode}) {
         }
       }
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      if (unloadTimer.current) {
+        clearTimeout(unloadTimer.current);
+      }
+    };
   }, [pose, send]);
 
   useEffect(() => {
@@ -336,7 +360,7 @@ export function SkyHost({children}: {children: ReactNode}) {
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={[StyleSheet.absoluteFill, {opacity: shown ? 1 : 0, transform: [{translateY: Animated.multiply(scroll, -1)}]}]}>
-          <Web
+          {unloaded ? null : <Web
             key={round}
             ref={web}
             testID="sky"
@@ -374,7 +398,7 @@ export function SkyHost({children}: {children: ReactNode}) {
             onRenderProcessGone={revive}
             onContentProcessDidTerminate={revive}
             style={[styles.fill, {backgroundColor: t.bg}]}
-          />
+          />}
         </Animated.View>
         {children}
       </View>

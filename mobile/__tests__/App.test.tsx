@@ -2155,6 +2155,45 @@ test('неверный код: поле очищается, причина на 
   await act(async () => renderer.unmount());
 });
 
+test('свёрнуто дольше минуты: небо выгружено из памяти; вернулись - грузится снова, раньше минуты - не трогается', async () => {
+  const back: ((state: string) => void)[] = [];
+  const listen = AppState.addEventListener;
+  AppState.addEventListener = ((_type: string, fn: (state: string) => void) => {
+    back.push(fn);
+    return {remove: () => undefined};
+  }) as unknown as typeof AppState.addEventListener;
+  mockServer('user', {'POST /v1/auth/verify': {body: {token: 'tok-new', expires_at: '2099-01-01T00:00:00Z', user: pending}}, 'GET /v1/me': {body: pending}});
+  try {
+    const renderer = await mount();
+    await signIn(renderer);
+    const tell = async (state: string) => {
+      await act(async () => {
+        back.forEach(fn => fn(state));
+      });
+    };
+    expect(hasTestId(renderer, 'sky')).toBe(true);
+    jest.useFakeTimers();
+    await tell('background');
+    await act(async () => {
+      jest.advanceTimersByTime(30000);
+    });
+    await tell('active');
+    expect(hasTestId(renderer, 'sky')).toBe(true);
+    await tell('background');
+    await act(async () => {
+      jest.advanceTimersByTime(61000);
+    });
+    expect(hasTestId(renderer, 'sky')).toBe(false);
+    await tell('active');
+    expect(hasTestId(renderer, 'sky')).toBe(true);
+    jest.useRealTimers();
+    await act(async () => renderer.unmount());
+  } finally {
+    jest.useRealTimers();
+    AppState.addEventListener = listen;
+  }
+});
+
 test('после покупки «Подключиться» открывает главный экран и сразу включает VPN', async () => {
   let paid = false;
   jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);

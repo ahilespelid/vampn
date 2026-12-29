@@ -374,7 +374,9 @@ function still3d(px, view, y, paintAll) {
 /* o: t, alive (0 - замер в покое), pose; turn - поворот (0 анфас, 3.14 спина), pitch - наклон вперёд по полёту, climb; flap, phase - взмах; ear, earS, leg - отставание ушей, тельца и лапок; splay - лапки в стороны от удара;
    gx, gy, shut, happy, big, sad, dizzy, tongue - лицо; tilt - голова вбок; coat - новогодний наряд: он - Дед Мороз, она - Снегурочка; swing, lift - как качается шапка; gift 0..1 - подарок в лапах, wrap - какая обёртка */
 /* сила телефона: сторона картинки и слои шерсти. На Android начинаем со второй ступени, а не успевает - страница сама просит следующую (slower) */
-var LEVELS = [[1080, 14], [740, 9], [540, 8], [400, 6]], level = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent) ? 1 : 0, shot = 0;
+var LEVELS = [[1080, 14], [740, 9], [540, 8], [400, 6]], level = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent) ? (weak() ? 2 : 1) : 0, shot = 0;
+/* слабое устройство (4 ГБ памяти и меньше или до 4 ядер, как Galaxy Tab A8): сразу простая ступень, а не ждать, пока начнёт тормозить */
+function weak() { var n = navigator, mem = n.deviceMemory, cores = n.hardwareConcurrency; return (mem > 0 && mem <= 4) || (cores > 0 && cores <= 4); }
 function slower() { if (level < LEVELS.length - 1) level++; return level; }
 /* ещё раз та же картинка: ничего заново не считается */
 function again(c) { if (shot && !dead) c.drawImage(cv, 0, 0, shot, shot, -VIEW, -VIEW, VIEW * 2, VIEW * 2); }
@@ -459,6 +461,6 @@ function draw(c, o) {
 }
 /* who: 'he' или 'she'. У каждого своя память о позе: на экране выбора они рисуются оба, по очереди */
 function be(who) { if ((who === 'he') === guy) return; minds[guy] = {now: now, vel: vel, off: off, offV: offV, was: was, since: since, drag: drag, last: last}; var c = (guy = who === 'he') ? GRAPHITE : HERS; INK = c[0]; TIPC = c[1]; HOT = c[2]; BONE = c[3]; SKIN = c[4]; var m = minds[guy] || {now: null, vel: null, off: null, offV: null, was: null, since: 0, drag: [0, 0], last: -99}; now = m.now; vel = m.vel; off = m.off; offV = m.offV; was = m.was; since = m.since; drag = m.drag; last = m.last; }
-return {draw: draw, again: again, warm: warm, slower: slower, be: be, still3d: still3d, poses: {she: Object.keys(POSES), he: Object.keys(POSES).concat(Object.keys(HIS))}};
+return {draw: draw, again: again, warm: warm, slower: slower, weak: level > 1, be: be, still3d: still3d, poses: {she: Object.keys(POSES), he: Object.keys(POSES).concat(Object.keys(HIS))}};
 })();
 `;
