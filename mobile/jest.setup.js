@@ -42,14 +42,6 @@ jest.mock('react-native-keychain', () => {
 
 jest.mock('@react-native-clipboard/clipboard', () => ({setString: jest.fn(), getString: jest.fn(async () => '')}));
 
-// Камера для QR-кода ключа друга: в тестах вместо камеры заглушка, код читает тест через props.onReadCode.
-jest.mock('react-native-camera-kit', () => {
-  const React = require('react');
-  const {View} = require('react-native');
-  const Camera = props => React.createElement(View, {testID: 'camera-kit', ...props});
-  return {Camera, CameraType: {Back: 'back', Front: 'front'}};
-});
-
 // Заставка (WebView): в тестах вместо браузера заглушка; тест сам шлёт сообщение через props.onMessage.
 jest.mock('react-native-webview', () => {
   const React = require('react');
