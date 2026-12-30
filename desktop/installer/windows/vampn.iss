@@ -70,21 +70,60 @@ const
 var
   LastProgress: Integer;
   ServiceInstallError: String;
+  GuardTimer: LongWord;
+  GuardBusy: Boolean;
 
 function PostMessage(Wnd: HWND; Msg: UINT; W, L: Longint): BOOL;
 external 'PostMessageW@user32.dll stdcall';
+
+function SetTimer(Wnd, IdEvent, Elapse, Func: LongWord): LongWord;
+external 'SetTimer@user32.dll stdcall';
+function KillTimer(Wnd, IdEvent: LongWord): BOOL;
+external 'KillTimer@user32.dll stdcall';
 
 function ServiceIsReady(): Boolean;
 begin
   Result := ServiceInstallError = '';
 end;
 
+// Файл работающей программы на запись не открыть.
+function InUse(const FileName: String): Boolean;
+begin
+  Result := False;
+  if not FileExists(FileName) then
+    Exit;
+  try
+    TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone).Free;
+  except
+    Result := True;
+  end;
+end;
+
+// Окно перед обновлением закрылось, и человек нажимает значок, пока файлы меняются: программа занимает их, и установка обрывается
+// («DeleteFile: сбой; код 5»). Пока идёт замена, запущенную программу закрываем: Inno повторяет попытку 4 раза по секунде,
+// и таймер между ними срабатывает. Служба к этому времени уже остановлена.
+procedure GuardTick(Wnd, Msg, IdEvent, Time: LongWord);
+var
+  Code: Integer;
+begin
+  if GuardBusy or not InUse(ExpandConstant('{app}\vampn.exe')) then
+    Exit;
+  GuardBusy := True;
+  Log('vampn запущен во время установки - закрываю');
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM vampn.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  GuardBusy := False;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
+  if CurStep = ssInstall then
+    GuardTimer := SetTimer(0, 0, 300, CreateCallback(@GuardTick));
   if CurStep <> ssPostInstall then
     Exit;
+  // дальше vampn.exe запускает сам установщик
+  KillTimer(0, GuardTimer);
   WizardForm.StatusLabel.Caption := 'Установка и проверка службы vampn…';
   if not Exec(ExpandConstant('{app}\vampn.exe'), '--install-service', ExpandConstant('{app}'),
               SW_HIDE, ewWaitUntilTerminated, Code) then
