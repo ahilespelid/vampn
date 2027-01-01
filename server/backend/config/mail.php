@@ -45,8 +45,21 @@ return [
             'port' => env('MAIL_PORT', 2525),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
+            'timeout' => 15,
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+        ],
+
+        // второй ящик (App\Services\Mailer): код входа уходит с обоих, остальные письма - с него. Пустой MAIL2_USERNAME - второго нет.
+        'second' => [
+            'transport' => 'smtp',
+            'scheme' => env('MAIL2_SCHEME', 'smtps'),
+            'host' => env('MAIL2_HOST'),
+            'port' => env('MAIL2_PORT', 465),
+            'username' => env('MAIL2_USERNAME'),
+            'password' => env('MAIL2_PASSWORD'),
+            'timeout' => 15,
+            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+            'from' => ['address' => env('MAIL2_USERNAME'), 'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel'))],
         ],
 
         'ses' => [

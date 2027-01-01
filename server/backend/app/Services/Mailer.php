@@ -2,20 +2,38 @@
 
 namespace App\Services;
 
+use Illuminate\Mail\Mailer as Box;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
-/** Письма от API: код входа, приветственное письмо и короткие текстовые письма. Ключи по почте не ходят: человек берёт их в приложении. */
+/**
+ * Письма от API: код входа, приветственное письмо и короткие текстовые письма. Ключи по почте не ходят: человек берёт их в приложении.
+ * Ящиков может быть два: основной (MAIL_*) и второй (MAIL2_*). Не ушло ни с одного - уведомление админу в Telegram.
+ */
 class Mailer
 {
     public const SITE = 'https://vampn.ru';
+    /** об одной и той же беде пишем админу не чаще */
+    private const ALARM_MINUTES = 30;
 
+    /**
+     * Код входа уходит с обоих ящиков, код в письмах один. Письмо может потеряться или попасть в спам, а серверу узнать об этом неоткуда.
+     * Второе письмо идёт после ответа, вход его не ждёт; первый ящик отказал - второй пробуем сразу.
+     */
     public function sendCode(string $email, string $code, int $ttlMinutes): bool
     {
-        return $this->sendText($email, 'vampn: код входа',
-            "Ваш код входа в приложение vampn: {$code}\n\n"
-            ."Код действует {$ttlMinutes} минут. Если вы не запрашивали вход, просто проигнорируйте это письмо.\n");
+        $subject = 'vampn: код входа';
+        $text = "Ваш код входа в приложение vampn: {$code}\n\n"
+            ."Код действует {$ttlMinutes} минут. Если вы не запрашивали вход, просто проигнорируйте это письмо.\n";
+        $send = fn (Box $box) => $box->raw($text, fn ($m) => $m->to($email)->subject($subject));
+        $boxes = self::boxes();
+        $sent = $this->deliver($boxes, $email, $subject, $send);
+        if ($sent === $boxes[0] && isset($boxes[1])) {
+            \Illuminate\Support\defer(fn () => $this->attempt($boxes[1], $email, $subject, $send), always: true);
+        }
+        return $sent !== null;
     }
 
     /**
@@ -51,28 +69,55 @@ class Mailer
 
     public function sendText(string $email, string $subject, string $text): bool
     {
-        try {
-            Mail::raw($text, function ($m) use ($email, $subject) {
-                $m->to($email)->subject($subject);
-            });
-            return true;
-        } catch (Throwable $e) {   // письмо не должно ломать ответ API и раскрывать наличие адреса
-            Log::error('не удалось отправить письмо: '.class_basename($e));
-            return false;
-        }
+        return $this->deliver(array_reverse(self::boxes()), $email, $subject,
+            fn (Box $box) => $box->raw($text, fn ($m) => $m->to($email)->subject($subject))) !== null;
     }
 
     /** Оформленное письмо: страница из resources/views и тот же текст для почтовых программ, которые оформление не показывают. */
     public function sendPage(string $email, string $subject, string $view, array $data, string $text): bool
     {
+        return $this->deliver(array_reverse(self::boxes()), $email, $subject,
+            fn (Box $box) => $box->send(['html' => $view, 'raw' => $text], $data, fn ($m) => $m->to($email)->subject($subject))) !== null;
+    }
+
+    /** Ящики из config/mail.php: основной и второй, если он задан. Все письма, кроме кода, уходят со второго, основной для них запасной. */
+    public static function boxes(): array
+    {
+        return array_merge([config('mail.default')], config('mail.mailers.second.username') ? ['second'] : []);
+    }
+
+    /** Пробует ящики по очереди. Возвращает тот, с которого письмо ушло, или null: тогда админу уходит уведомление. */
+    private function deliver(array $boxes, string $email, string $subject, callable $send): ?string
+    {
+        $why = [];
+        foreach ($boxes as $box) {
+            if (($error = $this->attempt($box, $email, $subject, $send)) === null) {
+                return $box;
+            }
+            $why[] = $error;
+        }
+        $this->alarm($subject, $why);
+        return null;
+    }
+
+    /** Одна отправка. Возвращает причину отказа: письмо не должно ломать ответ API и раскрывать наличие адреса. */
+    private function attempt(string $box, string $email, string $subject, callable $send): ?string
+    {
         try {
-            Mail::send(['html' => $view, 'raw' => $text], $data, function ($m) use ($email, $subject) {
-                $m->to($email)->subject($subject);
-            });
-            return true;
+            $send(Mail::mailer($box));
+            return null;
         } catch (Throwable $e) {
-            Log::error('не удалось отправить письмо: '.class_basename($e));
-            return false;
+            $from = config("mail.mailers.{$box}.from.address") ?? config('mail.from.address');
+            $error = $from.': '.mb_substr(str_ireplace($email, '…', preg_replace('/\s+/u', ' ', $e->getMessage()) ?: class_basename($e)), 0, 300);
+            Log::error("письмо «{$subject}» не ушло, {$error}");
+            return $error;
+        }
+    }
+
+    private function alarm(string $subject, array $why): void
+    {
+        if (Cache::add('vampn.mail.alarm', 1, self::ALARM_MINUTES * 60)) {
+            app(Vampn::class)->notify("✉️ Письмо «{$subject}» не ушло ни с одного ящика.\n".implode("\n", $why));
         }
     }
 }
