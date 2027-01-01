@@ -49,7 +49,7 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
-        // второй ящик (App\Services\Mailer): код входа уходит с обоих, остальные письма - с него. Пустой MAIL2_USERNAME - второго нет.
+        // аварийный ящик (App\Services\Mailer): письмо уходит с него, только когда основной отказал. Пустой MAIL2_USERNAME - аварийного нет.
         'second' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL2_SCHEME', 'smtps'),
