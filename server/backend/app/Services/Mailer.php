@@ -14,7 +14,8 @@ use Throwable;
  */
 class Mailer
 {
-    public const SITE = 'https://vampn.ru';
+    /** адрес сайта словами: письма со ссылкой на него Яндекс отвергает как спам */
+    public const SITE = 'vampn.ru';
     /** об одной и той же беде пишем админу не чаще */
     private const ALARM_MINUTES = 30;
 
@@ -35,7 +36,7 @@ class Mailer
         [$get, $enter, $press] = $w['steps'];
         return $this->sendPage($email, $w['subject'], 'mail.welcome', $w + ['site' => self::SITE],
             "Здравствуйте!\n\n{$w['lead']}\n\n"
-            ."1. {$get}: ".self::SITE."\n"
+            ."1. {$get} на сайте ".self::SITE."\n"
             ."2. {$enter}\n"
             ."3. {$press}\n\n{$w['tail']}\n");
     }

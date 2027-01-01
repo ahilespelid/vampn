@@ -68,7 +68,7 @@ class ConnectSettingsTest extends TestCase
         // письмо - только новым людям, один раз, и ключа в нём нет
         $this->assertSame([['mama@example.com', 'vampn: вам открыт доступ'], ['sasha@example.com', 'vampn: вам открыт доступ']],
             array_map(fn ($t) => [$t[0], $t[1]], $this->mailer->texts));
-        $this->assertStringContainsString('https://vampn.ru', $this->mailer->texts[0][2]);
+        $this->assertStringContainsString('на сайте vampn.ru', $this->mailer->texts[0][2]);
         $this->assertStringNotContainsString('vpn://', $this->mailer->texts[0][2]);
     }
 
